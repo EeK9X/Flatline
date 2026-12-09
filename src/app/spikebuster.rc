@@ -1,0 +1,40 @@
+#include "resource.h"
+
+// The application manifest (admin request, DPI awareness, common controls) lives in
+// spikebuster.manifest. CMake merges it into the linker-generated manifest; an
+// RT_MANIFEST resource here would be replaced by the linker's default manifest.
+
+#include <winver.h>
+#include "version.h"
+
+// App, window and taskbar icon: a blue heart-monitor line, two spikes, then flat.
+IDI_SPIKEBUSTER ICON "spikebuster.ico"
+
+
+VS_VERSION_INFO VERSIONINFO
+ FILEVERSION SPIKEBUSTER_VERSION_MAJOR, SPIKEBUSTER_VERSION_MINOR, SPIKEBUSTER_VERSION_BUILD, 0
+ PRODUCTVERSION SPIKEBUSTER_VERSION_MAJOR, SPIKEBUSTER_VERSION_MINOR, SPIKEBUSTER_VERSION_BUILD, 0
+ FILEFLAGSMASK 0x3fL
+ FILEFLAGS 0x0L
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+ FILESUBTYPE 0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "EeK9X"
+            VALUE "FileDescription", "Flatline frame-rate limiter and overlay"
+            VALUE "FileVersion", SPIKEBUSTER_VERSION
+            VALUE "ProductName", "Flatline"
+            VALUE "ProductVersion", SPIKEBUSTER_VERSION
+            VALUE "OriginalFilename", "Flatline.exe"
+            VALUE "LegalCopyright", "Copyright (C) 2026 EeK9X. All rights reserved."
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

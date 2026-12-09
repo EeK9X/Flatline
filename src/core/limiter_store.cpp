@@ -1,0 +1,263 @@
+#include "limiter_store.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cwctype>
+#include <istream>
+#include <ostream>
+#include <sstream>
+#include <string_view>
+#include <vector>
+
+namespace spikebuster::core {
+namespace {
+
+std::vector<std::wstring> SplitBars(const std::wstring& line) {
+    std::vector<std::wstring> fields;
+    std::wstring field;
+    for (wchar_t c : line) {
+        if (c == L'|') { fields.push_back(field); field.clear(); }
+        else if (c != L'\r' && c != L'\n') field += c;
+    }
+    fields.push_back(field);
+    return fields;
+}
+
+int ToInt(const std::wstring& text, int fallback, int low, int high) {
+    try {
+        size_t used = 0;
+        const long long value = std::stoll(text, &used);
+        if (used != text.size()) return fallback;
+        return static_cast<int>(std::clamp<long long>(value, low, high));
+    } catch (...) {
+        return fallback;
+    }
+}
+
+// Names never contain '|' or line breaks in practice; drop them if they do.
+std::wstring Clean(std::wstring value) {
+    value.erase(std::remove_if(value.begin(), value.end(), [](wchar_t c) { return c == L'|' || c == L'\r' || c == L'\n'; }), value.end());
+    return value;
+}
+
+} // namespace
+
+std::wstring LowerName(std::wstring value) {
+    for (auto& c : value) c = static_cast<wchar_t>(std::towlower(c));
+    return value;
+}
+
+const wchar_t* LimiterModeName(LimiterMode mode) {
+    switch (mode) {
+    case LimiterMode::Manual: return L"Manual";
+    case LimiterMode::Recommended: return L"NVIDIA recommended";
+    default: return L"Off";
+    }
+}
+
+const wchar_t* LimiterEngineName(LimiterEngine engine) {
+    switch (engine) {
+    case LimiterEngine::Driver: return L"NVIDIA driver";
+    case LimiterEngine::Live: return L"Flatline";
+    case LimiterEngine::Game: return L"game's own limiter";
+    default: return L"default";
+    }
+}
+
+TargetFit TargetWatch::Classify(double fps, int target) {
+    if (fps <= 0 || target <= 0) return TargetFit::Unknown;
+    const double slack = std::max(2.0, target * 0.03);
+    if (fps > target + slack) return TargetFit::Above;
+    if (fps < target - slack) return TargetFit::Below;
+    return TargetFit::Holding;
+}
+
+TargetFit TargetWatch::Update(double fps, int target, uint64_t nowMs, uint64_t settleMs) {
+    const auto now = Classify(fps, target);
+    if (now == TargetFit::Unknown) { m_pending = TargetFit::Unknown; return m_fit; }   // Keep the last answer.
+    if (now == m_fit) { m_pending = TargetFit::Unknown; return m_fit; }
+    if (now != m_pending) { m_pending = now; m_pendingSince = nowMs; }
+    // The first answer comes after the settle time too.
+    if (nowMs - m_pendingSince >= settleMs) { m_fit = now; m_pending = TargetFit::Unknown; }
+    return m_fit;
+}
+
+int RecommendedCapFps(double maxRefreshHz) {
+    if (maxRefreshHz <= 0) return 0;
+    return static_cast<int>(std::floor(maxRefreshHz - maxRefreshHz * maxRefreshHz / 3600.0 + 1e-9));
+}
+
+GameRule GameRules::Get(const std::wstring& exe) const {
+    const auto it = m_rules.find(LowerName(exe));
+    return it == m_rules.end() ? GameRule{} : it->second;
+}
+
+void GameRules::Set(const std::wstring& exe, const GameRule& rule) {
+    const auto key = LowerName(Clean(exe));
+    if (key.empty()) return;
+    m_rules[key] = rule;
+}
+
+void GameRules::Read(std::wistream& in) {
+    m_rules.clear();
+    std::wstring line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == L'#') continue;
+        const auto f = SplitBars(line);
+        if (f.size() < 3 || f[0].empty()) continue;
+        GameRule rule;
+        rule.mode = static_cast<LimiterMode>(ToInt(f[1], 0, 0, 2));
+        rule.manualFps = ToInt(f[2], 0, 0, 1000);
+        // Field 4 was v1.2's Auto-Lock cap (ignored); field 5 is the engine (1.5).
+        if (f.size() >= 5) rule.engine = static_cast<LimiterEngine>(ToInt(f[4], 0, 0, 3));
+        // Field 6: anti-cheat override (1.7).
+        if (f.size() >= 6) rule.antiCheatOverride = ToInt(f[5], 0, 0, 1) != 0;
+        if (f.size() >= 7) rule.pacing = ToInt(f[6], -1, -1, 1);
+        // Fields 8 and 9: motion clarity mode and frame rate (1.24).
+        if (f.size() >= 9) { rule.motionMode = ToInt(f[7], 0, 0, 3); rule.motionFps = ToInt(f[8], 0, 0, 1000); }
+        // Field 10: the display rate for motion clarity (1.31; 0 or 120).
+        if (f.size() >= 10) rule.motionHz = ToInt(f[9], 0, 0, 120) == 120 ? 120 : 0;
+        // Fields 11 to 15: HDR fixes (1.42).
+        if (f.size() >= 15) {
+            rule.hdrFix = ToInt(f[10], 0, 0, 1) != 0;
+            rule.hdrBlackFloor = ToInt(f[11], 1, 0, 1) != 0;
+            rule.hdrTonemap = ToInt(f[12], 1, 0, 1) != 0;
+            rule.hdrPeakNits = ToInt(f[13], 0, 0, 10000);
+            rule.hdrBrightness = ToInt(f[14], 100, 50, 200);
+        }
+        // Fields 16 to 19: SDR to HDR (1.43).
+        if (f.size() >= 19) {
+            rule.sdrHdr = ToInt(f[15], 0, 0, 1) != 0;
+            rule.sdrHdrPeakNits = ToInt(f[16], 0, 0, 10000);
+            rule.sdrHdrLimit = ToInt(f[17], 1, 0, 1) != 0;
+            rule.sdrHdrSrgb = ToInt(f[18], 0, 0, 1) != 0;
+        }
+        // Field 20: the game's own HDR peak for the highlight fit (1.50; 0 = none).
+        if (f.size() >= 20) rule.hdrGamePeakNits = ToInt(f[19], 0, -1, 10000);
+        // Field 21: SDR to HDR highlights (1.51). Before it, SDR to HDR always added highlights.
+        rule.sdrHdrHighlights = f.size() >= 21 ? ToInt(f[20], 0, 0, 2) : rule.sdrHdr ? 1 : 0;
+        m_rules[LowerName(f[0])] = rule;
+    }
+}
+
+void GameRules::Write(std::wostream& out) const {
+    out << L"# Flatline limiter rules: exe|mode (0 off, 1 manual, 2 NVIDIA recommended)|manual fps|unused|engine (0 default, 1 driver, 2 Flatline, 3 game's own)|anti-cheat override (1: in-game limiter allowed)|pacing|motion clarity (0 off, 1 black frames, 2 CRT beam, 3 Pulsar-style)|motion fps (0 auto)|motion display Hz (0 as is, 120)|HDR fix|black floor|tonemap|peak nits (0 display)|brightness %|SDR to HDR|SDR to HDR peak nits (0 default)|bright-scene limit|sRGB curve|game's HDR peak nits (0 none, -1 display)|SDR to HDR highlights (0 off, 1 normal, 2 bright colors)\n";
+    for (const auto& [exe, rule] : m_rules)
+        out << exe << L'|' << static_cast<int>(rule.mode) << L'|' << rule.manualFps << L"|0|" << static_cast<int>(rule.engine) << L'|' << (rule.antiCheatOverride ? 1 : 0) << L'|' << rule.pacing << L'|' << rule.motionMode << L'|' << rule.motionFps << L'|' << rule.motionHz
+            << L'|' << (rule.hdrFix ? 1 : 0) << L'|' << (rule.hdrBlackFloor ? 1 : 0) << L'|' << (rule.hdrTonemap ? 1 : 0) << L'|' << rule.hdrPeakNits << L'|' << rule.hdrBrightness
+            << L'|' << (rule.sdrHdr ? 1 : 0) << L'|' << rule.sdrHdrPeakNits << L'|' << (rule.sdrHdrLimit ? 1 : 0) << L'|' << (rule.sdrHdrSrgb ? 1 : 0) << L'|' << rule.hdrGamePeakNits << L'|' << rule.sdrHdrHighlights << L'\n';
+}
+
+bool DriverBackup::Has(const std::wstring& exe) const { return m_entries.count(LowerName(exe)) != 0; }
+
+DriverBackupEntry DriverBackup::Get(const std::wstring& exe) const {
+    const auto it = m_entries.find(LowerName(exe));
+    return it == m_entries.end() ? DriverBackupEntry{} : it->second;
+}
+
+void DriverBackup::Set(const std::wstring& exe, const DriverBackupEntry& entry) {
+    const auto key = LowerName(Clean(exe));
+    if (key.empty()) return;
+    auto copy = entry;
+    copy.profileName = Clean(copy.profileName);
+    m_entries[key] = copy;
+}
+
+void DriverBackup::Remove(const std::wstring& exe) { m_entries.erase(LowerName(exe)); }
+
+void DriverBackup::Read(std::wistream& in) {
+    m_entries.clear();
+    std::wstring line;
+    while (std::getline(in, line)) {
+        if (line.empty() || line[0] == L'#') continue;
+        const auto f = SplitBars(line);
+        if (f.size() < 6 || f[0].empty()) continue;
+        DriverBackupEntry e;
+        e.profileName = f[1];
+        e.createdProfile = ToInt(f[2], 0, 0, 1) != 0;
+        e.hadValue = ToInt(f[3], 0, 0, 1) != 0;
+        try { e.value = static_cast<uint32_t>(std::stoul(f[4])); } catch (...) { e.value = 0; }
+        e.predefined = ToInt(f[5], 0, 0, 1) != 0;
+        m_entries[LowerName(f[0])] = e;
+    }
+}
+
+void DriverBackup::Write(std::wostream& out) const {
+    out << L"# NVIDIA profile values SpikeBuster changed: exe|profile|created profile|had value|value|predefined\n";
+    for (const auto& [exe, e] : m_entries)
+        out << exe << L'|' << e.profileName << L'|' << (e.createdProfile ? 1 : 0) << L'|' << (e.hadValue ? 1 : 0) << L'|'
+            << e.value << L'|' << (e.predefined ? 1 : 0) << L'\n';
+}
+
+std::wstring WriteAppProfile(const std::wstring& exe, const GameRule& rule) {
+    std::wostringstream out;
+    out << L"# Flatline profile for " << Clean(exe) << L". Edited by Flatline; changes here apply on its next start.\n";
+    out << L"exe=" << Clean(exe) << L"\n";
+    out << L"mode=" << (rule.mode == LimiterMode::Manual ? L"manual" : rule.mode == LimiterMode::Recommended ? L"nvidia" : L"off") << L"\n";
+    out << L"fps=" << rule.manualFps << L"\n";
+    out << L"method=" << (rule.engine == LimiterEngine::Driver ? L"driver" : rule.engine == LimiterEngine::Live ? L"in-game" : rule.engine == LimiterEngine::Game ? L"game" : L"default") << L"\n";
+    out << L"pacing=" << (rule.pacing == 0 ? L"smooth" : rule.pacing == 1 ? L"low-latency" : L"default") << L"\n";
+    out << L"anticheat-override=" << (rule.antiCheatOverride ? 1 : 0) << L"\n";
+    out << L"motion=" << (rule.motionMode == 1 ? L"black-frames" : rule.motionMode == 2 ? L"crt-beam" : rule.motionMode == 3 ? L"pulsar" : L"off") << L"\n";
+    out << L"motion-fps=" << rule.motionFps << L"\n";
+    out << L"motion-hz=" << rule.motionHz << L"\n";
+    out << L"hdr-fix=" << (rule.hdrFix ? 1 : 0) << L"\n";
+    out << L"hdr-black-floor=" << (rule.hdrBlackFloor ? 1 : 0) << L"\n";
+    out << L"hdr-tonemap=" << (rule.hdrTonemap ? 1 : 0) << L"\n";
+    out << L"hdr-peak=" << rule.hdrPeakNits << L"\n";
+    out << L"hdr-brightness=" << rule.hdrBrightness << L"\n";
+    out << L"hdr-game-peak=" << rule.hdrGamePeakNits << L"\n";
+    out << L"sdr-hdr=" << (rule.sdrHdr ? 1 : 0) << L"\n";
+    out << L"sdr-hdr-peak=" << rule.sdrHdrPeakNits << L"\n";
+    out << L"sdr-hdr-limit=" << (rule.sdrHdrLimit ? 1 : 0) << L"\n";
+    out << L"sdr-hdr-srgb=" << (rule.sdrHdrSrgb ? 1 : 0) << L"\n";
+    out << L"sdr-hdr-highlights=" << (rule.sdrHdrHighlights == 2 ? L"bright-colors" : rule.sdrHdrHighlights == 1 ? L"normal" : L"off") << L"\n";
+    return out.str();
+}
+
+bool ReadAppProfile(const std::wstring& text, std::wstring& exe, GameRule& rule) {
+    exe.clear();
+    rule = GameRule{};
+    bool highlightsSeen = false;
+    std::wistringstream in(text);
+    std::wstring line;
+    while (std::getline(in, line)) {
+        while (!line.empty() && (line.back() == L'\r' || line.back() == L' ')) line.pop_back();
+        if (line.empty() || line[0] == L'#') continue;
+        const auto eq = line.find(L'=');
+        if (eq == std::wstring::npos) continue;
+        const auto key = LowerName(line.substr(0, eq));
+        const auto value = line.substr(eq + 1);
+        const auto lower = LowerName(value);
+        if (key == L"exe") exe = Clean(value);
+        else if (key == L"mode") rule.mode = lower == L"manual" ? LimiterMode::Manual : lower == L"nvidia" ? LimiterMode::Recommended : LimiterMode::Off;
+        else if (key == L"fps") rule.manualFps = ToInt(value, 0, 0, 1000);
+        else if (key == L"method") rule.engine = lower == L"driver" ? LimiterEngine::Driver : lower == L"in-game" || lower == L"flatline" ? LimiterEngine::Live : lower == L"game" ? LimiterEngine::Game : LimiterEngine::Default;
+        else if (key == L"pacing") rule.pacing = lower == L"smooth" ? 0 : lower == L"low-latency" ? 1 : -1;
+        else if (key == L"anticheat-override") rule.antiCheatOverride = ToInt(value, 0, 0, 1) != 0;
+        else if (key == L"motion") rule.motionMode = lower == L"black-frames" ? 1 : lower == L"crt-beam" ? 2 : lower == L"pulsar" ? 3 : 0;
+        else if (key == L"motion-fps") rule.motionFps = ToInt(value, 0, 0, 1000);
+        else if (key == L"motion-hz") rule.motionHz = ToInt(value, 0, 0, 120) == 120 ? 120 : 0;
+        else if (key == L"hdr-fix") rule.hdrFix = ToInt(value, 0, 0, 1) != 0;
+        else if (key == L"hdr-black-floor") rule.hdrBlackFloor = ToInt(value, 1, 0, 1) != 0;
+        else if (key == L"hdr-tonemap") rule.hdrTonemap = ToInt(value, 1, 0, 1) != 0;
+        else if (key == L"hdr-peak") rule.hdrPeakNits = ToInt(value, 0, 0, 10000);
+        else if (key == L"hdr-brightness") rule.hdrBrightness = ToInt(value, 100, 50, 200);
+        else if (key == L"hdr-game-peak") rule.hdrGamePeakNits = ToInt(value, 0, -1, 10000);
+        else if (key == L"sdr-hdr") rule.sdrHdr = ToInt(value, 0, 0, 1) != 0;
+        else if (key == L"sdr-hdr-peak") rule.sdrHdrPeakNits = ToInt(value, 0, 0, 10000);
+        else if (key == L"sdr-hdr-limit") rule.sdrHdrLimit = ToInt(value, 1, 0, 1) != 0;
+        else if (key == L"sdr-hdr-srgb") rule.sdrHdrSrgb = ToInt(value, 0, 0, 1) != 0;
+        else if (key == L"sdr-hdr-highlights") { rule.sdrHdrHighlights = lower == L"bright-colors" ? 2 : lower == L"normal" ? 1 : 0; highlightsSeen = true; }
+    }
+    if (!highlightsSeen && rule.sdrHdr) rule.sdrHdrHighlights = 1;   // A profile from before 1.51.
+    return !exe.empty();
+}
+
+std::wstring AppProfileFileName(const std::wstring& exe) {
+    std::wstring name = LowerName(Clean(exe));
+    for (auto& c : name) if (c < 32 || std::wstring_view(L"<>:\"/\\|?*").find(c) != std::wstring_view::npos) c = L'_';
+    return name + L".ini";
+}
+
+} // namespace spikebuster::core

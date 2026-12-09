@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Rule checks that replace written rules (APP_RULES): US English, themed dialogs only, no personal paths.
+# Runs in a second on Linux; CI runs it in the fast job. Usage: tools/lint.sh
+set -uo pipefail
+cd "$(dirname "$0")/.."
+fail=0
+files() { git ls-files -- "$@" ':!:third_party/**' ':!:baseline/**' ':!:**/LICENSE*' ':!:tools/lint.sh'; }
+report() { if [ -n "$2" ]; then echo "FAIL: $1"; echo "$2" | head -20; fail=1; else echo "ok: $1"; fi; }
+
+# US English in everything we write (APP_RULES "Language"). Third-party code keeps its own spelling.
+UK='\b(colour|colours|coloured|colouring|centre|centred|centres|behaviour|behaviours|cancelled|cancelling|analyse|analysed|analysing|grey|greyed|favourite|favourites|licence|licences|initialis(e|ed|es|ing|ation)|optimis(e|ed|es|ing|ation)|organis(e|ed|es|ing|ation)|recognis(e|ed|es|ing)|customis(e|ed|es|ing|ation)|normalis(e|ed|es|ing|ation)|visualis(e|ed|es|ing|ation)|minimis(e|ed|es|ing)|maximis(e|ed|es|ing)|prioritis(e|ed|es|ing)|summaris(e|ed|es|ing)|labelled|labelling|modelled|modelling|travelled|artefact|artefacts|catalogue|whilst)\b'
+report "US English spelling" "$(files '*.cpp' '*.h' '*.hpp' '*.c' '*.rc' '*.md' '*.txt' '*.sh' '*.ps1' '*.cmd' '*.yml' '*.json' '*.ini' '*.hlsl' '*.glsl' '*.py' '*.iss' | xargs -r grep -nEi "$UK" 2>/dev/null)"
+
+# Themed dialogs only: no MessageBox or TaskDialog calls in app code (APP_RULES "Dark mode").
+report "no MessageBox/TaskDialog" "$(files 'src/**' | xargs -r grep -nE '\b(MessageBox(A|W|ExA|ExW)?|TaskDialog(Indirect)?)\s*\(' 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*//')"
+
+# Text follows the Windows smoothing setting (ClearType or grayscale), so OLED users who chose grayscale get it here too.
+report "no forced ClearType fonts" "$(files 'src/**' | xargs -r grep -nE '\bCLEARTYPE_QUALITY\b' 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*//')"
+
+# Privacy: no absolute personal paths or e-mail addresses (APP_RULES "Privacy").
+report "no personal paths or e-mail" "$(files | xargs -r grep -nIE '([A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9._-]{2,}|/home/[a-z][a-z0-9_-]+/|/Users/[A-Za-z][A-Za-z0-9_-]+/|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(com|net|org|me|io))' 2>/dev/null | grep -viE 'Users\\\\?(<you>|Public|Default|runneradmin)|/home/runner/|noreply@|@users\.noreply|example\.(com|org)|git@github\.com|https?://[a-z]+@')"
+
+# Checks can't be weakened quietly (APP_RULES "Working with Claude"): no newly added skip markers or lint-disable comments.
+# Compares with LINT_BASE (default origin/main) when that ref exists; a PR that needs one says why and gets EeK's OK.
+base="${LINT_BASE:-origin/main}"
+if git rev-parse -q --verify "$base" >/dev/null; then
+  SKIP='(GTEST_SKIP|DISABLED_[A-Za-z]|\b(it|test|describe)\.(skip|only)\(|\bx(it|describe)\(|@(pytest\.mark\.)?skip|eslint-disable|@ts-(ignore|nocheck)|NOLINT)'
+  report "no new skip markers or lint-disable comments" "$(git diff -U0 "$base" HEAD -- ':!:tools/lint.sh' ':!:third_party/**' | grep -E '^\+[^+]' | grep -nE "$SKIP")"
+fi
+
+exit $fail

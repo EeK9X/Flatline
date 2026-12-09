@@ -1,0 +1,33 @@
+// Flatline.exe --motion-test and --motion-selftest (1.24): a test pattern that
+// runs Flatline's motion clarity engine (FlatlinePacer.dll) in a window of its
+// own, without a game, and an automatic check of the engine for the build.
+#pragma once
+
+#include <windows.h>
+
+#include <string>
+
+namespace flatline::motiontest {
+
+// --motion-test <mode> <gainMilli> <gammaMilli> <x> <y>: full screen on the
+// monitor holding (x, y). Keys: 1 to 4 mode, C split screen, F frame rate,
+// A graphics API (Direct3D 11, 12, Vulkan, Direct3D 9, OpenGL), Up and Down
+// speed, Esc closes.
+int RunTest(HINSTANCE instance, const std::wstring& commandLine);
+
+// --motion-selftest <folder> [api,api]: runs every API (or only those named) (software rendering where there
+// is one: WARP, Mesa) in every mode in child processes, captures refreshes as
+// BMP files and writes results.txt. Returns 0 when every run presented its
+// refreshes; an API the computer doesn't have is skipped (results.txt says so).
+int RunSelfTest(const std::wstring& commandLine);
+
+// --motion-selftest-run <folder> <d3d11|d3d12|vulkan|d3d9|d3d9ex|opengl> <mode> <compare>: one run.
+int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine);
+
+// --latency-selftest <folder> (1.39): Low latency pacing's GPU lag cut in a
+// GPU-bound WARP window, Direct3D 11 and 12, cut off and on; writes results.txt.
+int RunLatencySelfTest(const std::wstring& commandLine);
+// --latency-selftest-run <folder> <d3d11|d3d12> <cut 0|1>: one run.
+int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine);
+
+} // namespace flatline::motiontest

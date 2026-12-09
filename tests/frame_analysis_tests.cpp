@@ -1,0 +1,335 @@
+#include "check.h"
+
+#include "core/frame_analysis.h"
+
+#include <cmath>
+#include <sstream>
+
+using namespace spikebuster::core;
+
+namespace {
+
+constexpr uint64_t kFrequency = 10'000'000; // 10 MHz, the usual Windows QPC rate.
+constexpr uint64_t kChain = 0x1A2B3C;
+
+bool Near(double a, double b, double tolerance = 1e-6) { return std::fabs(a - b) <= tolerance; }
+
+// Appends frames with the given intervals (ms) to the analyzer, displayed, one swap chain.
+void Feed(FrameAnalyzer& analyzer, uint64_t& qpc, const std::vector<double>& intervals, uint64_t chain = kChain) {
+    for (double ms : intervals) {
+        qpc += static_cast<uint64_t>(std::llround(ms * kFrequency / 1000.0));
+        FrameRecord f;
+        f.presentQpc = qpc;
+        f.swapChain = chain;
+        f.msBetweenPresents = static_cast<float>(ms);
+        f.msBetweenDisplayChange = static_cast<float>(ms);
+        f.msUntilDisplayed = 5.0f;
+        analyzer.Add(f);
+    }
+}
+
+std::vector<double> Repeat(double ms, size_t count) { return std::vector<double>(count, ms); }
+
+} // namespace
+
+TEST(PercentileInterpolatesLikeNumpy) {
+    CHECK(Near(Percentile({}, 0.5), 0));
+    CHECK(Near(Percentile({4.0f}, 0.99), 4));
+    CHECK(Near(Percentile({1, 2, 3, 4}, 0.5), 2.5));
+    CHECK(Near(Percentile({4, 1, 3, 2}, 0.0), 1));
+    CHECK(Near(Percentile({4, 1, 3, 2}, 1.0), 4));
+    CHECK(Near(Percentile({10, 20, 30, 40, 50}, 0.25), 20));
+    CHECK(Near(Percentile({1, 2, 3, 4, 5, 6, 7, 8, 9, 10}, 0.99), 9.91, 1e-5));
+}
+
+TEST(SteadyFramesAreFlatWithLowRisk) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 1'000'000;
+    Feed(analyzer, qpc, Repeat(7.25, 1000));
+    const auto s = analyzer.Stats();
+    CHECK_EQ(s.frames, size_t(1000));
+    CHECK_EQ(s.displayed, size_t(1000));
+    CHECK_EQ(s.dropped, size_t(0));
+    CHECK_EQ(s.swapChain, kChain);
+    CHECK(Near(s.avgFrameTimeMs, 7.25, 1e-4));
+    CHECK(Near(s.avgFps, 1000.0 / 7.25, 1e-2));
+    CHECK(Near(s.p99FrameTimeMs, 7.25, 1e-4));
+    CHECK(Near(s.stdDevDisplayMs, 0, 1e-3));
+    CHECK_EQ(s.rated, size_t(1000 - 8));
+    CHECK(Near(s.flatnessPct, 100));
+    CHECK_EQ(s.spikes, size_t(0));
+    CHECK_EQ(s.swings, size_t(0));
+    CHECK_EQ(s.lfcCrossings, size_t(0));
+    CHECK_EQ(s.flickerScore, 0);
+    CHECK(s.flickerRisk == FlickerRisk::Low);
+    CHECK(Near(s.seconds, 999 * 7.25 / 1000.0, 1e-4));
+}
+
+TEST(SpikesAreCountedAgainstTheRecentMedian) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(7.25, 200));
+    Feed(analyzer, qpc, {30.0});            // stall: spike and an LFC crossing (48 Hz floor = 20.8 ms)
+    Feed(analyzer, qpc, Repeat(7.25, 200));
+    Feed(analyzer, qpc, {9.0});             // 1.75 ms long: below the 2 ms minimum, not a spike
+    Feed(analyzer, qpc, Repeat(7.25, 200));
+    const auto s = analyzer.Stats();
+    CHECK_EQ(s.spikes, size_t(1));
+    CHECK_EQ(s.lfcCrossings, size_t(1));
+    // One swing: the 30 ms stall moves the short average far from the median.
+    // The 9 ms frame moves it by 6%, under the 10% threshold.
+    CHECK_EQ(s.swings, size_t(1));
+    CHECK_EQ(s.flat, s.rated - 2);
+}
+
+TEST(LfcCrossingsCountEntriesNotFrames) {
+    AnalyzerConfig config;
+    config.vrrMinHz = 48;
+    FrameAnalyzer analyzer(config);
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(16.0, 50));
+    Feed(analyzer, qpc, Repeat(25.0, 40));   // 40 Hz: inside LFC for 40 frames
+    Feed(analyzer, qpc, Repeat(16.0, 50));
+    Feed(analyzer, qpc, Repeat(22.0, 10));   // second LFC stretch
+    Feed(analyzer, qpc, Repeat(16.0, 50));
+    const auto s = analyzer.Stats();
+    CHECK_EQ(s.lfcCrossings, size_t(2));
+    const double total = 150 * 16.0 + 40 * 25.0 + 10 * 22.0;
+    CHECK(Near(s.lfcTimePct, (40 * 25.0 + 10 * 22.0) / total * 100.0, 1e-3));
+    // Everything here is below 80 Hz.
+    CHECK(Near(s.lowRateTimePct, 100.0, 1e-6));
+    CHECK(s.flickerRisk == FlickerRisk::High || s.flickerRisk == FlickerRisk::Moderate);
+}
+
+TEST(FrameToFrameJitterIsNotASwing) {
+    // The user's FFVII Remake case: about 120 fps with ±1 ms jitter. Not flat,
+    // but the refresh rate does not move over several frames, so no swings.
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    std::vector<double> jitter;
+    for (int i = 0; i < 6000; ++i) jitter.push_back(8.33 + ((i * 7919) % 21 - 10) / 10.0); // 7.33 .. 9.33 ms
+    Feed(analyzer, qpc, jitter);
+    const auto s = analyzer.Stats();
+    CHECK(s.flatnessPct < 60);
+    CHECK_EQ(s.swings, size_t(0));
+    CHECK(s.flickerRisk == FlickerRisk::Low);
+}
+
+TEST(AlternatingFramesAreJitterNotSwings) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    std::vector<double> alternating;
+    for (int i = 0; i < 600; ++i) alternating.push_back(i % 2 ? 7.0 : 9.5);
+    Feed(analyzer, qpc, alternating);
+    const auto s = analyzer.Stats();
+    CHECK(s.flatnessPct < 5);
+    CHECK_EQ(s.swings, size_t(0));
+}
+
+TEST(SustainedRateChangesRaiseFlickerRisk) {
+    // 120 fps and 90 fps alternating every half second: the refresh rate really moves.
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    for (int block = 0; block < 120; ++block) Feed(analyzer, qpc, Repeat(block % 2 ? 11.1 : 8.33, 54));
+    const auto s = analyzer.Stats();
+    CHECK(s.swings >= 100);
+    CHECK(s.swingsPerMinute >= 30);
+    CHECK(s.flickerScore >= 45);
+    CHECK(s.flickerRisk != FlickerRisk::Low);
+}
+
+TEST(DroppedFramesAndBusiestSwapChain) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(10.0, 100));
+    uint64_t otherQpc = 0;
+    Feed(analyzer, otherQpc, Repeat(100.0, 10), 0x99);
+    FrameRecord dropped;
+    dropped.presentQpc = qpc + 50'000;
+    dropped.swapChain = kChain;
+    dropped.msBetweenPresents = 5.0f;
+    analyzer.Add(dropped);
+    const auto s = analyzer.Stats();
+    CHECK_EQ(s.swapChain, kChain);
+    CHECK_EQ(s.frames, size_t(101));
+    CHECK_EQ(s.dropped, size_t(1));
+    CHECK_EQ(s.displayIntervals, size_t(100));
+    CHECK_EQ(s.presentIntervals, size_t(101));
+    const auto other = analyzer.StatsBetween(0, UINT64_MAX, 0x99);
+    CHECK_EQ(other.frames, size_t(10));
+}
+
+TEST(RecentStatsCoverOnlyTheWindow) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(20.0, 1000));  // 20 s at 50 fps
+    Feed(analyzer, qpc, Repeat(10.0, 1000));  // 10 s at 100 fps
+    const auto recent = analyzer.RecentStats(5.0);
+    CHECK(Near(recent.avgFps, 100.0, 1e-3));
+    CHECK(recent.frames >= 500 && recent.frames <= 502);
+    const auto frames = analyzer.RecentFrames(5.0);
+    CHECK_EQ(frames.size(), recent.frames);
+    CHECK(Near(analyzer.Stats().avgFps, 2000.0 / 30.0, 1e-2));
+    CHECK(Near(analyzer.SessionSeconds(), 29.98, 1e-6));
+}
+
+TEST(TruncationKeepsNewestFrames) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    analyzer.SetMaxFrames(100);
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(10.0, 250));
+    CHECK(analyzer.Truncated());
+    CHECK(analyzer.Frames().size() <= 100);
+    CHECK_EQ(analyzer.Frames().back().presentQpc, qpc);
+}
+
+TEST(SummaryLineAndReport) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    CHECK_EQ(FrameSummaryLine(analyzer.Stats()), std::wstring(L"FRAMES   waiting for frame data"));
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(8.0, 500));
+    CHECK_EQ(FrameSummaryLine(analyzer.Stats()),
+        std::wstring(L"FRAMES   125.0 fps · 1% low 125.0 · flat 100.0% · spikes 0 · LFC 0 · flicker LOW"));
+    const auto report = FrameStatsReport(analyzer.Stats(), L"Session");
+        CHECK(report.find(L"Session\nFrames: 500 in 4.0 s\n") == 0);
+    // Every line stays short enough for the two-column layout.
+    std::wstringstream lines(report); std::wstring line; size_t count = 0;
+    while (std::getline(lines, line)) { CHECK(line.size() <= 40); ++count; }
+    CHECK_EQ(count, size_t(10));
+    CHECK(report.find(L"Flicker risk: LOW (0/100)") != std::wstring::npos);
+}
+
+TEST(StatsRowsForTable) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    auto rows = FrameStatsRows(analyzer.Stats());
+    CHECK_EQ(rows.size(), kFrameStatsRowCount);
+    CHECK_EQ(rows[0].value, std::wstring(L"\u2014"));
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(8.0, 500));
+    rows = FrameStatsRows(analyzer.Stats());
+    CHECK_EQ(rows.size(), kFrameStatsRowCount);
+    CHECK_EQ(rows[0].value, std::wstring(L"500 in 4.0 s"));
+    CHECK_EQ(rows[2].value, std::wstring(L"125.0 fps"));
+    CHECK_EQ(rows[10].value, std::wstring(L"LOW (0/100)"));
+    for (const auto& row : rows) CHECK(row.value.size() <= 22);
+}
+
+TEST(FramesCsvHasPresentMonStyleColumns) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 1000;
+    Feed(analyzer, qpc, Repeat(10.0, 2));
+    FrameRecord dropped;
+    dropped.presentQpc = qpc + 100'000;
+    dropped.swapChain = kChain;
+    dropped.msBetweenPresents = 10.0f;
+    analyzer.Add(dropped);
+    std::ostringstream out;
+    WriteFramesCsv(out, analyzer.Frames(), kFrequency, "game, deluxe.exe", 42);
+    std::istringstream lines(out.str());
+    std::string header, first, second, third;
+    std::getline(lines, header); std::getline(lines, first); std::getline(lines, second); std::getline(lines, third);
+    CHECK(header.rfind("Application,ProcessID,SwapChainAddress,TimeInQPC,TimeInSeconds,MsBetweenPresents,MsBetweenDisplayChange,MsUntilDisplayed,Dropped", 0) == 0);
+    CHECK_EQ(first, std::string("\"game, deluxe.exe\",42,0x1A2B3C,101000,0.000000,10.0000,10.0000,5.0000,0,0,0,0,0,0,0,0"));
+    CHECK(second.rfind("\"game, deluxe.exe\",42,0x1A2B3C,201000,0.010000,", 0) == 0);
+    CHECK(third.find(",NA,NA,1,") != std::string::npos);
+}
+
+TEST(SessionLogRowMatchesHeader) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(8.0, 300));
+    SessionInfo info{"2026-11-05 21:14:03", "ff7remake_.exe", 1234, false};
+    const auto header = SessionLogHeader();
+    const auto row = SessionLogRow(info, analyzer.Stats());
+    auto commas = [](const std::string& text) { size_t n = 0; for (char c : text) n += c == ','; return n; };
+    CHECK_EQ(commas(row), commas(header));
+    CHECK(row.rfind("2026-11-05 21:14:03,ff7remake_.exe,1234,2.4,300,0,125.00,", 0) == 0);
+    CHECK(row.find(",LOW,0\n") != std::string::npos);
+}
+
+namespace {
+
+// A trimmed PresentMon 2.6.1 console CSV (default metrics, --qpc_time).
+const char* kPresentMonCsv =
+    "Application,ProcessID,SwapChainAddress,PresentRuntime,SyncInterval,PresentFlags,AllowsTearing,PresentMode,"
+    "TimeInQPC,MsBetweenSimulationStart,MsBetweenPresents,MsBetweenDisplayChange,MsInPresentAPI,MsRenderPresentLatency,"
+    "MsUntilDisplayed,CPUStartQPC,MsBetweenAppStart,MsCPUBusy,MsCPUWait\r\n"
+    "ff7remake_.exe,1234,0x1A2B3C,DXGI,0,512,1,Hardware Composed: Independent Flip,1000,NA,7.2500,NA,0.1,3.2,9.5,1000,7.25,6.0,1.25\r\n"
+    "ff7remake_.exe,1234,0x1A2B3C,DXGI,0,512,1,Hardware Composed: Independent Flip,73500,NA,7.2500,7.2500,0.1,3.2,9.5,73500,7.25,6.0,1.25\r\n"
+    "ff7remake_.exe,1234,0x1A2B3C,DXGI,0,512,1,Hardware Composed: Independent Flip,146000,NA,7.2500,NA,0.1,3.2,NA,146000,7.25,6.0,1.25\r\n";
+
+} // namespace
+
+TEST(ParsesPresentMonConsoleCsv) {
+    std::istringstream in(std::string("\xEF\xBB\xBF") + kPresentMonCsv);
+    std::vector<FrameRecord> frames;
+    std::string error;
+    CHECK(ParsePresentMonCsv(in, frames, error));
+    CHECK_EQ(frames.size(), size_t(3));
+    CHECK_EQ(frames[0].presentQpc, uint64_t(1000));
+    CHECK_EQ(frames[0].swapChain, kChain);
+    CHECK(Near(frames[0].msBetweenPresents, 7.25));
+    CHECK(Near(frames[0].msBetweenDisplayChange, 0));
+    CHECK(frames[0].Displayed());
+    CHECK(Near(frames[1].msBetweenDisplayChange, 7.25));
+    CHECK(!frames[2].Displayed());
+}
+
+TEST(RejectsPresentMonCsvWithoutQpcTime) {
+    std::istringstream in("Application,ProcessID,SwapChainAddress,TimeInSeconds,MsBetweenPresents\nx,1,0x1,0.5,7.0\n");
+    std::vector<FrameRecord> frames;
+    std::string error;
+    CHECK(!ParsePresentMonCsv(in, frames, error));
+    CHECK(error.find("--qpc_time") != std::string::npos);
+    std::istringstream empty("");
+    CHECK(!ParsePresentMonCsv(empty, frames, error));
+}
+
+TEST(ComparisonUsesPresentMonTimeRangeAndMatches) {
+    FrameAnalyzer ours;
+    ours.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    // SpikeBuster ran longer than PresentMon: 2 s of slower frames before and after.
+    Feed(ours, qpc, Repeat(16.0, 125));
+    const size_t start = ours.Frames().size();
+    Feed(ours, qpc, Repeat(7.25, 2000));
+    const size_t end = ours.Frames().size();
+    Feed(ours, qpc, Repeat(16.0, 125));
+    std::vector<FrameRecord> presentMon(ours.Frames().begin() + static_cast<std::ptrdiff_t>(start),
+        ours.Frames().begin() + static_cast<std::ptrdiff_t>(end));
+    const auto c = CompareWithPresentMon(ours, presentMon);
+    CHECK(c.usable);
+    CHECK(c.match);
+    CHECK_EQ(c.ours.frames, size_t(2000));
+    CHECK_EQ(c.presentMon.frames, size_t(2000));
+    CHECK(Near(c.avgFpsDiffPct, 0));
+    CHECK(ComparisonReport(c).rfind(L"MATCH", 0) == 0);
+}
+
+TEST(ComparisonFlagsDisagreement) {
+    FrameAnalyzer ours;
+    ours.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    Feed(ours, qpc, Repeat(7.25, 1000));
+    std::vector<FrameRecord> presentMon = ours.Frames();
+    for (auto& f : presentMon) { f.msBetweenPresents = 8.0f; f.msBetweenDisplayChange = 8.0f; }
+    const auto c = CompareWithPresentMon(ours, presentMon);
+    CHECK(c.usable);
+    CHECK(!c.match);
+    CHECK(ComparisonReport(c).rfind(L"DIFFERENT", 0) == 0);
+    const auto none = CompareWithPresentMon(ours, {});
+    CHECK(!none.usable);
+}

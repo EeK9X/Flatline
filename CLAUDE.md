@@ -1,0 +1,41 @@
+# Project instructions
+
+Short form of EeK's app rules. Full rules: the `app-standards` skill (master: EeK9X/dev-rules APP_RULES.md). Load the skill only when a task touches what it covers (new app, updater, uninstall, settings copy, channels, About, CI). Project notes below the end marker win over these rules; EeK's request in the session wins over both.
+
+<!-- eek-app-rules:start -->
+## Always
+- Lean: no new dependency, network use, background process, telemetry or "Start with Windows" unless asked; say why when adding one.
+- Dark theme by default (Light, Dark, Match Windows); themed dialogs only, never MessageBox/TaskDialog.
+- Must fit at 4K / 300% at every text size (100-175%); window opens at its default size; content scales with width.
+- Portable: everything in `<app folder>\Data`; nothing outside the folder unless the user opts in. Clean uninstall reverts every change.
+- Updates: manual "Check for updates" only, from `latest.json` on the `builds` branch. Version in one place, in the title bar, About and every file name (`<App>-1.2.0-portable.zip`).
+- Experimental channel for risky features (system/driver/display changes, hooks, flicker, untestable on CI, per-frame work, EeK unsure); own off-by-default setting; fully reversible. Moves to Stable only with EeK's go.
+- US English everywhere. No personal data, usernames, machine names, absolute paths or secrets in code, docs, commits or builds.
+- Tests: new features and settings get tests; bug fixes get a test that fails without the fix. Never skip or weaken a test.
+
+## Budget (tokens and Actions minutes)
+- Run every test that works in the session before pushing; pipe output through `tail`. PRs stay drafts until done, then marked ready once.
+- At most one merge + builds publish per app per day; batch small changes.
+- Specialists are skills (research-first, design-pass, speed-pass, bug-hunt, simplify-pass). At most one helper agent at a time; code search uses Explore on Haiku. Medium effort by default.
+- Quick check after each batch of edits, full gate once before ready (commands in the project notes below).
+
+## Working style
+- Research first, scaled to the change; cite sources. Restate goal, steps and "done" before bigger tasks.
+- Keep going on reversible work; ask when a choice changes EeK's goal, is irreversible, or after 3 failed tries.
+- Done = a test or check proves it; say what wasn't verified. Subtract before adding; search for an existing helper first.
+- Corrections become tests or lint, not prose. Never weaken a check in the PR it judges.
+- Before ready: `/code-review` and `/simplify`. Handoff notes go in the PR description.
+
+## Git and safety
+- Work on a branch with a PR. Apps with a `builds` branch: once checks pass (all green; no CI: build and test the up-to-date branch, report in the PR), merge and publish without asking, unless EeK said hold or it deletes user data.
+- Websites and live databases: open the PR and wait for EeK's go. Docs-only changes may go straight to main.
+- Nothing destructive without EeK's approval of that exact action. EeK does repo settings, tokens, force-pushes and deleting unmerged branches by hand; give the steps.
+- EeK is not a developer: deliver finished results and exact next steps for Windows and the Claude desktop app. Scripts ship zipped with a double-click `.cmd` that keeps its window open.
+<!-- eek-app-rules:end -->
+
+# Flatline notes
+
+- Version: bump MAJOR.MINOR in `project(... VERSION x.y)` in `CMakeLists.txt`; CI adds BUILD and names `Flatline-<version>-portable.zip`.
+- Pure logic in `src/core` with unit tests in `tests/` (Linux, run them locally); Windows-only code in `src/app`. Keep the admin manifest and its CI check.
+- CI: drafts run Linux unit tests only; the Windows build runs on ready PRs, main, or "Build and test" by hand (workflow_dispatch) when a mid-way Windows build is needed.
+- Quick check (after each batch of edits): `bash tools/lint.sh && cmake --build build --parallel && ctest --test-dir build --output-on-failure` (configure once with `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`). Full gate: the Windows build and tests on CI, started by marking the PR ready.

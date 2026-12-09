@@ -1,0 +1,36 @@
+// Flatline's own message dialogs (1.19): drawn by the app so they follow its theme
+// (dark title bar and body when the app is dark), with roomy padding and readable
+// structure: a heading, short paragraphs, and "- " lines drawn as bullets.
+//
+// ThemedTaskDialog takes the same TASKDIALOGCONFIG the app used with Windows'
+// TaskDialogIndirect (buttons, common buttons, command links, radio buttons,
+// expandable details, a verification check box), and ThemedMessageBox takes
+// MessageBoxW's arguments, so every existing pop-up moves over unchanged.
+#pragma once
+
+#include <windows.h>
+#include <commctrl.h>
+
+#include <cstdint>
+#include <vector>
+
+namespace spikebuster::dialogs {
+
+// UI tests (tests/ui) drive the dialogs from another process:
+// - WM_COPY (sent) puts the dialog's text on the clipboard: heading, body, then one
+//   "[id] title" line per button, command link and radio button. Ctrl+C does the same.
+// - kPressMessage (posted, wParam = id) presses that button or command link, or picks
+//   that radio button. Unknown ids do nothing.
+constexpr UINT kPressMessage = WM_APP + 0x3A1;
+
+// Colors follow the app: call when the theme changes.
+void SetDark(bool dark);
+bool IsDark();
+
+HRESULT ThemedTaskDialog(const TASKDIALOGCONFIG* config, int* pressed, int* radio, BOOL* verification);
+int ThemedMessageBox(HWND owner, const wchar_t* text, const wchar_t* caption, UINT type);
+
+// For the CI screenshots: draws the dialog's client area at `dpi` into 32-bit pixels.
+bool RenderPreview(const TASKDIALOGCONFIG* config, UINT dpi, int& width, int& height, std::vector<uint32_t>& pixels);
+
+} // namespace spikebuster::dialogs

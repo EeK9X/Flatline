@@ -1,0 +1,611 @@
+// Flatline UI test (Windows): starts the real Flatline.exe from a fresh portable folder and drives it from this
+// separate process, the way a user would.
+//
+//   flatline_ui_test.exe <folder with Flatline.exe and FlatlinePacer.dll> <version> <output folder>
+//
+// Checks: the first-start question and its answer on disk, nothing written outside the folder, the version in the
+// title bar, the default window size, dark title bar and window, every tab opens and its controls fit inside the
+// window, no disabled (embossed) text labels, Light theme, text size 125% and Reset window size, About shows the version, a dragged size is not kept
+// after a restart, and uninstall (Cancel keeps everything, "delete everything" removes the settings). Screenshots
+// (BMP) of every step go to the output folder. Exit code: the number of failed checks (0 = all passed).
+//
+// Flatline requires administrator rights, so this test must run elevated too (GitHub's Windows runners are).
+#include <windows.h>
+#include <dwmapi.h>
+#include <shellapi.h>
+#include <shlobj.h>
+
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// From src/app/main.cpp and src/app/themed_dialog.h (kept in step by the test failing when they change).
+constexpr UINT kPressMessage = WM_APP + 0x3A1;
+constexpr int kIdTabFirst = 1001, kIdPageFirst = 1011, kTabCount = 7;
+constexpr int kSettingsTab = 6;
+constexpr int kIdCloseToTray = 1401;
+constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
+constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
+constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662;
+constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
+constexpr int kIdTextSizeFirst = 1851;   // 100, 125, 150, 175 %
+constexpr int kIdResetWindowSize = 1860;
+constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
+const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
+
+fs::path g_out;
+int g_failed = 0, g_passed = 0;
+std::wofstream g_log;
+
+void Log(const std::wstring& line) {
+    std::wprintf(L"%ls\n", line.c_str());
+    std::fflush(stdout);
+    g_log << line << L"\n";
+    g_log.flush();
+}
+
+void Check(bool ok, const std::wstring& what) {
+    (ok ? g_passed : g_failed)++;
+    Log(std::wstring(ok ? L"PASS " : L"FAIL ") + what);
+}
+
+void Pause(int ms) { Sleep(ms); }
+
+std::wstring ReadFileText(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    std::stringstream s;
+    s << in.rdbuf();
+    const std::string bytes = s.str();
+    return std::wstring(bytes.begin(), bytes.end());   // ASCII is enough for these checks
+}
+
+bool Contains(const std::wstring& text, const std::wstring& part) { return text.find(part) != std::wstring::npos; }
+
+// --- Windows of the Flatline process ---------------------------------------------------------------------------
+
+struct Found { DWORD pid; const wchar_t* cls; HWND hwnd; bool visibleOnly; };
+
+BOOL CALLBACK FindTop(HWND hwnd, LPARAM param) {
+    auto* f = reinterpret_cast<Found*>(param);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (f->pid && pid != f->pid) return TRUE;
+    wchar_t cls[64] = {};
+    GetClassNameW(hwnd, cls, 64);
+    if (wcscmp(cls, f->cls) != 0) return TRUE;
+    if (f->visibleOnly && !IsWindowVisible(hwnd)) return TRUE;
+    f->hwnd = hwnd;
+    return FALSE;
+}
+
+HWND WaitWindow(DWORD pid, const wchar_t* cls, int ms, bool visibleOnly = true) {
+    for (int waited = 0; waited <= ms; waited += 100) {
+        Found f{pid, cls, nullptr, visibleOnly};
+        EnumWindows(FindTop, reinterpret_cast<LPARAM>(&f));
+        if (f.hwnd) return f.hwnd;
+        Sleep(100);
+    }
+    return nullptr;
+}
+
+struct ById { int id; HWND hwnd; };
+BOOL CALLBACK FindId(HWND hwnd, LPARAM param) {
+    auto* f = reinterpret_cast<ById*>(param);
+    if (GetDlgCtrlID(hwnd) == f->id) { f->hwnd = hwnd; return FALSE; }
+    return TRUE;
+}
+
+HWND Control(HWND main, int id) {
+    ById f{id, nullptr};
+    EnumChildWindows(main, FindId, reinterpret_cast<LPARAM>(&f));
+    return f.hwnd;
+}
+
+// A click on one of Flatline's buttons, as its parent sees it (pages pass it on to the main window).
+bool Click(HWND main, int id, int settleMs = 600) {
+    HWND control = Control(main, id);
+    if (!control) return false;
+    SendMessageW(GetParent(control), WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(control));
+    Pause(settleMs);
+    return true;
+}
+
+// A click that opens a dialog: posted, so the test can answer the dialog while the click runs.
+bool ClickLater(HWND main, int id) {
+    HWND control = Control(main, id);
+    if (!control) return false;
+    PostMessageW(GetParent(control), WM_COMMAND, MAKEWPARAM(id, BN_CLICKED), reinterpret_cast<LPARAM>(control));
+    return true;
+}
+
+std::wstring Text(HWND hwnd) {
+    const int n = GetWindowTextLengthW(hwnd);
+    std::wstring s(static_cast<size_t>(n) + 1, L'\0');
+    GetWindowTextW(hwnd, s.data(), n + 1);
+    s.resize(static_cast<size_t>(n));
+    return s;
+}
+
+// Width in pixels of a control's text in Segoe UI 9 pt (text size 100%) at the window's DPI. The control's own
+// font handle belongs to Flatline's process and can't be used here; at larger text sizes the real text is wider.
+int MinTextWidth(HWND hwnd) {
+    const std::wstring text = Text(hwnd);
+    HDC dc = GetDC(nullptr);
+    HFONT font = CreateFontW(-MulDiv(9, static_cast<int>(GetDpiForWindow(hwnd)), 72), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
+                             DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    HGDIOBJ old = SelectObject(dc, font);
+    SIZE size{};
+    GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
+    SelectObject(dc, old);
+    DeleteObject(font);
+    ReleaseDC(nullptr, dc);
+    return size.cx;
+}
+
+std::wstring DialogText(HWND dialog) {
+    if (!OpenClipboard(nullptr)) return {};
+    EmptyClipboard();
+    CloseClipboard();
+    SendMessageW(dialog, WM_COPY, 0, 0);
+    std::wstring out;
+    for (int i = 0; i < 20 && !OpenClipboard(nullptr); ++i) Sleep(50);
+    if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
+        if (const auto* p = static_cast<const wchar_t*>(GlobalLock(h))) { out = p; GlobalUnlock(h); }
+    CloseClipboard();
+    return out;
+}
+
+void Press(HWND dialog, int id) {
+    PostMessageW(dialog, kPressMessage, static_cast<WPARAM>(id), 0);
+    for (int i = 0; i < 50 && IsWindow(dialog) && IsWindowVisible(dialog); ++i) Sleep(100);
+}
+
+SIZE ClientSize(HWND hwnd) {
+    RECT r{};
+    GetClientRect(hwnd, &r);
+    return {r.right, r.bottom};
+}
+
+// --- Screenshots ---------------------------------------------------------------------------------------------
+
+std::vector<uint32_t> Capture(HWND hwnd, int& w, int& h) {
+    RECT r{};
+    GetWindowRect(hwnd, &r);
+    w = r.right - r.left; h = r.bottom - r.top;
+    std::vector<uint32_t> pixels;
+    if (w <= 0 || h <= 0) return pixels;
+    HDC screen = GetDC(nullptr);
+    HDC dc = CreateCompatibleDC(screen);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader); info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
+    info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (bitmap && bits) {
+        HGDIOBJ old = SelectObject(dc, bitmap);
+        PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT);
+        SelectObject(dc, old);
+        pixels.assign(static_cast<uint32_t*>(bits), static_cast<uint32_t*>(bits) + static_cast<size_t>(w) * h);
+    }
+    if (bitmap) DeleteObject(bitmap);
+    DeleteDC(dc);
+    ReleaseDC(nullptr, screen);
+    return pixels;
+}
+
+void SaveBmp(const fs::path& path, int w, int h, const std::vector<uint32_t>& pixels) {
+    if (pixels.empty()) return;
+    std::ofstream out(path, std::ios::binary);
+    const uint32_t size = static_cast<uint32_t>(pixels.size() * 4);
+    BITMAPFILEHEADER file{0x4D42, 54 + size, 0, 0, 54};
+    BITMAPINFOHEADER info{sizeof(info), w, -h, 1, 32, BI_RGB, size, 2835, 2835, 0, 0};
+    out.write(reinterpret_cast<const char*>(&file), sizeof(file));
+    out.write(reinterpret_cast<const char*>(&info), sizeof(info));
+    out.write(reinterpret_cast<const char*>(pixels.data()), size);
+}
+
+// Saves a picture of the window; returns the average brightness (0-255) of its client area.
+int Shot(HWND hwnd, const std::wstring& name) {
+    int w = 0, h = 0;
+    const auto pixels = Capture(hwnd, w, h);
+    SaveBmp(g_out / (name + L".bmp"), w, h, pixels);
+    if (pixels.empty()) return -1;
+    RECT window{}, client{};
+    GetWindowRect(hwnd, &window);
+    GetClientRect(hwnd, &client);
+    POINT origin{0, 0};
+    ClientToScreen(hwnd, &origin);
+    const int x0 = origin.x - window.left, y0 = origin.y - window.top;
+    uint64_t sum = 0, n = 0;
+    for (int y = y0; y < y0 + client.bottom && y < h; y += 2)
+        for (int x = x0; x < x0 + client.right && x < w; x += 2) {
+            const uint32_t p = pixels[static_cast<size_t>(y) * w + x];
+            sum += ((p >> 16) & 255) * 30 + ((p >> 8) & 255) * 59 + (p & 255) * 11;
+            ++n;
+        }
+    return n ? static_cast<int>(sum / n / 100) : -1;
+}
+
+// --- Process ---------------------------------------------------------------------------------------------------
+
+HANDLE Start(const fs::path& exe, const std::wstring& args) {
+    SHELLEXECUTEINFOW info{sizeof(info)};
+    info.fMask = SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC;
+    info.lpFile = exe.c_str();
+    info.lpParameters = args.empty() ? nullptr : args.c_str();
+    const std::wstring dir = exe.parent_path().wstring();
+    info.lpDirectory = dir.c_str();
+    info.nShow = SW_SHOWNORMAL;
+    if (!ShellExecuteExW(&info)) return nullptr;
+    return info.hProcess;
+}
+
+bool WaitExit(HANDLE process, int ms, DWORD* code = nullptr) {
+    if (!process) return false;
+    const bool exited = WaitForSingleObject(process, static_cast<DWORD>(ms)) == WAIT_OBJECT_0;
+    if (exited && code) GetExitCodeProcess(process, code);
+    return exited;
+}
+
+void Kill(HANDLE process) {
+    if (process && WaitForSingleObject(process, 0) != WAIT_OBJECT_0) { TerminateProcess(process, 9); WaitForSingleObject(process, 5000); }
+}
+
+// Every visible control of a page lies inside the window horizontally (nothing cut off on the right).
+struct FitCheck { HWND main; LONG right; int count; int outside; std::wstring first; };
+BOOL CALLBACK CheckFit(HWND hwnd, LPARAM param) {
+    auto* f = reinterpret_cast<FitCheck*>(param);
+    if (!IsWindowVisible(hwnd)) return TRUE;
+    RECT r{};
+    GetWindowRect(hwnd, &r);
+    MapWindowPoints(nullptr, f->main, reinterpret_cast<POINT*>(&r), 2);
+    if (r.right <= r.left || r.bottom <= r.top) return TRUE;
+    ++f->count;
+    if (r.left < 0 || r.right > f->right + 1) {
+        if (!f->outside++) f->first = L"id " + std::to_wstring(GetDlgCtrlID(hwnd)) + L" \"" + Text(hwnd).substr(0, 40) + L"\" x "
+                                      + std::to_wstring(r.left) + L".." + std::to_wstring(r.right);
+    }
+    return TRUE;
+}
+
+// 1.46: Windows draws a disabled STATIC's text embossed (doubled and blurry on a dark page,
+// worst under HDR), so a visible text label must never be disabled; Flatline dims it instead.
+struct DisabledText { int count; std::wstring first; };
+BOOL CALLBACK FindDisabledText(HWND hwnd, LPARAM param) {
+    auto* d = reinterpret_cast<DisabledText*>(param);
+    wchar_t cls[16] = {};
+    GetClassNameW(hwnd, cls, 16);
+    if (!IsWindowVisible(hwnd) || _wcsicmp(cls, L"Static") != 0 || IsWindowEnabled(hwnd)) return TRUE;
+    if (Text(hwnd).empty()) return TRUE;
+    if (!d->count++) d->first = L"id " + std::to_wstring(GetDlgCtrlID(hwnd)) + L" \"" + Text(hwnd).substr(0, 40) + L"\"";
+    return TRUE;
+}
+
+DWORD Pid(HANDLE process) { return process ? GetProcessId(process) : 0; }
+
+// For a failed wait: every top-level window of the process, so the log shows what was open instead.
+BOOL CALLBACK ListTop(HWND hwnd, LPARAM param) {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != static_cast<DWORD>(param)) return TRUE;
+    wchar_t cls[64] = {};
+    GetClassNameW(hwnd, cls, 64);
+    Log(L"    window " + std::wstring(cls) + L" \"" + Text(hwnd) + L"\"" + (IsWindowVisible(hwnd) ? L" visible" : L" hidden"));
+    return TRUE;
+}
+void ListWindows(DWORD pid) { EnumWindows(ListTop, static_cast<LPARAM>(pid)); }
+
+}  // namespace
+
+int wmain(int argc, wchar_t** argv) {
+    if (argc < 4) {
+        std::fwprintf(stderr, L"usage: flatline_ui_test <folder with Flatline.exe> <version> <output folder>\n");
+        return 100;
+    }
+    const fs::path source = argv[1];
+    const std::wstring version = argv[2];
+    g_out = argv[3];
+    std::error_code ec;
+    fs::remove_all(g_out, ec);
+    fs::create_directories(g_out);
+    g_log.open(g_out / L"results.txt");
+
+    // A fresh portable folder, as unzipped.
+    const fs::path app = g_out / L"app";
+    fs::create_directories(app);
+    for (const wchar_t* name : {L"Flatline.exe", L"FlatlinePacer.dll"}) fs::copy_file(source / name, app / name, ec);
+    const fs::path exe = app / L"Flatline.exe";
+    Check(fs::exists(exe), L"Flatline.exe copied to a fresh folder");
+
+    // Settings copy outside the folder: noted before, so the test never touches one a user already has.
+    wchar_t* roaming = nullptr;
+    fs::path copyFolder;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming))) copyFolder = fs::path(roaming) / L"Flatline Settings";
+    CoTaskMemFree(roaming);
+    const bool copyExisted = fs::exists(copyFolder);
+
+    // --- First start ------------------------------------------------------------------------------------------
+    HANDLE process = Start(exe, L"");
+    Check(process != nullptr, L"Flatline starts (elevated)");
+    if (!process) return 100;
+    HWND dialog = WaitWindow(Pid(process), L"Flatline.Dialog", 30000);
+    Check(dialog != nullptr, L"first start shows a question");
+    if (!dialog) {
+        ListWindows(Pid(process));
+        std::error_code exists;
+        Log(L"    Flatline-portable.ini: " + ReadFileText(app / L"Flatline-portable.ini"));
+        Log(L"    Profiles\\Flatline.ini exists: " + std::to_wstring(fs::exists(app / L"Profiles" / L"Flatline.ini", exists)) +
+            L", Profiles\\Apps exists: " + std::to_wstring(fs::exists(app / L"Profiles" / L"Apps", exists)));
+        for (const auto& entry : fs::recursive_directory_iterator(app, exists)) Log(L"    file " + entry.path().wstring());
+    }
+    if (dialog) {
+        Shot(dialog, L"01-first-start");
+        const std::wstring text = DialogText(dialog);
+        Log(L"  dialog: " + text.substr(0, 200));
+        Check(Contains(text, L"Keep a copy of your settings outside this folder?"), L"first start asks about a settings copy");
+        Check(Contains(text, L"[100] No copy") && Contains(text, L"[101] Keep a copy in AppData") && Contains(text, L"[102]"),
+              L"no copy, AppData and a chosen folder are offered");
+        Press(dialog, 100);   // No copy (also the default)
+        Press(dialog, IDOK);  // Continue
+    }
+    HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
+    Check(main != nullptr, L"the main window opens");
+    if (!main) { Kill(process); return g_failed; }
+    Pause(2000);
+    const std::wstring portable = ReadFileText(app / L"Flatline-portable.ini");
+    Check(Contains(portable, L"copy=none"), L"the answer is saved in the folder (copy=none)");
+    Check(copyExisted || !fs::exists(copyFolder), L"no settings copy is made outside the folder");
+
+    const std::wstring title = Text(main);
+    Check(title == L"Flatline " + version, L"title is \"Flatline " + version + L"\" (is \"" + title + L"\")");
+    const UINT dpi = GetDpiForWindow(main);
+    const SIZE size = ClientSize(main);
+    const int expectedW = MulDiv(kBaseClientW, static_cast<int>(dpi), 96);
+    Log(L"  DPI " + std::to_wstring(dpi) + L", client " + std::to_wstring(size.cx) + L"x" + std::to_wstring(size.cy));
+    // 344 DIP, or wider when the Overview's fixed rows need it (BaseClientWidth in main.cpp).
+    Check(size.cx >= expectedW,
+          L"opens at the default width (at least " + std::to_wstring(expectedW) + L" px at this DPI, is " + std::to_wstring(size.cx) + L")");
+    const int defaultW = size.cx;   // the later checks compare against the width Flatline chose here
+    const auto nearDefault = [&](int w) { return w >= defaultW - 2 && w <= defaultW + 2; };
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    RECT frame{};
+    GetWindowRect(main, &frame);
+    Check(frame.left >= work.left && frame.top >= work.top && frame.right <= work.right && frame.bottom <= work.bottom,
+          L"the window is fully on the screen");
+    BOOL darkTitle = FALSE;
+    if (SUCCEEDED(DwmGetWindowAttribute(main, 20 /* DWMWA_USE_IMMERSIVE_DARK_MODE */, &darkTitle, sizeof(darkTitle))))
+        Check(darkTitle != FALSE, L"dark title bar by default");
+    else
+        Log(L"  (this Windows does not report the title bar theme)");
+
+    // --- Every tab ---------------------------------------------------------------------------------------------
+    int darkBrightness = -1;
+    for (int tab = 0; tab < kTabCount; ++tab) {
+        const bool clicked = Click(main, kIdTabFirst + tab, 1200);
+        // The G-SYNC and Motion tabs may ask something on this machine (no NVIDIA card): answer with the default.
+        if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) {
+            Log(L"  tab " + std::wstring(kTabNames[tab]) + L" asked: " + DialogText(asked).substr(0, 120));
+            Press(asked, IDCANCEL);
+            Press(asked, IDOK);
+        }
+        HWND page = Control(main, kIdPageFirst + tab);
+        bool onlyThis = page && IsWindowVisible(page);
+        for (int other = 0; other < kTabCount; ++other)
+            if (other != tab) if (HWND p = Control(main, kIdPageFirst + other)) onlyThis = onlyThis && !IsWindowVisible(p);
+        Check(clicked && onlyThis, L"tab " + std::wstring(kTabNames[tab]) + L" opens its page");
+        FitCheck fit{main, ClientSize(main).cx, 0, 0, {}};
+        if (page) EnumChildWindows(page, CheckFit, reinterpret_cast<LPARAM>(&fit));
+        Check(fit.count > 0, L"tab " + std::wstring(kTabNames[tab]) + L" shows controls (" + std::to_wstring(fit.count) + L")");
+        Check(fit.outside == 0, L"tab " + std::wstring(kTabNames[tab]) + L": every control fits inside the window"
+                                 + (fit.outside ? L" (" + std::to_wstring(fit.outside) + L" outside, first " + fit.first + L")" : L""));
+        DisabledText disabled{0, {}};
+        if (page) EnumChildWindows(page, FindDisabledText, reinterpret_cast<LPARAM>(&disabled));
+        Check(disabled.count == 0, L"tab " + std::wstring(kTabNames[tab]) + L": no text drawn embossed (disabled label)"
+                                   + (disabled.count ? L" (" + std::to_wstring(disabled.count) + L", first " + disabled.first + L")" : L""));
+        const int brightness = Shot(main, L"02-tab-" + std::to_wstring(tab) + L"-" + kTabNames[tab] + L"-dark");
+        if (tab == 0) darkBrightness = brightness;
+    }
+    Check(darkBrightness >= 0 && darkBrightness < 90, L"the window is dark by default (brightness " + std::to_wstring(darkBrightness) + L")");
+
+    // --- Settings: Light theme, back to Dark -----------------------------------------------------------------
+    Click(main, kIdTabFirst + kSettingsTab);
+    Check(Click(main, kIdThemeFirst + 1, 1200), L"Settings > Theme > Light can be chosen");
+    const int lightBrightness = Shot(main, L"03-settings-light");
+    Check(lightBrightness > 170, L"Light theme is light (brightness " + std::to_wstring(lightBrightness) + L")");
+    BOOL lightTitle = TRUE;
+    if (SUCCEEDED(DwmGetWindowAttribute(main, 20, &lightTitle, sizeof(lightTitle)))) Check(lightTitle == FALSE, L"Light theme: light title bar");
+    Click(main, kIdThemeFirst, 1200);
+    Check(Shot(main, L"04-settings-dark-again") < 90, L"Dark theme again");
+
+    // --- Text size 125%, then Reset window size -------------------------------------------------------------
+    Check(Click(main, kIdTextSizeFirst + 1, 1500), L"Settings > Text size > 125% can be chosen");
+    const int wide125 = MulDiv(defaultW, 125, 100);
+    const SIZE at125 = ClientSize(main);
+    Shot(main, L"05-text-size-125");
+    Check(at125.cx >= wide125 - 2 && at125.cx <= wide125 + MulDiv(10, static_cast<int>(dpi), 96),
+          L"125%: the window is 125% as wide (" + std::to_wstring(wide125) + L" px, is " + std::to_wstring(at125.cx) + L")");
+    Click(main, kIdTextSizeFirst, 1500);
+    // Drag smaller (a resize as the grip would), then Reset window size.
+    GetWindowRect(main, &frame);
+    SetWindowPos(main, nullptr, 0, 0, (frame.right - frame.left) * 3 / 4, (frame.bottom - frame.top) * 3 / 4, SWP_NOMOVE | SWP_NOZORDER);
+    Pause(1000);
+    Check(ClientSize(main).cx < defaultW, L"the window can be made smaller");
+    Shot(main, L"06-dragged-smaller");
+    Check(Click(main, kIdResetWindowSize, 1500), L"Settings > Reset window size can be pressed");
+    Check(nearDefault(ClientSize(main).cx), L"Reset window size: back to the default width (is " + std::to_wstring(ClientSize(main).cx) + L")");
+
+    // --- About ---------------------------------------------------------------------------------------------------
+    Click(main, kIdSectionFirst + kAboutSection, 1000);
+    HWND about = Control(main, kIdAboutText);
+    const std::wstring aboutText = about ? Text(about) : L"";
+    Log(L"  About: " + aboutText.substr(0, 160));
+    Check(Contains(aboutText, version), L"About shows the version");
+    Check(Contains(aboutText, L"EeK"), L"About shows who developed it");
+    HWND support = Control(main, kIdAboutSupport);
+    Check(support && IsWindowVisible(support) && Contains(Text(support), L"ko-fi.com/eek9x"), L"About shows the Ko-fi support link");
+    if (support && about) {   // the link sits under the About text and is not cut off
+        RECT link{}, text{};
+        GetWindowRect(support, &link);
+        GetWindowRect(about, &text);
+        RECT client{};
+        GetClientRect(main, &client);
+        MapWindowPoints(main, nullptr, reinterpret_cast<POINT*>(&client), 2);
+        const int need = MinTextWidth(support);
+        Log(L"  Ko-fi link " + std::to_wstring(link.right - link.left) + L" px wide, text needs at least " + std::to_wstring(need));
+        Check(link.top >= text.bottom && link.right - link.left >= need && link.right <= client.right,
+              L"the Ko-fi link fits under the About text");
+    }
+    Shot(main, L"07-about");
+
+    // --- Update channel (1.48) --------------------------------------------------------------------------------
+    const bool experimental = Contains(version, L"Experimental");
+    if (HWND channel = Control(main, kIdAboutChannel)) {
+        Check(IsWindowVisible(channel), L"About shows the Update channel choice");
+        const int shown = static_cast<int>(SendMessageW(channel, CB_GETCURSEL, 0, 0));
+        Check(shown == (experimental ? 1 : 0), experimental ? L"the Experimental build starts on the Experimental channel" : L"Stable starts on the Stable channel");
+        if (!experimental) {
+            // Choosing Experimental warns first; "Stay on Stable" keeps Stable.
+            SendMessageW(channel, CB_SETCURSEL, 1, 0);
+            PostMessageW(GetParent(channel), WM_COMMAND, MAKEWPARAM(kIdAboutChannel, CBN_SELCHANGE), reinterpret_cast<LPARAM>(channel));
+            HWND warn = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+            Check(warn != nullptr, L"choosing Experimental shows a warning first");
+            if (warn) {
+                const std::wstring text = DialogText(warn);
+                Shot(warn, L"07b-experimental-warning");
+                Check(Contains(text, L"before they are widely tested") && Contains(text, L"go back to Stable at any time"), L"the warning says what Experimental means");
+                Check(Contains(text, L"[100] Use Experimental") && Contains(text, L"[101] Stay on Stable"), L"the warning offers Use Experimental and Stay on Stable");
+                Press(warn, 101);
+                Pause(500);
+                Check(SendMessageW(channel, CB_GETCURSEL, 0, 0) == 0, L"Stay on Stable keeps the Stable channel");
+            }
+        }
+    } else {
+        Check(false, L"About shows the Update channel choice");
+    }
+
+    // --- Experimental section (1.48): only in the Experimental build ------------------------------------------
+    HWND expHeader = Control(main, kIdSectionFirst + kExperimentalSection);
+    if (!experimental) {
+        Check(!expHeader || !IsWindowVisible(expHeader), L"Stable shows no Experimental section");
+    } else {
+        Check(expHeader && IsWindowVisible(expHeader), L"the Experimental build shows the Experimental section");
+        Click(main, kIdSectionFirst + kAboutSection, 600);   // Close About, open Experimental.
+        Click(main, kIdSectionFirst + kExperimentalSection, 1000);
+        HWND hint = Control(main, kIdExpHint);
+        HWND block = Control(main, kIdExpOverlayBlock);
+        Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"undoes what it changed"), L"Experimental: the hint says every feature can be undone");
+        Check(block && IsWindowVisible(block) && Contains(Text(block), L"(experimental)"), L"Experimental: features are labeled (experimental)");
+        Shot(main, L"07c-experimental");
+        // Before and after: reads the session log only; with nothing turned on yet it says so.
+        ClickLater(main, kIdExpCompare);
+        HWND compare = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+        Check(compare != nullptr, L"Before and after opens");
+        if (compare) {
+            Check(Contains(DialogText(compare), L"Nothing to compare yet"), L"Before and after: nothing to compare before a change");
+            Press(compare, IDOK);
+        }
+        Click(main, kIdSectionFirst + kExperimentalSection, 600);
+        Click(main, kIdSectionFirst + kAboutSection, 600);
+    }
+
+    // --- Close, drag-size not kept ----------------------------------------------------------------------------
+    // Quit instead of staying in the tray: turn "Keep running in the tray when closed" off first.
+    Click(main, kIdCloseToTray, 600);
+    GetWindowRect(main, &frame);
+    SetWindowPos(main, nullptr, 0, 0, (frame.right - frame.left) * 3 / 4, (frame.bottom - frame.top) * 3 / 4, SWP_NOMOVE | SWP_NOZORDER);
+    Pause(800);
+    PostMessageW(main, WM_CLOSE, 0, 0);
+    if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) {   // a tray reminder if the setting stayed on
+        Log(L"  closing asked: " + DialogText(asked).substr(0, 120));
+        Press(asked, IDOK);
+    }
+    Check(WaitExit(process, 20000), L"Flatline quits when closed (tray option off)");
+    Kill(process);
+    CloseHandle(process);
+    Check(fs::exists(app / L"Profiles" / L"Flatline.ini") || fs::exists(app / L"Data"), L"settings are saved in the folder");
+    // 1.49: CRT beam's scan is saved, rolling (0) by default.
+    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=0"), L"CRT beam's scan is saved as rolling by default");
+    // 1.52: the sharper rolling scan (2) is read back and kept (an older build would turn it into 0).
+    {
+        const fs::path ini = app / L"Profiles" / L"Flatline.ini";
+        std::string bytes;
+        { std::ifstream in(ini, std::ios::binary); std::stringstream s; s << in.rdbuf(); bytes = s.str(); }
+        const auto at = bytes.find("motionCrtScan=0");
+        if (at != std::string::npos) bytes[at + 14] = '2';
+        std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
+    }
+
+    process = Start(exe, L"");
+    main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
+    Check(main != nullptr, L"Flatline starts again, with no first-start question");
+    if (main) {
+        Pause(2000);
+        Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 200), L"no question on the second start");
+        Check(nearDefault(ClientSize(main).cx), L"a dragged size is not kept: opens at the default width (is " + std::to_wstring(ClientSize(main).cx) + L")");
+        Shot(main, L"08-second-start");
+        PostMessageW(main, WM_CLOSE, 0, 0);
+        if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+    }
+    Check(WaitExit(process, 20000), L"Flatline quits again");
+    Kill(process);
+    CloseHandle(process);
+    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=2"), L"CRT beam's sharper rolling scan is read and saved again");
+
+    // --- Uninstall: Cancel -----------------------------------------------------------------------------------
+    process = Start(exe, L"--uninstall");
+    dialog = WaitWindow(Pid(process), L"Flatline.Dialog", 30000);
+    Check(dialog != nullptr, L"Flatline.exe --uninstall asks first");
+    if (dialog) {
+        Shot(dialog, L"09-uninstall");
+        const std::wstring text = DialogText(dialog);
+        Log(L"  dialog: " + text.substr(0, 300));
+        Check(Contains(text, L"Uninstall Flatline?"), L"uninstall question");
+        Check(Contains(text, L"[200] Uninstall and keep my settings") && Contains(text, L"[201] Uninstall and delete everything")
+              && Contains(text, L"[2] Cancel"), L"keep, delete everything and Cancel are offered");
+        Press(dialog, IDCANCEL);
+    }
+    DWORD code = 0;
+    Check(WaitExit(process, 20000, &code), L"Cancel closes the uninstaller");
+    Kill(process);
+    CloseHandle(process);
+    Pause(2000);
+    Check(fs::exists(exe) && fs::exists(app / L"Flatline-portable.ini"), L"Cancel removes nothing");
+
+    // --- Uninstall and delete everything ------------------------------------------------------------------------
+    process = Start(exe, L"--uninstall");
+    dialog = WaitWindow(Pid(process), L"Flatline.Dialog", 30000);
+    if (dialog) Press(dialog, 201);
+    // Per-game caps question (none here) or the summary.
+    for (int i = 0; i < 3; ++i) {
+        HWND next = WaitWindow(Pid(process), L"Flatline.Dialog", 10000);
+        if (!next) break;
+        const std::wstring text = DialogText(next);
+        Shot(next, L"10-uninstall-step-" + std::to_wstring(i));
+        Log(L"  dialog: " + text.substr(0, 300));
+        if (Contains(text, L"Flatline is uninstalled")) {
+            Check(Contains(text, L"Your settings and saved reports were deleted."), L"the summary says the settings were deleted");
+            Press(next, IDOK);
+            break;
+        }
+        Press(next, IDOK);
+    }
+    Check(WaitExit(process, 30000), L"the uninstaller finishes");
+    Kill(process);
+    CloseHandle(process);
+    Pause(8000);   // the folder is removed by a short script once Flatline has closed
+    Check(!fs::exists(app / L"Profiles" / L"Flatline.ini"), L"delete everything: the settings are gone");
+    Check(!fs::exists(app / L"Data"), L"delete everything: the Data folder is gone");
+    Check(!fs::exists(exe), L"delete everything: Flatline.exe is gone");
+    Check(copyExisted || !fs::exists(copyFolder), L"nothing is left outside the folder");
+
+    Log(std::to_wstring(g_passed) + L" passed, " + std::to_wstring(g_failed) + L" failed");
+    return g_failed;
+}

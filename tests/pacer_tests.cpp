@@ -1,0 +1,228 @@
+#include "check.h"
+
+#include "core/anticheat.h"
+#include "core/frame_pacer.h"
+#include "core/game_filter.h"
+#include "core/limiter_store.h"
+#include "core/upscaler.h"
+
+#include <cmath>
+#include <sstream>
+#include <vector>
+
+using namespace spikebuster::core;
+
+namespace {
+
+constexpr int64_t kTps = 10'000'000;   // QueryPerformanceCounter's usual 10 MHz.
+
+// Runs `frames` frames through the pacer. `work[i]` is how long frame i takes
+// before it reaches the pacing point; returns the release times.
+std::vector<int64_t> Run(FramePacer& pacer, const std::vector<int64_t>& work, int64_t start = 1'000'000) {
+    std::vector<int64_t> released;
+    int64_t now = start;
+    for (const auto w : work) {
+        now += w;
+        const int64_t deadline = pacer.Deadline(now);
+        if (deadline > now) now = deadline;   // A perfect wait.
+        pacer.Release(now);
+        released.push_back(now);
+    }
+    return released;
+}
+
+} // namespace
+
+TEST(UpscalerDetailNamesQualityAndPreset) {
+    CHECK(UpscalerQualityName(4, true) == L"Quality");
+    CHECK(UpscalerQualityName(7, true) == L"Ultra perf");
+    CHECK(UpscalerQualityName(1, true) == L"DLAA");
+    CHECK(UpscalerQualityName(1, false) == L"Native AA");
+    CHECK(UpscalerQualityName(0, true).empty());
+    CHECK(DlssPresetName(11) == L"K");
+    CHECK(DlssPresetName(0) == L"Default");
+    CHECK(DlssPresetName(0xFFFFFF) == L"Latest");
+    CHECK(DlssPresetName(-1).empty());
+    CHECK(UpscalerDetail(L"Q", L"K", L"FG") == L"Q \u00B7 K \u00B7 FG");
+    CHECK(UpscalerDetail(L"", L"", L"RR") == L"RR");
+    CHECK(UpscalerDetail(L"", L"", L"").empty());
+}
+
+TEST(PacerHoldsAnExactInterval) {
+    FramePacer pacer(kTps);
+    pacer.SetTarget(100, false);   // 100000 ticks.
+    const auto r = Run(pacer, std::vector<int64_t>(50, 20'000));   // The game could run at 500 fps.
+    for (size_t i = 2; i < r.size(); ++i) CHECK_EQ(r[i] - r[i - 1], int64_t(100'000));
+    CHECK_EQ(pacer.LateFrames(), uint64_t(0));
+}
+
+TEST(PacerOffPassesFramesThrough) {
+    FramePacer pacer(kTps);
+    const auto r = Run(pacer, std::vector<int64_t>(10, 20'000));
+    for (size_t i = 1; i < r.size(); ++i) CHECK_EQ(r[i] - r[i - 1], int64_t(20'000));
+    CHECK(!pacer.Active());
+}
+
+TEST(PacerMakesNoCatchUpFramesAfterAStall) {
+    FramePacer pacer(kTps);
+    pacer.SetTarget(100, false);
+    std::vector<int64_t> work(30, 20'000);
+    work[10] = 350'000;   // A 35 ms stall.
+    const auto r = Run(pacer, work);
+    // After the late frame, every interval is a full interval again: no short frames.
+    for (size_t i = 11; i < r.size(); ++i) CHECK(r[i] - r[i - 1] >= 100'000);
+    CHECK_EQ(r[11] - r[10], int64_t(100'000));
+    CHECK_EQ(pacer.LateFrames(), uint64_t(1));
+}
+
+TEST(PacerKeepsPhaseWithinTheTolerance) {
+    FramePacer pacer(kTps);
+    pacer.SetTarget(100, false);
+    std::vector<int64_t> work(20, 20'000);
+    const auto r1 = Run(pacer, work);
+    // A frame 0.1 ms late (below the 0.25 ms tolerance) keeps the schedule.
+    int64_t now = r1.back() + 100'000 + 1'000;
+    pacer.Deadline(now);
+    pacer.Release(now);
+    const int64_t next = pacer.Deadline(now + 1);
+    CHECK_EQ(next, r1.back() + 200'000);
+    CHECK_EQ(pacer.LateFrames(), uint64_t(0));
+}
+
+TEST(PacerRampsTowardANewCap) {
+    FramePacer pacer(kTps);
+    pacer.SetTarget(100, true);
+    Run(pacer, std::vector<int64_t>(10, 20'000));
+    pacer.SetTarget(50, true);   // 100000 -> 200000 ticks.
+    std::vector<int64_t> work(200, 20'000);
+    const auto r = Run(pacer, work, 50'000'000);
+    // Each step is at most 1% longer than the one before.
+    for (size_t i = 2; i < r.size(); ++i) {
+        const double a = static_cast<double>(r[i - 1] - r[i - 2]);
+        const double b = static_cast<double>(r[i] - r[i - 1]);
+        CHECK(b <= a * 1.0101 + 2);
+    }
+    CHECK(std::abs(pacer.IntervalTicks() - 200'000.0) < 1.0);
+}
+
+TEST(PacerStartsFromTheGameRateWhenRamping) {
+    FramePacer pacer(kTps);
+    Run(pacer, std::vector<int64_t>(60, 50'000));   // 200 fps uncapped.
+    pacer.SetTarget(100, true);
+    CHECK(pacer.IntervalTicks() < 60'000.0);         // Starts near the game's own interval...
+    Run(pacer, std::vector<int64_t>(200, 20'000), 90'000'000);
+    CHECK(std::abs(pacer.IntervalTicks() - 100'000.0) < 1.0);   // ...and arrives at the cap.
+}
+
+TEST(AntiCheatIsFoundByExeModuleOrFolder) {
+    CHECK_EQ(DetectAntiCheat(L"C:\\Games\\cs2.exe", {}, {}), std::wstring(L"Valve Anti-Cheat"));
+    CHECK_EQ(DetectAntiCheat(L"game.exe", {L"C:\\x\\EasyAntiCheat_EOS.dll"}, {}), std::wstring(L"Easy Anti-Cheat"));
+    CHECK_EQ(DetectAntiCheat(L"game.exe", {L"BEClient_x64.dll"}, {}), std::wstring(L"BattlEye"));
+    CHECK_EQ(DetectAntiCheat(L"game.exe", {}, {L"D:\\Steam\\common\\Elden Ring\\Game\\EasyAntiCheat"}), std::wstring(L"Easy Anti-Cheat"));
+    CHECK_EQ(DetectAntiCheat(L"game.exe", {}, {L"start_protected_game.exe"}), std::wstring(L"Easy Anti-Cheat"));
+    CHECK_EQ(DetectAntiCheat(L"ff7remake_.exe", {L"kernel32.dll", L"d3d11.dll", L"nvapi64.dll"}, {L"Engine", L"End", L"Manifest_UFSFiles_Win64.txt"}), std::wstring());
+}
+
+TEST(GameRulesKeepTheEngine) {
+    GameRules rules;
+    GameRule live{LimiterMode::Manual, 120, LimiterEngine::Live};
+    rules.Set(L"live.exe", live);
+    rules.Set(L"driver.exe", {LimiterMode::Recommended, 0, LimiterEngine::Driver});
+    rules.Set(L"old.exe", {LimiterMode::Recommended, 0});
+    rules.Set(L"ac.exe", {LimiterMode::Manual, 90, LimiterEngine::Live, true});
+    std::wstringstream text;
+    rules.Write(text);
+    GameRules loaded;
+    loaded.Read(text);
+    CHECK(loaded.Get(L"live.exe").engine == LimiterEngine::Live);
+    CHECK_EQ(loaded.Get(L"live.exe").manualFps, 120);
+    CHECK(loaded.Get(L"driver.exe").engine == LimiterEngine::Driver);
+    CHECK(loaded.Get(L"old.exe").engine == LimiterEngine::Default);
+    CHECK(loaded.Get(L"ac.exe").antiCheatOverride);
+    CHECK(!loaded.Get(L"live.exe").antiCheatOverride);
+    std::wstringstream v14(L"ff7.exe|2|0\n");   // A 1.4 file: no engine field.
+    loaded.Read(v14);
+    CHECK(loaded.Get(L"ff7.exe").engine == LimiterEngine::Default);
+}
+
+TEST(UpscalerIsFoundFromModules) {
+    const auto dlss = DetectUpscaler({L"C:\\Games\\X\\nvngx_dlss.dll", L"nvngx_dlssg.dll", L"d3d12.dll"});
+    CHECK_EQ(dlss.name, std::wstring(L"DLSS"));
+    CHECK(dlss.frameGeneration);
+    CHECK_EQ(dlss.modulePath, std::wstring(L"C:\\Games\\X\\nvngx_dlss.dll"));
+    CHECK_EQ(DetectUpscaler({L"libxess.dll"}).name, std::wstring(L"XeSS"));
+    CHECK_EQ(DetectUpscaler({L"amd_fidelityfx_dx12.dll"}).name, std::wstring(L"FSR"));
+    CHECK(DetectUpscaler({L"kernel32.dll"}).name.empty());
+}
+
+TEST(DlssPresetsPerPart) {
+    DlssPresetSource sr, rr, fg;
+    CHECK(DlssPresetSummary(sr, rr, fg).empty());                 // Nothing in use.
+    sr.used = true;
+    CHECK(DlssPresetSummary(sr, rr, fg).empty());                 // In use, nothing known.
+    sr.game = 11;
+    CHECK_EQ(DlssPresetSummary(sr, rr, fg), std::wstring(L"K"));  // SR alone: unlabeled, as before.
+    sr.forced = 13;
+    CHECK_EQ(DlssPresetSummary(sr, rr, fg), std::wstring(L"M"));  // Forced beats the game's hint.
+    sr.applied = 12;
+    CHECK_EQ(DlssPresetSummary(sr, rr, fg), std::wstring(L"L"));  // Applied beats forced.
+    rr.used = true; rr.forced = 5;
+    fg.used = true;
+    CHECK_EQ(DlssPresetSummary(sr, rr, fg), std::wstring(L"SR\u00A0L \u00B7 RR\u00A0E \u00B7 FG\u00A0\u2014"));
+    fg.forced = 0xFFFFFF;
+    CHECK_EQ(DlssPresetSummary(sr, rr, fg), std::wstring(L"SR\u00A0L \u00B7 RR\u00A0E \u00B7 FG\u00A0Latest"));
+    DlssPresetSource off; off.used = true; off.forced = 0xFFFFFE; off.game = 11;
+    CHECK_EQ(DlssEffectivePreset(off), 11);                       // "Default" in the profile: the game's own.
+    off.game = -1;
+    CHECK_EQ(DlssPresetName(DlssEffectivePreset(off)), std::wstring(L"Default"));
+    DlssPresetSource rrOnly; rrOnly.used = true; rrOnly.game = 4;
+    CHECK_EQ(DlssPresetSummary({}, rrOnly, {}), std::wstring(L"RR\u00A0D"));
+    CHECK(DetectUpscaler({L"nvngx_dlss.dll"}).superResolution);
+    CHECK(!DetectUpscaler({L"nvngx_dlssd.dll"}).superResolution);
+}
+
+TEST(DriverSuppliedDlssIsRecognized) {
+    const std::wstring sr = L"C:\\ProgramData\\NVIDIA\\NGX\\models\\dlss\\versions\\20317184\\files\\160_E658700.bin";
+    const std::wstring rr = L"C:\\ProgramData\\NVIDIA\\NGX\\models\\dlssd\\versions\\20317184\\files\\161_E658700.bin";
+    const std::wstring fg = L"C:\\ProgramData\\NVIDIA\\NGX\\models\\dlssg\\versions\\20317184\\files\\162_E658700.bin";
+    CHECK(DriverDlssFeature(sr) == DriverDlss::SuperResolution);
+    CHECK(DriverDlssFeature(rr) == DriverDlss::RayReconstruction);
+    CHECK(DriverDlssFeature(fg) == DriverDlss::FrameGeneration);
+    CHECK(DriverDlssFeature(L"C:\\Games\\X\\nvngx_dlss.dll") == DriverDlss::None);
+    CHECK_EQ(DriverDlssFolderVersion(sr), std::wstring(L"310.4.0"));
+    CHECK(DriverDlssFolderVersion(L"C:\\Games\\X\\nvngx_dlss.dll").empty());
+    CHECK_EQ(DriverDlssFolderNumber(L"20317184"), 20317184u);
+    CHECK_EQ(DriverDlssFolderNumber(L"abc"), 0u);
+    const auto found = DetectUpscaler({L"C:\\Games\\X\\nvngx_dlss.dll", sr, rr, fg});
+    CHECK_EQ(found.name, std::wstring(L"DLSS"));
+    CHECK_EQ(found.driverModulePath, sr);
+    CHECK(found.rayReconstruction && found.frameGeneration);
+    CHECK_EQ(DetectUpscaler({rr}).name, std::wstring(L"DLSS"));
+}
+
+TEST(AppProfilesRoundTrip) {
+    GameRule rule{LimiterMode::Manual, 117, LimiterEngine::Live, true, 1};
+    std::wstring exe;
+    GameRule loaded;
+    CHECK(ReadAppProfile(WriteAppProfile(L"Game.exe", rule), exe, loaded));
+    CHECK_EQ(exe, std::wstring(L"Game.exe"));
+    CHECK(loaded.mode == LimiterMode::Manual);
+    CHECK_EQ(loaded.manualFps, 117);
+    CHECK(loaded.engine == LimiterEngine::Live);
+    CHECK(loaded.antiCheatOverride);
+    CHECK_EQ(loaded.pacing, 1);
+    CHECK(!ReadAppProfile(L"mode=manual\n", exe, loaded));
+    CHECK_EQ(AppProfileFileName(L"My:Game.exe"), std::wstring(L"my_game.exe.ini"));
+    GameRule fresh;
+    CHECK(ReadAppProfile(L"exe=x.exe\r\nmode=nvidia\r\n", exe, fresh));
+    CHECK(fresh.mode == LimiterMode::Recommended);
+    CHECK_EQ(fresh.pacing, -1);
+}
+
+TEST(WindowedGamesNeedA3dRuntimeAndArentDesktopApps) {
+    CHECK(LooksLikeWindowedGame(L"Game.exe", {L"C:\\Windows\\System32\\d3d12.dll", L"kernel32.dll", L"steam_api64.dll"}));
+    CHECK(LooksLikeWindowedGame(L"old.exe", {L"D3D9.DLL", L"XINPUT1_3.DLL", L"binkw32.dll"}));
+    CHECK(!LooksLikeWindowedGame(L"Game.exe", {L"kernel32.dll", L"user32.dll"}));
+    CHECK(!LooksLikeWindowedGame(L"chrome.exe", {L"d3d11.dll"}));
+    CHECK(!LooksLikeWindowedGame(L"C:\\Windows\\System32\\Taskmgr.exe", {L"d3d11.dll"}));
+}

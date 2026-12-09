@@ -1,0 +1,170 @@
+#include "check.h"
+
+#include "core/osd.h"
+
+#include <cmath>
+#include <cstdlib>
+#include <set>
+#include <utility>
+
+using namespace spikebuster::core;
+
+TEST(OsdDefaultsAreTheShortSet) {
+    CHECK(OsdShows(kOsdDefaultItems, OsdItem::Fps));
+    CHECK(OsdShows(kOsdDefaultItems, OsdItem::Graph));
+    CHECK(!OsdShows(kOsdDefaultItems, OsdItem::Cap));
+    CHECK(!OsdShows(kOsdDefaultItems, OsdItem::Render));
+    CHECK(!OsdShows(kOsdDefaultItems, OsdItem::Path));
+    CHECK_EQ(kOsdAllItems, (OsdMask(1) << kOsdItemCount) - 1);
+    CHECK(OsdShows(kOsdAllItems, OsdItem::Latency));
+    CHECK(!OsdShows(kOsdDefaultItems, OsdItem::Latency));
+    CHECK(!OsdShows(kOsdDefaultItems, OsdItem::GpuPower));
+    for (int i = 0; i < kOsdItemCount; ++i) CHECK(OsdItemName(static_cast<OsdItem>(i))[0] != 0);
+}
+
+TEST(OsdGroupsListEveryItemOnce) {
+    std::vector<int> seen(kOsdItemCount, 0);
+    for (auto group : {OsdGroup::Frames, OsdGroup::Gpu, OsdGroup::Cpu, OsdGroup::Game, OsdGroup::Status})
+        for (auto item : OsdGroupItems(group)) ++seen[static_cast<size_t>(item)];
+    for (int count : seen) CHECK_EQ(count, 1);
+    CHECK((kOsdRiskyItems & kOsdGpuItems) == kOsdRiskyItems);
+}
+
+TEST(GraphKeepsTheLongestFramePerColumn) {
+    // 10 columns over 10 seconds; a 40 ms spike among 8 ms frames in the same column survives.
+    std::vector<GraphSample> samples{{0.1, 8.0}, {0.2, 40.0}, {0.3, 8.0}, {9.95, 9.0}, {11.0, 99.0}};
+    const auto columns = MaxPerColumn(samples, 10.0, 10);
+    CHECK_EQ(columns.size(), size_t(10));
+    CHECK_EQ(columns[9], 40.0);       // Newest at the right.
+    CHECK_EQ(columns[0], 9.0);        // Oldest at the left.
+    CHECK_EQ(columns[5], -1.0);       // No frame there.
+}
+
+TEST(GraphRangeIsTwiceTheTarget) {
+    CHECK(std::abs(GraphTopMs(138, 0) - 2000.0 / 138) < 1e-9);
+    CHECK(std::abs(GraphTopMs(0, 8.0) - 16.0) < 1e-9);
+    CHECK(std::abs(GraphTopMs(0, 0) - 2000.0 / 60) < 1e-9);
+}
+
+TEST(OsdPresetsNest) {
+    using namespace spikebuster::core;
+    CHECK_EQ(OsdPresetMask(OsdPreset::FpsOnly), OsdBit(OsdItem::Fps));
+    CHECK((kOsdPresetStandard & kOsdPresetFpsOnly) == kOsdPresetFpsOnly);
+    CHECK((kOsdPresetDetailed & kOsdPresetStandard) == kOsdPresetStandard);
+    CHECK((kOsdPresetDetailed & kOsdRiskyItems) == 0u);
+    CHECK(OsdShows(kOsdDefaultItems, OsdItem::FrameTime));
+    CHECK((OsdGroupAllMask(OsdGroup::Gpu) & kOsdRiskyItems) == 0u);
+    CHECK(OsdShows(OsdGroupAllMask(OsdGroup::Status), OsdItem::Clock));
+    CHECK(!OsdShows(kOsdPresetDetailed, OsdItem::Cap));
+}
+
+TEST(OsdMaskMigrationAddsBusiestCore) {
+    CHECK(OsdShows(MigrateOsdMask(OsdBit(OsdItem::CpuUsage), 1), OsdItem::CpuMaxCore));
+    CHECK(!OsdShows(MigrateOsdMask(OsdBit(OsdItem::CpuUsage), 2), OsdItem::CpuMaxCore));
+    CHECK(!OsdShows(MigrateOsdMask(OsdBit(OsdItem::Fps), 1), OsdItem::CpuMaxCore));
+    CHECK_EQ(MigrateOsdMask(kOsdPresetStandard | OsdBit(OsdItem::Cap), 1), kOsdPresetStandard);
+}
+
+TEST(DeviceNamesAreShort) {
+    CHECK_EQ(ShortGpuName(L"NVIDIA GeForce RTX 4090"), std::wstring(L"RTX 4090"));
+    CHECK_EQ(ShortCpuName(L"AMD Ryzen 7 9800X3D 8-Core Processor"), std::wstring(L"R7 9800X3D"));
+    CHECK_EQ(ShortCpuName(L"Intel(R) Core(TM) i9-14900K"), std::wstring(L"i9-14900K"));
+    CHECK_EQ(ShortCpuName(L"Intel(R) Core(TM) i7-8700 CPU @ 3.20GHz"), std::wstring(L"i7-8700"));
+    CHECK_EQ(ShortCpuName(L"AMD Ryzen 9 7950X3D 16-Core Processor"), std::wstring(L"R9 7950X3D"));
+    CHECK_EQ(ShortCpuName(L"14th Gen Intel(R) Core(TM) i9-14900K"), std::wstring(L"i9-14900K"));
+    CHECK_EQ(ShortCpuName(L"Intel(R) Core(TM) Ultra 9 285K"), std::wstring(L"Ultra 9 285K"));
+    CHECK_EQ(ShortGpuName(L"Intel(R) Arc(TM) A770 Graphics"), std::wstring(L"Arc A770"));
+    CHECK(ShortCpuName(L"").empty());
+}
+
+TEST(OsdStyleSlotsFollowPresets) {
+    CHECK_EQ(OsdStyleSlot(kOsdPresetFpsOnly), 0);
+    CHECK_EQ(OsdStyleSlot(kOsdPresetStandard), 1);
+    CHECK_EQ(OsdStyleSlot(kOsdPresetDetailed), 2);
+    CHECK_EQ(OsdStyleSlot(kOsdPresetStandard | OsdBit(OsdItem::Clock)), 3);
+}
+
+TEST(OsdGroupOrderRoundTripsAndRejectsBadText) {
+    const std::array<OsdGroup, kOsdGroupCount> order{OsdGroup::Frames, OsdGroup::Status, OsdGroup::Game, OsdGroup::Cpu, OsdGroup::Gpu};
+    CHECK(ParseOsdGroupOrder(FormatOsdGroupOrder(order)) == order);
+    CHECK(ParseOsdGroupOrder(L"4,3,1,2") == kOsdDefaultGroupOrder);
+    CHECK(ParseOsdGroupOrder(L"4,4,1,2,0") == kOsdDefaultGroupOrder);
+    CHECK(ParseOsdGroupOrder(L"x") == kOsdDefaultGroupOrder);
+    CHECK(ParseOsdGroupOrder(L"") == kOsdDefaultGroupOrder);
+}
+
+TEST(PixelOrbitVisitsEverySquarePositionInOnePixelSteps) {
+    // Ported from CapFrameX OsdPixelOrbitTest (MIT).
+    for (int radius : {1, 6, 7}) {
+        const int positions = (radius + 1) * (radius + 1);
+        std::set<std::pair<int, int>> seen;
+        PixelOffset last{};
+        for (int step = 0; step < positions; ++step) {
+            const auto p = PixelOrbitOffset(180, radius, static_cast<uint64_t>(step) * 180'000u);
+            CHECK(p.x >= 0 && p.x <= radius && p.y >= 0 && p.y <= radius);
+            if (step) CHECK_EQ(std::abs(p.x - last.x) + std::abs(p.y - last.y), 1);
+            seen.insert({p.x, p.y});
+            last = p;
+        }
+        CHECK_EQ(static_cast<int>(seen.size()), positions);
+        const auto again = PixelOrbitOffset(180, radius, static_cast<uint64_t>(positions) * 180'000u);
+        CHECK(again.x == 0 && again.y == 0);
+    }
+    CHECK_EQ(PixelOrbitOffset(60, 6, 59'999).x, 0);
+    CHECK_EQ(PixelOrbitOffset(60, 6, 60'000).x, 1);
+    CHECK_EQ(PixelOrbitOffset(60, 6, 7 * 60'000u).x, 6);
+    CHECK_EQ(PixelOrbitOffset(60, 6, 7 * 60'000u).y, 1);
+    CHECK_EQ(PixelOrbitOffset(60, 6, 8 * 60'000u).x, 5);
+    CHECK_EQ(PixelOrbitOffset(0, 0, 0).x, 0);   // Clamped: no division by zero.
+}
+
+TEST(OverlayRatesAndThemes) {
+    CHECK_EQ(OsdRateTicks(0), 1);
+    CHECK_EQ(OsdRateTicks(3), 10);
+    CHECK_EQ(OsdRateTicks(99), 10);
+    CHECK_EQ(OsdRateTicks(-1), 1);
+    CHECK_EQ(BlendRgb(0x000000u, 0xFFFFFFu, 50), 0x808080u);
+    CHECK_EQ(BlendRgb(0x102030u, 0xFFFFFFu, 0), 0x102030u);
+    CHECK_EQ(BlendRgb(0x102030u, 0x4AA6FFu, 100), 0x4AA6FFu);
+    for (int i = 0; i < kOsdThemeCount; ++i) CHECK(OsdThemeName(static_cast<OsdTheme>(i))[0] != 0);
+}
+
+TEST(OsdMaskHasRoomPast32Items) {
+    CHECK(static_cast<int>(OsdItem::GameRam) >= 32);
+    CHECK(OsdBit(OsdItem::GameRam) > 0xFFFFFFFFull);
+    CHECK(OsdShows(kOsdAllItems, OsdItem::Api));
+    CHECK(OsdShows(kOsdAllItems, OsdItem::GameRam));
+    CHECK(OsdShows(OsdGroupAllMask(OsdGroup::Frames), OsdItem::Api));
+    CHECK(OsdShows(OsdGroupAllMask(OsdGroup::Cpu), OsdItem::GameRam));
+}
+
+TEST(DetailedPresetIncludesLatencyAndOldDetailedFollows) {
+    CHECK(OsdShows(kOsdPresetDetailed, OsdItem::Latency));
+    const OsdMask old = kOsdPresetDetailed & ~OsdBit(OsdItem::Latency);
+    CHECK_EQ(MigrateOsdMask(old, 2), kOsdPresetDetailed);
+    CHECK_EQ(MigrateOsdMask(old, kOsdMaskVersion), old);   // Chosen after 1.22: kept.
+    const OsdMask custom = kOsdPresetStandard | OsdBit(OsdItem::Clock);
+    CHECK_EQ(MigrateOsdMask(custom, 2), custom);
+}
+
+TEST(HardwareTitlesFollowTheChoice) {
+    CHECK_EQ(OsdHwTitleText(OsdHwTitle::Type, L"GPU", L"RTX 4090", false, true), std::wstring(L"GPU"));
+    CHECK_EQ(OsdHwTitleText(OsdHwTitle::TypeAndModel, L"GPU", L"RTX 4090", false, true), std::wstring(L"GPU \u00B7 RTX 4090"));
+    CHECK_EQ(OsdHwTitleText(OsdHwTitle::Model, L"CPU", L"R7 9800X3D", false, true), std::wstring(L"R7 9800X3D"));
+    CHECK_EQ(OsdHwTitleText(OsdHwTitle::Model, L"CPU", L"", false, true), std::wstring(L"CPU"));
+    CHECK_EQ(OsdHwTitleText(OsdHwTitle::Automatic, L"GPU", L"RTX 4090", false, true), std::wstring(L"GPU"));
+    CHECK_EQ(OsdHwTitleText(OsdHwTitle::Automatic, L"GPU", L"RTX 4090", true, true), std::wstring(L"GPU \u00B7 RTX 4090"));
+}
+
+TEST(VendorsAndOledTheme) {
+    CHECK(HwVendorOf(L"NVIDIA GeForce RTX 4090") == HwVendor::Nvidia);
+    CHECK(HwVendorOf(L"AMD Radeon RX 7900 XTX") == HwVendor::Amd);
+    CHECK(HwVendorOf(L"AMD Ryzen 7 9800X3D 8-Core Processor") == HwVendor::Amd);
+    CHECK(HwVendorOf(L"Intel(R) Core(TM) i9-14900K") == HwVendor::Intel);
+    CHECK(HwVendorOf(L"Intel(R) Arc(TM) A770 Graphics") == HwVendor::Intel);
+    CHECK(HwVendorOf(L"Unknown device") == HwVendor::Unknown);
+    CHECK_EQ(HwVendorColor(HwVendor::Nvidia), 0x76B900u);
+    CHECK(OsdThemeIsBlack(OsdTheme::OledBlack));
+    CHECK(!OsdThemeIsBlack(static_cast<OsdTheme>(0)));
+    CHECK(static_cast<int>(OsdTheme::OledBlack) < kOsdThemeCount);
+}

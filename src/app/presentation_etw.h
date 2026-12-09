@@ -1,0 +1,64 @@
+#pragma once
+
+#include <windows.h>
+#include <string>
+#include <vector>
+
+#include "../core/frame_analysis.h"
+#include "../core/latency.h"
+
+namespace spikebuster {
+
+enum class EtwCollectorState { Stopped, Starting, Running, AccessDenied, Failed };
+
+struct EtwPresentationValues {
+    EtwCollectorState state{EtwCollectorState::Stopped};
+    DWORD errorCode{};
+    std::wstring runtime;
+    std::wstring presentationModel;
+    int presentWidth{};
+    int presentHeight{};
+    bool presentMeasured{};
+    bool mpoActive{};
+    bool mpoReported{};
+    bool allowsTearing{};
+    bool fresh{};
+};
+
+bool StartPresentationEtw();
+void StopPresentationEtw();
+void SetPresentationEtwTarget(DWORD processId);
+EtwPresentationValues ReadPresentationEtw();
+
+// Per-frame metrics computed by PresentMon's own metrics calculator (the same
+// values PresentMon's console tool writes to CSV) for the target process since
+// the last call. Cleared when the target changes.
+struct EtwFrameBatch {
+    DWORD processId{};
+    uint64_t qpcFrequency{};
+    std::vector<core::FrameRecord> frames;
+    std::vector<core::LatencySample> latency;   // One per displayed frame (1.19).
+    bool reflexMarkers = false;   // 1.38: the target has sent NVIDIA Reflex markers (it has Reflex).
+};
+EtwFrameBatch TakePresentationFrames();
+
+// Input latency tracking (1.19, opt-in): adds Windows' mouse and keyboard events
+// (input and click to photon) to the session, and lets the PC latency reading
+// through (Reflex markers themselves are always traced, 1.38). Changing it restarts a running session, so frames keep coming.
+void SetPresentationEtwInputTracking(bool on);
+bool PresentationEtwInputTracking();
+
+// Process starts and stops anywhere on the system, and DLL loads inside the
+// target game, since the last call. Arrive with the frame events at no extra
+// cost; empty when the session isn't running (then poll instead).
+struct EtwSystemEvent {
+    enum class Type { ProcessStart, ProcessStop, ImageLoad } type{};
+    DWORD processId{};
+    std::wstring imageName;   // Exe or DLL file name, as given; empty for a stop (and possibly a DLL load).
+};
+std::vector<EtwSystemEvent> TakePresentationSystemEvents();
+
+// CPU time (100 ns units) the ETW trace thread has used, all sessions so far.
+uint64_t PresentationEtwCpuTime();
+
+} // namespace spikebuster

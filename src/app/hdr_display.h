@@ -1,0 +1,36 @@
+// Flatline: HDR facts read from Windows (1.41), for the HDR tab.
+//
+// - The display's brightness values, as Windows reports them to every HDR game
+//   (DXGI): after the Windows HDR Calibration app has run, these are the values
+//   set there; before, they come from the display's own data.
+// - Windows' "SDR content brightness" (DisplayConfig SDR white level).
+// - Whether a Windows HDR Calibration profile is set for the display (Windows 11).
+// - Windows Auto HDR: on for all games, or forced for one game.
+//
+// Everything here only reads. Calls take a few milliseconds and run when the
+// HDR tab opens, when a game starts and after a display change.
+#pragma once
+
+#include <windows.h>
+#include <string>
+
+#include "core/hdr.h"
+
+namespace spikebuster::hdr {
+
+// The display `monitor` is on (the primary display when null).
+core::HdrDisplayFacts ReadDisplay(HMONITOR monitor);
+
+// Windows Auto HDR on for all games (Settings > System > Display > Graphics).
+bool AutoHdrGlobalOn();
+// Windows Auto HDR forced on for the game at `exePath` (Direct3D Application keys).
+bool AutoHdrForcedFor(const std::wstring& exePath);
+
+// Opens an https or Microsoft Store link in the user's browser or Store, without
+// Flatline's administrator rights. Other links are ignored.
+void OpenLink(HWND owner, const std::wstring& url);
+
+// Opens the Windows HDR Calibration app's Microsoft Store page.
+void OpenCalibrationApp(HWND owner);
+
+} // namespace spikebuster::hdr

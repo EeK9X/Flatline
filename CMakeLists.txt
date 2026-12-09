@@ -1,0 +1,286 @@
+cmake_minimum_required(VERSION 3.24)
+# Version: MAJOR.MINOR here; the third number is the CI build number, so every
+# build handed out has its own name (Flatline-1.4.17-portable).
+project(Flatline VERSION 1.54 LANGUAGES C CXX)
+
+# Builds must not reveal the build machine: trim the source folder from __FILE__
+# (PresentMon's asserts and logs use it), in both slash styles.
+if(MSVC)
+    file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}/" FLATLINE_SOURCE_NATIVE)
+    add_compile_options("/d1trimfile:${FLATLINE_SOURCE_NATIVE}" "/d1trimfile:${CMAKE_SOURCE_DIR}/")
+endif()
+
+option(SPIKEBUSTER_BUILD_TESTS "Build the Flatline unit tests" ON)
+# CI builds the 32-bit FlatlinePacer32.dll in a second, pacer-only configure (-A Win32).
+option(FLATLINE_PACER_ONLY "Build only the in-game limiter DLL" OFF)
+# 1.48: the Experimental build (EXPERIMENTAL.md). Same code; experimental features show only here.
+option(FLATLINE_EXPERIMENTAL "Build the Experimental edition" OFF)
+if(FLATLINE_PACER_ONLY)
+    set(SPIKEBUSTER_BUILD_TESTS OFF)
+endif()
+
+# ---------------------------------------------------------------------------
+# Portable core logic (no Windows headers). Shared by the app and the tests.
+# ---------------------------------------------------------------------------
+if(NOT FLATLINE_PACER_ONLY)
+add_library(spikebuster_core STATIC
+    src/core/adapter_telemetry.cpp
+    src/core/anticheat.cpp
+    src/core/frame_analysis.cpp
+    src/core/frame_pacer.cpp
+    src/core/game_filter.cpp
+    src/core/gsync.cpp
+    src/core/latency.cpp
+    src/core/limiter_store.cpp
+    src/core/low_latency.cpp
+    src/core/motion.cpp
+    src/core/osd.cpp
+    src/core/overlays.cpp
+    src/core/overlay_block.cpp
+    src/core/background_apps.cpp
+    src/core/session_compare.cpp
+    src/core/presentation.cpp
+    src/core/reflex.cpp
+    src/core/hdr.cpp
+    src/core/hdr_fix.cpp
+    src/core/sdr_hdr.cpp
+    src/core/reshade_preset.cpp
+    src/core/text.cpp
+    src/core/update.cpp
+    src/core/upscaler.cpp
+)
+target_include_directories(spikebuster_core PUBLIC src)
+target_compile_features(spikebuster_core PUBLIC cxx_std_20)
+if(MSVC)
+    target_compile_options(spikebuster_core PRIVATE /W4 /WX /EHsc /utf-8)
+else()
+    target_compile_options(spikebuster_core PRIVATE -Wall -Wextra -Werror)
+endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# In-game limiter DLL (64-bit, or 32-bit with FLATLINE_PACER_ONLY)
+# ---------------------------------------------------------------------------
+if(WIN32)
+    # FlatlinePacer.dll / FlatlinePacer32.dll: the in-game limiter that Flatline
+    # loads into single-player games (opt-in). Static C runtime, so it loads in any game, and only
+    # kernel32/user32 imports; Direct3D is loaded at run time. MinHook (BSD-2)
+    # provides the function hooks; vendored unmodified, see third_party/README.md.
+    set(MINHOOK_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/third_party/minhook)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+        set(FLATLINE_HDE hde32)
+    else()
+        set(FLATLINE_HDE hde64)
+    endif()
+    add_library(FlatlinePacer SHARED
+        src/pacer/pacer_dll.cpp
+        src/pacer/motion_loop.cpp
+        src/pacer/motion_dxgi.cpp
+        src/pacer/motion_vulkan.cpp
+        src/pacer/motion_d3d9.cpp
+        src/pacer/motion_gl.cpp
+        src/core/frame_pacer.cpp
+        src/core/low_latency.cpp
+        src/core/motion.cpp
+        src/pacer/gpu_fence.cpp
+        src/pacer/color_space.cpp
+        src/pacer/sdr_hdr.cpp
+        src/core/hdr.cpp
+        src/core/hdr_fix.cpp
+        ${MINHOOK_ROOT}/src/buffer.c
+        ${MINHOOK_ROOT}/src/hook.c
+        ${MINHOOK_ROOT}/src/trampoline.c
+        ${MINHOOK_ROOT}/src/hde/${FLATLINE_HDE}.c
+    )
+    target_include_directories(FlatlinePacer PRIVATE src ${MINHOOK_ROOT}/include ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
+    target_compile_features(FlatlinePacer PRIVATE cxx_std_20)
+    target_compile_definitions(FlatlinePacer PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00
+        FLATLINE_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} FLATLINE_VERSION_MINOR=${PROJECT_VERSION_MINOR})
+    set_target_properties(FlatlinePacer PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+        set_target_properties(FlatlinePacer PROPERTIES OUTPUT_NAME FlatlinePacer32)
+    endif()
+    target_compile_options(FlatlinePacer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4 /EHsc /utf-8 /permissive->)
+    set_source_files_properties(${MINHOOK_ROOT}/src/buffer.c ${MINHOOK_ROOT}/src/hook.c ${MINHOOK_ROOT}/src/trampoline.c
+        ${MINHOOK_ROOT}/src/hde/${FLATLINE_HDE}.c PROPERTIES COMPILE_OPTIONS "/W0")
+    target_link_libraries(FlatlinePacer PRIVATE user32 uuid)
+    install(TARGETS FlatlinePacer RUNTIME DESTINATION .)
+endif()
+
+# ---------------------------------------------------------------------------
+# Windows application
+# ---------------------------------------------------------------------------
+if(WIN32 AND NOT FLATLINE_PACER_ONLY)
+    # Intel PresentMon 2.6.1 PresentData (ETW present analysis), its frame-metrics
+    # calculator (CommonUtilities/mc) and the subset of CommonUtilities they need. Vendored unmodified; see third_party/README.md.
+    set(PRESENTMON_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/third_party/PresentMon)
+    set(PRESENTMON_SOURCES
+        ${PRESENTMON_ROOT}/PresentData/Debug.cpp
+        ${PRESENTMON_ROOT}/PresentData/GpuTrace.cpp
+        ${PRESENTMON_ROOT}/PresentData/InterPresentActivity.cpp
+        ${PRESENTMON_ROOT}/PresentData/NvidiaTraceConsumer.cpp
+        ${PRESENTMON_ROOT}/PresentData/PresentMonTraceConsumer.cpp
+        ${PRESENTMON_ROOT}/PresentData/PresentMonTraceSession.cpp
+        ${PRESENTMON_ROOT}/PresentData/TraceConsumer.cpp
+        ${PRESENTMON_ROOT}/PresentData/TraceLogging.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/Exception.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/Hash.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/Memory.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/PrecisionWaiter.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/Qpc.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/Channel.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/EntryBuilder.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/ErrorCode.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/GlobalPolicy.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/IdentificationTable.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/Level.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/LinePolicy.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/LineTable.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/Log.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/MsvcDebugDriver.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/PanicLogger.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/StackTrace.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/Subsystem.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/TextFormatter.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/TimePoint.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/log/Verbose.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mc/MetricsCalculator.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mc/MetricsCalculatorAnimation.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mc/MetricsCalculatorCpuGpu.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mc/MetricsCalculatorDisplay.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mc/MetricsCalculatorInput.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mc/MetricsCalculatorInstrumented.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mc/MetricsCalculatorInterFrameEvent.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mc/MetricsTypes.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mc/SwapChainState.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mc/UnifiedSwapChain.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/mt/Thread.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/str/String.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/win/Handle.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/win/HrError.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/win/HrErrorCodeProvider.cpp
+        ${PRESENTMON_ROOT}/IntelPresentMon/CommonUtilities/win/Utilities.cpp
+    )
+    add_library(presentmon_data STATIC ${PRESENTMON_SOURCES})
+    target_include_directories(presentmon_data PUBLIC
+        ${PRESENTMON_ROOT}
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/cereal/include
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/concurrentqueue/include
+    )
+    # PresentMon's own projects build with /std:c++latest (it uses <stacktrace>).
+    target_compile_features(presentmon_data PUBLIC cxx_std_23)
+    target_compile_definitions(presentmon_data PUBLIC
+        UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX
+        PRESENTMON_ENABLE_DEBUG_TRACE=0
+    )
+    target_compile_options(presentmon_data PRIVATE /W0 /EHsc /utf-8 /permissive- /bigobj)
+    target_link_libraries(presentmon_data PUBLIC tdh advapi32 ole32)
+
+    add_executable(Flatline WIN32
+        src/app/main.cpp
+        src/app/integrations.cpp
+        src/app/presentation_etw.cpp
+        src/app/reflex_scan.cpp
+        src/app/phosphor_status.cpp
+        src/app/themed_dialog.cpp
+        src/app/presentmon_log.cpp
+        src/app/nvidia_drs.cpp
+        src/app/nvidia_vrr.cpp
+        src/app/updater.cpp
+        src/app/overlay_block.cpp
+        src/app/background_apps.cpp
+        src/app/sensors.cpp
+        src/app/pacer_host.cpp
+        src/app/game_start_watch.cpp
+        src/app/display_mode.cpp
+        src/app/hdr_display.cpp
+        src/app/motion_test.cpp
+        src/app/motion_test_render.cpp
+        src/app/spikebuster.rc
+        src/app/spikebuster.manifest
+    )
+    target_compile_definitions(Flatline PRIVATE _WIN32_WINNT=0x0A00)
+    # Version and commit, shown in the title bar, the report and the file properties.
+    set(SPIKEBUSTER_BUILD_NUMBER 0)
+    if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
+        set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
+    endif()
+    set(SPIKEBUSTER_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${SPIKEBUSTER_BUILD_NUMBER}")
+    set(SPIKEBUSTER_BUILD_ID "local")
+    if(DEFINED ENV{SPIKEBUSTER_COMMIT})
+        string(SUBSTRING "$ENV{SPIKEBUSTER_COMMIT}" 0 7 SPIKEBUSTER_BUILD_ID)
+    endif()
+    if(FLATLINE_EXPERIMENTAL)
+        set(FLATLINE_EXPERIMENTAL_VALUE 1)
+        set(FLATLINE_EDITION " Experimental")
+    else()
+        set(FLATLINE_EXPERIMENTAL_VALUE 0)
+        set(FLATLINE_EDITION "")
+    endif()
+    configure_file(src/app/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/version.h @ONLY)
+    file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/version.txt "${SPIKEBUSTER_VERSION}")
+    target_include_directories(Flatline PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
+    # The UAC level comes from spikebuster.manifest, not the linker's asInvoker default.
+    target_link_options(Flatline PRIVATE /MANIFESTUAC:NO)
+    target_compile_options(Flatline PRIVATE /W4 /EHsc /utf-8 /permissive-)
+    # These files include PresentMon or NVAPI headers, which are not /W4 clean.
+    set_source_files_properties(src/app/presentation_etw.cpp src/app/presentmon_log.cpp src/app/nvidia_drs.cpp src/app/sensors.cpp PROPERTIES COMPILE_OPTIONS "/W0")
+    # NVIDIA NVAPI (MIT): driver settings for the frame-rate cap. Vendored unmodified; see third_party/README.md.
+    target_include_directories(Flatline PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nvapi)
+    # Vulkan headers (Apache-2.0 or MIT) for the motion test pattern; vulkan-1.dll is loaded at run time.
+    target_include_directories(Flatline PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
+    target_link_libraries(Flatline PRIVATE
+        spikebuster_core presentmon_data
+        ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nvapi/amd64/nvapi64.lib
+        dwmapi shcore version comctl32 uxtheme shell32 comdlg32 ole32 oleaut32 uuid pdh setupapi winhttp crypt32 bcrypt rstrtmgr
+    )
+    set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Flatline)
+    install(TARGETS Flatline RUNTIME DESTINATION .)
+    add_dependencies(Flatline FlatlinePacer)
+
+    # UI test (tests/ui): drives the real Flatline.exe from a fresh portable folder. Not shipped.
+    add_executable(flatline_ui_test tests/ui/flatline_ui_test.cpp)
+    target_compile_definitions(flatline_ui_test PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
+    target_compile_options(flatline_ui_test PRIVATE /W4 /WX /EHsc /utf-8 /permissive-)
+    target_link_libraries(flatline_ui_test PRIVATE dwmapi shell32 ole32 user32 gdi32)
+    target_compile_features(flatline_ui_test PRIVATE cxx_std_20)
+
+endif()
+
+# ---------------------------------------------------------------------------
+# Unit tests (pure logic; build and run on any platform)
+# ---------------------------------------------------------------------------
+if(SPIKEBUSTER_BUILD_TESTS)
+    enable_testing()
+    add_executable(spikebuster_tests
+        tests/test_main.cpp
+        tests/presentation_tests.cpp
+        tests/adapter_and_text_tests.cpp
+        tests/frame_analysis_tests.cpp
+        tests/gsync_tests.cpp
+        tests/update_tests.cpp
+        tests/limiter_tests.cpp
+        tests/osd_tests.cpp
+        tests/latency_tests.cpp
+        tests/overlay_tests.cpp
+        tests/overlay_block_tests.cpp
+        tests/experimental_tests.cpp
+        tests/pacer_tests.cpp
+        tests/game_filter_tests.cpp
+        tests/motion_tests.cpp
+        tests/reflex_tests.cpp
+        tests/hdr_tests.cpp
+        tests/hdr_fix_tests.cpp
+        tests/sdr_hdr_tests.cpp
+        tests/reshade_preset_tests.cpp
+        tests/low_latency_tests.cpp
+        tests/property_tests.cpp
+    )
+    target_link_libraries(spikebuster_tests PRIVATE spikebuster_core)
+    if(MSVC)
+        target_compile_options(spikebuster_tests PRIVATE /W4 /WX /EHsc /utf-8)
+    else()
+        target_compile_options(spikebuster_tests PRIVATE -Wall -Wextra -Werror)
+    endif()
+    add_test(NAME spikebuster_tests COMMAND spikebuster_tests)
+endif()

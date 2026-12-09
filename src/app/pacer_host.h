@@ -1,0 +1,159 @@
+// Flatline's side of the live limiter: checks a game, loads FlatlinePacer.dll
+// into it and writes the cap into the shared block (core/pacer_protocol.h).
+//
+// One game at a time. Attach() does the checks and the load on a worker thread;
+// the UI thread reads the outcome with Status(). SetCap() takes effect on the
+// game's next frame.
+#pragma once
+
+#include <windows.h>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+#include "core/hdr.h"
+#include "core/pacer_protocol.h"
+
+namespace spikebuster::pacer {
+
+enum class HostState {
+    Idle,         // Not attached.
+    Checking,     // Worker running: anti-cheat check and load.
+    Running,      // DLL loaded and the block is open.
+    Blocked,      // Not loaded on purpose: `reason` says why (anti-cheat).
+    Failed,       // Load or hook failed: `reason` says why.
+};
+
+struct HostStatus {
+    HostState state = HostState::Idle;
+    DWORD processId = 0;
+    std::wstring reason;            // One sentence for Blocked and Failed.
+    std::wstring antiCheat;         // Anti-cheat found (Blocked, or Running with the override).
+    // Copied from the block while Running.
+    core::PacerState pacerState = core::PacerState::Loading;
+    uint32_t apis = 0;
+    uint64_t presents = 0;
+    uint64_t pacedFrames = 0;
+    uint64_t lateFrames = 0;
+    int64_t appliedIntervalUs = 0;
+    int64_t avgWaitUs = 0;
+    uint64_t heartbeatMs = 0;
+    std::wstring lastHook;
+    uint32_t dllVersion = 0;
+    // Upscaler seen inside the game (see PacerBlock).
+    uint32_t upscaler = 0;
+    int32_t upscalerQuality = 0;
+    int32_t upscalerPreset = -1;
+    uint32_t renderWidth = 0, renderHeight = 0, outputWidth = 0, outputHeight = 0;
+    uint32_t upscalerHooks = 0;
+    uint64_t upscaleTickMs = 0;
+    // Motion clarity (DLL 1.24 and later; see core/motion.h).
+    bool motionCapable = false;     // The DLL in the game knows motion clarity.
+    core::MotionState motionState = core::MotionState::Off;
+    int32_t motionError = 0;
+    uint32_t motionApi = 0;
+    uint32_t motionFormat = 0;
+    double motionRatio = 0;
+    double motionRefreshHz = 0;
+    uint64_t motionFrames = 0, motionSubframes = 0, motionLate = 0, motionPauses = 0;
+    bool motionHdr = false;
+    int32_t motionPeakNits = 0;
+    int32_t motionAblBudgetNits = 0; // 1.33 bright-scene guard: the TV's full-screen brightness used (0: not running).
+    int32_t motionAblLimitNits = 0;  // Nonzero while a bright scene is being held within it.
+    int32_t motionQueueKeep = 0;     // 1.33: refreshes kept queued (0: old pacing).
+    uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
+    // Low latency pacing (DLL 1.39 and later; core/low_latency.h).
+    core::GpuCutState gpuCutState = core::GpuCutState::Off;
+    int32_t leadUs = 0;
+    int32_t gpuFrameUs = 0;
+    int32_t gpuQueuedMilli = -1;
+    int32_t gpuCutWaitUs = 0;
+    uint64_t gpuCutFrames = 0;
+    // HDR status of the game's DXGI swap chain (DLL 1.41 and later; core/hdr.h).
+    core::HdrSignal hdrSignal = core::HdrSignal::Unknown;
+    int32_t hdrColorSpace = -1;
+    uint32_t hdrFormat = 0;
+    bool hdrGuessed = false;
+    bool hdrDisplayOn = false;
+    int32_t hdrFixState = 0;         // core::HdrFixState (DLL 1.42 and later).
+    int32_t sdrHdrState = 0;         // core::SdrHdrState (DLL 1.43 and later).
+    int32_t sdrHdrReason = 0;        // core::SdrHdrReason.
+};
+
+// What Flatline asks the DLL for (see PacerBlock's motion fields).
+struct MotionRequest {
+    core::MotionMode mode = core::MotionMode::Off;
+    int contentMilliHz = 0;
+    int gainMilli = 0;
+    int gammaMilli = 0;
+    bool compare = false;
+    bool lcd = false;               // 1.34: the display is an LCD (image-retention guard).
+    int crtScan = 0;                // 1.49: CRT beam's scan, core::CrtScan (0 rolling, 1 global refresh).
+    bool operator==(const MotionRequest&) const = default;
+};
+
+// 1.42: the fixes for HDR games (see PacerBlock's hdrFix fields, core/hdr_fix.h).
+struct HdrFixRequest {
+    bool on = false;
+    bool blackFloor = false;
+    int targetNits = 0;        // -1: the display's peak; 0: no highlight fitting.
+    int brightnessPct = 100;
+    int whiteNits = 203;
+    int gamePeakNits = 0;      // 1.50: the game's own peak (its HDR menu); 0: none (10,000).
+    bool compare = false;
+    bool operator==(const HdrFixRequest&) const = default;
+};
+
+// 1.43: SDR to HDR (see PacerBlock's sdrHdr fields, core/sdr_hdr.h).
+struct SdrHdrRequest {
+    bool on = false;
+    int peakNits = 500;
+    int whiteNits = 200;
+    int fullFrameNits = 0;     // Bright-scene limit; 0 = off.
+    bool srgb = false;
+    int highlights = 1;        // 1.51: core::SdrHdrHighlights (Off is sent as peak = white).
+    bool operator==(const SdrHdrRequest&) const = default;
+};
+
+// FlatlinePacer.dll is next to Flatline.exe.
+bool DllAvailable();
+
+// Starts checking and loading into `processId` unless already attached to it.
+// Attaching to another process detaches from the previous one first.
+// allowAntiCheat: the user's per-game override; load even when anti-cheat is found.
+// A different value for the same process re-runs the check.
+// starting (1.25): the game was seen starting (motion clarity); waits for
+// Windows to set it up, then writes these motion settings as the DLL loads.
+void Attach(DWORD processId, bool allowAntiCheat = false, const MotionRequest* starting = nullptr);
+// Sets the previous game's cap to pass-through and forgets it. keepCap leaves
+// the cap running in that game (another app came to the front, the game still runs).
+void Detach(bool keepCap = false);
+DWORD AttachedProcess();
+
+// fps <= 0 passes frames through. Ignored until Running.
+void SetCap(double fps, core::PacingPoint point, bool ramp);
+// Low latency's GPU lag cut on or off (DLL 1.39 and later; PacerBlock::gpuCut).
+void SetGpuCut(bool on);
+
+// Ignored until Running with a 1.24 DLL. Takes effect on the game's next frame.
+void SetMotion(const MotionRequest& request);
+
+// Ignored until Running with a 1.42 DLL. Takes effect on the game's next frame.
+void SetHdrFix(const HdrFixRequest& request);
+
+// 1.43 DLL and later. Kept for the attached game and written as soon as the DLL
+// answers (call it right after Attach, so a starting game gets it before it
+// makes its swap chain). Turning it on wakes the DLL to put its hooks in.
+void SetSdrHdr(const SdrHdrRequest& request);
+
+// Game frame starts the DLL wrote since the last call (for core::SubframeMerger).
+std::vector<int64_t> TakeMotionStarts();
+
+HostStatus Status();
+
+// Full paths of the modules loaded in a process (64- and 32-bit). Empty on failure.
+std::vector<std::wstring> ModulePaths(DWORD processId);
+// Full paths of the game's DLLs; false when it can't be read (anti-cheat).
+bool ReadModulePaths(DWORD processId, std::vector<std::wstring>& paths);
+
+} // namespace spikebuster::pacer

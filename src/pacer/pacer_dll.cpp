@@ -1,0 +1,1392 @@
+// FlatlinePacer.dll: Flatline's live frame limiter (Layer B in docs/PLAN.md).
+//
+// Flatline.exe loads this DLL into a single-player game when the user picks the
+// live limiter (never in games with anti-cheat; see core/anticheat.h). It hooks
+// the game's Present calls and holds each frame until its slot:
+//
+//   - a high-resolution waitable timer for most of the wait, then a short spin
+//     whose length adapts to how late the timer wakes, so a frame is let go
+//     within a few microseconds of its slot without burning a CPU core;
+//   - one fixed interval, no catch-up frames after a stall, and rate ramping
+//     when the cap changes (core/frame_pacer.h);
+//   - the wait sits either before Present (Smooth: the flattest frame times on
+//     screen) or right after it, before the game starts the next frame (Low
+//     latency: input is sampled closer to the frame's display).
+//
+// The cap comes from a shared-memory block that Flatline.exe writes, so a new
+// cap applies on the next frame without restarting the game. Cap 0 passes
+// frames straight through. The DLL pins itself and is never unloaded while the
+// game runs: unloading code that other threads may be executing is unsafe.
+//
+// Supported: Direct3D 9 (Present, PresentEx, swap chain Present), Direct3D 10,
+// 11 and 12 (DXGI Present / Present1), OpenGL (wglSwapBuffers) and Vulkan
+// (vkQueuePresentKHR). Built as FlatlinePacer.dll (64-bit games) and
+// FlatlinePacer32.dll (32-bit games).
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#include <d3d11.h>
+#include <intrin.h>
+#include <d3d12.h>
+#include <dxgi1_6.h>
+#include <d3d9.h>
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan_core.h>
+
+#include <MinHook.h>
+
+#include "core/frame_pacer.h"
+#include "core/low_latency.h"
+#include "core/pacer_protocol.h"
+#include "core/hdr.h"
+#include "pacer/color_space.h"
+#include "pacer/sdr_hdr.h"
+#include "pacer/gpu_fence.h"
+#include "pacer/motion_dxgi.h"
+#include "pacer/motion_d3d9.h"
+#include "pacer/motion_gl.h"
+#include "pacer/motion_vulkan.h"
+
+#include <algorithm>
+#include <array>
+#include <utility>
+#include <cwchar>
+#include <atomic>
+#include <cstdio>
+#include <iterator>
+
+namespace {
+
+namespace core = spikebuster::core;
+
+#ifndef FLATLINE_VERSION_MAJOR
+#define FLATLINE_VERSION_MAJOR 0
+#endif
+#ifndef FLATLINE_VERSION_MINOR
+#define FLATLINE_VERSION_MINOR 0
+#endif
+
+HMODULE g_module{};
+HANDLE g_mapping{};
+core::PacerBlock* g_block{};
+int64_t g_qpcFrequency = 10'000'000;
+
+int64_t Qpc() {
+    LARGE_INTEGER value{};
+    QueryPerformanceCounter(&value);
+    return value.QuadPart;
+}
+
+int64_t TicksToUs(double ticks) { return static_cast<int64_t>(ticks * 1'000'000.0 / static_cast<double>(g_qpcFrequency)); }
+
+// ---------------------------------------------------------------------------
+// Precise wait: waitable timer, then spin.
+// ---------------------------------------------------------------------------
+
+struct Waiter {
+    HANDLE timer{};
+    bool highResolution = false;
+    double spinTicks = 0;       // Spin this long before the deadline.
+    double overshoot = 0;       // Smoothed timer lateness.
+
+    void Init() {
+        if (timer) return;
+        // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION (Windows 10 1803+): ~0.5 ms accuracy without timeBeginPeriod.
+        timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002, TIMER_ALL_ACCESS);
+        highResolution = timer != nullptr;
+        if (!timer) timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
+        spinTicks = static_cast<double>(g_qpcFrequency) * (highResolution ? 0.0008 : 0.002);
+    }
+
+    void WaitUntil(int64_t deadline) {
+        Init();
+        const double minSpin = static_cast<double>(g_qpcFrequency) * 0.0002;
+        const double maxSpin = static_cast<double>(g_qpcFrequency) * 0.002;
+        for (;;) {
+            const int64_t now = Qpc();
+            const double remaining = static_cast<double>(deadline - now);
+            if (remaining <= 0) return;
+            if (timer && remaining > spinTicks) {
+                const double sleepTicks = remaining - spinTicks;
+                LARGE_INTEGER due{};
+                due.QuadPart = -std::max<LONGLONG>(1, static_cast<LONGLONG>(sleepTicks * 10'000'000.0 / static_cast<double>(g_qpcFrequency)));
+                if (SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0)) {
+                    WaitForSingleObject(timer, 100);
+                    // Learn how late the timer wakes and spin a little longer than that.
+                    const double late = static_cast<double>(Qpc() - now) - sleepTicks;
+                    overshoot = overshoot * 0.95 + std::max(0.0, late) * 0.05;
+                    spinTicks = std::clamp(std::max(overshoot * 1.5, late > spinTicks ? late * 1.1 : 0.0) + minSpin, minSpin, maxSpin);
+                    continue;
+                }
+            }
+            while (Qpc() < deadline) YieldProcessor();
+            return;
+        }
+    }
+};
+
+// ---------------------------------------------------------------------------
+// Pacing state, shared by every hook.
+// ---------------------------------------------------------------------------
+
+SRWLOCK g_lock = SRWLOCK_INIT;
+core::FramePacer* g_pacer{};
+Waiter g_waiter;
+int32_t g_appliedMilliFps = -1;
+int32_t g_appliedRamp = -1;
+int64_t g_lastRelease = 0;
+double g_avgWaitTicks = 0;
+thread_local int t_depth = 0;
+
+void WriteHookName(const wchar_t* name) {
+    if (!g_block) return;
+    size_t i = 0;
+    for (; name[i] && i + 1 < std::size(g_block->lastHook); ++i) g_block->lastHook[i] = name[i];
+    g_block->lastHook[i] = 0;
+}
+
+// Low latency pacing (1.39, core/low_latency.h): the lead and the GPU lag cut.
+core::LeadEstimator* g_lead{};
+core::GpuQueueEstimator* g_gpuCut{};
+int64_t g_gameStart = 0;          // When the game was let go for the frame it is making (0: unknown).
+double g_avgCutWaitTicks = 0;
+double g_avgQueued = -1;          // Frames waiting for the GPU at the start of a frame, smoothed (-1: no fence).
+bool g_fenceFrame = false;        // The frame just presented was marked with a GPU fence.
+int64_t g_markQpc = 0;           // When the frame just presented was marked.
+int64_t g_prevMarkQpc = 0;       // When the frame before it was marked.
+
+void UpdateLowLatencyStatsLocked(core::PacerBlock* block, bool lowLatency, bool cutOn, bool fence, bool cutting) {
+    if (!lowLatency) {
+        block->gpuCutState = static_cast<int32_t>(core::GpuCutState::Off);
+        block->leadUs = 0;
+        return;
+    }
+    core::GpuCutState state = core::GpuCutState::Off;
+    if (cutOn) state = !fence ? core::GpuCutState::NoFence : cutting ? core::GpuCutState::Cutting : core::GpuCutState::Ready;
+    block->gpuCutState = static_cast<int32_t>(state);
+    block->leadUs = g_pacer->Active() ? static_cast<int32_t>(TicksToUs(g_lead->Lead(g_pacer->IntervalTicks()))) : 0;
+    block->gpuFrameUs = g_gpuCut->Engaged() ? static_cast<int32_t>(TicksToUs(g_gpuCut->GpuFrameTicks())) : 0;
+    block->gpuQueuedMilli = g_avgQueued < 0 ? -1 : static_cast<int32_t>(g_avgQueued * 1000.0 + 0.5);
+    block->gpuCutWaitUs = static_cast<int32_t>(TicksToUs(g_avgCutWaitTicks));
+}
+
+// Called twice per frame: before the game's Present and after it returns.
+//   Smooth: the wait is before Present (the frame waits for its slot; the game
+//   then starts the next frame at once).
+//   Low latency (1.39): after Present the game is held until one lead before the
+//   next slot (and, with the GPU lag cut, until its work can reach the GPU just
+//   in time); before Present the frame waits for its slot if it came early.
+// `swapChain`: the DXGI swap chain presenting, for the GPU fence (nullptr for other APIs).
+void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nullptr) {
+    core::PacerBlock* block = g_block;
+    if (!block || !g_pacer) return;
+    const bool lowLatency = block->pacingPoint == static_cast<int32_t>(core::PacingPoint::LowLatency);
+    if (!lowLatency && !beforePresent) return;
+    const bool cutOn = lowLatency && block->dllVersion >= 13900 && block->gpuCut != 0;
+
+    AcquireSRWLockExclusive(&g_lock);
+    const int32_t milliFps = block->targetMilliFps;
+    const int32_t ramp = block->ramp;
+    if (milliFps != g_appliedMilliFps || ramp != g_appliedRamp) {
+        g_pacer->SetTarget(milliFps > 0 ? milliFps / 1000.0 : 0.0, ramp != 0);
+        g_appliedMilliFps = milliFps;
+        g_appliedRamp = ramp;
+    }
+    const int64_t arrived = Qpc();
+
+    if (!beforePresent) {
+        // Low latency, after Present: when may the game start its next frame?
+        ReleaseSRWLockExclusive(&g_lock);
+        int64_t release = arrived;
+        bool cutting = false;
+        const bool fence = g_fenceFrame;
+        if (fence) {
+            const int pending = flatline::gpufence::Pending();
+            if (pending >= 0) {
+                // Frames still waiting for the GPU besides the one just given to it.
+                const double queued = std::max(0, pending - 1);
+                g_avgQueued = g_avgQueued < 0 ? queued : g_avgQueued * 0.9 + queued * 0.1;
+            }
+            if (cutOn) {
+                int64_t doneAt = 0;
+                // At most two of the GPU's frames, or 100 ms: a stuck GPU never stalls the game for long.
+                const double gpuFrameMs = g_gpuCut->GpuFrameTicks() * 1000.0 / static_cast<double>(g_qpcFrequency);
+                const DWORD timeoutMs = static_cast<DWORD>(std::clamp(gpuFrameMs * 2.0 + 5.0, 20.0, 100.0));
+                const int64_t waitStart = Qpc();
+                const bool waited = flatline::gpufence::WaitAllButNewest(timeoutMs, doneAt);
+                AcquireSRWLockExclusive(&g_lock);
+                g_gpuCut->OnFrame(waited, doneAt, g_prevMarkQpc, waited ? static_cast<double>(doneAt - waitStart) : -1.0);
+                if (waited) {
+                    const auto plan = g_gpuCut->Plan(doneAt);
+                    if (plan.cutting) {
+                        cutting = true;
+                        release = std::max(release, plan.release);
+                        g_avgCutWaitTicks = g_avgCutWaitTicks * 0.95 + static_cast<double>(release - arrived) * 0.05;
+                        block->gpuCutFrames = block->gpuCutFrames + 1;
+                    }
+                }
+                ReleaseSRWLockExclusive(&g_lock);
+            }
+        }
+        AcquireSRWLockExclusive(&g_lock);
+        if (!cutting) g_avgCutWaitTicks *= 0.95;
+        // Early start: one lead before the next slot on the frame clock.
+        if (const int64_t slot = g_pacer->NextSlot(); slot > 0) {
+            const int64_t start = slot - static_cast<int64_t>(g_lead->Lead(g_pacer->IntervalTicks()));
+            release = std::max(release, start);
+        }
+        UpdateLowLatencyStatsLocked(block, true, cutOn, fence && flatline::gpufence::Supported(), cutting);
+        ReleaseSRWLockExclusive(&g_lock);
+        const int64_t now = Qpc();
+        if (release > now) g_waiter.WaitUntil(release);
+        AcquireSRWLockExclusive(&g_lock);
+        g_gameStart = Qpc();
+        if (g_pacer->Active()) g_avgWaitTicks = g_avgWaitTicks * 0.95 + static_cast<double>(g_gameStart - arrived) * 0.05;
+        block->avgWaitUs = TicksToUs(g_avgWaitTicks);
+        ReleaseSRWLockExclusive(&g_lock);
+        return;
+    }
+
+    // Before Present (both modes): the frame waits for its slot.
+    if (lowLatency && g_gameStart > 0) g_lead->Add(static_cast<double>(arrived - g_gameStart));
+    const int64_t deadline = g_pacer->Deadline(arrived);
+    ReleaseSRWLockExclusive(&g_lock);
+
+    if (deadline > arrived) g_waiter.WaitUntil(deadline);
+
+    AcquireSRWLockExclusive(&g_lock);
+    const int64_t released = Qpc();
+    g_pacer->Release(released);
+    if (g_pacer->Active()) {
+        // Low latency counts its wait after Present (above); Smooth's is this one.
+        if (!lowLatency) g_avgWaitTicks = g_avgWaitTicks * 0.95 + static_cast<double>(released - arrived) * 0.05;
+        block->pacedFrames = g_pacer->PacedFrames();
+        block->lateFrames = g_pacer->LateFrames();
+        block->appliedIntervalUs = TicksToUs(g_pacer->IntervalTicks());
+        block->avgWaitUs = TicksToUs(g_avgWaitTicks);
+    } else {
+        block->appliedIntervalUs = 0;
+        block->avgWaitUs = 0;
+    }
+    if (g_lastRelease > 0) block->lastIntervalUs = TicksToUs(static_cast<double>(released - g_lastRelease));
+    g_lastRelease = released;
+    WriteHookName(api);
+    if (!lowLatency) {
+        g_gameStart = 0;
+        UpdateLowLatencyStatsLocked(block, false, false, false, false);
+    }
+    ReleaseSRWLockExclusive(&g_lock);
+
+    // Marks the end of this frame's GPU work (Direct3D 11.3+ and 12), for the
+    // queue reading and the GPU lag cut. Other APIs: no fence.
+    if (lowLatency) {
+        g_fenceFrame = swapChain && flatline::gpufence::MarkFrame(swapChain);
+        g_prevMarkQpc = g_markQpc;
+        g_markQpc = g_fenceFrame ? Qpc() : 0;
+        if (!swapChain) flatline::gpufence::Forget();
+    } else {
+        g_fenceFrame = false;
+    }
+}
+
+void CountPresent() {
+    if (!g_block) return;
+    g_block->presents = g_block->presents + 1;
+    g_block->heartbeatMs = GetTickCount64();
+}
+
+// HDR status for the app's HDR tab (1.41): what the game's DXGI swap chain sends
+// to the display. Checked at most once a second; the display is read again only
+// when the format, the color space, the monitor or the DXGI factory changes.
+void ReportHdr(IDXGISwapChain* swapChain) {
+    core::PacerBlock* block = g_block;
+    if (!block || !swapChain) return;
+    static ULONGLONG lastMs = 0;
+    const ULONGLONG now = GetTickCount64();
+    if (now - lastMs < 1000) return;
+    lastMs = now;
+    DXGI_SWAP_CHAIN_DESC desc{};
+    if (FAILED(flatline::sdrhdr::GetRealDesc(swapChain, &desc))) return;   // 1.43: the real format when SDR to HDR converted it.
+    const int32_t colorSpace = flatline::pacer::ColorSpaceOf(swapChain);
+    const HMONITOR monitor = desc.OutputWindow ? MonitorFromWindow(desc.OutputWindow, MONITOR_DEFAULTTONEAREST) : nullptr;
+    static void* seenChain = nullptr;
+    static DXGI_FORMAT seenFormat = DXGI_FORMAT_UNKNOWN;
+    static int32_t seenSpace = core::kColorSpaceUnknown;
+    static HMONITOR seenMonitor = nullptr;
+    static bool hdrDisplay = false;
+    static IDXGIFactory1* factory = nullptr;   // Not current after a display or HDR change.
+    bool reread = swapChain != seenChain || desc.BufferDesc.Format != seenFormat || colorSpace != seenSpace || monitor != seenMonitor || !factory;
+    if (!reread && !factory->IsCurrent()) reread = true;
+    if (reread) {
+        if (factory) { factory->Release(); factory = nullptr; }
+        swapChain->GetParent(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory));
+        hdrDisplay = false;
+        IDXGIOutput* output = nullptr;
+        IDXGIOutput6* output6 = nullptr;
+        DXGI_OUTPUT_DESC1 outputDesc{};
+        if (SUCCEEDED(swapChain->GetContainingOutput(&output)) && output &&
+            SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), reinterpret_cast<void**>(&output6))) && output6 &&
+            SUCCEEDED(output6->GetDesc1(&outputDesc)))
+            hdrDisplay = outputDesc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+        if (output6) output6->Release();
+        if (output) output->Release();
+        seenChain = swapChain;
+        seenFormat = desc.BufferDesc.Format;
+        seenSpace = colorSpace;
+        seenMonitor = monitor;
+    }
+    const auto format = static_cast<uint32_t>(desc.BufferDesc.Format);
+    block->hdrFormat = format;
+    block->hdrColorSpace = colorSpace;
+    block->hdrDisplayOn = hdrDisplay ? 1 : 0;
+    block->hdrGuessed = core::HdrSignalGuessed(format, colorSpace, hdrDisplay) ? 1 : 0;
+    block->hdrSignal = static_cast<int32_t>(core::DxgiHdrSignal(format, colorSpace, hdrDisplay));
+}
+
+// The API the game itself presents with, for the overlay's Graphics API line (1.29).
+// A present made by a graphics runtime or driver for another API underneath doesn't
+// count: NVIDIA shows Vulkan and OpenGL games through a DXGI swap chain, DXVK and
+// similar wrappers present DirectX games with Vulkan, often from their own thread,
+// where the depth count can't see it. Who called is checked once per call site.
+bool IsGraphicsRuntime(const wchar_t* path) {
+    const wchar_t* base = path;
+    for (const wchar_t* p = path; *p; ++p) if (*p == L'\\' || *p == L'/') base = p + 1;
+    static const wchar_t* const kExact[] = {
+        L"dxgi.dll", L"d3d8.dll", L"d3d9.dll", L"d3d9on12.dll", L"d3d10.dll", L"d3d10_1.dll", L"d3d10core.dll", L"d3d10_1core.dll",
+        L"d3d11.dll", L"d3d11on12.dll", L"d3d12.dll", L"d3d12core.dll", L"ddraw.dll", L"opengl32.dll", L"vulkan-1.dll",
+    };
+    for (const wchar_t* name : kExact) if (_wcsicmp(base, name) == 0) return true;
+    // Driver and wrapper DLLs: NVIDIA (nvoglv, nvwgf2um, nvd3dum), AMD (amdvlk, atio, amdxx, amdxc),
+    // Intel (igvk, ig*icd, igd10, igd12), Mesa (vulkan_*), DXVK (dxvk_*), dgVoodoo2.
+    static const wchar_t* const kPrefix[] = {
+        L"nvoglv", L"nvwgf2um", L"nvd3dum", L"nvldumd", L"amdvlk", L"atio", L"atidx", L"amdxx", L"amdxc", L"aticfx",
+        L"igvk", L"igd10", L"igd12", L"igdumd", L"igxelp", L"vulkan_", L"dxvk", L"dgvoodoo",
+    };
+    for (const wchar_t* prefix : kPrefix) if (_wcsnicmp(base, prefix, wcslen(prefix)) == 0) return true;
+    if (_wcsnicmp(base, L"ig", 2) == 0 && wcsstr(base, L"icd")) return true;   // Intel OpenGL: ig9icd64.dll, ig11icd64.dll.
+    return false;
+}
+
+bool CalledByRuntime(void* caller) {
+    thread_local void* lastCaller = nullptr;
+    thread_local bool lastResult = false;
+    if (caller == lastCaller) return lastResult;
+    HMODULE module = nullptr;
+    wchar_t path[MAX_PATH]{};
+    bool runtime = false;
+    if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(caller), &module) &&
+        module && GetModuleFileNameW(module, path, MAX_PATH))
+        runtime = IsGraphicsRuntime(path);
+    lastCaller = caller;
+    lastResult = runtime;
+    return runtime;
+}
+
+// Called by each hook before it counts the present (t_depth not raised yet).
+void NotePresentApi(uint32_t api, void* caller) {
+    core::PacerBlock* block = g_block;
+    if (!block || !api || t_depth != 0) return;
+    if (!CalledByRuntime(caller)) { if (block->presentApi != api) block->presentApi = api; }
+    else if (!block->presentApi) block->presentApi = api;   // Only a runtime presents so far: better than nothing.
+}
+
+// Direct3D 10, 11 or 12, from the device behind a DXGI swap chain. ID3D10Device's IID
+// is spelled out: d3d10.h can't be included next to the headers above (d3d10_1.h order).
+constexpr GUID kIidD3D10Device{0x9B7E4C0F, 0x342C, 0x4106, {0xA1, 0x9F, 0x4F, 0x27, 0x04, 0xF6, 0x89, 0xF0}};
+
+uint32_t DxgiApi(IDXGISwapChain* swapChain) {
+    // A DXGI swap chain belongs to Direct3D 10, 11 or 12. Some Direct3D 12 runtimes (WARP)
+    // don't hand out the queue through GetDevice, so 12 is what's left.
+    uint32_t api = core::kMotionApiD3D12;
+    IUnknown* device = nullptr;
+    if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&device))) && device) api = core::kMotionApiD3D11;
+    else if (SUCCEEDED(swapChain->GetDevice(kIidD3D10Device, reinterpret_cast<void**>(&device))) && device) api = core::kMotionApiD3D10;
+    if (device) device->Release();
+    return api;   // Asked on every present (a QueryInterface): a freed swap chain's address can come back as another API's.
+}
+
+// Games sometimes present more than one swap chain (a launcher view, a second
+// window). Pace only the one that presents continuously, so the cap is not split.
+std::atomic<void*> g_primarySwapChain{};
+std::atomic<uint64_t> g_primaryTick{};
+
+bool IsPrimarySwapChain(void* swapChain) {
+    const uint64_t now = GetTickCount64();
+    void* primary = g_primarySwapChain.load(std::memory_order_relaxed);
+    if (primary == swapChain || !primary || now - g_primaryTick.load(std::memory_order_relaxed) > 500) {
+        g_primarySwapChain.store(swapChain, std::memory_order_relaxed);
+        g_primaryTick.store(now, std::memory_order_relaxed);
+        return true;
+    }
+    return false;
+}
+
+// ---------------------------------------------------------------------------
+// Hooks. Direct3D 11 and 12 swap chains can use different Present functions,
+// so there are two slots for each.
+// ---------------------------------------------------------------------------
+
+using PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT);
+using Present1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, const DXGI_PRESENT_PARAMETERS*);
+using SwapBuffersFn = BOOL(WINAPI*)(HDC);
+
+constexpr int kSlots = 2;
+PresentFn g_present[kSlots]{};
+Present1Fn g_present1[kSlots]{};
+void* g_presentTarget[kSlots]{};
+void* g_present1Target[kSlots]{};
+SwapBuffersFn g_swapBuffers{};
+
+using D3D9PresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9*, const RECT*, const RECT*, HWND, const RGNDATA*);
+using D3D9PresentExFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DDevice9Ex*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD);
+using D3D9SwapPresentFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3DSwapChain9*, const RECT*, const RECT*, HWND, const RGNDATA*, DWORD);
+D3D9PresentFn g_d3d9Present[kSlots]{};
+D3D9PresentExFn g_d3d9PresentEx[kSlots]{};
+D3D9SwapPresentFn g_d3d9SwapPresent[kSlots]{};
+void* g_d3d9PresentTarget[kSlots]{};
+void* g_d3d9PresentExTarget[kSlots]{};
+void* g_d3d9SwapPresentTarget[kSlots]{};
+// Vulkan: the loader's export, and each driver's or layer's own function (up to 4).
+constexpr int kVkSlots = 4;
+PFN_vkQueuePresentKHR g_vkPresent[kVkSlots]{};
+void* g_vkPresentTarget[kVkSlots]{};
+
+// Motion clarity (motion_dxgi.h) presents the game's frame and the refreshes it
+// adds; in its fixed-rate modes it also sets the pace, so the cap waits are skipped.
+template <int N>
+HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags) {
+    if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
+    if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);   // 1.43: SDR to HDR first.
+    const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimarySwapChain(swapChain);
+    ++t_depth;
+    const bool motion = pace && flatline::motion::Enabled();
+    const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
+    if (pace) { CountPresent(); ReportHdr(swapChain); }
+    if (capWaits) Pace(L"DXGI Present", true, swapChain);
+    HRESULT hr = S_OK;
+    // 1.42: fixes for HDR games also run with motion clarity off (drawn into the frame, presented below).
+    const bool grade = pace && !motion && flatline::motion::HdrFixWanted();
+    if (!((motion || grade) && flatline::motion::Present(swapChain, syncInterval, flags, nullptr, g_present[N], nullptr, hr)))
+        hr = g_present[N](swapChain, syncInterval, flags);
+    if (capWaits) Pace(L"DXGI Present", false);
+    --t_depth;
+    return hr;
+}
+
+template <int N>
+HRESULT STDMETHODCALLTYPE HookPresent1(IDXGISwapChain1* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters) {
+    if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
+    if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);
+    const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimarySwapChain(swapChain);
+    ++t_depth;
+    const bool motion = pace && flatline::motion::Enabled();
+    const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
+    if (pace) { CountPresent(); ReportHdr(swapChain); }
+    if (capWaits) Pace(L"DXGI Present1", true, swapChain);
+    HRESULT hr = S_OK;
+    const bool grade = pace && !motion && flatline::motion::HdrFixWanted();
+    if (!((motion || grade) && flatline::motion::Present(swapChain, syncInterval, flags, parameters, nullptr, g_present1[N], hr)))
+        hr = g_present1[N](swapChain, syncInterval, flags, parameters);
+    if (capWaits) Pace(L"DXGI Present1", false);
+    --t_depth;
+    return hr;
+}
+
+// IDXGISwapChain3::SetColorSpace1 (1.41): records the game's color space, so a
+// 10-bit SDR swap chain isn't taken for HDR10 (pacer/color_space.h).
+using SetColorSpace1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain3*, DXGI_COLOR_SPACE_TYPE);
+SetColorSpace1Fn g_setColorSpace1[kSlots]{};
+void* g_setColorSpace1Target[kSlots]{};
+template <int N>
+HRESULT STDMETHODCALLTYPE HookSetColorSpace1(IDXGISwapChain3* swapChain, DXGI_COLOR_SPACE_TYPE colorSpace) {
+    // 1.43: a swap chain SDR to HDR converted stays scRGB.
+    if (HRESULT kept = S_OK; flatline::sdrhdr::FilterSetColorSpace(swapChain, colorSpace, kept)) return kept;
+    const HRESULT hr = g_setColorSpace1[N](swapChain, colorSpace);
+    if (SUCCEEDED(hr)) flatline::pacer::NoteColorSpace(swapChain, static_cast<int32_t>(colorSpace));
+    return hr;
+}
+void* const kSetColorSpace1Detours[kSlots]{reinterpret_cast<void*>(&HookSetColorSpace1<0>), reinterpret_cast<void*>(&HookSetColorSpace1<1>)};
+
+// Direct3D 12: remembers the presenting thread's queue for motion clarity.
+using ExecuteCommandListsFn = void(STDMETHODCALLTYPE*)(ID3D12CommandQueue*, UINT, ID3D12CommandList* const*);
+ExecuteCommandListsFn g_executeCommandLists{};
+void STDMETHODCALLTYPE HookExecuteCommandLists(ID3D12CommandQueue* queue, UINT count, ID3D12CommandList* const* lists) {
+    flatline::motion::NoteQueue(queue);
+    g_executeCommandLists(queue, count, lists);
+}
+
+// OpenGL: motion clarity (motion_gl.h) as for DXGI, one window at a time.
+BOOL WINAPI HookSwapBuffers(HDC dc) {
+    NotePresentApi(core::kMotionApiOpenGl, _ReturnAddress());
+    HWND window = WindowFromDC(dc);
+    const bool pace = t_depth == 0 && IsPrimarySwapChain(window ? static_cast<void*>(window) : static_cast<void*>(dc));
+    ++t_depth;
+    const bool motion = pace && flatline::motion::Enabled();
+    const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
+    if (pace) CountPresent();
+    if (pace && !motion && flatline::motion::HdrFixWanted()) flatline::motion::WriteHdrFixState(core::kHdrFixUnsupported);   // 1.42: HDR fixes need DXGI or Vulkan.
+    if (capWaits) Pace(L"OpenGL SwapBuffers", true);
+    BOOL ok = TRUE;
+    if (!(motion && flatline::motion::gl::Present(dc, g_swapBuffers, ok)))
+        ok = g_swapBuffers(dc);
+    if (capWaits) Pace(L"OpenGL SwapBuffers", false);
+    --t_depth;
+    return ok;
+}
+
+void* const kPresentDetours[kSlots]{reinterpret_cast<void*>(&HookPresent<0>), reinterpret_cast<void*>(&HookPresent<1>)};
+void* const kPresent1Detours[kSlots]{reinterpret_cast<void*>(&HookPresent1<0>), reinterpret_cast<void*>(&HookPresent1<1>)};
+
+// Direct3D 9: motion clarity (motion_d3d9.h) as for DXGI.
+HRESULT D3D9Paced(void* key, const wchar_t* api, const flatline::motion::d3d9::PresentCall& call, void* caller) {
+    NotePresentApi(core::kMotionApiD3D9, caller);
+    const bool pace = t_depth == 0 && IsPrimarySwapChain(key);
+    ++t_depth;
+    const bool motion = pace && flatline::motion::Enabled();
+    const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
+    if (pace) CountPresent();
+    if (pace && !motion && flatline::motion::HdrFixWanted()) flatline::motion::WriteHdrFixState(core::kHdrFixUnsupported);   // 1.42: HDR fixes need DXGI or Vulkan.
+    if (capWaits) Pace(api, true);
+    HRESULT hr = S_OK;
+    if (!(motion && flatline::motion::d3d9::Present(call, hr))) {
+        if (call.swapPresent) hr = call.swapPresent(call.swapChain, call.source, call.dest, call.window, call.dirty, call.flags);
+        else if (call.presentEx) hr = call.presentEx(static_cast<IDirect3DDevice9Ex*>(call.device), call.source, call.dest, call.window, call.dirty, call.flags);
+        else hr = call.present(call.device, call.source, call.dest, call.window, call.dirty);
+    }
+    if (capWaits) Pace(api, false);
+    --t_depth;
+    return hr;
+}
+
+template <int N>
+HRESULT STDMETHODCALLTYPE HookD3D9Present(IDirect3DDevice9* device, const RECT* source, const RECT* dest, HWND window, const RGNDATA* dirty) {
+    flatline::motion::d3d9::PresentCall call;
+    call.device = device;
+    call.present = g_d3d9Present[N];
+    call.source = source; call.dest = dest; call.window = window; call.dirty = dirty;
+    return D3D9Paced(device, L"D3D9 Present", call, _ReturnAddress());
+}
+
+template <int N>
+HRESULT STDMETHODCALLTYPE HookD3D9PresentEx(IDirect3DDevice9Ex* device, const RECT* source, const RECT* dest, HWND window, const RGNDATA* dirty, DWORD flags) {
+    flatline::motion::d3d9::PresentCall call;
+    call.device = device;
+    call.presentEx = g_d3d9PresentEx[N];
+    call.source = source; call.dest = dest; call.window = window; call.dirty = dirty; call.flags = flags;
+    return D3D9Paced(device, L"D3D9 PresentEx", call, _ReturnAddress());
+}
+
+template <int N>
+HRESULT STDMETHODCALLTYPE HookD3D9SwapPresent(IDirect3DSwapChain9* swapChain, const RECT* source, const RECT* dest, HWND window, const RGNDATA* dirty, DWORD flags) {
+    flatline::motion::d3d9::PresentCall call;
+    call.swapChain = swapChain;
+    call.swapPresent = g_d3d9SwapPresent[N];
+    call.source = source; call.dest = dest; call.window = window; call.dirty = dirty; call.flags = flags;
+    return D3D9Paced(swapChain, L"D3D9 Present", call, _ReturnAddress());
+}
+
+// Vulkan: motion clarity (motion_vulkan.h) as for DXGI. The loader's export and
+// the driver's function are both hooked; the inner call (depth 1) passes through.
+template <int N>
+VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* info) {
+    NotePresentApi(core::kMotionApiVulkan, _ReturnAddress());
+    void* key = info && info->swapchainCount && info->pSwapchains ? reinterpret_cast<void*>(static_cast<uintptr_t>((uint64_t)(info->pSwapchains[0]))) : static_cast<void*>(queue);
+    const bool pace = t_depth == 0 && IsPrimarySwapChain(key);
+    ++t_depth;
+    const bool motion = pace && flatline::motion::Enabled();
+    const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
+    if (pace) CountPresent();
+    if (capWaits) Pace(L"Vulkan QueuePresent", true);
+    VkResult result = VK_SUCCESS;
+    const bool grade = pace && !motion && flatline::motion::HdrFixWanted();   // 1.42: fixes for HDR games.
+    if (!((motion || grade) && flatline::motion::vulkan::Present(queue, info, g_vkPresent[N], result)))
+        result = g_vkPresent[N](queue, info);
+    if (capWaits) Pace(L"Vulkan QueuePresent", false);
+    --t_depth;
+    return result;
+}
+
+#define FLATLINE_DETOURS(name) {reinterpret_cast<void*>(&name<0>), reinterpret_cast<void*>(&name<1>)}
+void* const kD3D9PresentDetours[kSlots] FLATLINE_DETOURS(HookD3D9Present);
+void* const kD3D9PresentExDetours[kSlots] FLATLINE_DETOURS(HookD3D9PresentEx);
+void* const kD3D9SwapPresentDetours[kSlots] FLATLINE_DETOURS(HookD3D9SwapPresent);
+void* const kVkPresentDetours[kVkSlots]{reinterpret_cast<void*>(&HookVkQueuePresent<0>), reinterpret_cast<void*>(&HookVkQueuePresent<1>),
+                                         reinterpret_cast<void*>(&HookVkQueuePresent<2>), reinterpret_cast<void*>(&HookVkQueuePresent<3>)};
+
+int g_lastError = 0;
+// Hooks go in from the hook thread, the DLL watcher and (Vulkan) the game's own
+// vkCreateDevice: one at a time.
+SRWLOCK g_hookLock = SRWLOCK_INIT;
+
+// A hooked function's DLL must stay loaded: a Vulkan driver is unloaded with the
+// last VkInstance (Flatline's own probe instance, when Flatline joins a game as
+// it starts) and may come back at the same address, unhooked, while MinHook
+// still lists the old hook there. Pinning keeps the hook in place, and keeps
+// MinHook from ever writing into an unloaded DLL.
+void PinModuleOf(void* target) {
+    HMODULE module = nullptr;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, static_cast<LPCWSTR>(target), &module);
+}
+
+bool AddHook(void* target, void* const* detours, void** targets, void** originals, int slots = kSlots) {
+    if (!target) return false;
+    AcquireSRWLockExclusive(&g_hookLock);
+    struct Unlock { ~Unlock() { ReleaseSRWLockExclusive(&g_hookLock); } } unlock;
+    for (int i = 0; i < slots; ++i) if (targets[i] == target) return true;   // Same function as another API's.
+    for (int i = 0; i < slots; ++i) {
+        if (targets[i]) continue;
+        const MH_STATUS status = MH_CreateHook(target, detours[i], &originals[i]);
+        if (status != MH_OK) { g_lastError = 0x4D480000 | status; return false; }
+        PinModuleOf(target);
+        targets[i] = target;
+        return true;
+    }
+    return false;
+}
+
+void** VTable(void* object) { return *static_cast<void***>(object); }
+
+// SDR to HDR's hooks (1.43), enabled with the rest in HookGraphics.
+bool AddSdrHdrHook(void* target, void* detour, void** original) {
+    if (!target) return false;
+    AcquireSRWLockExclusive(&g_hookLock);
+    const MH_STATUS status = MH_CreateHook(target, detour, original);
+    ReleaseSRWLockExclusive(&g_hookLock);
+    if (status == MH_ERROR_ALREADY_CREATED && *original) return true;   // An earlier try got this far.
+    if (status != MH_OK) { g_lastError = 0x4D480000 | status; return false; }
+    PinModuleOf(target);
+    return true;
+}
+
+// SetColorSpace1 is slot 38 of IDXGISwapChain3 (Windows 10 and later; older systems have no HDR).
+void HookSetColorSpace(IUnknown* swapChain) {
+    IDXGISwapChain3* swapChain3{};
+    if (SUCCEEDED(swapChain->QueryInterface(__uuidof(IDXGISwapChain3), reinterpret_cast<void**>(&swapChain3))) && swapChain3) {
+        AddHook(VTable(swapChain3)[38], kSetColorSpace1Detours, g_setColorSpace1Target, reinterpret_cast<void**>(g_setColorSpace1));
+        swapChain3->Release();
+    }
+}
+
+HWND CreateDummyWindow() {
+    WNDCLASSEXW wc{sizeof(wc)};
+    wc.lpfnWndProc = DefWindowProcW;
+    wc.hInstance = g_module;
+    wc.lpszClassName = L"FlatlinePacerProbe";
+    RegisterClassExW(&wc);
+    return CreateWindowExW(0, wc.lpszClassName, L"", WS_OVERLAPPEDWINDOW, 0, 0, 64, 64, nullptr, nullptr, g_module, nullptr);
+}
+
+// Finds DXGI's Present functions through a throwaway Direct3D 11 swap chain.
+bool HookDxgiThroughD3D11() {
+    HMODULE d3d11 = LoadLibraryW(L"d3d11.dll");
+    if (!d3d11) { g_lastError = static_cast<int>(GetLastError()); return false; }
+    auto create = reinterpret_cast<PFN_D3D11_CREATE_DEVICE_AND_SWAP_CHAIN>(GetProcAddress(d3d11, "D3D11CreateDeviceAndSwapChain"));
+    if (!create) { g_lastError = static_cast<int>(GetLastError()); return false; }
+    HWND window = CreateDummyWindow();
+    if (!window) { g_lastError = static_cast<int>(GetLastError()); return false; }
+    DXGI_SWAP_CHAIN_DESC desc{};
+    desc.BufferCount = 1;
+    desc.BufferDesc.Width = 64;
+    desc.BufferDesc.Height = 64;
+    desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.OutputWindow = window;
+    desc.SampleDesc.Count = 1;
+    desc.Windowed = TRUE;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+    IDXGISwapChain* swapChain{};
+    ID3D11Device* device{};
+    ID3D11DeviceContext* context{};
+    HRESULT hr = create(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &desc, &swapChain, &device, nullptr, &context);
+    if (FAILED(hr)) hr = create(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &desc, &swapChain, &device, nullptr, &context);
+    bool ok = false;
+    if (SUCCEEDED(hr) && swapChain) {
+        ok = AddHook(VTable(swapChain)[8], kPresentDetours, g_presentTarget, reinterpret_cast<void**>(g_present));
+        IDXGISwapChain1* swapChain1{};
+        if (SUCCEEDED(swapChain->QueryInterface(__uuidof(IDXGISwapChain1), reinterpret_cast<void**>(&swapChain1))) && swapChain1) {
+            AddHook(VTable(swapChain1)[22], kPresent1Detours, g_present1Target, reinterpret_cast<void**>(g_present1));
+            swapChain1->Release();
+        }
+        HookSetColorSpace(swapChain);
+    } else {
+        g_lastError = static_cast<int>(hr);
+    }
+    if (context) context->Release();
+    if (device) device->Release();
+    if (swapChain) swapChain->Release();
+    DestroyWindow(window);
+    return ok;
+}
+
+// Direct3D 12 games: a flip-model swap chain on the game's own device type, in
+// case its Present differs from the Direct3D 11 one.
+bool HookDxgiThroughD3D12() {
+    HMODULE d3d12 = GetModuleHandleW(L"d3d12.dll");
+    HMODULE dxgi = GetModuleHandleW(L"dxgi.dll");
+    if (!d3d12 || !dxgi) return false;
+    using CreateDeviceFn = HRESULT(WINAPI*)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**);
+    using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
+    auto createDevice = reinterpret_cast<CreateDeviceFn>(GetProcAddress(d3d12, "D3D12CreateDevice"));
+    auto createFactory = reinterpret_cast<CreateFactoryFn>(GetProcAddress(dxgi, "CreateDXGIFactory1"));
+    if (!createDevice || !createFactory) return false;
+    HWND window = CreateDummyWindow();
+    if (!window) return false;
+    ID3D12Device* device{};
+    ID3D12CommandQueue* queue{};
+    IDXGIFactory2* factory{};
+    IDXGISwapChain1* swapChain{};
+    bool ok = false;
+    if (SUCCEEDED(createDevice(nullptr, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), reinterpret_cast<void**>(&device))) && device) {
+        D3D12_COMMAND_QUEUE_DESC queueDesc{};
+        queueDesc.Type = D3D12_COMMAND_LIST_TYPE_DIRECT;
+        if (SUCCEEDED(device->CreateCommandQueue(&queueDesc, __uuidof(ID3D12CommandQueue), reinterpret_cast<void**>(&queue))) && queue &&
+            SUCCEEDED(createFactory(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory))) && factory) {
+            DXGI_SWAP_CHAIN_DESC1 desc{};
+            desc.Width = 64;
+            desc.Height = 64;
+            desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+            desc.SampleDesc.Count = 1;
+            desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+            desc.BufferCount = 2;
+            desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+            // ExecuteCommandLists is slot 10 of ID3D12CommandQueue.
+            if (!g_executeCommandLists) {
+                const MH_STATUS status = MH_CreateHook(VTable(queue)[10], reinterpret_cast<void*>(&HookExecuteCommandLists), reinterpret_cast<void**>(&g_executeCommandLists));
+                if (status != MH_OK) g_executeCommandLists = nullptr;
+            }
+            if (SUCCEEDED(factory->CreateSwapChainForHwnd(queue, window, &desc, nullptr, nullptr, &swapChain)) && swapChain) {
+                ok = AddHook(VTable(swapChain)[8], kPresentDetours, g_presentTarget, reinterpret_cast<void**>(g_present));
+                AddHook(VTable(swapChain)[22], kPresent1Detours, g_present1Target, reinterpret_cast<void**>(g_present1));
+                HookSetColorSpace(swapChain);
+            }
+        }
+    }
+    if (swapChain) swapChain->Release();
+    if (factory) factory->Release();
+    if (queue) queue->Release();
+    if (device) device->Release();
+    DestroyWindow(window);
+    return ok;
+}
+
+bool HookNow(void* target, void* detour, void** original);
+
+// Direct3D 9: a throwaway device of each kind (plain and Ex), whose Present
+// functions are the ones every Direct3D 9 device in the process uses.
+bool HookD3D9() {
+    HMODULE d3d9 = GetModuleHandleW(L"d3d9.dll");
+    if (!d3d9) return false;
+    using CreateFn = IDirect3D9*(WINAPI*)(UINT);
+    using CreateExFn = HRESULT(WINAPI*)(UINT, IDirect3D9Ex**);
+    auto create = reinterpret_cast<CreateFn>(GetProcAddress(d3d9, "Direct3DCreate9"));
+    auto createEx = reinterpret_cast<CreateExFn>(GetProcAddress(d3d9, "Direct3DCreate9Ex"));
+    HWND window = CreateDummyWindow();
+    if (!window) return false;
+    D3DPRESENT_PARAMETERS params{};
+    params.Windowed = TRUE;
+    params.SwapEffect = D3DSWAPEFFECT_DISCARD;
+    params.BackBufferFormat = D3DFMT_UNKNOWN;
+    params.BackBufferWidth = 64;
+    params.BackBufferHeight = 64;
+    params.hDeviceWindow = window;
+    const DWORD flags = D3DCREATE_SOFTWARE_VERTEXPROCESSING | D3DCREATE_NOWINDOWCHANGES | D3DCREATE_DISABLE_DRIVER_MANAGEMENT;
+    bool ok = false;
+    auto hookDevice = [&](IDirect3DDevice9* device, bool ex) {
+        flatline::motion::d3d9::InstallDevice(device, ex, &HookNow);
+        ok = AddHook(VTable(device)[17], kD3D9PresentDetours, g_d3d9PresentTarget, reinterpret_cast<void**>(g_d3d9Present)) || ok;
+        if (ex) ok = AddHook(VTable(device)[121], kD3D9PresentExDetours, g_d3d9PresentExTarget, reinterpret_cast<void**>(g_d3d9PresentEx)) || ok;
+        IDirect3DSwapChain9* swapChain{};
+        if (SUCCEEDED(device->GetSwapChain(0, &swapChain)) && swapChain) {
+            ok = AddHook(VTable(swapChain)[3], kD3D9SwapPresentDetours, g_d3d9SwapPresentTarget, reinterpret_cast<void**>(g_d3d9SwapPresent)) || ok;
+            swapChain->Release();
+        }
+    };
+    if (createEx) {
+        IDirect3D9Ex* d3d{};
+        if (SUCCEEDED(createEx(D3D_SDK_VERSION, &d3d)) && d3d) {
+            flatline::motion::d3d9::InstallFactory(d3d, true, &HookNow);
+            IDirect3DDevice9Ex* device{};
+            if (SUCCEEDED(d3d->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window, flags, &params, nullptr, &device)) && device) {
+                hookDevice(device, true);
+                device->Release();
+            }
+            d3d->Release();
+        }
+    }
+    if (create) {
+        if (IDirect3D9* d3d = create(D3D_SDK_VERSION)) {
+            flatline::motion::d3d9::InstallFactory(d3d, false, &HookNow);
+            IDirect3DDevice9* device{};
+            D3DPRESENT_PARAMETERS legacy = params;
+            if (SUCCEEDED(d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window, flags, &legacy, &device)) && device) {
+                hookDevice(device, false);
+                device->Release();
+            }
+            d3d->Release();
+        }
+    }
+    DestroyWindow(window);
+    return ok;
+}
+
+// Vulkan: the loader's exported vkQueuePresentKHR (games that link it), and the
+// function vkGetDeviceProcAddr hands out (games that look it up, most of them).
+// The second is found through a throwaway device; every device in the process
+// with the same driver and layers dispatches to the same function.
+// Motion clarity also needs to see the game set its graphics up (Vulkan
+// devices and swap chains, Direct3D 9 devices and their Resets): those hooks
+// turn on at once, so a game that is starting is seen from its first device.
+bool HookNow(void* target, void* detour, void** original) {
+    if (!target) return false;
+    AcquireSRWLockExclusive(&g_hookLock);
+    MH_STATUS status = MH_CreateHook(target, detour, original);
+    if (status == MH_OK) {
+        status = MH_EnableHook(target);
+        if (status != MH_OK) MH_RemoveHook(target);
+        else PinModuleOf(target);
+    }
+    ReleaseSRWLockExclusive(&g_hookLock);
+    return status == MH_OK;
+}
+
+// A device's own vkQueuePresentKHR (from the game's vkCreateDevice).
+bool VkHookPresent(void* target) {
+    if (!target) return false;
+    if (!AddHook(target, kVkPresentDetours, g_vkPresentTarget, reinterpret_cast<void**>(g_vkPresent), kVkSlots)) {
+        if (g_block) g_block->error = g_lastError ? g_lastError : 0x464C0100;   // MinHook couldn't hook it, or no free slot (the app's details).
+        return false;
+    }
+    const MH_STATUS status = MH_EnableHook(target);
+    if (status != MH_OK && status != MH_ERROR_ENABLED && g_block) g_block->error = 0x464C0200 | (static_cast<int32_t>(status) & 0xFF);
+    return status == MH_OK || status == MH_ERROR_ENABLED;
+}
+
+bool HookVulkan() {
+    HMODULE vulkan = GetModuleHandleW(L"vulkan-1.dll");
+    if (!vulkan) return false;
+    flatline::motion::vulkan::Install(vulkan, &HookNow, &VkHookPresent);
+    bool ok = false;
+    if (void* exported = reinterpret_cast<void*>(GetProcAddress(vulkan, "vkQueuePresentKHR")))
+        ok = AddHook(exported, kVkPresentDetours, g_vkPresentTarget, reinterpret_cast<void**>(g_vkPresent), kVkSlots);
+    auto getInstanceProc = reinterpret_cast<PFN_vkGetInstanceProcAddr>(GetProcAddress(vulkan, "vkGetInstanceProcAddr"));
+    if (!getInstanceProc) return ok;
+    auto createInstance = reinterpret_cast<PFN_vkCreateInstance>(getInstanceProc(nullptr, "vkCreateInstance"));
+    if (!createInstance) return ok;
+    VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
+    app.pApplicationName = "FlatlinePacer";
+    app.apiVersion = VK_API_VERSION_1_0;
+    VkInstanceCreateInfo instanceInfo{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
+    instanceInfo.pApplicationInfo = &app;
+    VkInstance instance{};
+    if (createInstance(&instanceInfo, nullptr, &instance) != VK_SUCCESS || !instance) { if (g_block) g_block->motionSetup |= 0x1000u; return ok; }
+    auto destroyInstance = reinterpret_cast<PFN_vkDestroyInstance>(getInstanceProc(instance, "vkDestroyInstance"));
+    auto enumerate = reinterpret_cast<PFN_vkEnumeratePhysicalDevices>(getInstanceProc(instance, "vkEnumeratePhysicalDevices"));
+    auto queueFamilies = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(getInstanceProc(instance, "vkGetPhysicalDeviceQueueFamilyProperties"));
+    auto createDevice = reinterpret_cast<PFN_vkCreateDevice>(getInstanceProc(instance, "vkCreateDevice"));
+    auto getDeviceProc = reinterpret_cast<PFN_vkGetDeviceProcAddr>(getInstanceProc(instance, "vkGetDeviceProcAddr"));
+    if (enumerate && queueFamilies && createDevice && getDeviceProc) {
+        uint32_t count = 0;
+        enumerate(instance, &count, nullptr);
+        VkPhysicalDevice physical[8]{};
+        count = std::min<uint32_t>(count, 8);
+        if (count && enumerate(instance, &count, physical) >= VK_SUCCESS) {
+            // Each GPU's driver may have its own function: hook up to two.
+            for (uint32_t i = 0; i < count; ++i) {
+                uint32_t families = 0;
+                queueFamilies(physical[i], &families, nullptr);
+                if (!families) continue;
+                const float priority = 1.0f;
+                VkDeviceQueueCreateInfo queueInfo{VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO};
+                queueInfo.queueFamilyIndex = 0;
+                queueInfo.queueCount = 1;
+                queueInfo.pQueuePriorities = &priority;
+                const char* extensions[]{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+                VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
+                deviceInfo.queueCreateInfoCount = 1;
+                deviceInfo.pQueueCreateInfos = &queueInfo;
+                deviceInfo.enabledExtensionCount = 1;
+                deviceInfo.ppEnabledExtensionNames = extensions;
+                VkDevice device{};
+                const VkResult created = createDevice(physical[i], &deviceInfo, nullptr, &device);
+                if (g_block) g_block->motionSetup |= created == VK_SUCCESS ? 0x100u : (0x200u | ((static_cast<uint32_t>(-created) & 0xFF) << 24));
+                if (created != VK_SUCCESS || !device) continue;
+                if (void* present = reinterpret_cast<void*>(getDeviceProc(device, "vkQueuePresentKHR"))) {
+                    const bool hooked = AddHook(present, kVkPresentDetours, g_vkPresentTarget, reinterpret_cast<void**>(g_vkPresent), kVkSlots);
+                    if (g_block) g_block->motionSetup |= hooked ? 0x400u : (0x800u | ((static_cast<uint32_t>(g_lastError) & 0xFF) << 16));
+                    ok = hooked || ok;
+                }
+                if (auto destroyDevice = reinterpret_cast<PFN_vkDestroyDevice>(getDeviceProc(device, "vkDestroyDevice"))) destroyDevice(device, nullptr);
+            }
+        }
+    }
+    if (destroyInstance) destroyInstance(instance, nullptr);
+    return ok;
+}
+
+bool HookOpenGl() {
+    if (!GetModuleHandleW(L"opengl32.dll")) return false;
+    if (g_swapBuffers) return true;
+    const MH_STATUS status = MH_CreateHookApi(L"opengl32", "wglSwapBuffers", reinterpret_cast<void*>(&HookSwapBuffers), reinterpret_cast<void**>(&g_swapBuffers));
+    if (status != MH_OK) { g_lastError = 0x4D480000 | status; return false; }
+    PinModuleOf(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"opengl32.dll"), "wglSwapBuffers")));
+    return true;
+}
+
+// ---------------------------------------------------------------------------
+// Upscaler readout (64-bit only): the size the game renders at, the size the
+// upscaler outputs, the quality mode and DLSS's preset hint. Read from the
+// game's own calls into NVIDIA's NGX runtime (_nvngx.dll, used by every DLSS
+// game, Streamline included) and Intel's libxess.dll (Direct3D 12). Hooks go in
+// when either DLL loads; a loader notification wakes a thread that otherwise
+// sleeps, so this costs nothing until a game uses an upscaler.
+// ---------------------------------------------------------------------------
+
+#if defined(_WIN64)
+
+namespace ngx {
+
+using Result = int;   // NVSDK_NGX_Result.
+inline bool Ok(Result r) { return (static_cast<uint32_t>(r) & 0xFFF00000u) != 0xBAD00000u; }
+
+struct Handle { unsigned int id; };
+
+// Same declaration order as NVSDK_NGX_Parameter in nvsdk_ngx_defs.h, so the
+// compiler lays out the same vtable (both sides are built with MSVC).
+struct Parameter {
+    virtual void Set(const char* name, unsigned long long value) = 0;
+    virtual void Set(const char* name, float value) = 0;
+    virtual void Set(const char* name, double value) = 0;
+    virtual void Set(const char* name, unsigned int value) = 0;
+    virtual void Set(const char* name, int value) = 0;
+    virtual void Set(const char* name, ID3D11Resource* value) = 0;
+    virtual void Set(const char* name, ID3D12Resource* value) = 0;
+    virtual void Set(const char* name, void* value) = 0;
+    virtual Result Get(const char* name, unsigned long long* value) const = 0;
+    virtual Result Get(const char* name, float* value) const = 0;
+    virtual Result Get(const char* name, double* value) const = 0;
+    virtual Result Get(const char* name, unsigned int* value) const = 0;
+    virtual Result Get(const char* name, int* value) const = 0;
+    virtual Result Get(const char* name, ID3D11Resource** value) const = 0;
+    virtual Result Get(const char* name, ID3D12Resource** value) const = 0;
+    virtual Result Get(const char* name, void** value) const = 0;
+    virtual void Reset() = 0;
+};
+
+constexpr int kSuperSampling = 1;          // NVSDK_NGX_Feature_SuperSampling.
+constexpr int kRayReconstruction = 13;     // NVSDK_NGX_Feature_RayReconstruction.
+
+bool g_broken = false;   // A read faulted: stop reading, never risk the game.
+
+unsigned int GetValue(const Parameter* parameters, const char* name, bool* found = nullptr) {
+    unsigned int value = 0;
+    bool ok = false;
+    if (!parameters || g_broken) return 0;
+#if defined(_MSC_VER)
+    __try {
+        ok = Ok(parameters->Get(name, &value));
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        g_broken = true;
+        ok = false;
+    }
+#else
+    ok = Ok(parameters->Get(name, &value));
+#endif
+    if (!ok) value = 0;
+    if (found) *found = ok;
+    return value;
+}
+
+struct Feature {
+    unsigned int id = 0;
+    int kind = 0;            // kPacerUpscalerDlss or kPacerUpscalerDlssRr.
+    int32_t quality = 0;     // PacerQuality.
+    int32_t preset = -1;
+    unsigned int width = 0, height = 0, outWidth = 0, outHeight = 0;
+    bool used = false;
+};
+
+SRWLOCK g_featureLock = SRWLOCK_INIT;
+Feature g_features[16];
+unsigned int g_nextFeature = 0;
+
+const char* PresetKey(int kind, int32_t quality) {
+    const bool rr = kind == core::kPacerUpscalerDlssRr;
+    switch (quality) {
+    case core::kPacerQualityNative: return rr ? "RayReconstruction.Hint.Render.Preset.DLAA" : "DLSS.Hint.Render.Preset.DLAA";
+    case core::kPacerQualityUltraQuality: return rr ? "RayReconstruction.Hint.Render.Preset.UltraQuality" : "DLSS.Hint.Render.Preset.UltraQuality";
+    case core::kPacerQualityQuality: return rr ? "RayReconstruction.Hint.Render.Preset.Quality" : "DLSS.Hint.Render.Preset.Quality";
+    case core::kPacerQualityBalanced: return rr ? "RayReconstruction.Hint.Render.Preset.Balanced" : "DLSS.Hint.Render.Preset.Balanced";
+    case core::kPacerQualityPerformance: return rr ? "RayReconstruction.Hint.Render.Preset.Performance" : "DLSS.Hint.Render.Preset.Performance";
+    case core::kPacerQualityUltraPerformance: return rr ? "RayReconstruction.Hint.Render.Preset.UltraPerformance" : "DLSS.Hint.Render.Preset.UltraPerformance";
+    default: return nullptr;
+    }
+}
+
+// Reads what the game set when it created (or now evaluates) a DLSS feature.
+Feature Describe(unsigned int id, int kind, const Parameter* parameters) {
+    Feature f;
+    f.id = id;
+    f.kind = kind;
+    f.used = true;
+    bool found = false;
+    const unsigned int quality = GetValue(parameters, "PerfQualityValue", &found);
+    f.quality = found ? core::PacerQualityFromNgx(static_cast<int32_t>(quality)) : core::kPacerQualityUnknown;
+    f.width = GetValue(parameters, "Width");
+    f.height = GetValue(parameters, "Height");
+    f.outWidth = GetValue(parameters, "OutWidth");
+    f.outHeight = GetValue(parameters, "OutHeight");
+    if (const char* key = PresetKey(kind, f.quality)) {
+        const unsigned int preset = GetValue(parameters, key, &found);
+        f.preset = found && preset < 27 ? static_cast<int32_t>(preset) : 0;
+    }
+    return f;
+}
+
+void Remember(const Feature& f) {
+    AcquireSRWLockExclusive(&g_featureLock);
+    Feature* slot = nullptr;
+    for (auto& existing : g_features) if (existing.used && existing.id == f.id) slot = &existing;
+    if (!slot) slot = &g_features[g_nextFeature++ % std::size(g_features)];
+    *slot = f;
+    ReleaseSRWLockExclusive(&g_featureLock);
+}
+
+bool Find(unsigned int id, Feature& out) {
+    AcquireSRWLockShared(&g_featureLock);
+    bool found = false;
+    for (const auto& f : g_features) if (f.used && f.id == id) { out = f; found = true; break; }
+    ReleaseSRWLockShared(&g_featureLock);
+    return found;
+}
+
+bool Plausible(unsigned int w, unsigned int h) { return w >= 16 && h >= 16 && w <= 16384 && h <= 16384; }
+
+void Publish(uint32_t kind, int32_t quality, int32_t preset, unsigned int w, unsigned int h, unsigned int outW, unsigned int outH) {
+    core::PacerBlock* block = g_block;
+    if (!block) return;
+    if (block->upscaler != kind) block->upscaler = kind;
+    if (block->upscalerQuality != quality) block->upscalerQuality = quality;
+    if (block->upscalerPreset != preset) block->upscalerPreset = preset;
+    if (Plausible(w, h)) {
+        if (block->renderWidth != w) block->renderWidth = w;
+        if (block->renderHeight != h) block->renderHeight = h;
+    }
+    if (Plausible(outW, outH)) {
+        if (block->outputWidth != outW) block->outputWidth = outW;
+        if (block->outputHeight != outH) block->outputHeight = outH;
+    }
+    block->upscaleTickMs = GetTickCount64();
+}
+
+void OnCreate(Result result, int feature, const Parameter* parameters, Handle** handle) {
+    if (!Ok(result) || !handle || !*handle) return;
+    if (feature != kSuperSampling && feature != kRayReconstruction) return;
+    Remember(Describe((*handle)->id, feature == kSuperSampling ? core::kPacerUpscalerDlss : core::kPacerUpscalerDlssRr, parameters));
+}
+
+void OnEvaluate(const Handle* handle, const Parameter* parameters) {
+    if (!handle || !parameters || g_broken) return;
+    Feature f;
+    if (!Find(handle->id, f)) {
+        // Created before the hook went in. Only DLSS features carry a quality
+        // mode, which keeps frame generation and other features out.
+        bool found = false;
+        GetValue(parameters, "PerfQualityValue", &found);
+        if (!found) return;
+        f = Describe(handle->id, core::kPacerUpscalerDlss, parameters);
+        Remember(f);
+    }
+    unsigned int w = GetValue(parameters, "DLSS.Render.Subrect.Dimensions.Width");
+    unsigned int h = GetValue(parameters, "DLSS.Render.Subrect.Dimensions.Height");
+    if (!Plausible(w, h)) { w = f.width; h = f.height; }
+    Publish(static_cast<uint32_t>(f.kind), f.quality, f.preset, w, h, f.outWidth, f.outHeight);
+}
+
+using CreateFn = Result(*)(void*, int, Parameter*, Handle**);
+using Create1Fn = Result(*)(void*, void*, int, Parameter*, Handle**);
+using EvaluateFn = Result(*)(void*, const Handle*, const Parameter*, void*);
+
+constexpr int kHookSlots = 24;
+void* g_original[kHookSlots]{};
+void* g_target[kHookSlots]{};
+int g_hookCount = 0;
+
+template <int N> Result CreateDetour(void* context, int feature, Parameter* parameters, Handle** handle) {
+    const Result r = reinterpret_cast<CreateFn>(g_original[N])(context, feature, parameters, handle);
+    OnCreate(r, feature, parameters, handle);
+    return r;
+}
+template <int N> Result Create1Detour(void* device, void* context, int feature, Parameter* parameters, Handle** handle) {
+    const Result r = reinterpret_cast<Create1Fn>(g_original[N])(device, context, feature, parameters, handle);
+    OnCreate(r, feature, parameters, handle);
+    return r;
+}
+template <int N> Result EvaluateDetour(void* context, const Handle* handle, const Parameter* parameters, void* callback) {
+    OnEvaluate(handle, parameters);
+    return reinterpret_cast<EvaluateFn>(g_original[N])(context, handle, parameters, callback);
+}
+
+template <int... I>
+constexpr std::array<void*, sizeof...(I)> CreateTable(std::integer_sequence<int, I...>) { return {reinterpret_cast<void*>(&CreateDetour<I>)...}; }
+template <int... I>
+constexpr std::array<void*, sizeof...(I)> Create1Table(std::integer_sequence<int, I...>) { return {reinterpret_cast<void*>(&Create1Detour<I>)...}; }
+template <int... I>
+constexpr std::array<void*, sizeof...(I)> EvaluateTable(std::integer_sequence<int, I...>) { return {reinterpret_cast<void*>(&EvaluateDetour<I>)...}; }
+
+const auto kCreateDetours = CreateTable(std::make_integer_sequence<int, kHookSlots>{});
+const auto kCreate1Detours = Create1Table(std::make_integer_sequence<int, kHookSlots>{});
+const auto kEvaluateDetours = EvaluateTable(std::make_integer_sequence<int, kHookSlots>{});
+
+enum class Kind { Create, Create1, Evaluate };
+
+bool HookExport(HMODULE module, const char* name, Kind kind) {
+    void* target = reinterpret_cast<void*>(GetProcAddress(module, name));
+    if (!target) return false;
+    for (int i = 0; i < g_hookCount; ++i) if (g_target[i] == target) return true;
+    if (g_hookCount >= kHookSlots) return false;
+    const int slot = g_hookCount;
+    const auto& table = kind == Kind::Create ? kCreateDetours : kind == Kind::Create1 ? kCreate1Detours : kEvaluateDetours;
+    if (MH_CreateHook(target, table[static_cast<size_t>(slot)], &g_original[slot]) != MH_OK) return false;
+    if (MH_EnableHook(target) != MH_OK) { MH_RemoveHook(target); return false; }
+    PinModuleOf(target);
+    g_target[slot] = target;
+    ++g_hookCount;
+    return true;
+}
+
+bool HookModule(HMODULE module) {
+    bool ok = false;
+    for (const char* name : {"NVSDK_NGX_D3D12_CreateFeature", "NVSDK_NGX_D3D11_CreateFeature", "NVSDK_NGX_VULKAN_CreateFeature"})
+        ok = HookExport(module, name, Kind::Create) || ok;
+    ok = HookExport(module, "NVSDK_NGX_VULKAN_CreateFeature1", Kind::Create1) || ok;
+    for (const char* name : {"NVSDK_NGX_D3D12_EvaluateFeature", "NVSDK_NGX_D3D12_EvaluateFeature_C", "NVSDK_NGX_D3D11_EvaluateFeature",
+                             "NVSDK_NGX_D3D11_EvaluateFeature_C", "NVSDK_NGX_VULKAN_EvaluateFeature", "NVSDK_NGX_VULKAN_EvaluateFeature_C"})
+        ok = HookExport(module, name, Kind::Evaluate) || ok;
+    return ok;
+}
+
+} // namespace ngx
+
+namespace xess {
+
+using Result = int;   // xess_result_t; 0 = success.
+struct Size2d { uint32_t x, y; };
+// Leading fields of xess_d3d12_init_params_t and xess_d3d12_execute_params_t.
+struct InitParams { Size2d outputResolution; int32_t qualitySetting; uint32_t initFlags; };
+struct ExecuteParams {
+    void* textures[6];   // Color, velocity, depth, exposure scale, responsive mask, output.
+    float jitterX, jitterY, exposureScale;
+    uint32_t resetHistory;
+    uint32_t inputWidth;
+    uint32_t inputHeight;
+};
+
+using InitFn = Result(*)(void*, const InitParams*);
+using ExecuteFn = Result(*)(void*, void*, const ExecuteParams*);
+InitFn g_init{};
+ExecuteFn g_execute{};
+void* g_initTarget{};
+void* g_executeTarget{};
+std::atomic<int32_t> g_quality{0};
+std::atomic<uint32_t> g_outW{0}, g_outH{0};
+
+Result InitDetour(void* context, const InitParams* params) {
+    const Result r = g_init(context, params);
+    if (r == 0 && params) {
+        g_quality = core::PacerQualityFromXess(params->qualitySetting);
+        g_outW = params->outputResolution.x;
+        g_outH = params->outputResolution.y;
+    }
+    return r;
+}
+
+Result ExecuteDetour(void* context, void* commandList, const ExecuteParams* params) {
+    if (params) ngx::Publish(core::kPacerUpscalerXess, g_quality, -1, params->inputWidth, params->inputHeight, g_outW, g_outH);
+    return g_execute(context, commandList, params);
+}
+
+bool Hook(HMODULE module) {
+    bool ok = g_executeTarget != nullptr;
+    if (!g_initTarget) {
+        if (void* target = reinterpret_cast<void*>(GetProcAddress(module, "xessD3D12Init"));
+            target && MH_CreateHook(target, reinterpret_cast<void*>(&InitDetour), reinterpret_cast<void**>(&g_init)) == MH_OK) {
+            if (MH_EnableHook(target) == MH_OK) { g_initTarget = target; PinModuleOf(target); } else MH_RemoveHook(target);
+        }
+    }
+    if (!g_executeTarget) {
+        if (void* target = reinterpret_cast<void*>(GetProcAddress(module, "xessD3D12Execute"));
+            target && MH_CreateHook(target, reinterpret_cast<void*>(&ExecuteDetour), reinterpret_cast<void**>(&g_execute)) == MH_OK) {
+            if (MH_EnableHook(target) == MH_OK) { g_executeTarget = target; ok = true; PinModuleOf(target); } else MH_RemoveHook(target);
+        }
+    }
+    return ok;
+}
+
+} // namespace xess
+
+// Hooks whichever upscaler DLLs are loaded now. Runs on the watcher thread only.
+void HookUpscalers() {
+    uint32_t hooks = g_block ? g_block->upscalerHooks : 0;
+    for (const wchar_t* name : {L"_nvngx.dll", L"nvngx.dll"})
+        if (HMODULE module = GetModuleHandleW(name); module && ngx::HookModule(module)) hooks |= 1u;
+    if (HMODULE module = GetModuleHandleW(L"libxess.dll"); module && xess::Hook(module)) hooks |= 2u;
+    if (g_block) g_block->upscalerHooks = hooks;
+}
+
+#else
+void HookUpscalers() {}
+#endif
+
+// ---------------------------------------------------------------------------
+// DLLs the game loads after Flatline (it loads into games with a motion mode as
+// they start, before most of their graphics DLLs): a loader notification wakes a
+// thread that otherwise sleeps, which then hooks what is new.
+// ---------------------------------------------------------------------------
+
+struct LdrString { USHORT length; USHORT maximumLength; PWSTR buffer; };
+struct LdrNotification { ULONG flags; const LdrString* fullName; const LdrString* baseName; void* base; ULONG size; };
+using LdrCallback = VOID(CALLBACK*)(ULONG reason, const LdrNotification* data, void* context);
+using LdrRegisterFn = LONG(NTAPI*)(ULONG flags, LdrCallback callback, void* context, void** cookie);
+
+HANDLE g_loadEvent{};
+HANDLE g_wakeEvent{};          // 1.43: set by the app after it changes a setting that needs hooks.
+uint32_t g_apis = 0;          // Hooked so far (watcher thread only, after InstallHooks).
+bool g_hooksReady = false;    // MinHook is set up.
+
+bool IsWatchedDll(const LdrString* name) {
+    if (!name || !name->buffer) return false;
+    const size_t length = name->length / sizeof(wchar_t);
+    for (const wchar_t* candidate : {L"_nvngx.dll", L"nvngx.dll", L"libxess.dll", L"vulkan-1.dll", L"d3d9.dll", L"opengl32.dll", L"dxgi.dll", L"d3d12.dll"}) {
+        const size_t n = wcslen(candidate);
+        if (length == n && _wcsnicmp(name->buffer, candidate, n) == 0) return true;
+    }
+    return false;
+}
+
+// Runs under the loader lock: only signal the watcher.
+VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*) {
+    if (reason == 1 && data && IsWatchedDll(data->baseName) && g_loadEvent) SetEvent(g_loadEvent);
+}
+
+// Hooks each graphics API whose DLL is loaded and isn't hooked yet.
+void HookGraphics() {
+    if (!g_hooksReady) return;
+    uint32_t added = 0;
+    if (!(g_apis & core::kPacerApiDxgi) && GetModuleHandleW(L"dxgi.dll")) {
+        const bool viaD3D11 = HookDxgiThroughD3D11();
+        const bool viaD3D12 = HookDxgiThroughD3D12();
+        if (viaD3D11 || viaD3D12) added |= core::kPacerApiDxgi;
+    }
+    if (!(g_apis & core::kPacerApiD3D9) && HookD3D9()) added |= core::kPacerApiD3D9;
+    if (!(g_apis & core::kPacerApiOpenGl) && HookOpenGl()) added |= core::kPacerApiOpenGl;
+    if (!(g_apis & core::kPacerApiVulkan) && HookVulkan()) added |= core::kPacerApiVulkan;
+    // 1.43: SDR to HDR's hooks, only once the app turns it on for this game.
+    const bool sdrHdr = flatline::sdrhdr::Wanted() && !flatline::sdrhdr::Installed() && flatline::sdrhdr::Install(&AddSdrHdrHook);
+    if (!added && !sdrHdr) return;
+    AcquireSRWLockExclusive(&g_hookLock);
+    const MH_STATUS enabled = MH_EnableHook(MH_ALL_HOOKS);
+    ReleaseSRWLockExclusive(&g_hookLock);
+    if (enabled != MH_OK) return;
+    g_apis |= added;
+    if (g_block) {
+        g_block->apis = g_apis;
+        g_block->error = 0;
+        g_block->state = static_cast<int32_t>(core::PacerState::Ready);
+    }
+}
+
+// Listens for DLL loads (before the first look, so none is missed).
+void StartLoadWatch() {
+    g_loadEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    if (!g_loadEvent) return;
+    wchar_t wake[64]{};
+    swprintf(wake, std::size(wake), L"%ls%lu", core::kPacerWakePrefix, GetCurrentProcessId());
+    g_wakeEvent = CreateEventW(nullptr, FALSE, FALSE, wake);
+    if (HMODULE ntdll = GetModuleHandleW(L"ntdll.dll")) {
+        if (auto reg = reinterpret_cast<LdrRegisterFn>(GetProcAddress(ntdll, "LdrRegisterDllNotification"))) {
+            void* cookie = nullptr;
+            reg(0, &OnDllNotification, nullptr, &cookie);
+        }
+    }
+}
+
+void MotionWait(int64_t deadline) { g_waiter.WaitUntil(deadline); }
+
+DWORD WINAPI InstallHooks(void*) {
+    static core::FramePacer pacer(g_qpcFrequency);
+    g_pacer = &pacer;
+    static core::LeadEstimator lead(g_qpcFrequency);
+    g_lead = &lead;
+    static core::GpuQueueEstimator gpuCut(g_qpcFrequency);
+    g_gpuCut = &gpuCut;
+    flatline::motion::Host host;
+    host.block = g_block;
+    host.qpcFrequency = g_qpcFrequency;
+    host.waitUntil = &MotionWait;
+    flatline::motion::Init(host);
+    flatline::sdrhdr::Init(g_block);
+    const MH_STATUS init = MH_Initialize();
+    if (init == MH_OK || init == MH_ERROR_ALREADY_INITIALIZED) {
+        g_hooksReady = true;
+        StartLoadWatch();
+        HookGraphics();
+        HookUpscalers();
+        // Nothing to hook yet (Flatline came first): Ready; APIs are added as they load.
+        if (g_block && !g_apis) { g_block->apis = 0; g_block->error = 0; g_block->state = static_cast<int32_t>(core::PacerState::Ready); }
+        // This thread then sleeps until the game loads a DLL Flatline hooks.
+        while (g_loadEvent) {
+            const HANDLE events[2]{g_loadEvent, g_wakeEvent};
+            WaitForMultipleObjects(g_wakeEvent ? 2 : 1, events, FALSE, INFINITE);
+            HookGraphics();
+            HookUpscalers();
+        }
+    } else {
+        g_lastError = 0x4D480000 | init;
+        if (g_block) {
+            g_block->apis = 0;
+            g_block->error = g_lastError;
+            g_block->state = static_cast<int32_t>(core::PacerState::Failed);
+        }
+    }
+    return 0;
+}
+
+void CreateBlock() {
+    wchar_t name[64]{};
+    swprintf(name, std::size(name), L"%ls%lu", core::kPacerBlockPrefix, GetCurrentProcessId());
+    g_mapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, sizeof(core::PacerBlock), name);
+    if (!g_mapping) return;
+    const bool existed = GetLastError() == ERROR_ALREADY_EXISTS;
+    g_block = static_cast<core::PacerBlock*>(MapViewOfFile(g_mapping, FILE_MAP_ALL_ACCESS, 0, 0, sizeof(core::PacerBlock)));
+    if (!g_block) return;
+    if (!existed) {
+        ZeroMemory(g_block, sizeof(core::PacerBlock));
+        g_block->pacingPoint = static_cast<int32_t>(core::PacingPoint::Smooth);
+        g_block->ramp = 1;
+    }
+    g_block->protocol = core::kPacerProtocol;
+    g_block->dllVersion = FLATLINE_VERSION_MAJOR * 10000 + FLATLINE_VERSION_MINOR * 100;
+    g_block->state = static_cast<int32_t>(core::PacerState::Loading);
+    g_block->hdrColorSpace = core::kColorSpaceUnknown;
+    g_block->magic = core::kPacerMagic;
+}
+
+} // namespace
+
+BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID) {
+    if (reason == DLL_PROCESS_ATTACH) {
+        g_module = module;
+        DisableThreadLibraryCalls(module);
+        // Stay loaded for the life of the game: hooks point into this DLL.
+        HMODULE pinned{};
+        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, reinterpret_cast<LPCWSTR>(&DllMain), &pinned);
+        LARGE_INTEGER frequency{};
+        if (QueryPerformanceFrequency(&frequency) && frequency.QuadPart > 0) g_qpcFrequency = frequency.QuadPart;
+        CreateBlock();
+        // Hooks need D3D11 and window calls, which must not run under the loader lock.
+        if (HANDLE thread = CreateThread(nullptr, 0, InstallHooks, nullptr, 0, nullptr)) CloseHandle(thread);
+        else if (g_block) { g_block->state = static_cast<int32_t>(core::PacerState::Failed); g_block->error = static_cast<int>(GetLastError()); }
+    }
+    return TRUE;
+}

@@ -1,0 +1,336 @@
+// Flatline core: the shared-memory block between Flatline.exe and
+// FlatlinePacer.dll (the live limiter inside the game).
+//
+// FlatlinePacer.dll creates the block when it loads, named
+//   Local\FlatlinePacer.<game process id>
+// Flatline.exe opens it and writes the cap; the DLL reads it on every frame,
+// so a new cap applies on the next frame without restarting the game.
+// The DLL writes its state and counters back.
+//
+// Each field is 32 or 64 bits wide and naturally aligned, so a single read or
+// write of one field is atomic on x64. No Windows headers.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+
+namespace spikebuster::core {
+
+constexpr uint32_t kPacerMagic = 0x4C54464Cu;   // "FLTL"
+constexpr uint32_t kPacerProtocol = 1;
+constexpr const wchar_t* kPacerDllName = L"FlatlinePacer.dll";       // 64-bit games.
+constexpr const wchar_t* kPacer32DllName = L"FlatlinePacer32.dll";   // 32-bit games.
+constexpr const wchar_t* kPacerBlockPrefix = L"Local\\FlatlinePacer.";
+
+// Where the pacer waits.
+enum class PacingPoint : int32_t {
+    Smooth = 0,       // Before Present: the flattest frame times on screen.
+    LowLatency = 1,   // 1.39: the game starts a learned lead before its slot and the frame waits at Present for the rest
+                      // (low input lag, flat frame times); optionally the GPU lag cut (core/low_latency.h).
+};
+
+// Graphics APIs the pacer hooked (bit mask).
+enum PacerApi : uint32_t {
+    kPacerApiDxgi = 1u << 0,      // Direct3D 10, 11 and 12 (IDXGISwapChain::Present / Present1).
+    kPacerApiOpenGl = 1u << 1,    // wglSwapBuffers.
+    kPacerApiVulkan = 1u << 2,    // vkQueuePresentKHR (loader export and the device's dispatch chain).
+    kPacerApiD3D9 = 1u << 3,      // IDirect3DDevice9::Present, IDirect3DDevice9Ex::PresentEx, IDirect3DSwapChain9::Present.
+};
+
+enum class PacerState : int32_t {
+    Loading = 0,     // DLL loaded, installing hooks.
+    Ready = 1,       // Hooks in place.
+    Failed = 2,      // No hook could be installed; `error` says why.
+};
+
+struct PacerBlock {
+    uint32_t magic;
+    uint32_t protocol;
+    // Written by Flatline.exe.
+    int32_t targetMilliFps;   // Cap in 1/1000 fps; 0 = pass frames through.
+    int32_t pacingPoint;      // PacingPoint.
+    int32_t ramp;             // 1: ramp rate changes (Flicker Guard).
+    uint32_t appSequence;     // Bumped on every change.
+    // Written by FlatlinePacer.dll.
+    int32_t state;            // PacerState.
+    uint32_t apis;            // PacerApi bits hooked.
+    int32_t error;            // Win32 / MinHook / HRESULT code when Failed.
+    uint32_t dllVersion;      // MAJOR * 10000 + MINOR * 100 (+ build within 0..99 is not tracked).
+    uint64_t presents;        // Present calls seen (all swap chains).
+    uint64_t pacedFrames;     // Frames released by the schedule.
+    uint64_t lateFrames;      // Frames that arrived after their slot (schedule restarted).
+    int64_t lastIntervalUs;   // Time between the last two released frames.
+    int64_t appliedIntervalUs;// Interval in use (moves while ramping).
+    int64_t avgWaitUs;        // Smoothed wait per frame.
+    uint64_t heartbeatMs;     // GetTickCount64() of the last present.
+    wchar_t lastHook[32];     // Name of the API that presented last ("DXGI Present", ...).
+    // Upscaler seen inside the game (64-bit DLL only; DLSS through NGX, XeSS
+    // for Direct3D 12). Older DLLs leave these at 0.
+    uint32_t upscaler;        // PacerUpscaler.
+    int32_t upscalerQuality;  // PacerQuality.
+    uint32_t renderWidth;     // Size the game renders at, per frame.
+    uint32_t renderHeight;
+    uint32_t outputWidth;     // Size the upscaler outputs.
+    uint32_t outputHeight;
+    int32_t upscalerPreset;   // DLSS render preset hint: 0 default (driver's choice), 1 = A, 2 = B, ...
+    uint32_t upscalerHooks;   // Bit 0: DLSS hooked, bit 1: XeSS hooked.
+    uint64_t upscaleTickMs;   // GetTickCount64() of the last upscaler pass.
+
+    // Motion clarity (1.24, DLL version 12400 and later; core/motion.h).
+    // Written by Flatline.exe.
+    int32_t motionMode;           // MotionMode.
+    int32_t motionContentMilliHz; // Game frame rate to show, 1/1000 fps (BlackFrames, CrtBeam); 0 = half the refresh rate.
+    int32_t motionGainMilli;      // Brightness 1/1000 (see MotionGain); 0 = default for the mode.
+    int32_t motionGammaMilli;     // Display gamma for SDR, 1/1000 (2200 = 2.2); 0 = 2.2.
+    int32_t motionCompare;        // 1: right half shows the game without motion clarity (same brightness).
+    uint32_t motionSequence;      // Bumped on every change.
+    // Written by FlatlinePacer.dll.
+    int32_t motionState;          // MotionState.
+    int32_t motionError;          // HRESULT or Win32 code when Failed.
+    uint32_t motionApi;           // MotionApi in use.
+    uint32_t motionFormat;        // The swap chain's format, in its API's numbering (DXGI_FORMAT, VkFormat, D3DFORMAT, GL).
+    int32_t motionRatioMilli;     // Refreshes per game frame in use, 1/1000 (2400 = 2.4).
+    int32_t motionRefreshMilliHz; // Refresh rate of the game's display, measured by the DLL.
+    uint64_t motionFrames;        // Game frames shown with motion clarity.
+    uint64_t motionSubframes;     // Refreshes presented for them (game frame + added ones).
+    uint64_t motionLate;          // Game frames that came too late (a refresh was repeated).
+    uint64_t motionPauses;        // Times motion clarity paused because the game fell behind.
+    int32_t motionHdr;            // 1: the game draws in HDR (scRGB or HDR10).
+    int32_t motionPeakNits;       // Display peak brightness used for HDR, nits.
+    // Where each game frame starts among the presents Flatline measures: the QPC
+    // time just before the DLL hands the game's own frame to Present. The presents
+    // after it, up to the next start, are refreshes the DLL added. Entry i is at
+    // motionStartQpc[i % kMotionStartRing]; motionStartCount counts all written.
+    uint32_t motionStartCount;
+    uint32_t motionSetup;         // Self-test details: Vulkan setup steps seen (bits, kVkStep* in motion_vulkan.cpp).
+    int64_t motionStartQpc[128];
+
+    // The API the game itself presents with (1.29, DLL version 12900 and later): a
+    // MotionApi value, kMotionApiD3D10 for Direct3D 10, 0 until the first frame.
+    // Presents a graphics runtime or driver makes for another API underneath are
+    // left out: NVIDIA shows Vulkan and OpenGL games through a DXGI swap chain
+    // ("Layered on DXGI swapchain"), and DXVK presents DirectX games with Vulkan.
+    uint32_t presentApi;
+    // CRT beam scan (1.49, DLL version 14900 and later): core::CrtScan, written
+    // by Flatline.exe (0, rolling, in older blocks and from older apps).
+    int32_t motionCrtScan;
+
+    // Bright-scene guard (1.33, DLL version 13300 and later): HDR black frames
+    // and Pulsar-style keep the lit refresh within the display's full-screen
+    // brightness (core::AblTargetCeiling). 0 while the guard isn't running.
+    int32_t motionAblBudgetNits;  // The display's full-screen brightness used.
+    int32_t motionAblLimitNits;   // Black frames: most light per refresh now; Pulsar: the lit refresh's peak now. 0: no limit needed.
+    // Shorter present queue (1.33, core::MotionQueueDepth): refreshes kept queued
+    // when the game is let go, 0 when the swap chain gives no timing (old pacing).
+    int32_t motionQueueKeep;
+    uint32_t motionAblReads;      // Bright-scene measurements read back (self-test check).
+
+    // LCD image-retention guard (1.34, DLL version 13400 and later; core::LcdSaverPhase).
+    int32_t motionLcd;            // Written by Flatline.exe: 1 = the display is an LCD, move the lit refresh now and then.
+    int32_t motionLcdPhaseMilli;  // Written by the DLL: the light's shift now, 1/1000 refresh (0 when off).
+
+    // Low latency pacing (1.39, DLL version 13900 and later; core/low_latency.h).
+    // Written by Flatline.exe.
+    int32_t gpuCut;               // 1: cut extra lag when the GPU is maxed out (Low latency only).
+    // Written by FlatlinePacer.dll.
+    int32_t gpuCutState;          // GpuCutState.
+    int32_t leadUs;               // Low latency: how long before its slot the game starts a frame.
+    int32_t gpuFrameUs;           // GPU time per frame, while the GPU is the bottleneck (0: not measured).
+    int32_t gpuQueuedMilli;       // Frames waiting for the GPU when the game starts a frame, 1/1000, smoothed (-1: no fence).
+    int32_t gpuCutWaitUs;         // Smoothed extra wait per frame the cut adds.
+    uint64_t gpuCutFrames;        // Frames started just in time by the cut.
+
+    // HDR status (1.41, DLL version 14100 and later; core/hdr.h). Written by
+    // FlatlinePacer.dll for the game's DXGI swap chain (Direct3D 10, 11, 12),
+    // checked about once a second. Zero for other APIs and older DLLs.
+    int32_t hdrSignal;            // HdrSignal.
+    int32_t hdrColorSpace;        // The game's last SetColorSpace1 (DXGI_COLOR_SPACE_TYPE), -1 = not seen.
+    uint32_t hdrFormat;           // The swap chain's DXGI_FORMAT.
+    int32_t hdrGuessed;           // 1: 10-bit with an unseen color space on an HDR display, assumed HDR10.
+    int32_t hdrDisplayOn;         // 1: Windows HDR is on for the display the game is on.
+    // 1.50 (was reserved; written by the app, read by DLL 1.50 and later): the
+    // peak set in the game's HDR menu for the HDR fixes' highlight fit; 0 = the
+    // game has no peak setting (10,000 nits).
+    int32_t hdrFixGamePeakNits;
+
+    // HDR fixes for games with their own HDR (1.42, DLL version 14200 and later;
+    // core/hdr_fix.h). Written by the app; the DLL applies them to HDR swap chains
+    // (Direct3D 11, 12, Vulkan) and reports hdrFixState.
+    int32_t hdrFixOn;             // 1: fix this game's HDR.
+    int32_t hdrFixBlack;          // 1: gamma 2.2 shadows.
+    int32_t hdrFixTargetNits;     // Highlights fitted under this; -1 = the display's peak, 0 = no fitting.
+    int32_t hdrFixBrightnessPct;  // 50 to 200.
+    int32_t hdrFixWhiteNits;      // Black floor reference white.
+    int32_t hdrFixCompare;        // 1: left half shows the game unchanged.
+    int32_t hdrFixState;          // HdrFixState, written by the DLL.
+    // 1.49 (motion clarity, kept here so the block's layout doesn't change):
+    // the scan value the DLL last gave the shader (core::MotionShaderScan), read
+    // by the self-test. Written by the DLL.
+    int32_t motionShaderScan;
+
+    // SDR to HDR (1.43, DLL version 14300 and later; core/sdr_hdr.h). Written by
+    // the app; the DLL turns an SDR Direct3D 11 or 12 game's swap chain into an HDR
+    // (scRGB) one when the game creates or resizes it, and reports sdrHdrState.
+    // Its hooks only go in while sdrHdrOn is 1 (the app signals the wake event).
+    int32_t sdrHdrOn;             // 1: make this SDR game HDR.
+    int32_t sdrHdrPeakNits;       // Brightest highlights, in nits.
+    int32_t sdrHdrWhiteNits;      // SDR white (Windows' SDR content brightness), in nits.
+    int32_t sdrHdrFullFrameNits;  // Bright-scene limit for the whole screen, in nits; 0 = no limit.
+    int32_t sdrHdrSrgb;           // 1: decode with the sRGB curve instead of gamma 2.2.
+    int32_t sdrHdrState;          // SdrHdrState, written by the DLL.
+    int32_t sdrHdrReason;         // SdrHdrReason with kSdrHdrOff... states, written by the DLL.
+    // 1.51 (was reserved; DLL 1.51 and later): core::SdrHdrHighlights, 1 Normal or
+    // 2 Bright colors. Off (0) needs no DLL support: the app sends peak = white.
+    int32_t sdrHdrHighlights;
+};
+
+// FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
+// after it changes sdrHdrOn, so hooks go in without waiting for a DLL load.
+constexpr const wchar_t* kPacerWakePrefix = L"Local\\FlatlinePacerWake.";
+
+// What FlatlinePacer.dll does with SDR to HDR (PacerBlock::sdrHdrState).
+enum SdrHdrState : int32_t {
+    kSdrHdrOff = 0,
+    kSdrHdrRunning = 1,        // The game's swap chain is HDR now.
+    kSdrHdrWaiting = 2,        // On, no swap chain made or resized since: change the game's resolution or window mode, or restart it.
+    kSdrHdrNativeHdr = 3,      // The game has its own HDR on: nothing to convert (use the fixes for HDR games).
+    kSdrHdrUnsupported = 4,    // Not Direct3D 11 or 12, or a swap chain this can't convert; see sdrHdrReason.
+    kSdrHdrBlocked = 5,        // Off because of another tool in the game; see sdrHdrReason.
+    kSdrHdrDisplaySdr = 6,     // Windows HDR is off on the game's display.
+    kSdrHdrFailed = 7,
+};
+
+enum SdrHdrReason : int32_t {
+    kSdrHdrReasonNone = 0,
+    kSdrHdrReasonApi = 1,              // Not Direct3D 11 or 12.
+    kSdrHdrReasonFormat = 2,           // Not an 8-bit swap chain (a 10-bit one may be HDR), multisampled, or GDI-compatible.
+    kSdrHdrReasonComposition = 3,      // A composition swap chain (blended with the desktop).
+    kSdrHdrReasonFrameGeneration = 4,  // DLSS Frame Generation is loaded.
+    kSdrHdrReasonSpecialK = 5,
+    kSdrHdrReasonHdrMod = 6,           // RenoDX, Luma or the AutoHDR add-on.
+    kSdrHdrReasonVkd3d = 7,            // Direct3D 12 on Vulkan (vkd3d-proton).
+    kSdrHdrReasonDxvk = 8,             // Direct3D 11 on Vulkan (DXVK).
+};
+
+// What FlatlinePacer.dll does with the HDR fixes (PacerBlock::hdrFixState).
+enum HdrFixState : int32_t {
+    kHdrFixOff = 0,
+    kHdrFixRunning = 1,
+    kHdrFixWaitingForHdr = 2,   // The game sends SDR: nothing to fix.
+    kHdrFixUnsupported = 3,     // An API or swap chain the fixes don't cover (DX9, OpenGL).
+    kHdrFixFailed = 4,
+    kHdrFixLateLoad = 5,        // Vulkan: Flatline joined after the game made its swap chain (restart the game).
+};
+
+// What the GPU lag cut is doing (PacerBlock::gpuCutState).
+enum class GpuCutState : int32_t {
+    Off = 0,          // Not Low latency, turned off, or no frame yet.
+    NoFence = 1,      // The game's graphics API can't tell when the GPU is done (only Direct3D 11.3+ and 12 can).
+    Ready = 2,        // On, and the GPU keeps up: nothing to cut.
+    Cutting = 3,      // The GPU is the bottleneck: frames start just in time.
+};
+
+constexpr uint32_t kMotionStartRing = 128;
+
+// Motion clarity modes. All of them show each game frame for part of the time
+// and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar
+// backlight does, so the eye stops smearing moving objects across the frame.
+enum class MotionMode : int32_t {
+    Off = 0,
+    BlackFrames = 1,  // Black frame insertion: the frame on the first refresh, black on the others. Fixed refresh.
+    CrtBeam = 2,      // CRT beam simulation (Blur Busters / Timothy Lottes, MIT): a rolling scan with phosphor fade.
+    Pulsar = 3,       // Black frames with G-SYNC: one refresh lit, then black until the next game frame (variable rate).
+};
+
+enum class MotionState : int32_t {
+    Off = 0,          // Mode Off, or no frame yet.
+    Running = 1,
+    Paused = 2,       // The game fell behind the frame rate it needs; frames pass through unchanged until it keeps up.
+    Unsupported = 3,  // The game's API or setup isn't supported; `motionError` may say why (kMotionError*).
+    Failed = 4,       // Setup failed; `motionError` says why.
+};
+
+enum MotionApi : uint32_t {
+    kMotionApiNone = 0,
+    kMotionApiD3D9 = 9,       // 1.25.
+    kMotionApiD3D10 = 10,     // 1.29, PacerBlock::presentApi only (motion clarity has no Direct3D 10 engine).
+    kMotionApiD3D11 = 11,
+    kMotionApiD3D12 = 12,
+    kMotionApiVulkan = 20,    // 1.25.
+    kMotionApiOpenGl = 30,    // 1.25.
+};
+
+// Reasons for MotionState::Unsupported (motionError), besides API error codes (1.25).
+enum MotionError : int32_t {
+    kMotionErrorLateLoad = 0x464C0001,    // Vulkan: Flatline joined after the game set up its graphics. Restart the game.
+    kMotionErrorNoVsync = 0x464C0002,     // The game's swap chain can't wait for V-SYNC (Vulkan mailbox or immediate). Restart the game.
+    kMotionErrorQueue = 0x464C0003,       // Vulkan: the game presents from a queue Flatline can't draw on.
+    kMotionErrorFormat = 0x464C0004,      // The swap chain's pixel format isn't supported.
+    kMotionErrorSwapUsage = 0x464C0005,   // Vulkan: the swap chain images can't be copied or cleared. Restart the game.
+};
+
+enum PacerUpscaler : uint32_t {
+    kPacerUpscalerNone = 0,
+    kPacerUpscalerDlss = 1,       // DLSS Super Resolution.
+    kPacerUpscalerDlssRr = 2,     // DLSS Ray Reconstruction.
+    kPacerUpscalerXess = 3,
+};
+
+// The game's quality mode, from DLSS's PerfQualityValue or XeSS's quality setting.
+enum PacerQuality : int32_t {
+    kPacerQualityUnknown = 0,
+    kPacerQualityNative = 1,      // DLAA, XeSS Native AA.
+    kPacerQualityUltraQualityPlus = 2,
+    kPacerQualityUltraQuality = 3,
+    kPacerQualityQuality = 4,
+    kPacerQualityBalanced = 5,
+    kPacerQualityPerformance = 6,
+    kPacerQualityUltraPerformance = 7,
+};
+
+constexpr int32_t PacerQualityFromNgx(int32_t value) {
+    switch (value) {
+    case 0: return kPacerQualityPerformance;       // MaxPerf
+    case 1: return kPacerQualityBalanced;
+    case 2: return kPacerQualityQuality;           // MaxQuality
+    case 3: return kPacerQualityUltraPerformance;
+    case 4: return kPacerQualityUltraQuality;
+    case 5: return kPacerQualityNative;            // DLAA
+    default: return kPacerQualityUnknown;
+    }
+}
+
+constexpr int32_t PacerQualityFromXess(int32_t value) {
+    switch (value) {
+    case 100: return kPacerQualityUltraPerformance;
+    case 101: return kPacerQualityPerformance;
+    case 102: return kPacerQualityBalanced;
+    case 103: return kPacerQualityQuality;
+    case 104: return kPacerQualityUltraQuality;
+    case 105: return kPacerQualityUltraQualityPlus;
+    case 106: return kPacerQualityNative;
+    default: return kPacerQualityUnknown;
+    }
+}
+
+// Layout checks for the Windows build (wchar_t is 2 bytes there; the Linux unit
+// tests only use the motion fields' names).
+#if defined(_WIN32)
+static_assert(sizeof(PacerBlock) % 8 == 0, "PacerBlock layout must stay 8-byte aligned");
+// The 32-bit and 64-bit DLLs share this block with the 64-bit app: same offsets in both.
+static_assert(offsetof(PacerBlock, presents) == 40, "PacerBlock layout changed");
+static_assert(offsetof(PacerBlock, lastHook) == 96, "PacerBlock layout changed");
+static_assert(offsetof(PacerBlock, upscaler) == 160, "PacerBlock layout changed");
+static_assert(offsetof(PacerBlock, upscaleTickMs) == 192, "PacerBlock layout changed");
+static_assert(offsetof(PacerBlock, motionMode) == 200, "PacerBlock layout changed");
+static_assert(offsetof(PacerBlock, motionFrames) == 248, "PacerBlock layout changed");
+static_assert(offsetof(PacerBlock, motionPeakNits) == 284, "PacerBlock layout changed");
+static_assert(offsetof(PacerBlock, motionStartQpc) == 296, "PacerBlock layout changed");
+static_assert(offsetof(PacerBlock, presentApi) == 1320, "PacerBlock layout changed");
+static_assert(offsetof(PacerBlock, motionCrtScan) == 1324, "PacerBlock layout changed");   // 1.49, was reserved.
+static_assert(offsetof(PacerBlock, motionShaderScan) == offsetof(PacerBlock, hdrFixState) + 4, "PacerBlock layout changed");   // 1.49, was reserved.
+static_assert(offsetof(PacerBlock, hdrFixGamePeakNits) == offsetof(PacerBlock, hdrDisplayOn) + 4, "PacerBlock layout changed");   // 1.50, was reserved.
+static_assert(sizeof(PacerBlock) <= 4096, "PacerBlock must fit one page (older DLLs map the same page)");
+#endif
+
+} // namespace spikebuster::core

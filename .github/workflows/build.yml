@@ -1,0 +1,465 @@
+name: Build and test
+
+# Actions minutes rules (app rules, "CI minutes"):
+# - Draft pull requests run only the Linux unit tests. The Windows build runs when the
+#   pull request is marked ready, on every push after that, on main, and on request
+#   (Actions > Build and test > Run workflow, on the branch).
+# - A newer push to a pull request cancels its build that is still running.
+# - Changes to Markdown files and docs/ alone start no build.
+# - The motion self-tests never fail the build, so they run only on main, on request,
+#   or when a pull request changes motion code.
+# - A push to main repeats no test the merged pull request already passed on an up-to-date branch
+#   (tools/tested-on-pr.sh): it builds, runs the gating checks and packages.
+# - The Experimental build (EXPERIMENTAL.md) is built only to publish: on main, or on request
+#   with "Build the Experimental edition" ticked. Never on pull requests.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**']
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths-ignore: ['**.md', 'docs/**']
+  workflow_dispatch:
+    inputs:
+      motion:
+        description: Run the motion self-tests
+        type: boolean
+        default: true
+      experimental:
+        description: Build the Experimental edition too
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  windows:
+    name: Windows x64 Release
+    needs: linux-tests
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The pull request's merge commit and its first parent (main), to see what changed.
+          fetch-depth: 2
+
+      # Motion self-tests only where they can show something new (see the rules at the top).
+      - name: Choose optional tests
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $motion = $true
+          $ui = $true
+          if ("${{ github.event_name }}" -eq "push") {
+            bash tools/tested-on-pr.sh "Build and test" "UI tests"
+            if ($LASTEXITCODE -eq 0) { $motion = $false; $ui = $false }
+          }
+          if ("${{ github.event_name }}" -eq "workflow_dispatch") { $motion = "${{ inputs.motion }}" -eq "true" }
+          elseif ("${{ github.event_name }}" -eq "pull_request") {
+            $changed = git diff --name-only HEAD^1 HEAD
+            $pattern = '^(src/pacer/|src/core/(motion|frame_pacer|pacer_protocol)|src/app/(motion_test|pacer_host|display_mode)|tests/(motion|pacer)_tests|third_party/(crt-beam-simulator|lottes-rbf|vulkan)/|\.github/workflows/)'
+            $motion = [bool]($changed | Where-Object { $_ -match $pattern })
+          }
+          Write-Host "Motion self-tests: $motion; UI tests: $ui"
+          "RUN_MOTION=$motion" >> $env:GITHUB_ENV
+          "RUN_UI=$ui" >> $env:GITHUB_ENV
+
+      - name: Configure
+        # Pull request builds check out a merge commit; label the build with the branch commit instead.
+        env:
+          SPIKEBUSTER_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          SPIKEBUSTER_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          cmake -S . -B build -A x64
+          "SPIKEBUSTER_VERSION=$(Get-Content build/version.txt)" >> $env:GITHUB_ENV
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      # FlatlinePacer32.dll: the in-game limiter for 32-bit games.
+      - name: Build 32-bit limiter
+        run: |
+          cmake -S . -B build32 -A Win32 -DFLATLINE_PACER_ONLY=ON
+          cmake --build build32 --config Release --parallel
+
+      - name: Unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      # The real app driven from outside (tests/ui/flatline_ui_test.cpp): first start, every tab,
+      # themes, text size, About, restart, uninstall. A failing check fails the build.
+      - name: UI tests
+        if: env.RUN_UI == 'True'
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "ui-test"
+          $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$PWD\build\Release`"", $env:SPIKEBUSTER_VERSION, "`"$out`"") -PassThru -NoNewWindow
+          if (-not $proc.WaitForExit(600000)) { $proc.Kill(); Write-Error "UI tests timed out"; exit 1 }
+          if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) UI check(s) failed"; exit 1 }
+
+      - name: Upload UI test pictures
+        if: always() && env.RUN_UI == 'True'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-ui-test
+          path: ui-test/
+          if-no-files-found: warn
+          retention-days: 7
+
+      # Pictures of the overlay in every style at 100% and 300%, and the Overlay tab,
+      # for design review. Never fails the build.
+      - name: Overlay previews
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "osd-preview"
+          $proc = Start-Process -FilePath "build/Release/Flatline.exe" -ArgumentList @("--osd-preview", "`"$out`"") -PassThru
+          if (-not $proc.WaitForExit(120000)) { $proc.Kill(); Write-Warning "Preview timed out" }
+          Get-ChildItem $out -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "$($_.Name) $($_.Length)" }
+          # Window resize check (1.35): stale pictures left after moving controls.
+          Get-Content (Join-Path $out "resize-check.txt") -ErrorAction SilentlyContinue | Write-Host
+
+      # Window resize check (1.35): stale pictures left after a resize fail the build.
+      - name: Resize check
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD "osd-preview/resize-check.txt"
+          if (-not (Test-Path $log)) { Write-Error "The resize check did not run"; exit 1 }
+          Get-Content $log | Write-Host
+          if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Stale pictures after a resize"; exit 1 }
+
+      - name: Upload overlay previews
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-osd-preview
+          path: osd-preview/
+          if-no-files-found: warn
+          retention-days: 7
+
+      # Motion clarity (1.24, 1.25): every API in every mode, with the refreshes the
+      # engine drew saved as pictures: Direct3D 9, 11 and 12 on WARP, OpenGL on
+      # Windows' own software OpenGL (1.1: black frames only). Reported, never fails the build.
+      - name: Motion clarity self-test
+        if: env.RUN_MOTION == 'True'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "motion-selftest"
+          $proc = Start-Process -FilePath "build/Release/Flatline.exe" -ArgumentList @("--motion-selftest", "`"$out`"") -PassThru
+          if (-not $proc.WaitForExit(240000)) { $proc.Kill(); Write-Warning "Motion self-test timed out" }
+          Get-Content (Join-Path $out "results.txt") -ErrorAction SilentlyContinue | Write-Host
+
+      - name: Upload motion self-test
+        if: always() && env.RUN_MOTION == 'True'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-motion-selftest
+          path: motion-selftest/
+          if-no-files-found: warn
+          retention-days: 7
+
+      # The Khronos Vulkan loader (vulkan-1.dll) for the Mesa self-test: built
+      # once from source and cached (the runner has no Vulkan). Test only.
+      - name: Low latency self-test
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "latency-selftest"
+          $proc = Start-Process -FilePath "build/Release/Flatline.exe" -ArgumentList @("--latency-selftest", "`"$out`"") -PassThru
+          if (-not $proc.WaitForExit(400000)) { $proc.Kill(); Write-Error "Latency self-test timed out"; exit 1 }
+          Get-Content (Join-Path $out "results.txt") -ErrorAction SilentlyContinue | Write-Host
+          if ($proc.ExitCode -ne 0) { Write-Error "Latency self-test failed (exit $($proc.ExitCode))"; exit 1 }
+
+      - name: Upload low latency self-test
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-latency-selftest
+          path: latency-selftest/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Cache Vulkan loader
+        if: env.RUN_MOTION == 'True'
+        id: vkcache
+        continue-on-error: true
+        uses: actions/cache@v4
+        with:
+          path: vk-loader
+          key: vulkan-loader-windows-x64-1
+
+      - name: Build Vulkan loader
+        if: env.RUN_MOTION == 'True' && steps.vkcache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          git clone --depth 1 https://github.com/KhronosGroup/Vulkan-Loader.git "$env:RUNNER_TEMP/Vulkan-Loader"
+          cmake -S "$env:RUNNER_TEMP/Vulkan-Loader" -B "$env:RUNNER_TEMP/vkl" -A x64 -DUPDATE_DEPS=ON -DBUILD_TESTS=OFF
+          cmake --build "$env:RUNNER_TEMP/vkl" --config Release --parallel
+          New-Item -ItemType Directory -Force vk-loader | Out-Null
+          $dll = Get-ChildItem "$env:RUNNER_TEMP/vkl" -Recurse -Filter vulkan-1.dll | Select-Object -First 1
+          Copy-Item $dll.FullName vk-loader/ -Force
+          Write-Host "Built $($dll.FullName)"
+
+      # OpenGL 2+ and Vulkan on the CPU: Mesa's llvmpipe and lavapipe (mesa-dist-win),
+      # with the Khronos Vulkan loader, in a separate test folder. Used only for
+      # this test; nothing of it is in the build. Reported, never fails the build.
+      - name: Motion clarity self-test (Mesa OpenGL and Vulkan)
+        if: env.RUN_MOTION == 'True'
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $dir = Join-Path $PWD "mesa-test"
+          New-Item -ItemType Directory -Force $dir | Out-Null
+          $release = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } "https://api.github.com/repos/pal1000/mesa-dist-win/releases/latest"
+          $asset = $release.assets | Where-Object { $_.name -like "mesa3d-*-release-msvc.7z" } | Select-Object -First 1
+          Write-Host "Mesa $($release.tag_name): $($asset.name)"
+          Invoke-WebRequest $asset.browser_download_url -OutFile (Join-Path $env:RUNNER_TEMP "mesa.7z")
+          7z x (Join-Path $env:RUNNER_TEMP "mesa.7z") "-o$(Join-Path $env:RUNNER_TEMP 'mesa')" -y | Out-Null
+          Copy-Item (Join-Path $env:RUNNER_TEMP "mesa/x64/*") $dir -Force
+          if (Test-Path "vk-loader/vulkan-1.dll") { Copy-Item "vk-loader/vulkan-1.dll" $dir -Force; Write-Host "Vulkan loader: built from Khronos Vulkan-Loader" }
+          else { Write-Warning "No Vulkan loader: Vulkan is skipped" }
+          Copy-Item build/Release/Flatline.exe, build/Release/FlatlinePacer.dll $dir -Force
+          $icd = Get-ChildItem $dir -Filter "lvp_icd*.json" | Select-Object -First 1
+          if ($icd) {
+            # Flatline runs as administrator, where the Vulkan loader ignores VK_DRIVER_FILES:
+            # register lavapipe in the runner's registry instead (the runner is thrown away after the job).
+            $env:VK_DRIVER_FILES = $icd.FullName; $env:VK_ICD_FILENAMES = $icd.FullName
+            New-Item -Force "HKLM:\SOFTWARE\Khronos\Vulkan\Drivers" | Out-Null
+            New-ItemProperty -Path "HKLM:\SOFTWARE\Khronos\Vulkan\Drivers" -Name $icd.FullName -Value 0 -PropertyType DWord -Force | Out-Null
+            Write-Host "Vulkan driver: $($icd.Name)"
+          } else { Write-Warning "No lavapipe in this Mesa build" }
+          $env:GALLIUM_DRIVER = "llvmpipe"
+          $out = Join-Path $PWD "motion-selftest-mesa"
+          $proc = Start-Process -FilePath (Join-Path $dir "Flatline.exe") -ArgumentList @("--motion-selftest", "`"$out`"", "opengl,vulkan") -PassThru
+          if (-not $proc.WaitForExit(240000)) { $proc.Kill(); Write-Warning "Motion self-test timed out" }
+          Get-Content (Join-Path $out "results.txt") -ErrorAction SilentlyContinue | Write-Host
+
+      - name: Upload motion self-test (Mesa)
+        if: always() && env.RUN_MOTION == 'True'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-motion-selftest-mesa
+          path: motion-selftest-mesa/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Check embedded manifest
+        shell: pwsh
+        run: |
+          $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes("build/Release/Flatline.exe"))
+          $required = @("requireAdministrator", "PerMonitorV2", "Microsoft.Windows.Common-Controls")
+          foreach ($item in $required) {
+            if (-not $text.Contains($item)) { Write-Error "Manifest is missing $item"; exit 1 }
+            Write-Host "Manifest contains $item"
+          }
+          if ($text.Contains("asInvoker")) { Write-Error "Manifest still requests asInvoker"; exit 1 }
+
+      # Builds must not reveal the build machine (app rules: privacy in builds).
+      - name: Check builds for build paths
+        shell: pwsh
+        run: |
+          $root = (Get-Location).Path
+          foreach ($file in @("build/Release/Flatline.exe", "build/Release/FlatlinePacer.dll", "build32/Release/FlatlinePacer32.dll")) {
+            $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($file))
+            $unicode = [System.Text.Encoding]::Unicode.GetString([System.IO.File]::ReadAllBytes($file))
+            foreach ($needle in @($root, $root.Replace('\', '/'), "\Users\", "runneradmin")) {
+              if ($text.Contains($needle) -or $unicode.Contains($needle)) { Write-Error "$file contains '$needle'"; exit 1 }
+            }
+            Write-Host "$file has no build paths"
+          }
+
+      # The live limiter must load in any game: no C runtime DLLs, and no
+      # Direct3D imports (they are loaded at run time).
+      - name: Check FlatlinePacer.dll imports
+        shell: pwsh
+        run: |
+          $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
+          $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          foreach ($dll in @("build/Release/FlatlinePacer.dll", "build32/Release/FlatlinePacer32.dll")) {
+            $imports = & $dumpbin.FullName /dependents $dll
+            $imports | Write-Host
+            $dlls = $imports | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim().ToLower() }
+            $bad = $dlls | Where-Object { $_ -notin @('kernel32.dll', 'user32.dll') }
+            if ($bad) { Write-Error "$dll has unexpected imports: $($bad -join ', ')"; exit 1 }
+          }
+
+      # The Analyzer's "Verify vs PresentMon" button runs PresentMon's console tool
+      # next to Flatline.exe, so the download ships a PresentMon 2.x console release.
+      - name: Package Flatline with PresentMon console
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          New-Item -ItemType Directory -Force package | Out-Null
+          Copy-Item build/Release/Flatline.exe package/
+          Copy-Item build/Release/FlatlinePacer.dll package/
+          Copy-Item build32/Release/FlatlinePacer32.dll package/
+          Copy-Item third_party/minhook/LICENSE.txt package/MinHook-LICENSE.txt
+          Copy-Item third_party/capframex/LICENSE.txt package/CapFrameX-LICENSE.txt
+          Copy-Item third_party/vulkan/LICENSE.md package/Vulkan-Headers-LICENSE.md
+          Copy-Item third_party/crt-beam-simulator/LICENSE.txt package/CRT-Beam-Simulator-LICENSE.txt
+          Copy-Item third_party/lottes-rbf/LICENSE.txt package/Lottes-RBF-LICENSE.txt
+          # The v2.6.1 tag has no GitHub release, so take the console exe from the
+          # newest release that ships one, preferring a 2.6.x build.
+          $assets = gh api "repos/GameTechDev/PresentMon/releases?per_page=30" --jq '.[] | .tag_name as $t | .assets[] | "\($t) \(.name)"'
+          Write-Host "PresentMon release assets:"; $assets | ForEach-Object { Write-Host "  $_" }
+          $candidates = $assets | Where-Object { ($_ -split ' ')[1] -match '^PresentMon-2\.[0-9.]+-x64\.exe$' }
+          $pick = ($candidates | Where-Object { $_ -match ' PresentMon-2\.6\.' } | Select-Object -First 1)
+          if (-not $pick) { $pick = $candidates | Select-Object -First 1 }
+          if (-not $pick) { Write-Error "No PresentMon 2.x console executable found in recent releases"; exit 1 }
+          $tag, $console = $pick -split ' '
+          Write-Host "Using $console from release $tag"
+          gh release download $tag -R GameTechDev/PresentMon --pattern $console -D presentmon
+          Copy-Item "presentmon/$console" package/PresentMon.exe
+          Copy-Item third_party/PresentMon/LICENSE.txt package/PresentMon-LICENSE.txt
+          Copy-Item LICENSE.txt package/Flatline-LICENSE.txt
+          Get-ChildItem package | ForEach-Object { Write-Host "$($_.Name) $($_.Length)" }
+
+      - name: Upload Flatline
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-portable
+          path: package/
+          if-no-files-found: error
+          retention-days: 30
+
+      # The Experimental edition (1.48): the same code with -DFLATLINE_EXPERIMENTAL=ON, so its
+      # experimental features show. Start-up and UI checks run on it; the unit tests above
+      # already cover its features' rules (both builds share src/core).
+      - name: Build Experimental edition
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)
+        env:
+          SPIKEBUSTER_COMMIT: ${{ github.sha }}
+          SPIKEBUSTER_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          cmake -S . -B buildx -A x64 -DFLATLINE_EXPERIMENTAL=ON -DSPIKEBUSTER_BUILD_TESTS=OFF
+          cmake --build buildx --config Release --parallel --target Flatline
+          if (-not (Test-Path buildx/Release/Flatline.exe)) { Write-Error "No Experimental Flatline.exe"; exit 1 }
+
+      - name: UI tests (Experimental edition)
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)
+        shell: pwsh
+        run: |
+          $bin = Join-Path $PWD "buildx-bin"
+          New-Item -ItemType Directory -Force $bin | Out-Null
+          Copy-Item package/* $bin/
+          Copy-Item buildx/Release/Flatline.exe $bin/ -Force
+          $out = Join-Path $PWD "ui-test-experimental"
+          $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$bin`"", "`"$env:SPIKEBUSTER_VERSION Experimental`"", "`"$out`"") -PassThru -NoNewWindow
+          if (-not $proc.WaitForExit(600000)) { $proc.Kill(); Write-Error "UI tests timed out"; exit 1 }
+          if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) UI check(s) failed in the Experimental edition"; exit 1 }
+
+      - name: Upload Experimental UI test pictures
+        if: always() && (github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental))
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-experimental-ui-test
+          path: ui-test-experimental/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Package Experimental edition
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force package-experimental | Out-Null
+          Copy-Item package/* package-experimental/
+          Copy-Item buildx/Release/Flatline.exe package-experimental/ -Force
+
+      - name: Upload Experimental edition
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-experimental-portable
+          path: package-experimental/
+          if-no-files-found: error
+          retention-days: 30
+
+      # Setup program: installs to Program Files, profiles in %APPDATA%\Flatline\Profiles,
+      # and asks on uninstall whether to keep them. The zip above is the portable copy.
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress | Out-Null }
+          if (-not (Test-Path $iscc)) { Write-Error "Inno Setup not found"; exit 1 }
+          & $iscc "/DAppVersion=$env:SPIKEBUSTER_VERSION" "/DSourceDir=$PWD\package" "/DOutputDir=$PWD\setup" installer\Flatline.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Get-ChildItem setup | ForEach-Object { Write-Host "$($_.Name) $($_.Length)" }
+
+      - name: Upload installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-setup
+          path: setup/
+          if-no-files-found: error
+          retention-days: 30
+
+      # The removal tool (tools/remove-apps): fake copies, then the real installer just built.
+      - name: Test the removal tool
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem setup\*.exe | Select-Object -First 1).FullName
+          & "$PWD\tools\remove-apps\test-removal.ps1" -SetupExe $setup
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+  linux-tests:
+    name: Unit tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Rule checks (US English, themed dialogs, fonts follow Windows, no personal paths)
+        run: |
+          git fetch -q --depth=1 origin main || true
+          bash tools/lint.sh
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      # Vulkan shaders (1.34): rebuilds src/pacer/motion_spirv.h from the GLSL
+      # sources and says when the committed file is out of date. The result is
+      # uploaded so it can be committed. Never fails the build (a newer
+      # glslang on the runner may write slightly different but valid SPIR-V).
+      - name: Vulkan shaders
+        continue-on-error: true
+        run: |
+          sudo apt-get install -y -qq glslang-tools spirv-tools >/dev/null
+          cp src/pacer/motion_spirv.h /tmp/motion_spirv.committed.h
+          bash tools/build-shaders.sh
+          mkdir -p spirv-out && cp src/pacer/motion_spirv.h spirv-out/
+          if cmp -s src/pacer/motion_spirv.h /tmp/motion_spirv.committed.h; then echo "motion_spirv.h is up to date"; else echo "::warning::motion_spirv.h is out of date: commit the spirv artifact"; fi
+
+      - name: Upload Vulkan shaders
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: motion-spirv
+          path: spirv-out/
+          if-no-files-found: ignore
+          retention-days: 7

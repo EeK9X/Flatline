@@ -1,0 +1,60 @@
+// Manual update check and install (Settings > About > Check for updates).
+//
+// Runs only when the user clicks: never at start, never on a timer. Reads
+// latest.json and the portable zip from the `builds` branch of the app's own
+// GitHub repository through the contents API (WinHTTP, no extra library).
+// The repository is private, so a read-only GitHub token is needed; it is
+// stored encrypted for the current Windows user (DPAPI) in Data\update.ini,
+// never in plain text, never in the settings copy, never in logs.
+//
+// Install: download into Data\update, check the SHA-256, unpack with Windows'
+// own tar.exe, back up the settings, rename the running files to *.old, move the
+// new files in. The caller then starts the new Flatline.exe with /updated and
+// exits; the new copy removes the *.old files. Any failure puts the old files back.
+#pragma once
+
+#include <windows.h>
+#include <filesystem>
+#include <string>
+#include <vector>
+
+#include "../core/update.h"
+
+namespace spikebuster::updater {
+
+constexpr wchar_t kRepo[] = L"EeK9X/Flatline";   // The one place the repository is named.
+
+// Folder for update.ini and the download (the app's Data folder).
+void SetDataFolder(std::filesystem::path folder);
+
+bool HasToken();
+bool SaveToken(const std::wstring& token, std::wstring& error);
+void RemoveToken();
+
+struct CheckResult {
+    // SwitchChannel: the other kind of build (to Experimental, or "Go back to Stable").
+    enum class State { UpToDate, Newer, SwitchChannel, Error } state = State::Error;
+    core::UpdateInfo info;
+    std::wstring message;   // Error: one plain sentence.
+};
+
+// Blocking: a public text file over https, without the token (1.41: the HDR mod
+// lists, fetched only when "Find HDR mods" is clicked). Call it on a worker thread.
+bool FetchText(const std::wstring& url, std::string& body, std::wstring& error);
+
+// Blocking (seconds): call it on a worker thread. Reads the chosen channel's file
+// (latest.json or latest-experimental.json, 1.48).
+CheckResult Check(const std::string& currentVersion, bool runningExperimental, core::UpdateChannel channel);
+
+// Blocking: download, verify, unpack, back up `profiles` and swap the files in `appFolder`.
+// On success the new files are in place and the old ones renamed *.old.
+bool Install(const core::UpdateInfo& info, const std::filesystem::path& appFolder, const std::filesystem::path& profiles, std::wstring& error);
+
+// After a failed start of the new exe: put the old files back.
+void RollBack(const std::filesystem::path& appFolder);
+
+// At start: removes *.old files and Data\update left by an update. Returns true
+// when an update had just been installed.
+bool CleanUpAfterUpdate(const std::filesystem::path& appFolder);
+
+} // namespace spikebuster::updater

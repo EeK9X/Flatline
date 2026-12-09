@@ -1,0 +1,211 @@
+#include "app/hdr_display.h"
+
+#include <dxgi1_6.h>
+#include <exdisp.h>
+#include <shellapi.h>
+#include <shlobj.h>
+#include <shlguid.h>
+#include <shobjidl.h>
+
+#include <cmath>
+#include <vector>
+
+namespace spikebuster::hdr {
+
+namespace {
+
+// DisplayConfig path of a monitor: adapter, source (for the calibration
+// profile) and target (for the SDR white level).
+struct DisplayPath {
+    bool found = false;
+    LUID adapter{};
+    UINT32 sourceId = 0;
+    UINT32 targetId = 0;
+};
+
+DisplayPath PathOf(HMONITOR monitor) {
+    DisplayPath out;
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfoW(monitor, &info)) return out;
+    UINT32 pathCount = 0, modeCount = 0;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &pathCount, &modeCount) != ERROR_SUCCESS) return out;
+    std::vector<DISPLAYCONFIG_PATH_INFO> paths(pathCount);
+    std::vector<DISPLAYCONFIG_MODE_INFO> modes(modeCount);
+    if (QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &pathCount, paths.data(), &modeCount, modes.data(), nullptr) != ERROR_SUCCESS) return out;
+    for (UINT32 i = 0; i < pathCount; ++i) {
+        DISPLAYCONFIG_SOURCE_DEVICE_NAME source{};
+        source.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+        source.header.size = sizeof(source);
+        source.header.adapterId = paths[i].sourceInfo.adapterId;
+        source.header.id = paths[i].sourceInfo.id;
+        if (DisplayConfigGetDeviceInfo(&source.header) != ERROR_SUCCESS) continue;
+        if (_wcsicmp(source.viewGdiDeviceName, info.szDevice) != 0) continue;
+        out.found = true;
+        out.adapter = paths[i].sourceInfo.adapterId;
+        out.sourceId = paths[i].sourceInfo.id;
+        out.targetId = paths[i].targetInfo.id;
+        break;
+    }
+    return out;
+}
+
+// Windows' "SDR content brightness", in nits (0: unknown).
+int SdrWhiteNits(const DisplayPath& path) {
+    if (!path.found) return 0;
+    struct SdrWhiteLevel {
+        DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+        ULONG level;   // 1000 = 80 nits.
+    } white{};
+    white.header.type = static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(11);   // DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL
+    white.header.size = sizeof(white);
+    white.header.adapterId = path.adapter;
+    white.header.id = path.targetId;
+    if (DisplayConfigGetDeviceInfo(&white.header) != ERROR_SUCCESS || white.level == 0) return 0;
+    return static_cast<int>(std::lround(white.level / 1000.0 * 80.0));
+}
+
+// 1: a Windows HDR Calibration (advanced color) profile is the display's
+// default, 0: none, -1: Windows can't say (before Windows 11).
+int Calibrated(const DisplayPath& path) {
+    using GetDisplayDefaultFn = HRESULT(WINAPI*)(int scope, LUID adapter, UINT32 source, int type, int subType, LPWSTR* name);
+    static GetDisplayDefaultFn getDefault = [] {
+        HMODULE mscms = LoadLibraryExW(L"mscms.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        return mscms ? reinterpret_cast<GetDisplayDefaultFn>(GetProcAddress(mscms, "ColorProfileGetDisplayDefault")) : nullptr;
+    }();
+    if (!getDefault || !path.found) return -1;
+    constexpr int kScopeSystemWide = 0, kScopeCurrentUser = 1;   // WCS_PROFILE_MANAGEMENT_SCOPE
+    constexpr int kTypeIcc = 0;                                  // CPT_ICC
+    constexpr int kSubTypeExtendedDisplay = 8;                   // CPST_EXTENDED_DISPLAY_COLOR_MODE: the HDR profile.
+    for (int scope : {kScopeCurrentUser, kScopeSystemWide}) {
+        LPWSTR name = nullptr;
+        const HRESULT hr = getDefault(scope, path.adapter, path.sourceId, kTypeIcc, kSubTypeExtendedDisplay, &name);
+        const bool found = SUCCEEDED(hr) && name && name[0];
+        if (name) LocalFree(name);
+        if (found) return 1;
+    }
+    return 0;
+}
+
+std::wstring ReadRegString(HKEY root, const wchar_t* key, const wchar_t* value) {
+    wchar_t buffer[2048]{};
+    DWORD size = sizeof(buffer) - sizeof(wchar_t);
+    if (RegGetValueW(root, key, value, RRF_RT_REG_SZ, nullptr, buffer, &size) != ERROR_SUCCESS) return {};
+    return buffer;
+}
+
+} // namespace
+
+core::HdrDisplayFacts ReadDisplay(HMONITOR monitor) {
+    core::HdrDisplayFacts facts;
+    if (!monitor) monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    IDXGIFactory1* factory = nullptr;
+    // dxgi.dll is loaded on first use, as the motion test pattern does: Flatline doesn't link it.
+    using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
+    static CreateFactoryFn create = [] {
+        HMODULE dxgi = LoadLibraryExW(L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+        return dxgi ? reinterpret_cast<CreateFactoryFn>(GetProcAddress(dxgi, "CreateDXGIFactory1")) : nullptr;
+    }();
+    if (!create || FAILED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory) return facts;
+    IDXGIAdapter1* adapter = nullptr;
+    for (UINT a = 0; !facts.known && factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; ++a) {
+        IDXGIOutput* output = nullptr;
+        for (UINT o = 0; !facts.known && adapter->EnumOutputs(o, &output) != DXGI_ERROR_NOT_FOUND; ++o) {
+            IDXGIOutput6* output6 = nullptr;
+            DXGI_OUTPUT_DESC1 desc{};
+            if (SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), reinterpret_cast<void**>(&output6))) && output6 &&
+                SUCCEEDED(output6->GetDesc1(&desc)) && desc.Monitor == monitor) {
+                facts.known = true;
+                facts.hdrOn = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+                facts.peakNits = static_cast<int>(std::lround(desc.MaxLuminance));
+                facts.fullFrameNits = static_cast<int>(std::lround(desc.MaxFullFrameLuminance));
+                facts.blackNits = desc.MinLuminance;
+            }
+            if (output6) output6->Release();
+            output->Release();
+        }
+        adapter->Release();
+    }
+    factory->Release();
+    if (!facts.known) return facts;
+    const DisplayPath path = PathOf(monitor);
+    facts.sdrWhiteNits = facts.hdrOn ? SdrWhiteNits(path) : 0;
+    facts.calibrated = facts.hdrOn ? Calibrated(path) : -1;
+    return facts;
+}
+
+bool AutoHdrGlobalOn() {
+    return core::AutoHdrGlobalOn(ReadRegString(HKEY_CURRENT_USER, L"Software\\Microsoft\\DirectX\\UserGpuPreferences", L"DirectXUserGlobalSettings"));
+}
+
+bool AutoHdrForcedFor(const std::wstring& exePath) {
+    if (exePath.empty()) return false;
+    HKEY root = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Direct3D", 0, KEY_READ, &root) != ERROR_SUCCESS) return false;
+    bool forced = false;
+    wchar_t name[256];
+    for (DWORD i = 0; !forced; ++i) {
+        DWORD length = static_cast<DWORD>(std::size(name));
+        if (RegEnumKeyExW(root, i, name, &length, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) break;
+        if (_wcsnicmp(name, L"Application", 11) != 0) continue;
+        if (_wcsicmp(ReadRegString(root, name, L"Name").c_str(), exePath.c_str()) != 0) continue;
+        forced = core::AutoHdrForcedFor(ReadRegString(root, name, L"D3DBehaviors"));
+    }
+    RegCloseKey(root);
+    return forced;
+}
+
+namespace {
+
+// Opens `target` through the desktop's Explorer, so a browser starts without
+// Flatline's administrator rights (Raymond Chen's ShellWindows method).
+bool OpenThroughDesktop(const std::wstring& target) {
+    bool ok = false;
+    IShellWindows* windows = nullptr;
+    if (FAILED(CoCreateInstance(CLSID_ShellWindows, nullptr, CLSCTX_LOCAL_SERVER, IID_PPV_ARGS(&windows))) || !windows) return false;
+    VARIANT none{};
+    VariantInit(&none);
+    long desktopHwnd = 0;
+    IDispatch* desktop = nullptr;
+    if (SUCCEEDED(windows->FindWindowSW(&none, &none, SWC_DESKTOP, &desktopHwnd, SWFO_NEEDDISPATCH, &desktop)) && desktop) {
+        IServiceProvider* services = nullptr;
+        IShellBrowser* browser = nullptr;
+        IShellView* view = nullptr;
+        IDispatch* background = nullptr;
+        IShellFolderViewDual* folderView = nullptr;
+        IDispatch* application = nullptr;
+        IShellDispatch2* shell = nullptr;
+        if (SUCCEEDED(desktop->QueryInterface(IID_PPV_ARGS(&services))) &&
+            SUCCEEDED(services->QueryService(SID_STopLevelBrowser, IID_PPV_ARGS(&browser))) &&
+            SUCCEEDED(browser->QueryActiveShellView(&view)) &&
+            SUCCEEDED(view->GetItemObject(SVGIO_BACKGROUND, IID_PPV_ARGS(&background))) &&
+            SUCCEEDED(background->QueryInterface(IID_PPV_ARGS(&folderView))) &&
+            SUCCEEDED(folderView->get_Application(&application)) &&
+            SUCCEEDED(application->QueryInterface(IID_PPV_ARGS(&shell)))) {
+            BSTR file = SysAllocString(target.c_str());
+            ok = file && SUCCEEDED(shell->ShellExecute(file, none, none, none, none));
+            if (file) SysFreeString(file);
+        }
+        for (IUnknown* item : {static_cast<IUnknown*>(shell), static_cast<IUnknown*>(application), static_cast<IUnknown*>(folderView),
+                               static_cast<IUnknown*>(background), static_cast<IUnknown*>(view), static_cast<IUnknown*>(browser),
+                               static_cast<IUnknown*>(services)})
+            if (item) item->Release();
+        desktop->Release();
+    }
+    windows->Release();
+    return ok;
+}
+
+} // namespace
+
+void OpenLink(HWND owner, const std::wstring& url) {
+    // Only web and Store links: a list row can't make Flatline run a file.
+    if (url.rfind(L"https://", 0) != 0 && url.rfind(L"ms-windows-store://", 0) != 0) return;
+    if (!OpenThroughDesktop(url)) ShellExecuteW(owner, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+void OpenCalibrationApp(HWND owner) {
+    OpenLink(owner, L"ms-windows-store://pdp/?ProductId=9N7F2SM5D1LR");
+}
+
+} // namespace spikebuster::hdr
