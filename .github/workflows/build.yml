@@ -72,6 +72,8 @@ jobs:
           Write-Host "Motion self-tests: $motion; UI tests: $ui"
           "RUN_MOTION=$motion" >> $env:GITHUB_ENV
           "RUN_UI=$ui" >> $env:GITHUB_ENV
+          # tested-on-pr.sh exits 1 when no merged PR exists (for example the first commit); that is an answer, not a failure.
+          exit 0
 
       - name: Configure
         # Pull request builds check out a merge commit; label the build with the branch commit instead.
