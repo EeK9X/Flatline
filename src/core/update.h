@@ -45,6 +45,10 @@ enum class UpdateOffer {
 // `channel`: the user's choice; `info`: that channel's latest file.
 UpdateOffer DecideUpdate(const std::string& current, bool runningExperimental, UpdateChannel channel, const UpdateInfo& info);
 
+// The update dialog's first line when a Stable build switches to the Experimental channel (1.54.4):
+// says it installs the Experimental build, and "of the same version" when the versions match.
+std::wstring ToExperimentalText(const std::wstring& installed, const std::wstring& offered);
+
 // Lower-case hex of 32 bytes.
 std::string HexDigest(const unsigned char* bytes, size_t size);
 

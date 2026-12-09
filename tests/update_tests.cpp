@@ -79,3 +79,9 @@ TEST(ZipOfTheWrongKindIsNeverOffered) {
     CHECK(DecideUpdate("1.48.230", true, UpdateChannel::Experimental, stableZip) == UpdateOffer::Mismatch);
     CHECK(DecideUpdate("1.48.230", false, UpdateChannel::Stable, expZip) == UpdateOffer::Mismatch);
 }
+
+TEST(SwitchToExperimentalSaysWhatItInstalls) {
+    CHECK(ToExperimentalText(L"1.54.3", L"1.54.3") ==
+          L"You have Flatline 1.54.3 (Stable). This installs the Experimental build of the same version, which adds features that are still being tested.");
+    CHECK(ToExperimentalText(L"1.54.3", L"1.55.1").find(L"Experimental build 1.55.1,") != std::wstring::npos);
+}
