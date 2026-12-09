@@ -1,6 +1,6 @@
 {
-  "version": "1.54.3",
-  "zip": "Flatline-1.54.3-portable.zip",
-  "sha256": "81a3b7d3a7362ff9af5d3ec05c4c9095bb5397d41c6ba9bcc8979dcb73633fe2",
-  "notes": "- Flatline is now open source under the GNU GPL-3.0, and About shows the new license"
+  "version": "1.55.6",
+  "zip": "Flatline-1.55.6-portable.zip",
+  "sha256": "a946242337fefdfd83a6d93b76977416fdc742751c3548faba3f1bf33f6fe9fc",
+  "notes": "- Switching from Stable to Experimental now says it installs the Experimental build (of the same version when they match)\n- The program's file details name the GPL-3.0 license"
 }

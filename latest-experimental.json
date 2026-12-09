@@ -1,7 +1,7 @@
 {
-  "version": "1.54.3",
-  "zip": "Flatline-1.54.3-experimental-portable.zip",
-  "sha256": "5d75495fba47e3e6fc16df1e7b8cb351ec6879b2cf2a77ec0c519c17e5279e27",
+  "version": "1.55.6",
+  "zip": "Flatline-1.55.6-experimental-portable.zip",
+  "sha256": "1561c0850441fc70e40924e957aa0cf35f2d90b5f2c5743bc3075c53afd7626c",
   "channel": "experimental",
-  "notes": "- Flatline is now open source under the GNU GPL-3.0, and About shows the new license\n- Experimental only (each off until you turn it on): Prefer layered on DXGI swapchain check box on the G-SYNC tab (unchecking puts back your old setting), Keep overlays out of games, Stop RGB and sensor apps, Before and after"
+  "notes": "- Switching from Stable to Experimental now says it installs the Experimental build (of the same version when they match)\n- The program's file details name the GPL-3.0 license\n- Experimental only (each off until you turn it on): Prefer layered on DXGI swapchain check box on the G-SYNC tab (unchecking puts back your old setting), Keep overlays out of games, Stop RGB and sensor apps, Before and after"
 }
