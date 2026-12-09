@@ -8497,6 +8497,10 @@ void OnUpdateChecked(LPARAM lParam) {
     } else {
         SetAboutStatus(L"Flatline " + version + L" is available.");
         title = L"Flatline " + version + L" is available";
+        if (toExperimental && !kExperimentalBuild) {
+            title = L"Switch to Flatline " + version + L"?";
+            content = core::ToExperimentalText(SPIKEBUSTER_VERSION_W, Widen(result->info.version));
+        }
         if (!result->info.notes.empty()) content += L"\n\nWhat's new:\n" + Widen(result->info.notes);
         content += L"\n\nInstalling restarts Flatline in this folder. Your settings are backed up first.";
     }

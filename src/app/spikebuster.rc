@@ -30,7 +30,7 @@ BEGIN
             VALUE "ProductName", "Flatline"
             VALUE "ProductVersion", SPIKEBUSTER_VERSION
             VALUE "OriginalFilename", "Flatline.exe"
-            VALUE "LegalCopyright", "Copyright (C) 2026 EeK9X. All rights reserved."
+            VALUE "LegalCopyright", "Copyright (C) 2026 EeK9X. Licensed under the GNU GPL-3.0."
         END
     END
     BLOCK "VarFileInfo"

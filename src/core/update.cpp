@@ -143,4 +143,9 @@ std::string HexDigest(const unsigned char* bytes, size_t size) {
     return out;
 }
 
+std::wstring ToExperimentalText(const std::wstring& installed, const std::wstring& offered) {
+    return L"You have Flatline " + installed + L" (Stable). This installs the Experimental build" +
+           (installed == offered ? L" of the same version" : L" " + offered) + L", which adds features that are still being tested.";
+}
+
 } // namespace spikebuster::core
