@@ -1,0 +1,6 @@
+{
+  "version": "1.54.3",
+  "zip": "Flatline-1.54.3-portable.zip",
+  "sha256": "81a3b7d3a7362ff9af5d3ec05c4c9095bb5397d41c6ba9bcc8979dcb73633fe2",
+  "notes": "- Flatline is now open source under the GNU GPL-3.0, and About shows the new license"
+}
