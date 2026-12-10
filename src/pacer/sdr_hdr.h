@@ -43,6 +43,16 @@ void BeforePresent(IDXGISwapChain* swapChain);
 
 // The swap chain's real buffers and description, for motion clarity and the
 // HDR status (the game sees the stand-ins and its own format).
+// Flatline's own DXGI calls on this thread (motion clarity's presenter makes a
+// swap chain of its own): while one of these lives, the hooks pass the
+// thread's calls straight through.
+struct OwnCalls {
+    OwnCalls();
+    ~OwnCalls();
+    OwnCalls(const OwnCalls&) = delete;
+    OwnCalls& operator=(const OwnCalls&) = delete;
+};
+
 HRESULT GetRealBuffer(IDXGISwapChain* swapChain, UINT index, REFIID riid, void** out);
 HRESULT GetRealDesc(IDXGISwapChain* swapChain, DXGI_SWAP_CHAIN_DESC* desc);
 

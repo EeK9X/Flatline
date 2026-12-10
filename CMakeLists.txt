@@ -78,6 +78,8 @@ if(WIN32)
         src/pacer/pacer_dll.cpp
         src/pacer/motion_loop.cpp
         src/pacer/motion_dxgi.cpp
+        src/pacer/motion_presenter.cpp
+        src/core/refresh_pacing.cpp
         src/pacer/motion_vulkan.cpp
         src/pacer/motion_d3d9.cpp
         src/pacer/motion_gl.cpp

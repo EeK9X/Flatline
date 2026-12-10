@@ -1,0 +1,1251 @@
+// FlatlinePacer.dll: motion clarity's presenter (see motion_presenter.h).
+//
+// Two threads meet here. The game's presenting thread runs Submit and the
+// grabbers (its own device and context). The presenter thread runs Presenter
+// (its own device, context, window and swap chain). They share, under g_lock:
+// the logic (core::DisplayPacedMotion) and the ring of images, which live on
+// the presenter's device (a Direct3D 11 device is free-threaded; only its
+// context belongs to one thread) and are opened on the game's by handle.
+
+#include "pacer/motion_presenter.h"
+
+#include <d3d11_4.h>
+#include <d3d12.h>
+#include <dxgi1_6.h>
+
+#include <algorithm>
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstring>
+#include <cwchar>
+#include <iterator>
+
+#include "core/hdr.h"
+#include "core/hdr_fix.h"
+#include "core/motion.h"
+#include "core/refresh_pacing.h"
+#include "pacer/color_space.h"
+#include "pacer/motion_loop.h"
+#include "pacer/sdr_hdr.h"
+
+namespace flatline::motion::presenter {
+namespace {
+
+namespace core = spikebuster::core;
+
+template <class T> void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
+
+constexpr int kSlots = core::FrameQueue::kSlots;
+const wchar_t kWindowClass[] = L"FlatlineMotionPresenter";
+// Flatline.exe's own overlay window (the frame rate display): stays above the presenter's.
+const wchar_t kOsdClass[] = L"FlatlineOsd";
+
+thread_local bool t_presenter = false;
+
+// ---------------------------------------------------------------------------
+// Shared between the game's thread and the presenter's.
+// ---------------------------------------------------------------------------
+
+SRWLOCK g_lock = SRWLOCK_INIT;
+struct Lock {
+    Lock() { AcquireSRWLockExclusive(&g_lock); }
+    ~Lock() { ReleaseSRWLockExclusive(&g_lock); }
+    Lock(const Lock&) = delete;
+    Lock& operator=(const Lock&) = delete;
+};
+
+// The game's frames: images on the presenter's device, shared by handle.
+struct Ring {
+    uint32_t generation = 0;      // Bumped whenever the images are made again.
+    UINT width = 0, height = 0;
+    DXGI_FORMAT format = DXGI_FORMAT_UNKNOWN;   // The format that reads the game's raw values.
+    int encoding = 0;             // 0 SDR gamma, 1 scRGB, 2 HDR10 PQ.
+    double peakNits = 0, fullFrameNits = 0;
+    ID3D11Texture2D* texture[kSlots]{};
+    ID3D11ShaderResourceView* view[kSlots]{};
+    HANDLE handle[kSlots]{};
+    uint64_t lastRead[kSlots]{};  // The last picture the presenter drew from each image.
+};
+
+struct Shared {   // Under g_lock.
+    core::DisplayPacedMotion logic;
+    Ring ring;
+    ID3D11Device* device = nullptr;   // The presenter's.
+    HANDLE fenceHandle = nullptr;     // Its shared fence; null: none here (the game's thread waits for its copy instead).
+    HWND gameWindow = nullptr;
+};
+Shared g;
+
+// What the game's device is on: the presenter's device must be on the same card.
+struct AdapterId { LUID luid{}; bool software = false; };
+AdapterId g_adapter;
+
+enum Phase : int { kNone, kStarting, kReady, kFailed };
+std::atomic<int> g_phase{kNone};
+std::atomic<bool> g_stop{false};
+std::atomic<bool> g_active{false};       // The presenter is showing pictures: frames are handed over.
+std::atomic<int64_t> g_lastSubmit{0};    // When the game last presented (QPC).
+std::atomic<uint64_t> g_readsDone{0};    // Pictures the presenter's GPU work is finished for.
+std::atomic<uint64_t> g_fenceValue{0};   // The shared fence's last value given out.
+HANDLE g_thread = nullptr;
+int32_t g_threadError = 0;               // Why the thread gave up (kFailed).
+bool g_threadUnsupported = false;
+
+// A failure on this swap chain: not tried again until the settings change.
+bool g_failed = false;
+uint32_t g_failedSequence = 0;
+
+void ReleaseRing() {   // Lock held.
+    for (int i = 0; i < kSlots; ++i) {
+        SafeRelease(g.ring.view[i]);
+        SafeRelease(g.ring.texture[i]);
+        if (g.ring.handle[i]) { CloseHandle(g.ring.handle[i]); g.ring.handle[i] = nullptr; }
+        g.ring.lastRead[i] = 0;
+    }
+    g.ring.width = g.ring.height = 0;
+    g.ring.format = DXGI_FORMAT_UNKNOWN;
+}
+
+// Makes the ring for the game's frames (lock held). The images are shared by
+// NT handle so that Direct3D 11 and Direct3D 12 games can both open them.
+HRESULT MakeRing(UINT width, UINT height, DXGI_FORMAT format, int encoding, double peakNits, double fullFrameNits) {
+    ReleaseRing();
+    if (!g.device) return E_FAIL;
+    D3D11_TEXTURE2D_DESC d{};
+    d.Width = width; d.Height = height; d.MipLevels = 1; d.ArraySize = 1;
+    d.Format = format; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT;
+    d.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET;
+    d.MiscFlags = D3D11_RESOURCE_MISC_SHARED | D3D11_RESOURCE_MISC_SHARED_NTHANDLE;
+    HRESULT hr = S_OK;
+    for (int i = 0; i < kSlots && SUCCEEDED(hr); ++i) {
+        IDXGIResource1* resource = nullptr;
+        hr = g.device->CreateTexture2D(&d, nullptr, &g.ring.texture[i]);
+        if (SUCCEEDED(hr)) hr = g.device->CreateShaderResourceView(g.ring.texture[i], nullptr, &g.ring.view[i]);
+        if (SUCCEEDED(hr)) hr = g.ring.texture[i]->QueryInterface(__uuidof(IDXGIResource1), reinterpret_cast<void**>(&resource));
+        if (SUCCEEDED(hr)) hr = resource->CreateSharedHandle(nullptr, DXGI_SHARED_RESOURCE_READ | DXGI_SHARED_RESOURCE_WRITE, nullptr, &g.ring.handle[i]);
+        SafeRelease(resource);
+    }
+    if (FAILED(hr)) { ReleaseRing(); return hr; }
+    g.ring.width = width; g.ring.height = height; g.ring.format = format;
+    g.ring.encoding = encoding; g.ring.peakNits = peakNits; g.ring.fullFrameNits = fullFrameNits;
+    ++g.ring.generation;
+    // Frames still waiting were in the old images.
+    g.logic.Reset(g.logic.Ratio() >= 2.0 ? g.logic.Ratio() : 2.0, static_cast<double>(HostInfo().qpcFrequency));
+    return S_OK;
+}
+
+// ---------------------------------------------------------------------------
+// The presenter thread.
+// ---------------------------------------------------------------------------
+
+LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    switch (message) {
+    case WM_NCHITTEST: return HTTRANSPARENT;
+    case WM_MOUSEACTIVATE: return MA_NOACTIVATE;
+    case WM_ERASEBKGND: return 1;
+    default: return DefWindowProcW(window, message, wParam, lParam);
+    }
+}
+
+class Presenter {
+public:
+    ~Presenter() { Destroy(); }
+    bool Init();
+    void Run();
+
+    int32_t error = 0;
+    bool unsupported = false;
+
+private:
+    bool Fail(HRESULT hr, bool notSupported = false) { error = static_cast<int32_t>(FAILED(hr) ? hr : E_FAIL); unsupported = notSupported; return false; }
+    void Destroy();
+    void Pump();
+    void Track(int64_t now);
+    void Replan();
+    bool Reconfigure();
+    int Missed(int64_t wake);
+    Params BuildParams(const core::RefreshPlan& plan, int64_t now);
+    void Draw(const Params& params, ID3D11ShaderResourceView* const views[3]);
+    bool EnsureMeasure();
+    bool Measure(const Params& params, ID3D11ShaderResourceView* view, float* bins);
+    void Capture(const core::RefreshPlan& plan);
+    void WriteBlock(const core::RefreshPlan& plan);
+    void Show();
+    void Hide(core::MotionState state);
+
+    IDXGIFactory2* m_factory = nullptr;
+    ID3D11Device* m_dev = nullptr;
+    ID3D11DeviceContext* m_ctx = nullptr;
+    ID3D11DeviceContext4* m_ctx4 = nullptr;
+    IDXGIDevice1* m_dxgiDevice = nullptr;
+    ID3D11Fence* m_copyFence = nullptr;   // Signaled by the game's device when a frame's copy is finished.
+    ID3D11Fence* m_readFence = nullptr;   // Signaled by this device when a picture's drawing is finished.
+    ID3D11VertexShader* m_vs = nullptr;
+    ID3D11PixelShader* m_ps = nullptr;
+    ID3D11PixelShader* m_ms = nullptr;    // Bright-scene guard (1.33).
+    ID3D11Buffer* m_cb = nullptr;
+    ID3D11Texture2D* m_measure = nullptr;
+    ID3D11RenderTargetView* m_measureRtv = nullptr;
+    ID3D11Texture2D* m_measureRead[3]{};
+    UINT m_measureNext = 0;
+    bool m_measureFailed = false;
+
+    HWND m_window = nullptr;
+    IDXGISwapChain1* m_swap = nullptr;
+    ID3D11Texture2D* m_back = nullptr;
+    ID3D11RenderTargetView* m_rtv = nullptr;
+    uint32_t m_generation = 0;
+    UINT m_width = 0, m_height = 0;
+    DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
+    int m_encoding = 0;
+    double m_peakNits = 0, m_fullFrameNits = 0;
+
+    // The game's window and display.
+    bool m_active = false, m_shown = false;
+    RECT m_rect{};
+    int64_t m_trackAt = 0, m_refreshAt = 0;
+    double m_refreshHz = 0;
+    HWND m_game = nullptr;
+
+    // The plan.
+    uint32_t m_sequence = 0;
+    bool m_replan = true;
+    core::MotionMode m_mode = core::MotionMode::Off;
+    double m_ratio = 2.0;
+    int m_depth = 0;
+    core::RefreshClock m_clock;
+    int64_t m_wake = 0, m_lastWake = 0;
+    uint64_t m_picture = 0;
+    double m_phase = 0;                   // LCD image-retention guard, per cycle.
+    core::AblSmoother m_abl;
+    double m_ablTarget = 1.0;
+    bool m_ablHave = false;
+    double m_ablCeiling = 1.0;
+    int32_t m_ablBudget = 0, m_ablLimit = 0;
+    int m_shaderScan = 0;
+
+    // The display's own timing (DXGI frame statistics).
+    bool m_haveStats = false;
+    UINT m_seenPresent = 0, m_seenPresentRefresh = 0;
+    bool m_timed = false;
+    uint64_t m_seenDropped = 0, m_seenHolds = 0;
+
+    // Self-test captures.
+    wchar_t m_captureFolder[MAX_PATH]{};
+    int m_captureCount = 0, m_captureTaken = 0;
+    bool m_selfTest = false;
+    FILE* m_captureLog = nullptr;
+};
+
+bool Presenter::Init() {
+    const Host& host = HostInfo();
+    // Physical pixels, whatever the game's own DPI setting.
+    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    // The strobe first, then the driver, then the game (Blur Busters' advice): a
+    // late refresh flickers, a late game frame only stutters.
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    m_selfTest = CaptureConfig(m_captureFolder, std::size(m_captureFolder), m_captureCount);
+
+    HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
+    HMODULE d3d11 = LoadLibraryW(L"d3d11.dll");
+    using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
+    using CreateDeviceFn = HRESULT(WINAPI*)(IDXGIAdapter*, D3D_DRIVER_TYPE, HMODULE, UINT, const D3D_FEATURE_LEVEL*, UINT, UINT, ID3D11Device**, D3D_FEATURE_LEVEL*, ID3D11DeviceContext**);
+    const auto createFactory = dxgi ? reinterpret_cast<CreateFactoryFn>(reinterpret_cast<void*>(GetProcAddress(dxgi, "CreateDXGIFactory1"))) : nullptr;
+    const auto createDevice = d3d11 ? reinterpret_cast<CreateDeviceFn>(reinterpret_cast<void*>(GetProcAddress(d3d11, "D3D11CreateDevice"))) : nullptr;
+    if (!createFactory || !createDevice) return Fail(HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND));
+    HRESULT hr = createFactory(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&m_factory));
+    if (FAILED(hr) || !m_factory) return Fail(hr);
+
+    // A device of Flatline's own on the game's graphics card: its work is
+    // scheduled apart from the game's, ahead of it.
+    IDXGIAdapter1* adapter = nullptr;
+    for (UINT i = 0; m_factory->EnumAdapters1(i, &adapter) != DXGI_ERROR_NOT_FOUND; ++i) {
+        DXGI_ADAPTER_DESC1 d{};
+        if (SUCCEEDED(adapter->GetDesc1(&d)) && d.AdapterLuid.LowPart == g_adapter.luid.LowPart && d.AdapterLuid.HighPart == g_adapter.luid.HighPart) break;
+        SafeRelease(adapter);
+    }
+    const D3D_FEATURE_LEVEL levels[]{D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_1, D3D_FEATURE_LEVEL_10_0};
+    D3D_FEATURE_LEVEL level{};
+    const D3D_DRIVER_TYPE type = adapter ? D3D_DRIVER_TYPE_UNKNOWN : g_adapter.software ? D3D_DRIVER_TYPE_WARP : D3D_DRIVER_TYPE_HARDWARE;
+    hr = createDevice(adapter, type, nullptr, 0, levels, static_cast<UINT>(std::size(levels)), D3D11_SDK_VERSION, &m_dev, &level, &m_ctx);
+    if (hr == E_INVALIDARG) hr = createDevice(adapter, type, nullptr, 0, levels + 1, static_cast<UINT>(std::size(levels)) - 1, D3D11_SDK_VERSION, &m_dev, &level, &m_ctx);
+    SafeRelease(adapter);
+    if (FAILED(hr) || !m_dev || !m_ctx) return Fail(hr);
+    if (SUCCEEDED(m_dev->QueryInterface(__uuidof(IDXGIDevice1), reinterpret_cast<void**>(&m_dxgiDevice))) && m_dxgiDevice) {
+        m_dxgiDevice->SetMaximumFrameLatency(1);
+        m_dxgiDevice->SetGPUThreadPriority(7);
+    }
+
+    ID3DBlob* vs = nullptr;
+    ID3DBlob* ps = nullptr;
+    if (FAILED(hr = CompileMotionShader("VS", "vs_4_0", &vs)) || FAILED(hr = CompileMotionShader("PS", "ps_4_0", &ps))) { SafeRelease(vs); SafeRelease(ps); return Fail(hr); }
+    hr = m_dev->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &m_vs);
+    if (SUCCEEDED(hr)) hr = m_dev->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &m_ps);
+    SafeRelease(vs);
+    SafeRelease(ps);
+    if (FAILED(hr)) return Fail(hr);
+    // The bright-scene guard's measurement is optional: without it HDR runs unguarded.
+    ID3DBlob* ms = nullptr;
+    if (SUCCEEDED(CompileMotionShader("MS", "ps_4_0", &ms)) && ms) m_dev->CreatePixelShader(ms->GetBufferPointer(), ms->GetBufferSize(), nullptr, &m_ms);
+    SafeRelease(ms);
+    D3D11_BUFFER_DESC cb{};
+    cb.ByteWidth = sizeof(Params);
+    cb.Usage = D3D11_USAGE_DYNAMIC;
+    cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    if (FAILED(hr = m_dev->CreateBuffer(&cb, nullptr, &m_cb))) return Fail(hr);
+
+    // Fences (Windows 10 1703 and later): the game's device signals one when a
+    // frame's copy is finished, so a frame is never shown half copied and nobody
+    // waits for the GPU. Without them the game's thread waits for its copy.
+    HANDLE fenceHandle = nullptr;
+    ID3D11Device5* dev5 = nullptr;
+    if (SUCCEEDED(m_dev->QueryInterface(__uuidof(ID3D11Device5), reinterpret_cast<void**>(&dev5))) && dev5 &&
+        SUCCEEDED(m_ctx->QueryInterface(__uuidof(ID3D11DeviceContext4), reinterpret_cast<void**>(&m_ctx4))) && m_ctx4) {
+        if (SUCCEEDED(dev5->CreateFence(0, D3D11_FENCE_FLAG_SHARED, __uuidof(ID3D11Fence), reinterpret_cast<void**>(&m_copyFence))) && m_copyFence) {
+            if (FAILED(m_copyFence->CreateSharedHandle(nullptr, GENERIC_ALL, nullptr, &fenceHandle))) { fenceHandle = nullptr; SafeRelease(m_copyFence); }
+        }
+        // Not D3D11_FENCE_FLAG_NONE by name: some SDK headers give it another value than 0.
+        dev5->CreateFence(0, static_cast<D3D11_FENCE_FLAG>(0), __uuidof(ID3D11Fence), reinterpret_cast<void**>(&m_readFence));
+    }
+    SafeRelease(dev5);
+
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.lpfnWndProc = WindowProc;
+    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&WindowProc), &wc.hInstance);
+    wc.lpszClassName = kWindowClass;
+    wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    RegisterClassExW(&wc);   // Already registered after a restart: fine.
+    // Topmost, never active, out of the taskbar and Alt+Tab; layered and
+    // transparent so that every click and the pointer go to the game below.
+    m_window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT, kWindowClass, L"", WS_POPUP,
+                               0, 0, 16, 16, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!m_window) return Fail(HRESULT_FROM_WIN32(GetLastError()));
+    SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA);
+
+    m_clock.Reset(static_cast<double>(host.qpcFrequency) / 120.0);
+    {
+        Lock lock;
+        g.logic.Reset(2.0, static_cast<double>(host.qpcFrequency));
+        g.device = m_dev;
+        g.device->AddRef();
+        g.fenceHandle = fenceHandle;
+    }
+    return true;
+}
+
+void Presenter::Destroy() {
+    if (m_captureLog) { fclose(m_captureLog); m_captureLog = nullptr; }
+    {
+        Lock lock;
+        ReleaseRing();
+        SafeRelease(g.device);
+        if (g.fenceHandle) { CloseHandle(g.fenceHandle); g.fenceHandle = nullptr; }
+    }
+    g_active.store(false);
+    if (m_ctx) { m_ctx->ClearState(); m_ctx->Flush(); }
+    SafeRelease(m_rtv); SafeRelease(m_back); SafeRelease(m_swap);
+    if (m_window) { DestroyWindow(m_window); m_window = nullptr; }
+    SafeRelease(m_measureRtv); SafeRelease(m_measure);
+    for (auto*& r : m_measureRead) SafeRelease(r);
+    SafeRelease(m_cb); SafeRelease(m_ms); SafeRelease(m_ps); SafeRelease(m_vs);
+    SafeRelease(m_readFence); SafeRelease(m_copyFence);
+    SafeRelease(m_dxgiDevice); SafeRelease(m_ctx4); SafeRelease(m_ctx); SafeRelease(m_dev); SafeRelease(m_factory);
+    if (auto* b = HostInfo().block) { b->motionOverlayChain = 0; b->motionHold = 0; }
+}
+
+void Presenter::Pump() {
+    MSG message{};
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+}
+
+void Presenter::Hide(core::MotionState state) {
+    if (m_shown) { ShowWindow(m_window, SW_HIDE); m_shown = false; }
+    if (m_active) {
+        m_active = false;
+        g_active.store(false);
+    }
+    SetState(state);
+    if (auto* b = HostInfo().block) b->motionHold = 0;
+}
+
+void Presenter::Show() {
+    if (m_shown) return;
+    m_shown = true;
+    SetWindowPos(m_window, HWND_TOPMOST, m_rect.left, m_rect.top, m_rect.right - m_rect.left, m_rect.bottom - m_rect.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    // Flatline's own frame rate display stays on top of the picture.
+    if (HWND osd = FindWindowW(kOsdClass, nullptr)) SetWindowPos(m_window, osd, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+}
+
+// The game's window: is it in front, where is it, and what does its display
+// refresh at. Ten times a second.
+void Presenter::Track(int64_t now) {
+    if (now < m_trackAt) return;
+    const int64_t freq = HostInfo().qpcFrequency;
+    m_trackAt = now + freq / 10;
+    HWND game = nullptr;
+    {
+        Lock lock;
+        game = g.gameWindow;
+    }
+    bool want = game && IsWindow(game) && IsWindowVisible(game) && !IsIconic(game);
+    // Only over the game while it is in front: the window is topmost. (The
+    // self-test's window isn't always let to the front on a build machine.)
+    if (want && !m_selfTest) {
+        const HWND front = GetForegroundWindow();
+        want = front && (front == game || front == GetAncestor(game, GA_ROOT) || front == GetAncestor(game, GA_ROOTOWNER));
+    }
+    // And only while the game presents: a game that stopped (a video, a native
+    // dialog) must not stay covered by its last frame.
+    want = want && now - g_lastSubmit.load(std::memory_order_relaxed) < freq / 2;
+    RECT rect{};
+    if (want) {
+        RECT client{};
+        POINT origin{0, 0};
+        want = GetClientRect(game, &client) && ClientToScreen(game, &origin) && client.right > 0 && client.bottom > 0;
+        rect = RECT{origin.x, origin.y, origin.x + client.right, origin.y + client.bottom};
+    }
+    if (!want) {
+        if (m_active || m_shown) Hide(core::MotionState::Paused);
+        return;
+    }
+    if (game != m_game || now >= m_refreshAt) {
+        m_game = game;
+        m_refreshAt = now + freq;
+        const double refresh = RefreshForWindow(game);
+        if (refresh > 0 && std::fabs(refresh - m_refreshHz) > 0.01) { m_refreshHz = refresh; m_replan = true; }
+    }
+    if (!EqualRect(&rect, &m_rect)) {
+        m_rect = rect;
+        SetWindowPos(m_window, nullptr, rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top, SWP_NOACTIVATE | SWP_NOZORDER);
+    }
+    if (!m_active) {
+        m_active = true;
+        m_replan = true;
+        g_active.store(true);
+    }
+}
+
+// The settings or the display changed, or the game is back: the scan starts over.
+void Presenter::Replan() {
+    const Host& host = HostInfo();
+    auto* b = host.block;
+    m_replan = false;
+    m_sequence = b->motionSequence;
+    m_mode = static_cast<core::MotionMode>(b->motionMode);
+    const double refresh = m_refreshHz > 0 ? m_refreshHz : 120.0;
+    const double content = b->motionContentMilliHz > 0 ? b->motionContentMilliHz / 1000.0 : refresh / 2.0;
+    // Whole refreshes per frame only (1.58): a fraction makes the light itself swing.
+    m_ratio = std::clamp(std::round(core::MotionRatio(refresh, content, true)), 2.0, static_cast<double>(core::kMotionMaxRatio));
+    m_clock.Reset(static_cast<double>(host.qpcFrequency) / refresh);
+    m_haveStats = false;
+    m_lastWake = 0;
+    m_abl.Reset();
+    m_ablTarget = 1.0;
+    m_ablHave = false;
+    m_phase = 0;
+    m_seenDropped = m_seenHolds = 0;
+    {
+        Lock lock;
+        g.logic.Reset(m_ratio, static_cast<double>(host.qpcFrequency));
+    }
+    b->motionRatioMilli = static_cast<int32_t>(std::lround(m_ratio * 1000.0));
+    b->motionRefreshMilliHz = static_cast<int32_t>(std::lround(refresh * 1000.0));
+}
+
+// The ring was made again (the game's size or format changed): this window's
+// swap chain follows it.
+bool Presenter::Reconfigure() {
+    uint32_t generation = 0;
+    {
+        Lock lock;
+        generation = g.ring.generation;
+        m_width = g.ring.width; m_height = g.ring.height; m_format = g.ring.format;
+        m_encoding = g.ring.encoding; m_peakNits = g.ring.peakNits; m_fullFrameNits = g.ring.fullFrameNits;
+    }
+    if (!m_width || !m_height) { m_generation = generation; return true; }
+    m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
+    SafeRelease(m_rtv);
+    SafeRelease(m_back);
+    HRESULT hr = S_OK;
+    if (!m_swap) {
+        DXGI_SWAP_CHAIN_DESC1 d{};
+        d.Width = m_width; d.Height = m_height; d.Format = m_format;
+        d.SampleDesc.Count = 1;
+        d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        d.BufferCount = 3;
+        d.Scaling = DXGI_SCALING_STRETCH;   // The game's picture at its own size, stretched to its window as its own swap chain does.
+        d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        d.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
+        // No waitable swap chain: on some drivers its presents stop waiting for V-SYNC.
+        hr = m_factory->CreateSwapChainForHwnd(m_dev, m_window, &d, nullptr, nullptr, &m_swap);
+        if (FAILED(hr) || !m_swap) return Fail(hr);
+        m_factory->MakeWindowAssociation(m_window, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
+    } else if (FAILED(hr = m_swap->ResizeBuffers(0, m_width, m_height, m_format, 0))) {
+        return Fail(hr);
+    }
+    if (IDXGISwapChain3* swap3 = nullptr; SUCCEEDED(m_swap->QueryInterface(__uuidof(IDXGISwapChain3), reinterpret_cast<void**>(&swap3))) && swap3) {
+        swap3->SetColorSpace1(m_encoding == 2 ? DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020
+                            : m_encoding == 1 ? DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709 : DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
+        swap3->Release();
+    }
+    if (FAILED(hr = m_swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&m_back))) || !m_back) return Fail(hr);
+    if (FAILED(hr = m_dev->CreateRenderTargetView(m_back, nullptr, &m_rtv))) return Fail(hr);
+    m_generation = generation;
+    m_haveStats = false;
+    if (auto* b = HostInfo().block) {
+        b->motionOverlayChain = reinterpret_cast<uintptr_t>(m_swap);
+        b->motionFormat = static_cast<uint32_t>(m_format);
+        b->motionHdr = m_encoding ? 1 : 0;
+        b->motionPeakNits = static_cast<int32_t>(m_peakNits);
+    }
+    return true;
+}
+
+// Refreshes the display showed without a new picture since the last look, from
+// its own record of when each picture went up (DXGI frame statistics). Where it
+// keeps none: from this thread's own wake-up times.
+int Presenter::Missed(int64_t wake) {
+    int missed = 0;
+    DXGI_FRAME_STATISTICS st{};
+    const HRESULT hr = m_swap ? m_swap->GetFrameStatistics(&st) : E_FAIL;
+    if (hr == S_OK && st.SyncQPCTime.QuadPart > 0 && st.PresentCount > 0) {
+        m_timed = true;
+        m_clock.Observe(st.SyncRefreshCount, static_cast<double>(st.SyncQPCTime.QuadPart));
+        if (m_haveStats && st.PresentCount != m_seenPresent) {
+            const auto presents = static_cast<int32_t>(st.PresentCount - m_seenPresent);
+            const auto refreshes = static_cast<int32_t>(st.PresentRefreshCount - m_seenPresentRefresh);
+            if (presents > 0 && refreshes > presents && refreshes - presents < 1000) missed = refreshes - presents;
+        }
+        if (!m_haveStats || st.PresentCount != m_seenPresent) {
+            m_haveStats = true;
+            m_seenPresent = st.PresentCount;
+            m_seenPresentRefresh = st.PresentRefreshCount;
+        }
+    } else {
+        if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) m_haveStats = false;
+        if (!m_timed && m_lastWake && m_clock.period > 0) {
+            const double gap = static_cast<double>(wake - m_lastWake) / m_clock.period;
+            if (gap > 1.6 && gap < 1000.0) missed = static_cast<int>(std::lround(gap)) - 1;
+        }
+    }
+    m_lastWake = wake;
+    return missed;
+}
+
+Params Presenter::BuildParams(const core::RefreshPlan& plan, int64_t now) {
+    const Host& host = HostInfo();
+    auto* b = host.block;
+    const bool hdr = m_encoding != 0;
+    const bool scan = m_mode == core::MotionMode::CrtBeam;
+    // HDR: always full brightness (the lit refresh uses the display's headroom,
+    // see core::MotionDefaultGain); the Brightness setting is for SDR.
+    double gain = !hdr && b->motionGainMilli > 0 ? b->motionGainMilli / 1000.0 : core::MotionDefaultGain(m_mode, m_ratio, hdr);
+    gain = std::clamp(gain, core::MotionMinGain(m_mode, m_ratio), core::kMotionMaxGain);
+    const double peak = m_peakNits > 0 ? m_peakNits : 800.0;
+    m_shaderScan = core::MotionShaderScan(m_mode, scan ? core::CrtScanFromInt(b->motionCrtScan) : core::CrtScan::Rolling);
+    // LCD image-retention guard (1.34): the light moves to the neighboring
+    // refresh now and then; it changes between cycles only.
+    if (plan.newCycle) m_phase = b->motionLcd && !m_selfTest ? core::LcdSaverPhase(core::LcdSaverFor(m_ratio), static_cast<double>(now), static_cast<double>(host.qpcFrequency)) : 0.0;
+    Params p{};
+    p.ratio = static_cast<float>(m_ratio);
+    p.windowStart = static_cast<float>(plan.windowStart);
+    p.gain = static_cast<float>(gain);
+    p.gamma = static_cast<float>(b->motionGammaMilli >= 1500 && b->motionGammaMilli <= 3000 ? b->motionGammaMilli / 1000.0 : 2.2);
+    p.encoding = static_cast<float>(m_encoding);
+    p.peakScale = static_cast<float>(m_encoding == 1 ? 80.0 / peak : m_encoding == 2 ? 10000.0 / peak : 1.0);
+    // Held steady: every pixel takes the shader's "the game as it is, at the
+    // same average brightness" path. Split screen: the left half does.
+    p.splitX = plan.hold ? 1e9f : b->motionCompare ? static_cast<float>(m_width / 2) : -1e9f;
+    p.scan = static_cast<float>(m_shaderScan);
+    p.boost = 1.0f;
+    p.ceiling = 1.0f;
+    p.phase = static_cast<float>(m_phase);
+    FillHdrFix(p, m_encoding, m_peakNits);
+    return p;
+}
+
+void Presenter::Draw(const Params& params, ID3D11ShaderResourceView* const views[3]) {
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (SUCCEEDED(m_ctx->Map(m_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) { memcpy(mapped.pData, &params, sizeof(params)); m_ctx->Unmap(m_cb, 0); }
+    const D3D11_VIEWPORT viewport{0, 0, static_cast<float>(m_width), static_cast<float>(m_height), 0, 1};
+    m_ctx->RSSetViewports(1, &viewport);
+    m_ctx->OMSetRenderTargets(1, &m_rtv, nullptr);
+    m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    m_ctx->VSSetShader(m_vs, nullptr, 0);
+    m_ctx->PSSetShader(m_ps, nullptr, 0);
+    m_ctx->PSSetConstantBuffers(0, 1, &m_cb);
+    m_ctx->PSSetShaderResources(0, 3, views);
+    m_ctx->Draw(3, 0);
+    ID3D11ShaderResourceView* none[3]{};
+    m_ctx->PSSetShaderResources(0, 3, none);
+}
+
+bool Presenter::EnsureMeasure() {
+    if (m_measure) return true;
+    if (m_measureFailed || !m_ms) return false;
+    D3D11_TEXTURE2D_DESC d{};
+    d.Width = core::kAblBins; d.Height = 1; d.MipLevels = 1; d.ArraySize = 1;
+    d.Format = DXGI_FORMAT_R32G32_FLOAT; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_RENDER_TARGET;
+    bool ok = SUCCEEDED(m_dev->CreateTexture2D(&d, nullptr, &m_measure)) && SUCCEEDED(m_dev->CreateRenderTargetView(m_measure, nullptr, &m_measureRtv));
+    d.Usage = D3D11_USAGE_STAGING; d.BindFlags = 0; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    for (auto*& r : m_measureRead) ok = ok && SUCCEEDED(m_dev->CreateTexture2D(&d, nullptr, &r));
+    if (!ok) {
+        m_measureFailed = true;
+        SafeRelease(m_measureRtv); SafeRelease(m_measure);
+        for (auto*& r : m_measureRead) SafeRelease(r);
+    }
+    return ok;
+}
+
+// 1.33 bright-scene guard: a histogram of the newest frame's light as the lit
+// refresh shows it; reads back an earlier frame's result when the GPU has it.
+// Never waits.
+bool Presenter::Measure(const Params& params, ID3D11ShaderResourceView* view, float* bins) {
+    if (!view || !EnsureMeasure()) return false;
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (SUCCEEDED(m_ctx->Map(m_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) { memcpy(mapped.pData, &params, sizeof(params)); m_ctx->Unmap(m_cb, 0); }
+    const D3D11_VIEWPORT viewport{0, 0, static_cast<float>(core::kAblBins), 1, 0, 1};
+    m_ctx->RSSetViewports(1, &viewport);
+    m_ctx->OMSetRenderTargets(1, &m_measureRtv, nullptr);
+    m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+    m_ctx->VSSetShader(m_vs, nullptr, 0);
+    m_ctx->PSSetShader(m_ms, nullptr, 0);
+    m_ctx->PSSetConstantBuffers(0, 1, &m_cb);
+    m_ctx->PSSetShaderResources(0, 1, &view);
+    m_ctx->Draw(3, 0);
+    ID3D11ShaderResourceView* none = nullptr;
+    m_ctx->PSSetShaderResources(0, 1, &none);
+    const UINT n = static_cast<UINT>(std::size(m_measureRead));
+    m_ctx->CopyResource(m_measureRead[m_measureNext % n], m_measure);
+    ++m_measureNext;
+    if (m_measureNext < n) return false;
+    ID3D11Texture2D* oldest = m_measureRead[m_measureNext % n];
+    if (FAILED(m_ctx->Map(oldest, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped))) return false;
+    memcpy(bins, mapped.pData, sizeof(float) * 2 * core::kAblBins);
+    m_ctx->Unmap(oldest, 0);
+    return true;
+}
+
+// Self-test only: saves the picture about to be presented, and what it is.
+void Presenter::Capture(const core::RefreshPlan& plan) {
+    if (m_captureTaken >= m_captureCount || !m_back) return;
+    if (m_format != DXGI_FORMAT_B8G8R8A8_UNORM && m_format != DXGI_FORMAT_R8G8B8A8_UNORM) { m_captureTaken = m_captureCount; return; }
+    D3D11_TEXTURE2D_DESC desc{};
+    m_back->GetDesc(&desc);
+    desc.BindFlags = 0; desc.MiscFlags = 0; desc.Usage = D3D11_USAGE_STAGING; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+    ID3D11Texture2D* staging = nullptr;
+    if (FAILED(m_dev->CreateTexture2D(&desc, nullptr, &staging))) return;
+    m_ctx->CopyResource(staging, m_back);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (SUCCEEDED(m_ctx->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
+        wchar_t path[MAX_PATH + 64]{};
+        swprintf(path, std::size(path), L"%ls\\refresh%03d.bmp", m_captureFolder, m_captureTaken);
+        WriteBmp(path, static_cast<const uint8_t*>(mapped.pData), mapped.RowPitch, desc.Width, desc.Height, m_format == DXGI_FORMAT_B8G8R8A8_UNORM);
+        m_ctx->Unmap(staging, 0);
+        if (!m_captureLog) {
+            swprintf(path, std::size(path), L"%ls\\refreshes.txt", m_captureFolder);
+            _wfopen_s(&m_captureLog, path, L"w");
+        }
+        // refresh, step of the scan, new cycle, new game frame, held steady.
+        if (m_captureLog) { fprintf(m_captureLog, "%d %.3f %d %d %d\n", m_captureTaken, plan.windowStart, plan.newCycle ? 1 : 0, plan.latched ? 1 : 0, plan.hold ? 1 : 0); fflush(m_captureLog); }
+    }
+    staging->Release();
+    ++m_captureTaken;
+}
+
+void Presenter::WriteBlock(const core::RefreshPlan& plan) {
+    auto* b = HostInfo().block;
+    uint64_t dropped = 0, holds = 0;
+    bool selfPaced = false;
+    {
+        Lock lock;
+        dropped = g.logic.Queue().dropped;
+        holds = g.logic.Health().holds;
+        selfPaced = g.logic.selfPaced;
+    }
+    // The block's counters only ever go up; the logic's start over with every new plan.
+    b->motionSubframes = b->motionSubframes + 1;
+    if (plan.latched) b->motionFrames = b->motionFrames + 1;
+    if (plan.newCycle && !plan.latched) b->motionLate = b->motionLate + 1;
+    if (dropped > m_seenDropped) b->motionDropped = b->motionDropped + (dropped - m_seenDropped);
+    m_seenDropped = dropped;
+    if (holds > m_seenHolds) b->motionPauses = b->motionPauses + (holds - m_seenHolds);
+    m_seenHolds = holds;
+    b->motionHold = plan.hold ? 1 : 0;
+    b->motionSelfPaced = selfPaced ? 1 : 0;
+    b->motionTimed = m_timed ? 1 : 0;
+    b->motionQueueKeep = plan.queueDepth;
+    b->motionShaderScan = m_shaderScan;
+    b->motionLcdPhaseMilli = static_cast<int32_t>(std::lround(m_phase * 1000.0));
+    b->motionAblBudgetNits = m_ablBudget;
+    b->motionAblLimitNits = m_ablLimit;
+    WriteHdrFixState(!b->hdrFixOn ? core::kHdrFixOff : m_encoding ? core::kHdrFixRunning : core::kHdrFixWaitingForHdr);
+    SetState(core::MotionState::Running);
+}
+
+void Presenter::Run() {
+    const Host& host = HostInfo();
+    auto* b = host.block;
+    m_wake = Qpc();
+    while (!g_stop.load(std::memory_order_relaxed)) {
+        Pump();
+        const int64_t now = Qpc();
+        Track(now);
+        if (!m_active) { Sleep(10); m_wake = Qpc(); continue; }
+        if (m_replan || b->motionSequence != m_sequence || static_cast<core::MotionMode>(b->motionMode) != m_mode) Replan();
+        if (m_mode != core::MotionMode::BlackFrames && m_mode != core::MotionMode::CrtBeam) { Sleep(10); continue; }
+
+        // What this refresh shows.
+        core::RefreshPlan plan;
+        ID3D11ShaderResourceView* views[3]{};
+        bool ready = false, reconfigure = false;
+        const int missed = m_swap && m_shown ? Missed(m_wake) : 0;
+        if (missed > 0) b->motionMissed = b->motionMissed + static_cast<uint64_t>(missed);
+        {
+            Lock lock;
+            if (g.ring.generation != m_generation) reconfigure = true;
+            else if (g.ring.texture[0] && (g.logic.Queue().HasFrame() || g.logic.Queue().Waiting() > 0)) {
+                const uint64_t completed = m_copyFence ? m_copyFence->GetCompletedValue() : UINT64_MAX;
+                plan = g.logic.BeginRefresh(static_cast<double>(m_wake), m_clock.period, missed, completed);
+                ready = plan.show;
+                if (ready) {
+                    ++m_picture;
+                    for (int i = 0; i < 3; ++i) {
+                        const int slot = plan.slots[i];
+                        views[i] = g.ring.view[slot];
+                        views[i]->AddRef();
+                        g.ring.lastRead[slot] = m_picture;
+                    }
+                }
+            }
+        }
+        if (reconfigure) {
+            if (!Reconfigure()) break;
+            continue;
+        }
+        if (!ready || !m_rtv) {
+            // No frame from the game yet (or its first copy isn't finished).
+            Sleep(1);
+            m_wake = Qpc();
+            continue;
+        }
+
+        Params params = BuildParams(plan, now);
+        // Bright-scene guard (1.33, HDR; black frames and CRT beam's global
+        // refresh light the whole screen at once): keeps the lit refresh within
+        // the display's full-screen brightness, so an OLED's own limiter doesn't dim it.
+        m_ablBudget = m_ablLimit = 0;
+        const bool wholeScreen = m_mode == core::MotionMode::BlackFrames || !(m_shaderScan & core::kShaderScanRolling);
+        if (m_encoding != 0 && wholeScreen && !plan.hold) {
+            const double peak = m_peakNits > 0 ? m_peakNits : 800.0;
+            const double budget = core::AblBudgetNits(m_fullFrameNits, peak);
+            float bins[2 * core::kAblBins]{};
+            if (plan.newCycle && Measure(params, views[0], bins)) {
+                m_ablTarget = core::AblTargetCeiling(bins, peak, budget, m_ratio * params.gain);
+                m_ablHave = true;
+                b->motionAblReads = b->motionAblReads + 1;
+            }
+            if (m_ablHave) {
+                m_ablBudget = static_cast<int32_t>(std::lround(budget));
+                const double v = plan.newCycle ? m_abl.Update(m_ablTarget) : m_ablCeiling;
+                m_ablCeiling = v;
+                params.ceiling = static_cast<float>(v);
+                if (v < 0.999) m_ablLimit = static_cast<int32_t>(std::lround(v * peak));
+            }
+        } else if (m_ablHave) {
+            m_abl.Reset();
+            m_ablHave = false;
+        }
+
+        Draw(params, views);
+        for (auto*& v : views) SafeRelease(v);
+        if (m_readFence && m_ctx4) m_ctx4->Signal(m_readFence, m_picture);
+        if (m_selfTest && m_picture > 30) Capture(plan);
+        Show();
+        // One picture per refresh: the call returns once the display has taken
+        // the picture before this one.
+        const HRESULT hr = m_swap->Present(1, 0);
+        m_wake = Qpc();
+        if (FAILED(hr)) { Fail(hr); break; }
+        g_readsDone.store(m_readFence ? m_readFence->GetCompletedValue() : m_picture, std::memory_order_relaxed);
+        // The logic counts the picture on screen and those waiting; DXGI counts
+        // those waiting behind the one this thread is handing over.
+        if (plan.queueDepth != m_depth && m_dxgiDevice) {
+            m_depth = plan.queueDepth;
+            m_dxgiDevice->SetMaximumFrameLatency(static_cast<UINT>(std::max(1, m_depth - 1)));
+        }
+        WriteBlock(plan);
+    }
+    Hide(error ? (unsupported ? core::MotionState::Unsupported : core::MotionState::Failed) : core::MotionState::Off);
+}
+
+DWORD WINAPI ThreadMain(void*) {
+    t_presenter = true;
+    const flatline::sdrhdr::OwnCalls own;   // SDR to HDR must not convert this thread's swap chain.
+    {
+        Presenter presenter;
+        if (presenter.Init()) {
+            g_phase.store(kReady);
+            presenter.Run();
+        }
+        g_threadError = presenter.error;
+        g_threadUnsupported = presenter.unsupported;
+    }
+    if (g_threadError) g_phase.store(kFailed);
+    return 0;
+}
+
+// ---------------------------------------------------------------------------
+// The game's thread: grabbers copy the game's finished frame into the ring.
+// ---------------------------------------------------------------------------
+
+class Grabber {
+public:
+    virtual ~Grabber() = default;
+    // Opens the ring's images (and the shared fence, when there is one) on the game's device.
+    virtual bool Open(const HANDLE handles[kSlots], HANDLE fence) = 0;
+    // Copies the game's finished frame into `slot`. `fence`: the shared fence's
+    // value that says the copy is finished; 0: it already is (this call waited).
+    virtual bool Copy(IDXGISwapChain* swapChain, int slot, uint64_t& fence) = 0;
+    HRESULT hr = S_OK;
+    uint32_t api = core::kMotionApiNone;
+    AdapterId adapter;
+};
+
+class Grabber11 final : public Grabber {
+public:
+    ~Grabber11() override {
+        Close();
+        SafeRelease(m_ctx4); SafeRelease(m_dev5); SafeRelease(m_ctx); SafeRelease(m_dev1); SafeRelease(m_dev);
+    }
+
+    bool Init(IDXGISwapChain* swapChain) {
+        api = core::kMotionApiD3D11;
+        if (FAILED(hr = swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&m_dev))) || !m_dev) return false;
+        if (FAILED(hr = m_dev->QueryInterface(__uuidof(ID3D11Device1), reinterpret_cast<void**>(&m_dev1)))) return false;
+        m_dev->GetImmediateContext(&m_ctx);
+        if (!m_ctx) { hr = E_FAIL; return false; }
+        m_dev->QueryInterface(__uuidof(ID3D11Device5), reinterpret_cast<void**>(&m_dev5));
+        m_ctx->QueryInterface(__uuidof(ID3D11DeviceContext4), reinterpret_cast<void**>(&m_ctx4));
+        IDXGIDevice* dxgiDevice = nullptr;
+        IDXGIAdapter* dxgiAdapter = nullptr;
+        if (SUCCEEDED(m_dev->QueryInterface(__uuidof(IDXGIDevice), reinterpret_cast<void**>(&dxgiDevice))) && dxgiDevice &&
+            SUCCEEDED(dxgiDevice->GetAdapter(&dxgiAdapter)) && dxgiAdapter) {
+            DXGI_ADAPTER_DESC d{};
+            if (SUCCEEDED(dxgiAdapter->GetDesc(&d))) { adapter.luid = d.AdapterLuid; adapter.software = d.VendorId == 0x1414 && d.DeviceId == 0x8c; }
+        }
+        SafeRelease(dxgiAdapter);
+        SafeRelease(dxgiDevice);
+        return true;
+    }
+
+    bool Open(const HANDLE handles[kSlots], HANDLE fence) override {
+        Close();
+        for (int i = 0; i < kSlots; ++i)
+            if (FAILED(hr = m_dev1->OpenSharedResource1(handles[i], __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&m_ring[i]))) || !m_ring[i]) { Close(); return false; }
+        if (fence && m_dev5 && m_ctx4) m_dev5->OpenSharedFence(fence, __uuidof(ID3D11Fence), reinterpret_cast<void**>(&m_fence));
+        if (!m_fence) {
+            D3D11_QUERY_DESC q{D3D11_QUERY_EVENT, 0};
+            if (FAILED(hr = m_dev->CreateQuery(&q, &m_done))) { Close(); return false; }
+        }
+        return true;
+    }
+
+    bool Copy(IDXGISwapChain* swapChain, int slot, uint64_t& fence) override {
+        ID3D11Texture2D* back = nullptr;
+        // 1.43: the real back buffer, not SDR to HDR's stand-in.
+        if (FAILED(hr = flatline::sdrhdr::GetRealBuffer(swapChain, 0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back))) || !back) return false;
+        m_ctx->CopyResource(m_ring[slot], back);
+        back->Release();
+        if (m_fence) {
+            fence = g_fenceValue.fetch_add(1) + 1;
+            m_ctx4->Signal(m_fence, fence);
+            m_ctx->Flush();   // The game's own present follows only after its wait.
+            return true;
+        }
+        // No fences here: wait until the GPU has the copy (it comes after all of
+        // the game's own drawing for this frame). At most a tenth of a second.
+        m_ctx->End(m_done);
+        m_ctx->Flush();
+        BOOL done = FALSE;
+        const int64_t until = Qpc() + HostInfo().qpcFrequency / 10;
+        while (m_ctx->GetData(m_done, &done, sizeof(done), 0) != S_OK && Qpc() < until) SwitchToThread();
+        fence = 0;
+        return true;
+    }
+
+private:
+    void Close() {
+        for (auto*& r : m_ring) SafeRelease(r);
+        SafeRelease(m_fence);
+        SafeRelease(m_done);
+    }
+
+    ID3D11Device* m_dev = nullptr;
+    ID3D11Device1* m_dev1 = nullptr;
+    ID3D11Device5* m_dev5 = nullptr;
+    ID3D11DeviceContext* m_ctx = nullptr;
+    ID3D11DeviceContext4* m_ctx4 = nullptr;
+    ID3D11Texture2D* m_ring[kSlots]{};
+    ID3D11Fence* m_fence = nullptr;
+    ID3D11Query* m_done = nullptr;
+};
+
+D3D12_RESOURCE_BARRIER Transition(ID3D12Resource* resource, D3D12_RESOURCE_STATES before, D3D12_RESOURCE_STATES after) {
+    D3D12_RESOURCE_BARRIER b{};
+    b.Type = D3D12_RESOURCE_BARRIER_TYPE_TRANSITION;
+    b.Transition.pResource = resource;
+    b.Transition.Subresource = D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES;
+    b.Transition.StateBefore = before;
+    b.Transition.StateAfter = after;
+    return b;
+}
+
+class Grabber12 final : public Grabber {
+public:
+    ~Grabber12() override {
+        WaitIdle();
+        Close();
+        for (auto& c : m_cmds) { SafeRelease(c.list); SafeRelease(c.allocator); }
+        if (m_event) CloseHandle(m_event);
+        SafeRelease(m_swapChain3); SafeRelease(m_queue); SafeRelease(m_dev);
+    }
+
+    bool Init(IDXGISwapChain* swapChain) {
+        api = core::kMotionApiD3D12;
+        ID3D12CommandQueue* queue = nullptr;
+        if (FAILED(swapChain->GetDevice(__uuidof(ID3D12CommandQueue), reinterpret_cast<void**>(&queue))) || !queue) {
+            queue = LastQueue();
+            if (queue) queue->AddRef();
+        }
+        if (!queue) { hr = E_NOINTERFACE; return false; }
+        m_queue = queue;
+        D3D12_COMMAND_QUEUE_DESC qd{};
+#if defined(_MSC_VER)
+        qd = m_queue->GetDesc();
+#else
+        m_queue->GetDesc(&qd);
+#endif
+        if (qd.Type != D3D12_COMMAND_LIST_TYPE_DIRECT) { hr = E_NOINTERFACE; return false; }
+        if (FAILED(hr = m_queue->GetDevice(__uuidof(ID3D12Device), reinterpret_cast<void**>(&m_dev)))) return false;
+        if (FAILED(hr = swapChain->QueryInterface(__uuidof(IDXGISwapChain3), reinterpret_cast<void**>(&m_swapChain3)))) return false;
+        m_event = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        for (auto& c : m_cmds) {
+            if (FAILED(hr = m_dev->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, __uuidof(ID3D12CommandAllocator), reinterpret_cast<void**>(&c.allocator)))) return false;
+            if (FAILED(hr = m_dev->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, c.allocator, nullptr, __uuidof(ID3D12GraphicsCommandList), reinterpret_cast<void**>(&c.list)))) return false;
+            c.list->Close();
+        }
+#if defined(_MSC_VER)
+        adapter.luid = m_dev->GetAdapterLuid();
+#else
+        m_dev->GetAdapterLuid(&adapter.luid);
+#endif
+        // Which card that is: the software renderer has its own vendor and device numbers.
+        HMODULE dxgi = GetModuleHandleW(L"dxgi.dll");
+        using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
+        const auto createFactory = dxgi ? reinterpret_cast<CreateFactoryFn>(reinterpret_cast<void*>(GetProcAddress(dxgi, "CreateDXGIFactory1"))) : nullptr;
+        IDXGIFactory4* factory = nullptr;
+        if (createFactory && SUCCEEDED(createFactory(__uuidof(IDXGIFactory4), reinterpret_cast<void**>(&factory))) && factory) {
+            IDXGIAdapter1* a = nullptr;
+            DXGI_ADAPTER_DESC1 d{};
+            if (SUCCEEDED(factory->EnumAdapterByLuid(adapter.luid, __uuidof(IDXGIAdapter1), reinterpret_cast<void**>(&a))) && a && SUCCEEDED(a->GetDesc1(&d)))
+                adapter.software = (d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE) != 0;
+            SafeRelease(a);
+            factory->Release();
+        }
+        return true;
+    }
+
+    bool Open(const HANDLE handles[kSlots], HANDLE fence) override {
+        WaitIdle();
+        Close();
+        for (int i = 0; i < kSlots; ++i)
+            if (FAILED(hr = m_dev->OpenSharedHandle(handles[i], __uuidof(ID3D12Resource), reinterpret_cast<void**>(&m_ring[i]))) || !m_ring[i]) { Close(); return false; }
+        if (fence && SUCCEEDED(m_dev->OpenSharedHandle(fence, __uuidof(ID3D12Fence), reinterpret_cast<void**>(&m_fence))) && m_fence) {
+            m_shared = true;
+        } else {
+            m_shared = false;
+            if (FAILED(hr = m_dev->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), reinterpret_cast<void**>(&m_fence)))) { Close(); return false; }
+            m_own = 0;
+        }
+        for (auto& c : m_cmds) c.fence = 0;
+        return true;
+    }
+
+    bool Copy(IDXGISwapChain* swapChain, int slot, uint64_t& fence) override {
+        (void)swapChain;
+        ID3D12Resource* back = nullptr;
+        const UINT index = m_swapChain3->GetCurrentBackBufferIndex();
+        if (FAILED(hr = flatline::sdrhdr::GetRealBuffer(m_swapChain3, index, __uuidof(ID3D12Resource), reinterpret_cast<void**>(&back))) || !back) return false;
+        Cmd& c = m_cmds[m_next % std::size(m_cmds)];
+        Wait(c.fence, 1000);
+        if (FAILED(hr = c.allocator->Reset()) || FAILED(hr = c.list->Reset(c.allocator, nullptr))) { back->Release(); return false; }
+        // An image shared with Direct3D 11 rests in the common state.
+        D3D12_RESOURCE_BARRIER before[2]{Transition(back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE),
+                                         Transition(m_ring[slot], D3D12_RESOURCE_STATE_COMMON, D3D12_RESOURCE_STATE_COPY_DEST)};
+        c.list->ResourceBarrier(2, before);
+        c.list->CopyResource(m_ring[slot], back);
+        D3D12_RESOURCE_BARRIER after[2]{Transition(back, D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_PRESENT),
+                                        Transition(m_ring[slot], D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_STATE_COMMON)};
+        c.list->ResourceBarrier(2, after);
+        back->Release();
+        if (FAILED(hr = c.list->Close())) return false;
+        ID3D12CommandList* lists[]{c.list};
+        m_queue->ExecuteCommandLists(1, lists);
+        c.fence = m_shared ? g_fenceValue.fetch_add(1) + 1 : ++m_own;
+        m_queue->Signal(m_fence, c.fence);
+        ++m_next;
+        if (m_shared) { fence = c.fence; return true; }
+        Wait(c.fence, 100);   // No shared fence: wait for the copy here.
+        fence = 0;
+        return true;
+    }
+
+private:
+    struct Cmd { ID3D12CommandAllocator* allocator = nullptr; ID3D12GraphicsCommandList* list = nullptr; UINT64 fence = 0; };
+
+    void Wait(UINT64 value, DWORD ms) {
+        if (!m_fence || !value || m_fence->GetCompletedValue() >= value) return;
+        m_fence->SetEventOnCompletion(value, m_event);
+        WaitForSingleObject(m_event, ms);
+    }
+    void WaitIdle() {
+        UINT64 last = 0;
+        for (const auto& c : m_cmds) last = std::max(last, c.fence);
+        Wait(last, 2000);
+    }
+    void Close() {
+        for (auto*& r : m_ring) SafeRelease(r);
+        SafeRelease(m_fence);
+    }
+
+    ID3D12Device* m_dev = nullptr;
+    ID3D12CommandQueue* m_queue = nullptr;
+    IDXGISwapChain3* m_swapChain3 = nullptr;
+    ID3D12Fence* m_fence = nullptr;
+    bool m_shared = false;
+    UINT64 m_own = 0;
+    HANDLE m_event = nullptr;
+    Cmd m_cmds[8];
+    UINT m_next = 0;
+    ID3D12Resource* m_ring[kSlots]{};
+};
+
+// The game's thread's state.
+Grabber* g_grabber = nullptr;
+void* g_swapChain = nullptr;
+uint32_t g_openedGeneration = 0;
+int g_outputChecks = 0;
+uint32_t g_colorSpaceSerial = 0;
+int g_fullscreenChecks = 0;
+int g_encoding = 0;                      // How the game's swap chain encodes light, and the display's peak.
+double g_peakNits = 0, g_fullFrameNits = 0;
+DXGI_FORMAT g_format = DXGI_FORMAT_UNKNOWN;
+
+void DestroyGrabber() {
+    delete g_grabber;
+    g_grabber = nullptr;
+    g_openedGeneration = 0;
+}
+
+void StopThread() {
+    if (g_thread) {
+        g_stop.store(true);
+        WaitForSingleObject(g_thread, 5000);
+        CloseHandle(g_thread);
+        g_thread = nullptr;
+    }
+    g_stop.store(false);
+    g_active.store(false);
+    g_phase.store(kNone);
+}
+
+// This swap chain can't run motion clarity: says why, and isn't tried again
+// until the settings change.
+bool GiveUp(uint32_t api, int32_t error, bool unsupported) {
+    DestroyGrabber();
+    StopThread();
+    g_failed = true;
+    auto* b = HostInfo().block;
+    g_failedSequence = b->motionSequence;
+    if (api != core::kMotionApiNone) b->motionApi = api;
+    SetState(unsupported ? core::MotionState::Unsupported : core::MotionState::Failed, error);
+    return false;
+}
+
+HRESULT CallPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters, PresentFn present, Present1Fn present1) {
+    if (present1) {
+        DXGI_PRESENT_PARAMETERS none{};
+        return present1(static_cast<IDXGISwapChain1*>(swapChain), syncInterval, flags, parameters ? parameters : &none);
+    }
+    return present(swapChain, syncInterval, flags);
+}
+
+} // namespace
+
+bool OnThread() { return t_presenter; }
+
+void Stop() {
+    DestroyGrabber();
+    g_swapChain = nullptr;
+    StopThread();
+    g_failed = false;
+}
+
+bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters,
+            PresentFn present, Present1Fn present1, HRESULT& result) {
+    (void)syncInterval;
+    const Host& host = HostInfo();
+    auto* b = host.block;
+    if (!b) return false;
+    const int64_t arrival = Qpc();
+    g_lastSubmit.store(arrival, std::memory_order_relaxed);
+    if (g_failed) {
+        if (b->motionSequence == g_failedSequence && g_swapChain == swapChain) return false;
+        g_failed = false;   // The settings or the swap chain changed: try again.
+    }
+    if (g_swapChain != swapChain) {
+        DestroyGrabber();
+        g_swapChain = swapChain;
+        g_fullscreenChecks = 0;
+    }
+    const auto mode = static_cast<core::MotionMode>(b->motionMode);
+    if (mode != core::MotionMode::BlackFrames && mode != core::MotionMode::CrtBeam) return GiveUp(core::kMotionApiNone, core::kMotionErrorFormat, true);
+
+    // Nothing can show over exclusive fullscreen (looked at twice a second or so).
+    if (g_fullscreenChecks-- <= 0) {
+        g_fullscreenChecks = 30;
+        BOOL fullscreen = FALSE;
+        if (SUCCEEDED(swapChain->GetFullscreenState(&fullscreen, nullptr)) && fullscreen) return GiveUp(core::kMotionApiNone, core::kMotionErrorFullscreen, true);
+    }
+
+    // The game's frames: size and format.
+    DXGI_SWAP_CHAIN_DESC desc{};
+    if (FAILED(flatline::sdrhdr::GetRealDesc(swapChain, &desc))) return false;   // 1.43: the real format when SDR to HDR converted it.
+    DXGI_FORMAT typeless{}, view{};
+    if (desc.SampleDesc.Count != 1 || !FormatFamily(desc.BufferDesc.Format, typeless, view)) return GiveUp(core::kMotionApiNone, core::kMotionErrorFormat, true);
+
+    if (!g_grabber) {
+        Grabber* created = nullptr;
+        HRESULT hr = S_OK;
+        uint32_t api = core::kMotionApiNone;
+        ID3D11Device* d11 = nullptr;
+        if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&d11))) && d11) {
+            d11->Release();
+            auto* grabber = new Grabber11();
+            if (grabber->Init(swapChain)) created = grabber;
+            else { hr = grabber->hr; api = grabber->api; delete grabber; }
+        } else {
+            auto* grabber = new Grabber12();
+            if (grabber->Init(swapChain)) created = grabber;
+            else { hr = grabber->hr; api = grabber->api; delete grabber; }
+        }
+        if (!created) return GiveUp(api, hr == E_NOINTERFACE ? static_cast<int32_t>(core::kMotionErrorApi) : static_cast<int32_t>(hr), hr == E_NOINTERFACE || hr == DXGI_ERROR_UNSUPPORTED);
+        g_grabber = created;
+        g_outputChecks = 0;
+    }
+    b->motionApi = g_grabber->api;
+
+    // The presenter thread.
+    switch (g_phase.load()) {
+    case kNone: {
+        g_adapter = g_grabber->adapter;
+        {
+            Lock lock;
+            g.gameWindow = desc.OutputWindow;
+        }
+        g_stop.store(false);
+        g_threadError = 0;
+        g_phase.store(kStarting);
+        g_thread = CreateThread(nullptr, 0, ThreadMain, nullptr, 0, nullptr);
+        if (!g_thread) return GiveUp(g_grabber->api, static_cast<int32_t>(HRESULT_FROM_WIN32(GetLastError())), false);
+        SetState(core::MotionState::Paused);
+        return false;
+    }
+    case kStarting: return false;
+    case kFailed: {
+        const int32_t error = g_threadError;
+        const bool unsupported = g_threadUnsupported;
+        return GiveUp(g_grabber->api, error, unsupported);
+    }
+    default: break;
+    }
+    {
+        Lock lock;
+        g.gameWindow = desc.OutputWindow;
+    }
+    if (!g_active.load(std::memory_order_relaxed)) return false;   // The game isn't in front: it presents as usual.
+
+    // The display's HDR state for this swap chain: read again now and then, and
+    // when the game changes its color space.
+    const uint32_t serial = flatline::pacer::ColorSpaceSerial();
+    if (g_outputChecks-- <= 0 || serial != g_colorSpaceSerial || desc.BufferDesc.Format != g_format) {
+        g_outputChecks = 120;
+        g_colorSpaceSerial = serial;
+        g_format = desc.BufferDesc.Format;
+        ReadChainOutput(swapChain, desc.BufferDesc.Format, g_encoding, g_peakNits, g_fullFrameNits);
+    }
+
+    // The ring fits the game's frames, and is open on the game's device.
+    HANDLE handles[kSlots]{};
+    HANDLE fenceHandle = nullptr;
+    uint32_t generation = 0;
+    HRESULT ringResult = S_OK;
+    {
+        Lock lock;
+        if (g.ring.width != desc.BufferDesc.Width || g.ring.height != desc.BufferDesc.Height || g.ring.format != view || g.ring.encoding != g_encoding)
+            ringResult = MakeRing(desc.BufferDesc.Width, desc.BufferDesc.Height, view, g_encoding, g_peakNits, g_fullFrameNits);
+        if (SUCCEEDED(ringResult)) {
+            g.ring.peakNits = g_peakNits;
+            g.ring.fullFrameNits = g_fullFrameNits;
+            generation = g.ring.generation;
+            if (generation != g_openedGeneration) {
+                for (int i = 0; i < kSlots; ++i) handles[i] = g.ring.handle[i];
+                fenceHandle = g.fenceHandle;
+            }
+        }
+    }
+    if (FAILED(ringResult)) return GiveUp(g_grabber->api, static_cast<int32_t>(ringResult), false);
+    if (generation != g_openedGeneration) {
+        // (The handles stay valid: only this thread makes the ring again.)
+        if (!g_grabber->Open(handles, fenceHandle)) return GiveUp(g_grabber->api, static_cast<int32_t>(core::kMotionErrorSharing), true);
+        g_openedGeneration = generation;
+    }
+
+    // An image for this frame: never one the presenter still draws from.
+    int slot = -1;
+    uint64_t lastRead = 0;
+    {
+        Lock lock;
+        slot = g.logic.AcquireWriteSlot();
+        if (slot >= 0) lastRead = g.ring.lastRead[slot];
+    }
+    if (slot < 0) return false;
+    for (int spins = 0; g_readsDone.load(std::memory_order_relaxed) < lastRead && spins < 2000 && g_active.load(std::memory_order_relaxed); ++spins) SwitchToThread();
+
+    uint64_t fence = 0;
+    if (!g_grabber->Copy(swapChain, slot, fence)) return GiveUp(g_grabber->api, static_cast<int32_t>(g_grabber->hr), false);
+    double release = 0;
+    const int64_t published = Qpc();
+    {
+        Lock lock;
+        release = g.logic.Publish(slot, fence, static_cast<double>(published));
+        b->motionGateMicros = static_cast<int32_t>(g.logic.lastWait * 1e6 / static_cast<double>(host.qpcFrequency));
+    }
+
+    // The game's own present: Flatline's window shows the frame, so this one
+    // doesn't wait for V-SYNC (it would hold the game for a refresh for nothing).
+    UINT own = flags & ~static_cast<UINT>(DXGI_PRESENT_DO_NOT_WAIT);
+    if ((desc.Flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) && desc.Windowed) own |= DXGI_PRESENT_ALLOW_TEARING;
+    result = CallPresent(swapChain, 0, own, parameters, present, present1);
+
+    // Then the game waits until its next frame is due (core::DisplayPacedMotion).
+    const auto until = static_cast<int64_t>(release);
+    if (host.waitUntil && until > Qpc() && until < published + host.qpcFrequency / 4) host.waitUntil(until);
+    return true;
+}
+
+} // namespace flatline::motion::presenter

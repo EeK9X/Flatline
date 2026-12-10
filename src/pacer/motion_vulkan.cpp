@@ -1156,8 +1156,11 @@ bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent) {
 }
 
 bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, VkResult& result) {
-    const bool grade = !Enabled() && HdrFixWanted();   // 1.42: fixes for HDR games with motion clarity off.
-    if (!Enabled() && !grade) {
+    // 1.58: motion clarity has no display-paced presenter on Vulkan yet. The
+    // fixes for HDR games (1.42) are drawn into the game's frame as before.
+    const bool grade = HdrFixWanted();
+    if (Enabled()) NoteUnsupported(core::kMotionApiVulkan, core::kMotionErrorApi);
+    if (!grade) {
         WriteHdrFixState(core::kHdrFixOff);
         if (g_engine || g_engineSwapchain) {
             Lock lock;
@@ -1207,15 +1210,7 @@ bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR 
         g_engine = engine.release();
     }
     g_engine->SetCall(info, present);
-    if (grade) {
-        if (GradeFrame(*g_engine) != GradeResult::Presented) return false;
-        result = g_engine->result;
-        return true;
-    }
-    if (!RunFrame(key, *g_engine)) {
-        if (Failed(key)) { Lock lock; DestroyEngine(); }
-        return false;
-    }
+    if (GradeFrame(*g_engine) != GradeResult::Presented) return false;
     result = g_engine->result;
     return true;
 }

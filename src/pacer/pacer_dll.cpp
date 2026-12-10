@@ -46,6 +46,7 @@
 #include "pacer/gpu_fence.h"
 #include "pacer/nv_sleep.h"
 #include "pacer/motion_dxgi.h"
+#include "pacer/motion_presenter.h"
 #include "pacer/motion_d3d9.h"
 #include "pacer/motion_gl.h"
 #include "pacer/motion_vulkan.h"
@@ -501,10 +502,12 @@ constexpr int kVkSlots = 4;
 PFN_vkQueuePresentKHR g_vkPresent[kVkSlots]{};
 void* g_vkPresentTarget[kVkSlots]{};
 
-// Motion clarity (motion_dxgi.h) presents the game's frame and the refreshes it
-// adds; in its fixed-rate modes it also sets the pace, so the cap waits are skipped.
+// Motion clarity (motion_dxgi.h, motion_presenter.h): the game's frame goes to
+// Flatline's presenter, which also times the game's frames while it runs, so
+// the cap waits are skipped then.
 template <int N>
 HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags) {
+    if (flatline::motion::presenter::OnThread()) return g_present[N](swapChain, syncInterval, flags);   // 1.58: Flatline's own swap chain.
     if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
     if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);   // 1.43: SDR to HDR first.
     const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimarySwapChain(swapChain);
@@ -525,6 +528,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterv
 
 template <int N>
 HRESULT STDMETHODCALLTYPE HookPresent1(IDXGISwapChain1* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters) {
+    if (flatline::motion::presenter::OnThread()) return g_present1[N](swapChain, syncInterval, flags, parameters);
     if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
     if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);
     const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimarySwapChain(swapChain);
@@ -576,9 +580,9 @@ BOOL WINAPI HookSwapBuffers(HDC dc) {
     if (pace) CountPresent();
     if (pace && !motion && flatline::motion::HdrFixWanted()) flatline::motion::WriteHdrFixState(core::kHdrFixUnsupported);   // 1.42: HDR fixes need DXGI or Vulkan.
     if (capWaits) Pace(L"OpenGL SwapBuffers", true);
-    BOOL ok = TRUE;
-    if (!(motion && flatline::motion::gl::Present(dc, g_swapBuffers, ok)))
-        ok = g_swapBuffers(dc);
+    // 1.58: motion clarity has no display-paced presenter on OpenGL yet.
+    if (motion) flatline::motion::NoteUnsupported(core::kMotionApiOpenGl, core::kMotionErrorApi);
+    const BOOL ok = g_swapBuffers(dc);
     if (capWaits) Pace(L"OpenGL SwapBuffers", false);
     --t_depth;
     return ok;
@@ -597,12 +601,12 @@ HRESULT D3D9Paced(void* key, const wchar_t* api, const flatline::motion::d3d9::P
     if (pace) CountPresent();
     if (pace && !motion && flatline::motion::HdrFixWanted()) flatline::motion::WriteHdrFixState(core::kHdrFixUnsupported);   // 1.42: HDR fixes need DXGI or Vulkan.
     if (capWaits) Pace(api, true);
+    // 1.58: motion clarity has no display-paced presenter on Direct3D 9 yet.
+    if (motion) flatline::motion::NoteUnsupported(core::kMotionApiD3D9, core::kMotionErrorApi);
     HRESULT hr = S_OK;
-    if (!(motion && flatline::motion::d3d9::Present(call, hr))) {
-        if (call.swapPresent) hr = call.swapPresent(call.swapChain, call.source, call.dest, call.window, call.dirty, call.flags);
-        else if (call.presentEx) hr = call.presentEx(static_cast<IDirect3DDevice9Ex*>(call.device), call.source, call.dest, call.window, call.dirty, call.flags);
-        else hr = call.present(call.device, call.source, call.dest, call.window, call.dirty);
-    }
+    if (call.swapPresent) hr = call.swapPresent(call.swapChain, call.source, call.dest, call.window, call.dirty, call.flags);
+    else if (call.presentEx) hr = call.presentEx(static_cast<IDirect3DDevice9Ex*>(call.device), call.source, call.dest, call.window, call.dirty, call.flags);
+    else hr = call.present(call.device, call.source, call.dest, call.window, call.dirty);
     if (capWaits) Pace(api, false);
     --t_depth;
     return hr;
