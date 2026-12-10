@@ -41,15 +41,12 @@ TEST(MotionRatesAt144Hz) {
     CHECK_EQ(bfi[0].contentMilliHz, 72000);
     CHECK(Near(bfi[0].ratio, 2.0));
     const auto crt = MotionRates(MotionMode::CrtBeam, 144.0);
-    CHECK_EQ(crt.size(), size_t{2});   // 72 fps and 60 fps (2.4).
+    CHECK_EQ(crt.size(), size_t{1});   // 72 fps. 1.58: no 60 fps at 2.4 refreshes (its light swings at 36 Hz).
     CHECK_EQ(crt[0].contentMilliHz, 72000);
-    CHECK_EQ(crt[1].contentMilliHz, 60000);
-    CHECK(crt[1].fractional);
-    CHECK(Near(crt[1].ratio, 2.4));
+    CHECK(!crt[0].fractional);
     const auto pulsar = MotionRates(MotionMode::Pulsar, 144.0);
     CHECK_EQ(pulsar.size(), size_t{1});
     CHECK_EQ(MotionRateLabel(MotionMode::Pulsar, pulsar[0]), std::wstring(L"Up to 72 fps"));
-    CHECK_EQ(MotionRateLabel(MotionMode::CrtBeam, crt[1]), std::wstring(L"60 fps · 2.4 refreshes each"));
 }
 
 TEST(MotionRatesOtherDisplays) {
@@ -163,16 +160,20 @@ TEST(Motion60At120Hz) {
     CHECK(Near(bfi[1].ratio, 2.0));
     CHECK_EQ(MotionRateLabel(MotionMode::BlackFrames, bfi[1]), std::wstring(L"60 fps · display at 120 Hz"));
     const auto crt = MotionRates(MotionMode::CrtBeam, 144.0, true);
-    CHECK_EQ(crt.size(), size_t{3});          // 72, 60 (2.4), 60 at 120 Hz.
-    CHECK_EQ(crt[2].displayHz, 120);
+    CHECK_EQ(crt.size(), size_t{2});          // 72, 60 at 120 Hz.
+    CHECK_EQ(crt[1].displayHz, 120);
     const auto pulsar = MotionRates(MotionMode::Pulsar, 144.0, true);
     CHECK_EQ(pulsar.size(), size_t{2});
     CHECK_EQ(MotionRateLabel(MotionMode::Pulsar, pulsar[1]), std::wstring(L"Up to 60 fps · display at 120 Hz"));
-    // Picking: the 120 Hz entry only when asked for; a saved 60 stays the native one.
+    // Picking: the 120 Hz entry when asked for, or when it is nearer to the saved rate than any of the display's own.
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 0, 120, true).displayHz, 120);
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 0, 0, true).contentMilliHz, 72000);
-    CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, true).displayHz, 0);
-    CHECK(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, true).fractional);
+    CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 72, 0, true).displayHz, 0);
+    // 1.58: 60 fps saved for the 2.4-refresh rate (no longer offered) runs at 120 Hz, or at 72 fps without that mode.
+    CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, true).displayHz, 120);
+    CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, true).contentMilliHz, 60000);
+    CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, false).contentMilliHz, 72000);
+    CHECK(!PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, false).fractional);
     // Without a 120 Hz mode a saved 120 Hz choice falls back to the first offered.
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 0, 120, false).contentMilliHz, 72000);
     CHECK(MotionAutoFits60(58.0));

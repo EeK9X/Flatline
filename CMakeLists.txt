@@ -42,6 +42,7 @@ add_library(spikebuster_core STATIC
     src/core/session_compare.cpp
     src/core/presentation.cpp
     src/core/reflex.cpp
+    src/core/refresh_pacing.cpp
     src/core/hdr.cpp
     src/core/hdr_fix.cpp
     src/core/sdr_hdr.cpp
@@ -278,6 +279,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/pacer_tests.cpp
         tests/game_filter_tests.cpp
         tests/motion_tests.cpp
+        tests/refresh_sim_tests.cpp
         tests/reflex_tests.cpp
         tests/hdr_tests.cpp
         tests/hdr_fix_tests.cpp
