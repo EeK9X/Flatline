@@ -102,6 +102,9 @@ TEST(PresentMethodNamesAndSuggestion) {
         CHECK(text.find(PresentMethodName(value)) != std::wstring::npos);
     }
     CHECK(PresentMethodStatus(1).find(L"best setting") != std::wstring::npos);
+    // EeK (2026-12-10): with the best setting already on, say plainly that it is set and why there's no button.
+    CHECK(PresentMethodStatus(1).find(L"Already set") != std::wstring::npos);
+    CHECK(PresentMethodStatus(1).find(L"no button") != std::wstring::npos);
     CHECK(PresentMethodStatus(1).find(L"is better") == std::wstring::npos);
     CHECK(PresentMethodStatus(-1).find(L"NVIDIA driver") != std::wstring::npos);
     CHECK(EndSentences(PresentMethodTip()) == PresentMethodTip());

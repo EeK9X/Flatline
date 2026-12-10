@@ -1,0 +1,47 @@
+#include "driver_pacing.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "core/frame_pacer.h"
+
+namespace spikebuster::core {
+
+DriverPacingRequest DriverPacingFor(bool experimentalBuild, bool settingOn, bool lowLatency, double capFps, ReflexSupport reflex) {
+    if (!experimentalBuild || !settingOn || !lowLatency || capFps <= 0) return DriverPacingRequest::Off;
+    // Unknown (files still being read) counts as no Reflex: the DLL also asks the
+    // driver whether the game sleeps on its own before it turns anything on.
+    if (reflex == ReflexSupport::Yes) return DriverPacingRequest::LeaveAlone;
+    return DriverPacingRequest::On;
+}
+
+uint32_t DriverIntervalUs(int32_t targetMilliFps) {
+    if (targetMilliFps <= 0) return 0;
+    return static_cast<uint32_t>(std::llround(1e9 / static_cast<double>(targetMilliFps)));
+}
+
+uint32_t DriverIntervalRamp::Step(uint32_t targetUs, bool ramp) {
+    if (!ramp || targetUs == 0 || m_current == 0) {
+        m_current = targetUs;
+        return m_current;
+    }
+    const double step = std::max(1.0, m_current * FramePacer::RampStep());
+    const double diff = static_cast<double>(targetUs) - static_cast<double>(m_current);
+    if (std::abs(diff) <= step) m_current = targetUs;
+    else m_current = static_cast<uint32_t>(std::llround(m_current + (diff > 0 ? step : -step)));
+    return m_current;
+}
+
+const wchar_t* DriverPacingText(DriverPacingState state) {
+    switch (state) {
+    case DriverPacingState::Active: return L"The NVIDIA driver paces this game (experimental).";
+    case DriverPacingState::NotNvidia: return L"NVIDIA driver pacing needs an NVIDIA graphics card, so Flatline paces.";
+    case DriverPacingState::NotSupported: return L"NVIDIA driver pacing needs a 64-bit DirectX 11 or 12 game, so Flatline paces.";
+    case DriverPacingState::GameReflex: return L"This game uses NVIDIA Reflex itself, so Flatline leaves the driver alone and paces.";
+    case DriverPacingState::Failed: return L"The NVIDIA driver turned down its pacing for this game, so Flatline paces.";
+    case DriverPacingState::Off: break;
+    }
+    return nullptr;
+}
+
+} // namespace spikebuster::core

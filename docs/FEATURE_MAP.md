@@ -20,6 +20,7 @@ Self-tests: `Flatline.exe --osd-preview`, `--motion-selftest`, `--latency-selfte
 | Window, tabs, text size, resize | UI tests (every tab fits, no embossed text), resize-check.txt | Dragging and multi-monitor DPI changes |
 | Updates and channels | Unit: update_tests; UI test switches channel | A real download from the builds branch |
 | Experimental features and their undo | Unit: experimental_tests, overlay_block_tests; UI tests (Experimental build) | Blocking real overlay files, service changes |
+| NVIDIA driver low latency (Experimental, 1.57) | Unit: driver_pacing_tests (when it applies, interval, Flicker Guard ramp, status text) | The driver's sleep in a real NVIDIA DirectX 11/12 game; latency against Low latency (Record before/after) |
 | Uninstall (keep / delete everything) | UI tests run both | Registry and driver changes put back on a real PC |
 
 Real-user flows the cloud can't run: launching, closing and switching between real games,

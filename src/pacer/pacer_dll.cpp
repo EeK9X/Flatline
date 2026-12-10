@@ -37,12 +37,14 @@
 #include <MinHook.h>
 
 #include "core/frame_pacer.h"
+#include "core/driver_pacing.h"
 #include "core/low_latency.h"
 #include "core/pacer_protocol.h"
 #include "core/hdr.h"
 #include "pacer/color_space.h"
 #include "pacer/sdr_hdr.h"
 #include "pacer/gpu_fence.h"
+#include "pacer/nv_sleep.h"
 #include "pacer/motion_dxgi.h"
 #include "pacer/motion_d3d9.h"
 #include "pacer/motion_gl.h"
@@ -149,6 +151,7 @@ void WriteHookName(const wchar_t* name) {
 // Low latency pacing (1.39, core/low_latency.h): the lead and the GPU lag cut.
 core::LeadEstimator* g_lead{};
 core::GpuQueueEstimator* g_gpuCut{};
+core::DriverIntervalRamp g_driverRamp;   // 1.57: Flicker Guard for the NVIDIA driver's cap.
 int64_t g_gameStart = 0;          // When the game was let go for the frame it is making (0: unknown).
 double g_avgCutWaitTicks = 0;
 double g_avgQueued = -1;          // Frames waiting for the GPU at the start of a frame, smoothed (-1: no fence).
@@ -182,7 +185,16 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
     core::PacerBlock* block = g_block;
     if (!block || !g_pacer) return;
     const bool lowLatency = block->pacingPoint == static_cast<int32_t>(core::PacingPoint::LowLatency);
-    if (!lowLatency && !beforePresent) return;
+    if (!lowLatency && !beforePresent) {
+        // 1.57: left Low latency while the NVIDIA driver paced: turn its mode off.
+        if (flatline::nvsleep::Active()) {
+            core::DriverPacingState state{};
+            flatline::nvsleep::AfterPresent(core::DriverPacingRequest::Off, 0, state);
+            block->driverPacingState = static_cast<int32_t>(state);
+            block->driverIntervalUs = 0;
+        }
+        return;
+    }
     const bool cutOn = lowLatency && block->dllVersion >= 13900 && block->gpuCut != 0;
 
     AcquireSRWLockExclusive(&g_lock);
@@ -198,6 +210,27 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
     if (!beforePresent) {
         // Low latency, after Present: when may the game start its next frame?
         ReleaseSRWLockExclusive(&g_lock);
+        // 1.57 (Experimental): the NVIDIA driver paces instead (core/driver_pacing.h).
+        // It holds the game inside NvAPI_D3D_Sleep, so Flatline's own waits stand aside.
+        {
+            const auto request = static_cast<core::DriverPacingRequest>(block->driverPacing);
+            const uint32_t intervalUs = g_driverRamp.Step(core::DriverIntervalUs(milliFps), ramp != 0);
+            core::DriverPacingState state{};
+            const bool driver = flatline::nvsleep::AfterPresent(request, intervalUs, state);
+            block->driverPacingState = static_cast<int32_t>(state);
+            block->driverIntervalUs = driver ? static_cast<int32_t>(intervalUs) : 0;
+            if (driver) {
+                AcquireSRWLockExclusive(&g_lock);
+                g_gameStart = Qpc();
+                g_avgWaitTicks = g_avgWaitTicks * 0.95 + static_cast<double>(g_gameStart - arrived) * 0.05;
+                block->avgWaitUs = TicksToUs(g_avgWaitTicks);
+                block->appliedIntervalUs = intervalUs;
+                block->pacedFrames = block->pacedFrames + 1;
+                UpdateLowLatencyStatsLocked(block, false, false, false, false);
+                ReleaseSRWLockExclusive(&g_lock);
+                return;
+            }
+        }
         int64_t release = arrived;
         bool cutting = false;
         const bool fence = g_fenceFrame;
@@ -245,6 +278,22 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
         if (g_pacer->Active()) g_avgWaitTicks = g_avgWaitTicks * 0.95 + static_cast<double>(g_gameStart - arrived) * 0.05;
         block->avgWaitUs = TicksToUs(g_avgWaitTicks);
         ReleaseSRWLockExclusive(&g_lock);
+        return;
+    }
+
+    // 1.57: the device for NVIDIA driver pacing (Direct3D 11 and 12 only).
+    if (lowLatency && block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On)) {
+        if (swapChain) flatline::nvsleep::NoteSwapChain(swapChain);
+        else flatline::nvsleep::Forget();
+    }
+    if (lowLatency && flatline::nvsleep::Active()) {
+        // The driver caps the rate (it waited in NvAPI_D3D_Sleep at the frame's start): no wait here.
+        const int64_t now = Qpc();
+        if (g_lastRelease > 0) block->lastIntervalUs = TicksToUs(static_cast<double>(now - g_lastRelease));
+        g_lastRelease = now;
+        WriteHookName(api);
+        ReleaseSRWLockExclusive(&g_lock);
+        g_fenceFrame = false;
         return;
     }
 
