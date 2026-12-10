@@ -39,7 +39,7 @@ template <class T> void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr;
 constexpr int kSlots = core::FrameQueue::kSlots;
 const wchar_t kWindowClass[] = L"FlatlineMotionPresenter";
 // Flatline.exe's own overlay window (the frame rate display): stays above the presenter's.
-const wchar_t kOsdClass[] = L"FlatlineOsd";
+const wchar_t kOsdClass[] = L"Flatline.Overlay";
 
 thread_local bool t_presenter = false;
 
