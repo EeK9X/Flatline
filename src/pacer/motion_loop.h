@@ -25,6 +25,8 @@
 
 #include "core/pacer_protocol.h"
 
+struct IDXGIFactory1;
+
 namespace flatline::motion {
 
 struct Host {
@@ -138,8 +140,12 @@ void* ActiveKey();
 // Exact refresh rate of the display a window is on, 0 when unknown.
 double RefreshForWindow(HWND window);
 // The display's peak brightness in nits (DXGI's output data for the window's
-// monitor), 0 when unknown. Only for HDR swap chains.
-double PeakNitsForWindow(HWND window, bool* hdrOutput = nullptr, double* fullFrameNits = nullptr);
+// monitor), 0 when unknown. Only for HDR swap chains. 1.58: `factory` is a
+// current DXGI factory to read through (a new one is made when null); a
+// factory made before Windows HDR changed still reports the old state.
+double PeakNitsForWindow(HWND window, bool* hdrOutput = nullptr, double* fullFrameNits = nullptr, IDXGIFactory1* factory = nullptr);
+// 1.58: a new DXGI factory (dxgi.dll loaded here when needed), or null.
+IDXGIFactory1* NewDxgiFactory();
 
 // Self-test captures: writes 8-bit BGRA or RGBA rows as a small BMP.
 void WriteBmp(const wchar_t* path, const uint8_t* data, uint32_t pitch, uint32_t width, uint32_t height, bool bgra, bool bottomUp = false);

@@ -170,3 +170,16 @@ TEST(DialogWrapEvensOnlyShortLastLines) {
     CHECK(Chars(plain.back()) >= 16);
     for (const auto& line : plain) CHECK(Chars(line) <= 40);
 }
+
+// 1.58: a checked sub-option under an unchecked main box drew filled with the
+// accent color, as if it were on (only soft-disabled boxes were grayed).
+TEST(DisabledCheckBoxesLookOff) {
+    auto look = CheckBoxLook(true, false, true);
+    CHECK(!look.filled && look.grayed);
+    look = CheckBoxLook(false, true, true);
+    CHECK(!look.filled && look.grayed);
+    look = CheckBoxLook(true, false, false);
+    CHECK(look.filled && !look.grayed);
+    look = CheckBoxLook(false, false, false);
+    CHECK(!look.filled && !look.grayed);
+}

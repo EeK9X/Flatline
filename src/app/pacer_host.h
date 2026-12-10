@@ -82,6 +82,7 @@ struct HostStatus {
     int32_t hdrFixState = 0;         // core::HdrFixState (DLL 1.42 and later).
     int32_t sdrHdrState = 0;         // core::SdrHdrState (DLL 1.43 and later).
     int32_t sdrHdrReason = 0;        // core::SdrHdrReason.
+    core::HdrMadeBy hdrMadeBy = core::HdrMadeBy::Game;   // DLL 1.58 and later.
 };
 
 // What Flatline asks the DLL for (see PacerBlock's motion fields).

@@ -47,6 +47,16 @@ enum class HdrSignal : int32_t {
 HdrSignal DxgiHdrSignal(uint32_t format, int32_t colorSpace, bool hdrDisplay);
 bool HdrSignalGuessed(uint32_t format, int32_t colorSpace, bool hdrDisplay);
 
+// 1.58: who made the HDR picture a DXGI swap chain sends (PacerBlock::hdrMadeBy).
+// Flatline's own SDR to HDR and Phosphor's HDR output turn an SDR game's swap
+// chain into scRGB; Phosphor shows the game its old 8-bit format, so its
+// conversion is found by the key it puts on the swap chain.
+enum class HdrMadeBy : int32_t {
+    Game = 0,       // The game itself, a mod inside it (RenoDX, Luma), or SDR.
+    Flatline = 1,   // Flatline's Make this game HDR.
+    Phosphor = 2,   // Phosphor's HDR switch.
+};
+
 // Motion clarity's shader encoding for a signal: 0 SDR, 1 scRGB, 2 PQ.
 int MotionEncodingFor(HdrSignal signal);
 
@@ -86,6 +96,7 @@ struct HdrGameFacts {
     std::wstring name;
     HdrSignal signal = HdrSignal::Unknown;   // From FlatlinePacer.dll, when it runs in the game.
     bool signalGuessed = false;
+    HdrMadeBy madeBy = HdrMadeBy::Game;      // 1.58
     std::set<HdrTool> tools;
     bool reshade = false;
     int rtxHdr = -1;             // NVIDIA driver profile: 1 on, 0 off, -1 not an NVIDIA card or can't read.
@@ -101,6 +112,12 @@ struct HdrNote {
 
 // The notes under the HDR status, warnings first. Nothing is changed by them.
 std::vector<HdrNote> HdrNotes(const HdrDisplayFacts& display, const HdrGameFacts& game);
+
+// 1.58: what "Fix this game's HDR" says when it has nothing of the game's own
+// to fix: HDR that Flatline's Make this game HDR or Phosphor made (already
+// fitted to the display), SDR that Windows Auto HDR or RTX HDR converts after
+// the game (out of any app's reach), or plain SDR.
+std::wstring HdrFixIdleText(const HdrGameFacts& game);
 
 // Summaries for the HDR tab, one fact per line.
 std::wstring HdrDisplaySummary(const HdrDisplayFacts& display);
@@ -134,7 +151,23 @@ std::vector<HdrMod> ParseHdrModList(const std::string& markdownUtf8, HdrModSourc
 std::wstring HdrModKey(const std::wstring& name);
 
 // Mods whose name matches the game: the same key, or one key starting with the
-// other when the shorter has 6 or more characters. Best matches first, at most 6.
+// other when the shorter has 6 or more characters and is not a single short word
+// (1.58: "Content" matched "Content Warning"). Best matches first, at most 6.
 std::vector<HdrMod> MatchHdrMods(const std::vector<HdrMod>& mods, const std::vector<std::wstring>& gameNames);
+
+// 1.58: names to look a game up by from its exe's full path (backslashes or
+// slashes): the folder under a games library (steamapps\common, XboxGames,
+// Epic Games, GOG Games...) and the exe's own folder, unless it's a generic one
+// (Binaries, Win64, Content...). Not the exe's file name (the caller adds it).
+std::vector<std::wstring> HdrGameNamesFromPath(const std::wstring& exePath);
+
+// 1.58: the engine a game is made with, from its exe name and the names
+// (any case) of the files and folders next to the exe.
+enum class GameEngine { Unknown, Unity, Unreal };
+GameEngine DetectGameEngine(const std::wstring& exeName, const std::vector<std::wstring>& siblings);
+
+// 1.58: RenoDX's mod for every game of an engine (Unity, Unreal), for games no
+// list names. Empty for Unknown. Links go to the list's section.
+std::vector<HdrMod> EngineHdrMods(GameEngine engine);
 
 } // namespace spikebuster::core

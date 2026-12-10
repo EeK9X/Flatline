@@ -639,18 +639,25 @@ double RefreshForWindow(HWND window) {
     return 0;
 }
 
-// DXGI's description of the output that shows the window (dxgi.dll is loaded
-// for this only when a game uses an HDR swap chain outside DXGI).
-double PeakNitsForWindow(HWND window, bool* hdrOutput, double* fullFrameNits) {
-    if (hdrOutput) *hdrOutput = false;
-    if (fullFrameNits) *fullFrameNits = 0;
-    HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+IDXGIFactory1* NewDxgiFactory() {
     HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
-    if (!monitor || !dxgi) return 0;
+    if (!dxgi) return nullptr;
     using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
     auto create = reinterpret_cast<CreateFactoryFn>(GetProcAddress(dxgi, "CreateDXGIFactory1"));
     IDXGIFactory1* factory = nullptr;
-    if (!create || FAILED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory) return 0;
+    if (!create || FAILED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return nullptr;
+    return factory;
+}
+
+// DXGI's description of the output that shows the window (dxgi.dll is loaded
+// for this only when a game uses an HDR swap chain outside DXGI).
+double PeakNitsForWindow(HWND window, bool* hdrOutput, double* fullFrameNits, IDXGIFactory1* given) {
+    if (hdrOutput) *hdrOutput = false;
+    if (fullFrameNits) *fullFrameNits = 0;
+    HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+    if (!monitor) return 0;
+    IDXGIFactory1* factory = given ? given : NewDxgiFactory();
+    if (!factory) return 0;
     double peak = 0;
     IDXGIAdapter1* adapter = nullptr;
     for (UINT a = 0; peak <= 0 && factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; ++a) {
@@ -673,7 +680,7 @@ double PeakNitsForWindow(HWND window, bool* hdrOutput, double* fullFrameNits) {
         }
         SafeRelease(adapter);
     }
-    SafeRelease(factory);
+    if (!given) SafeRelease(factory);
     return peak;
 }
 
