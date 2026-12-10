@@ -1,6 +1,6 @@
 {
-  "version": "1.56.15",
-  "zip": "Flatline-1.56.15-portable.zip",
-  "sha256": "e03d761e73219299f043b817ef7968de99059f15409720bf5b47e7907029fdc9",
-  "notes": "- Dialog links such as \"Show me how to fix it myself\" no longer lose their last letter, and dialog text breaks evenly\n- Check other apps shows how much GPU time Phosphor's filter adds per frame\n- Settings > About > Why administrator rights? explains what Flatline needs them for\n- Motion clarity is turned off while it's rebuilt and tested (it could flicker or slow games down); your choices are kept"
+  "version": "1.57.20",
+  "zip": "Flatline-1.57.20-portable.zip",
+  "sha256": "89f73e7df771160d32aee43927d56471e9ddc211b4bdfbe2fdf49af4c4f311c9",
+  "notes": "- G-SYNC tab: when Vulkan/OpenGL present method is already set to the best setting, it now says so plainly and why there's no button"
 }

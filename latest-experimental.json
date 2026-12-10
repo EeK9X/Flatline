@@ -1,7 +1,7 @@
 {
-  "version": "1.56.15",
-  "zip": "Flatline-1.56.15-experimental-portable.zip",
-  "sha256": "ed881ade485cf67886c5b8eeed3fdeeb1852afa0d0a475104770d815360d5f64",
+  "version": "1.57.20",
+  "zip": "Flatline-1.57.20-experimental-portable.zip",
+  "sha256": "08f380a834a755e18a4574e5a5394380c28ae44a0d59a68ad6e3b235217639ac",
   "channel": "experimental",
-  "notes": "- Dialog links such as \"Show me how to fix it myself\" no longer lose their last letter, and dialog text breaks evenly\n- Check other apps shows how much GPU time Phosphor's filter adds per frame\n- Settings > About > Why administrator rights? explains what Flatline needs them for\n- Motion clarity is turned off while it's rebuilt and tested (it could flicker or slow games down); your choices are kept\n- Experimental only (each off until you turn it on): Prefer layered on DXGI swapchain check box on the G-SYNC tab (unchecking puts back your old setting), Keep overlays out of games, Stop RGB and sensor apps, Before and after"
+  "notes": "- G-SYNC tab: when Vulkan/OpenGL present method is already set to the best setting, it now says so plainly and why there's no button\n- Experimental only (off until you turn it on): Settings > Limiter > Let the NVIDIA driver pace Low latency. In Low latency with a cap, the NVIDIA driver caps the frame rate and starts each frame just in time (like RTSS's NVIDIA Reflex mode). NVIDIA cards, 64-bit DirectX 11 and 12 games; games with their own Reflex are left alone\n- Experimental features are now three: Game-time cleanup (overlays, RGB and sensor apps, before and after), Prefer layered on DXGI swapchain, and NVIDIA driver pacing"
 }
