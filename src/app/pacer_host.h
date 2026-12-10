@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "core/driver_pacing.h"
 #include "core/hdr.h"
 #include "core/pacer_protocol.h"
 
@@ -69,6 +70,9 @@ struct HostStatus {
     int32_t gpuQueuedMilli = -1;
     int32_t gpuCutWaitUs = 0;
     uint64_t gpuCutFrames = 0;
+    // NVIDIA driver low latency (DLL 1.57 and later, Experimental; core/driver_pacing.h).
+    core::DriverPacingState driverPacingState = core::DriverPacingState::Off;
+    int32_t driverIntervalUs = 0;
     // HDR status of the game's DXGI swap chain (DLL 1.41 and later; core/hdr.h).
     core::HdrSignal hdrSignal = core::HdrSignal::Unknown;
     int32_t hdrColorSpace = -1;
@@ -134,6 +138,8 @@ DWORD AttachedProcess();
 void SetCap(double fps, core::PacingPoint point, bool ramp);
 // Low latency's GPU lag cut on or off (DLL 1.39 and later; PacerBlock::gpuCut).
 void SetGpuCut(bool on);
+// 1.57 (Experimental): NVIDIA driver low latency (DLL 1.57 and later; PacerBlock::driverPacing).
+void SetDriverPacing(core::DriverPacingRequest request);
 
 // Ignored until Running with a 1.24 DLL. Takes effect on the game's next frame.
 void SetMotion(const MotionRequest& request);

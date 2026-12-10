@@ -211,6 +211,8 @@ enum : int {
     kIdExpHint = 2140, kIdExpOverlayBlock, kIdExpOverlayChoose, kIdExpBgApps, kIdExpBgChoose, kIdExpCompare,
     // G-SYNC tab: Vulkan/OpenGL present method (1.53); the check box is Experimental only.
     kIdPresentHeader = 2160, kIdPresentStatus, kIdExpPresent,
+    // Settings > Limiter: NVIDIA driver low latency (1.57, Experimental build only).
+    kIdExpDriverPacing = 2170,
 };
 constexpr int kMaxFlickerApps = 24;
 constexpr int kHdrModLinks = 3;
@@ -426,6 +428,7 @@ struct Controls {
     HWND exclusionsHint{}, showBuiltIn{}, allowLabel{}, allow{}, browseAllow{}, allowHint{};
     HWND reportFolderLabel{}, reportFolder{}, reportBrowse{}, reportOpen{}, reportDelete{};
     HWND driverHint{}, removeCaps{}, openProfiles{}, capNewGames{}, gpuCut{};
+    HWND expDriverPacing{};   // 1.57, Experimental build only.
     HWND notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
     HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{};
     HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseAfter{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
@@ -4261,7 +4264,7 @@ bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlicker
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
-    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdExpPresent; }
+    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdExpPresent || id == kIdExpDriverPacing; }
 
 int OverviewMinHeight();
 
@@ -4512,6 +4515,7 @@ constexpr wchar_t kExpBgAppsOn[] = L"exp.bgapps.on";
 constexpr wchar_t kExpBgAppsNote[] = L"exp.bgapps.state";
 constexpr wchar_t kExpCompareSince[] = L"exp.compare.since";
 constexpr wchar_t kExpPresentOn[] = L"exp.presentmethod.on";   // 1.53
+constexpr wchar_t kExpDriverPacingOn[] = L"exp.driverpacing.on";   // 1.57: NVIDIA driver low latency.
 
 // Vulkan/OpenGL present method (1.53): the driver's global value (core::PresentMethod), -1 not read yet.
 int g_presentMethod = -1;
@@ -4559,6 +4563,7 @@ bool CheckState(int id) {
     case kIdExpOverlayBlock: return ExpOn(kExpOverlayOn);
     case kIdExpBgApps: return ExpOn(kExpBgAppsOn);
     case kIdExpPresent: return ExpOn(kExpPresentOn);
+    case kIdExpDriverPacing: return ExpOn(kExpDriverPacingOn);
     default: return false;
     }
 }
@@ -6114,6 +6119,9 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
             tip += lowLatency ? L", low-latency pacing." : L", smooth pacing.";
             if (live.lateFrames) tip += L" Late frames so far: " + std::to_wstring(live.lateFrames) + L".";
             const bool cutting = lowLatency && live.gpuCutState == core::GpuCutState::Cutting;
+            const bool driverPaces = lowLatency && live.driverPacingState == core::DriverPacingState::Active;
+            if (driverPaces) line += L" · NVIDIA driver paces";
+            if (lowLatency) if (const wchar_t* driver = core::DriverPacingText(live.driverPacingState)) tip += std::wstring(L"\n") + driver;
             if (cutting) {
                 // 1.39: the GPU is the bottleneck and frames start just in time (core/low_latency.h).
                 line += L" · GPU maxed out, lag cut";
@@ -6124,7 +6132,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                 line += L" · game below cap";
                 tip += L" The game runs below the cap.";
             }
-            if (lowLatency && !cutting) {
+            if (lowLatency && !cutting && !driverPaces) {
                 if (g_settings.gpuCut && CurrentReflex() == core::ReflexSupport::Yes)
                     tip += L"\nThis game has NVIDIA Reflex: turn it on in the game's settings for the lowest lag. Flatline's GPU lag cut stays off so the two don't clash.";
                 else if (!g_settings.gpuCut)
@@ -6237,7 +6245,13 @@ int LiveCapFps() {
 // Low latency's GPU lag cut (1.39): on unless turned off in Settings > Limiter,
 // or the game has NVIDIA Reflex of its own (that one is better: turn it on in the game).
 bool GpuCutWanted() { return g_settings.gpuCut && CurrentReflex() != core::ReflexSupport::Yes; }
-void ApplyGpuCut() { pc::SetGpuCut(GpuCutWanted()); }
+void ApplyGpuCut() {
+    pc::SetGpuCut(GpuCutWanted());
+    // 1.57 (Experimental): the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
+    const bool on = UsingLive() && CurrentLimiterMode() != core::LimiterMode::Off && LimiterGameRunning();
+    pc::SetDriverPacing(core::DriverPacingFor(kExperimentalBuild, ExpOn(kExpDriverPacingOn), EffectivePacing() == 1,
+                                              on ? LiveCapFps() : 0, CurrentReflex()));
+}
 
 void ApplyLiveCap() {
     const bool on = UsingLive() && CurrentLimiterMode() != core::LimiterMode::Off && LimiterGameRunning();
@@ -6910,6 +6924,11 @@ std::wstring LimiterReport() {
                 << L", GPU per frame " << FormatNumber(live.gpuFrameUs / 1000.0, 2) << L" ms, frames waiting for the GPU "
                 << (live.gpuQueuedMilli < 0 ? std::wstring(L"unknown") : FormatNumber(live.gpuQueuedMilli / 1000.0, 2))
                 << L", extra wait " << FormatNumber(live.gpuCutWaitUs / 1000.0, 2) << L" ms, frames cut " << live.gpuCutFrames << L"\n";
+            if (kExperimentalBuild) {
+                const wchar_t* driver = core::DriverPacingText(live.driverPacingState);
+                out << L"NVIDIA driver pacing (experimental): setting " << (ExpOn(kExpDriverPacingOn) ? L"on" : L"off") << L", "
+                    << (driver ? driver : L"off.") << L" Driver interval " << FormatNumber(live.driverIntervalUs / 1000.0, 3) << L" ms\n";
+            }
         }
     }
     std::wstring line, tip;
@@ -9180,12 +9199,17 @@ int LayoutSettingsPage(int w) {
         y = FlowButtons({c.reportBrowse, c.reportOpen, c.reportDelete}, y, w) + Ui(8);
     }
     open = header(5);
+    if (c.expDriverPacing) SetVisible(c.expDriverPacing, open);
     SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps}, open);
     if (open) {
         Place(c.capNewGames, 0, y, w, row);
         y += row + Ui(4);
         Place(c.gpuCut, 0, y, w, row);
         y += row + Ui(8);
+        if (c.expDriverPacing) {
+            Place(c.expDriverPacing, 0, y, w, row);
+            y += row + Ui(8);
+        }
         Place(c.antiCheatLabel, 0, y, labelW, row);
         PlaceCombo(c.antiCheatEngine, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.antiCheatEngine))), row);
         y += row + Ui(8);
@@ -12015,6 +12039,7 @@ void CreateSettingsControls(HWND window) {
         section(5);
         c.capNewGames = AddButton(p, kIdCapNewGames, L"Cap new games at the recommended rate");
         c.gpuCut = AddButton(p, kIdGpuCut, L"Cut extra lag when the GPU is maxed out");
+        if (kExperimentalBuild) c.expDriverPacing = AddButton(p, kIdExpDriverPacing, L"Let the NVIDIA driver pace Low latency (experimental)");
         c.antiCheatLabel = AddLabel(p, kIdAntiCheatLabel, L"Anti-cheat");
         c.antiCheatEngine = AddCombo(p, kIdAntiCheatEngine);
         for (const auto* item : {L"Driver cap", L"Game's own limiter"}) SendMessageW(c.antiCheatEngine, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
@@ -12290,6 +12315,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.marginSlider, L"Distance from the screen edge.");
     AddTooltip(c.gameName, L"Choose the app the limiter controls.");
     AddTooltip(c.capNewGames, L"Games without their own setting start at NVIDIA recommended.");
+    if (c.expDriverPacing) AddTooltip(c.expDriverPacing, L"Low latency pacing only, NVIDIA graphics cards, 64-bit DirectX 11 and 12 games.\nThe NVIDIA driver caps the frame rate and starts each frame just in time, as RTSS's NVIDIA Reflex mode does.\n\u2022 Games with NVIDIA Reflex of their own are left alone: turn it on in the game instead.\n\u2022 Nothing is saved in the driver: unchecking it, closing the game or going back to Stable ends it.");
     AddTooltip(c.gpuCut, L"Low latency pacing only.\nFrames no longer wait in line for the GPU, so your input shows up sooner.\n\u2022 Costs a few % fps.\n\u2022 Can rarely cause small stutters.");
     AddTooltip(c.powerYellow, L"Overlay POWER value turns yellow at or above this. Color only, no alert.");
     AddTooltip(c.powerRed, L"Overlay POWER value turns red at or above this. Color only, no alert.");
@@ -14904,6 +14930,16 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdExpOverlayChoose: if (click) ChooseOverlays(); return true;
     case kIdExpBgApps: if (click) ToggleBackgroundApps(); return true;
     case kIdExpPresent: if (click) TogglePresentMethod(); return true;
+    case kIdExpDriverPacing:
+        if (click) {
+            SetExpValue(kExpDriverPacingOn, ExpOn(kExpDriverPacingOn) ? L"" : L"1");
+            InvalidateRect(control, nullptr, FALSE);
+            SaveSettings();
+            MarkExperimentalChange();
+            ApplyGpuCut();
+            UpdateLimiterUi();
+        }
+        return true;
     case kIdExpBgChoose: if (click) ChooseBackgroundApps(); return true;
     case kIdExpCompare: if (click) ShowBeforeAfter(); return true;
     case kIdAboutChannel: if (code == CBN_SELCHANGE) ChangeUpdateChannel(static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0))); return true;

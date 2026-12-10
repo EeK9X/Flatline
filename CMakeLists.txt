@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.56 LANGUAGES C CXX)
+project(Flatline VERSION 1.57 LANGUAGES C CXX)
 
 # Builds must not reveal the build machine: trim the source folder from __FILE__
 # (PresentMon's asserts and logs use it), in both slash styles.
@@ -33,6 +33,7 @@ add_library(spikebuster_core STATIC
     src/core/latency.cpp
     src/core/limiter_store.cpp
     src/core/low_latency.cpp
+    src/core/driver_pacing.cpp
     src/core/motion.cpp
     src/core/osd.cpp
     src/core/overlays.cpp
@@ -81,6 +82,8 @@ if(WIN32)
         src/pacer/motion_gl.cpp
         src/core/frame_pacer.cpp
         src/core/low_latency.cpp
+        src/core/driver_pacing.cpp
+        src/pacer/nv_sleep.cpp
         src/core/motion.cpp
         src/pacer/gpu_fence.cpp
         src/pacer/color_space.cpp
@@ -104,6 +107,13 @@ if(WIN32)
     set_source_files_properties(${MINHOOK_ROOT}/src/buffer.c ${MINHOOK_ROOT}/src/hook.c ${MINHOOK_ROOT}/src/trampoline.c
         ${MINHOOK_ROOT}/src/hde/${FLATLINE_HDE}.c PROPERTIES COMPILE_OPTIONS "/W0")
     target_link_libraries(FlatlinePacer PRIVATE user32 uuid)
+    # 1.57 (Experimental): NVIDIA driver low latency (src/pacer/nv_sleep.cpp). NVAPI (MIT)
+    # has no 32-bit library here, so FlatlinePacer32.dll builds without it.
+    target_include_directories(FlatlinePacer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nvapi)
+    set_source_files_properties(src/pacer/nv_sleep.cpp PROPERTIES COMPILE_OPTIONS "/W0")
+    if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+        target_link_libraries(FlatlinePacer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nvapi/amd64/nvapi64.lib)
+    endif()
     install(TARGETS FlatlinePacer RUNTIME DESTINATION .)
 endif()
 
@@ -274,6 +284,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/sdr_hdr_tests.cpp
         tests/reshade_preset_tests.cpp
         tests/low_latency_tests.cpp
+        tests/driver_pacing_tests.cpp
         tests/property_tests.cpp
     )
     target_link_libraries(spikebuster_tests PRIVATE spikebuster_core)

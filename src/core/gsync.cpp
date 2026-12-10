@@ -144,7 +144,8 @@ const wchar_t* PresentMethodName(int value) {
 std::wstring PresentMethodStatus(int value) {
     if (value < 0) return L"Vulkan/OpenGL present method: needs an NVIDIA driver.";
     if (value == static_cast<int>(PresentMethod::Layered))
-        return L"Vulkan/OpenGL present method: Prefer layered on DXGI swapchain. That's already the best setting, so there's nothing to change.";
+        return L"Vulkan/OpenGL present method: \u2713 Already set to Prefer layered on DXGI swapchain, the best setting. "
+               L"There's nothing for Flatline to change, so no button is shown here.";
     return std::wstring(L"Vulkan/OpenGL present method: ") + PresentMethodName(value) +
            L". Prefer layered on DXGI swapchain is better: in NVIDIA Control Panel, open Manage 3D settings > Global Settings "
            L"and set Vulkan/OpenGL present method to it.";

@@ -182,6 +182,13 @@ struct PacerBlock {
     // 1.51 (was reserved; DLL 1.51 and later): core::SdrHdrHighlights, 1 Normal or
     // 2 Bright colors. Off (0) needs no DLL support: the app sends peak = white.
     int32_t sdrHdrHighlights;
+
+    // NVIDIA driver low latency (1.57, Experimental, DLL version 15700 and later;
+    // core/driver_pacing.h). Older DLLs ignore driverPacing and leave the rest at 0.
+    int32_t driverPacing;         // DriverPacingRequest, written by the app.
+    int32_t driverPacingState;    // DriverPacingState, written by the DLL.
+    int32_t driverIntervalUs;     // The driver's minimum frame interval now (0: none), written by the DLL.
+    int32_t driverReserved;       // Keeps the block 8-byte aligned.
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
