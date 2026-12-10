@@ -155,13 +155,13 @@ int DrawnWidth(HDC dc, HFONT font, const std::wstring& text) {
 // than it drew, and the link lost its last letter ("Show me how to fix it mysel").
 int TextWidth(HDC dc, HFONT font, const std::wstring& text) { return DrawnWidth(dc, font, text); }
 
-// A paragraph's line breaks for `width`: as many lines as a plain wrap, but even, so no
-// line ends with a lone word (core::BalanceWrap, as the tooltips do).
+// A paragraph's line breaks for `width`: a plain wrap, evened out when it would end on
+// a short last line (a lone word or two, under 40% of the width), as tooltips do.
 const std::wstring& Wrapped(State& s, HDC dc, HFONT font, const std::wstring& text, int width) {
     auto key = std::make_tuple(font, width, text);
     auto found = s.wrapped.find(key);
     if (found != s.wrapped.end()) return found->second;
-    std::wstring out = core::BalanceWrap(text, width, [dc, font](const std::wstring& t) { return TextWidth(dc, font, t); });
+    std::wstring out = core::BalanceWrap(text, width, [dc, font](const std::wstring& t) { return TextWidth(dc, font, t); }, 0.4);
     return s.wrapped.emplace(std::move(key), std::move(out)).first->second;
 }
 
