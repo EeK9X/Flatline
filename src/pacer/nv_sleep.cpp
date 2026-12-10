@@ -90,7 +90,10 @@ IUnknown* DeviceOf(IDXGISwapChain* swapChain) {
 void NoteSwapChain(IDXGISwapChain* swapChain) {
     if (!swapChain) return;
     AcquireSRWLockExclusive(&g_lock);
-    if (swapChain != g_swapChain || !g_device) {
+    // A swap chain without a usable device yet (a Direct3D 12 game before its first
+    // submit is seen) is asked again every 120 frames, not on every frame.
+    static uint32_t retry = 0;
+    if (swapChain != g_swapChain || (!g_device && ++retry % 120 == 0)) {
         DropDeviceLocked();
         g_device = DeviceOf(swapChain);
         g_swapChain = swapChain;
@@ -110,10 +113,9 @@ bool AfterPresent(DriverPacingRequest request, uint32_t intervalUs, DriverPacing
     AcquireSRWLockExclusive(&g_lock);
     bool sleep = false;
     if (request == DriverPacingRequest::LeaveAlone) {
-        // The game has its own Reflex: never reset its mode, only stop calling Sleep.
-        g_weEnabled = false;
-        g_appliedUs = 0;
-        g_active = false;
+        // The game has its own Reflex: stop calling Sleep. Only a mode Flatline set
+        // itself is turned off (the game sets its own again when it changes it).
+        TurnOffLocked();
         state = DriverPacingState::GameReflex;
     } else if (request != DriverPacingRequest::On || intervalUs == 0) {
         TurnOffLocked();
