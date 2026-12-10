@@ -7,6 +7,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Lean: no new dependency, network use, background process, telemetry or "Start with Windows" unless asked; say why when adding one.
 - Dark theme by default (Light, Dark, Match Windows); themed dialogs only, never MessageBox/TaskDialog.
 - Must fit at 4K / 300% at every text size (100-175%); window opens at its default size; content scales with width.
+- Admin rights: if the app asks for them, About and the README say exactly why, what it does not do, and what works without them.
 - Portable: everything in `<app folder>\Data`; nothing outside the folder unless the user opts in. Clean uninstall reverts every change.
 - Updates: manual "Check for updates" only, from `latest.json` on the `builds` branch. Version in one place, in the title bar, About and every file name (`<App>-1.2.0-portable.zip`).
 - Experimental channel for risky features (system/driver/display changes, hooks, flicker, untestable on CI, per-frame work, EeK unsure); own off-by-default setting; fully reversible. Moves to Stable only with EeK's go.

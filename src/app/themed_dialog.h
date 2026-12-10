@@ -21,7 +21,12 @@ namespace spikebuster::dialogs {
 //   "[id] title" line per button, command link and radio button. Ctrl+C does the same.
 // - kPressMessage (posted, wParam = id) presses that button or command link, or picks
 //   that radio button. Unknown ids do nothing.
+// - kExpandMessage (sent, wParam 1 or 0) opens or closes the details behind the link.
+// - kClippedMessage (sent) returns how many single-line texts (the details link, the
+//   buttons) were drawn narrower than they measure, at the last paint: 0 when all fit.
 constexpr UINT kPressMessage = WM_APP + 0x3A1;
+constexpr UINT kExpandMessage = WM_APP + 0x3A2;
+constexpr UINT kClippedMessage = WM_APP + 0x3A3;
 
 // Colors follow the app: call when the theme changes.
 void SetDark(bool dark);
@@ -30,7 +35,9 @@ bool IsDark();
 HRESULT ThemedTaskDialog(const TASKDIALOGCONFIG* config, int* pressed, int* radio, BOOL* verification);
 int ThemedMessageBox(HWND owner, const wchar_t* text, const wchar_t* caption, UINT type);
 
-// For the CI screenshots: draws the dialog's client area at `dpi` into 32-bit pixels.
-bool RenderPreview(const TASKDIALOGCONFIG* config, UINT dpi, int& width, int& height, std::vector<uint32_t>& pixels);
+// For the CI screenshots: draws the dialog's client area at `dpi` into 32-bit pixels,
+// with its details open when `expanded`. `clipped` gets kClippedMessage's count.
+bool RenderPreview(const TASKDIALOGCONFIG* config, UINT dpi, int& width, int& height, std::vector<uint32_t>& pixels,
+                   bool expanded = false, int* clipped = nullptr);
 
 } // namespace spikebuster::dialogs

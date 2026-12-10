@@ -3,9 +3,13 @@
 #include <dwmapi.h>
 #include <windowsx.h>
 
+#include "../core/text.h"
+
 #include <algorithm>
 #include <cstring>
+#include <map>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace spikebuster::dialogs {
@@ -69,6 +73,9 @@ struct State {
     bool keyboard = false;
     int clientW = 0, clientH = 0;
     int footerTop = 0;
+    int clipped = 0;   // Single-line texts drawn narrower than they measure (UI tests).
+    // Balanced line breaks by font, width and text: layout runs on every paint.
+    std::map<std::tuple<HFONT, int, std::wstring>, std::wstring> wrapped;
 };
 
 constexpr wchar_t kClass[] = L"Flatline.Dialog";
@@ -81,6 +88,7 @@ HFONT MakeFont(const State& s, int tenthsPt, int weight) {
 }
 
 void FreeFonts(State& s) {
+    s.wrapped.clear();
     for (HFONT* f : {&s.bodyFont, &s.boldFont, &s.headingFont, &s.noteFont, &s.iconFont}) if (*f) { DeleteObject(*f); *f = nullptr; }
 }
 
@@ -132,12 +140,34 @@ int TextHeight(HDC dc, HFONT font, const std::wstring& text, int width) {
     return r.bottom;
 }
 
-int TextWidth(HDC dc, HFONT font, const std::wstring& text) {
+// Width as DrawTextW draws one line, font fallback included.
+int DrawnWidth(HDC dc, HFONT font, const std::wstring& text) {
+    if (text.empty()) return 0;
     HGDIOBJ old = SelectObject(dc, font);
-    SIZE size{};
-    GetTextExtentPoint32W(dc, text.c_str(), static_cast<int>(text.size()), &size);
+    RECT r{0, 0, 0, 0};
+    DrawTextW(dc, text.c_str(), -1, &r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
     SelectObject(dc, old);
-    return size.cx;
+    return r.right;
+}
+
+// Layout widths are measured the way PaintText draws (1.56). GetTextExtentPoint32 skips
+// font fallback, so a glyph Segoe UI lacks (the details link's arrow) measured narrower
+// than it drew, and the link lost its last letter ("Show me how to fix it mysel").
+int TextWidth(HDC dc, HFONT font, const std::wstring& text) { return DrawnWidth(dc, font, text); }
+
+// A paragraph's line breaks for `width`: a plain wrap, evened out when it would end on
+// a short last line (a lone word or two, under 40% of the width), as tooltips do.
+const std::wstring& Wrapped(State& s, HDC dc, HFONT font, const std::wstring& text, int width) {
+    auto key = std::make_tuple(font, width, text);
+    auto found = s.wrapped.find(key);
+    if (found != s.wrapped.end()) return found->second;
+    std::wstring out = core::BalanceWrap(text, width, [dc, font](const std::wstring& t) { return TextWidth(dc, font, t); }, 0.4);
+    return s.wrapped.emplace(std::move(key), std::move(out)).first->second;
+}
+
+// Counts a single-line text that needs more room than `r` gives it.
+void CheckFits(State& s, HDC dc, HFONT font, const std::wstring& text, const RECT& r) {
+    if (DrawnWidth(dc, font, text) > r.right - r.left) ++s.clipped;
 }
 
 void Fill(HDC dc, const RECT& r, COLORREF color) {
@@ -168,6 +198,7 @@ int Layout(State& s, HDC dc, bool paint) {
     const Palette c = Colors();
     const int pad = Dip(s, 24), w = s.clientW;
     s.hits.clear();
+    if (paint) s.clipped = 0;
     if (paint) Fill(dc, RECT{0, 0, w, s.clientH}, c.bg);
     SetBkMode(dc, TRANSPARENT);
     int y = pad;
@@ -189,8 +220,9 @@ int Layout(State& s, HDC dc, bool paint) {
         textLeft = pad + mark + Dip(s, 12);
     }
     const int headingW = w - pad - textLeft;
-    const int headingH = std::max(TextHeight(dc, s.headingFont, s.heading, headingW), s.tone != Tone::None ? Dip(s, 28) : 0);
-    if (paint) PaintText(dc, s.headingFont, c.text, s.heading, RECT{textLeft, y, w - pad, y + headingH}, DT_WORDBREAK);
+    const std::wstring& heading = Wrapped(s, dc, s.headingFont, s.heading, headingW);
+    const int headingH = std::max(TextHeight(dc, s.headingFont, heading, headingW), s.tone != Tone::None ? Dip(s, 28) : 0);
+    if (paint) PaintText(dc, s.headingFont, c.text, heading, RECT{textLeft, y, w - pad, y + headingH}, DT_WORDBREAK);
     y += headingH;
 
     // Body: short paragraphs and bullets, aligned with the heading text.
@@ -201,18 +233,20 @@ int Layout(State& s, HDC dc, bool paint) {
         if (i > 0) y += b.gapBefore ? Dip(s, 12) : Dip(s, b.bullet ? 4 : 6);
         if (b.bullet) {
             const int indent = Dip(s, 16);
-            const int h = TextHeight(dc, s.bodyFont, b.text, width - indent);
+            const std::wstring& text = Wrapped(s, dc, s.bodyFont, b.text, width - indent);
+            const int h = TextHeight(dc, s.bodyFont, text, width - indent);
             if (paint) {
                 PaintText(dc, s.bodyFont, c.muted, L"•", RECT{left + Dip(s, 2), y, left + indent, y + h}, DT_LEFT | DT_TOP | DT_SINGLELINE);
-                PaintText(dc, s.bodyFont, c.text, b.text, RECT{left + indent, y, w - pad, y + h}, DT_WORDBREAK);
+                PaintText(dc, s.bodyFont, c.text, text, RECT{left + indent, y, w - pad, y + h}, DT_WORDBREAK);
             }
             y += h;
         } else {
             // "Needs fixing:" above a list reads as a small label.
             const bool label = !b.text.empty() && b.text.back() == L':' && i + 1 < s.body.size() && s.body[i + 1].bullet;
             HFONT font = label ? s.boldFont : s.bodyFont;
-            const int h = TextHeight(dc, font, b.text, width);
-            if (paint) PaintText(dc, font, c.text, b.text, RECT{left, y, w - pad, y + h}, DT_WORDBREAK);
+            const std::wstring& text = Wrapped(s, dc, font, b.text, width);
+            const int h = TextHeight(dc, font, text, width);
+            if (paint) PaintText(dc, font, c.text, text, RECT{left, y, w - pad, y + h}, DT_WORDBREAK);
             y += h;
         }
     }
@@ -254,8 +288,10 @@ int Layout(State& s, HDC dc, bool paint) {
     for (const auto& cmd : s.commands) {
         const int innerPad = Dip(s, 12);
         const int textW = w - pad - left - innerPad * 2;
-        const int th = TextHeight(dc, s.boldFont, cmd.title, textW);
-        const int nh = cmd.note.empty() ? 0 : TextHeight(dc, s.noteFont, cmd.note, textW);
+        const std::wstring& title = Wrapped(s, dc, s.boldFont, cmd.title, textW);
+        const std::wstring& note = Wrapped(s, dc, s.noteFont, cmd.note, textW);
+        const int th = TextHeight(dc, s.boldFont, title, textW);
+        const int nh = note.empty() ? 0 : TextHeight(dc, s.noteFont, note, textW);
         const int h = th + (nh ? nh + Dip(s, 2) : 0) + innerPad * 2 - Dip(s, 4);
         RECT box{left, y, w - pad, y + h};
         const int index = static_cast<int>(s.hits.size());
@@ -263,8 +299,8 @@ int Layout(State& s, HDC dc, bool paint) {
         if (paint) {
             const bool hot = s.hover == index;
             RoundRectFill(dc, box, hot ? c.hover : c.bg, hot ? c.accent : c.border, Dip(s, 8));
-            PaintText(dc, s.boldFont, c.text, cmd.title, RECT{box.left + innerPad, box.top + innerPad - Dip(s, 2), box.right - innerPad, box.top + innerPad + th}, DT_WORDBREAK);
-            if (nh) PaintText(dc, s.noteFont, c.muted, cmd.note, RECT{box.left + innerPad, box.top + innerPad + th, box.right - innerPad, box.bottom}, DT_WORDBREAK);
+            PaintText(dc, s.boldFont, c.text, title, RECT{box.left + innerPad, box.top + innerPad - Dip(s, 2), box.right - innerPad, box.top + innerPad + th}, DT_WORDBREAK);
+            if (nh) PaintText(dc, s.noteFont, c.muted, note, RECT{box.left + innerPad, box.top + innerPad + th, box.right - innerPad, box.bottom}, DT_WORDBREAK);
             if (s.keyboard && s.focus == index) { RECT f = box; InflateRect(&f, Dip(s, 2), Dip(s, 2)); FrameRect(dc, &f, static_cast<HBRUSH>(GetStockObject(g_dark ? WHITE_BRUSH : BLACK_BRUSH))); }
         }
         y += h + Dip(s, 8);
@@ -279,7 +315,9 @@ int Layout(State& s, HDC dc, bool paint) {
         const int index = static_cast<int>(s.hits.size());
         s.hits.push_back({Kind::Details, 0, linkRect});
         if (paint) {
-            PaintText(dc, s.bodyFont, s.hover == index ? c.accentHover : c.info, link, RECT{left, y, left + lw + 1, y + lh}, DT_SINGLELINE);
+            const RECT textRect{left, y, left + lw + 1, y + lh};
+            CheckFits(s, dc, s.bodyFont, link, textRect);
+            PaintText(dc, s.bodyFont, s.hover == index ? c.accentHover : c.info, link, textRect, DT_SINGLELINE);
             if (s.keyboard && s.focus == index) FrameRect(dc, &linkRect, static_cast<HBRUSH>(GetStockObject(g_dark ? WHITE_BRUSH : BLACK_BRUSH)));
         }
         y += lh;
@@ -290,10 +328,11 @@ int Layout(State& s, HDC dc, bool paint) {
                 const auto& b = blocks[i];
                 if (i > 0) y += b.gapBefore ? Dip(s, 10) : Dip(s, 4);
                 const int indent = b.bullet ? Dip(s, 16) : 0;
-                const int h = TextHeight(dc, s.noteFont, b.text, width - indent);
+                const std::wstring& text = Wrapped(s, dc, s.noteFont, b.text, width - indent);
+                const int h = TextHeight(dc, s.noteFont, text, width - indent);
                 if (paint) {
                     if (b.bullet) PaintText(dc, s.noteFont, c.muted, L"•", RECT{left + Dip(s, 2), y, left + indent, y + h}, DT_SINGLELINE);
-                    PaintText(dc, s.noteFont, c.muted, b.text, RECT{left + indent, y, w - pad, y + h}, DT_WORDBREAK);
+                    PaintText(dc, s.noteFont, c.muted, text, RECT{left + indent, y, w - pad, y + h}, DT_WORDBREAK);
                 }
                 y += h;
             }
@@ -354,6 +393,7 @@ int Layout(State& s, HDC dc, bool paint) {
                 const bool hot = s.hover == index;
                 const COLORREF fill = primary ? (hot ? c.accentHover : c.accent) : (hot ? c.hover : c.bg);
                 RoundRectFill(dc, r, fill, primary ? fill : c.border, Dip(s, 8));
+                CheckFits(s, dc, s.bodyFont, s.buttons[i].title, r);
                 PaintText(dc, s.bodyFont, primary ? c.onAccent : c.text, s.buttons[i].title, r, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 if (s.keyboard && s.focus == index) { RECT f = r; InflateRect(&f, Dip(s, 3), Dip(s, 3)); FrameRect(dc, &f, static_cast<HBRUSH>(GetStockObject(g_dark ? WHITE_BRUSH : BLACK_BRUSH))); }
             }
@@ -527,6 +567,11 @@ LRESULT CALLBACK DialogProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     case WM_COPY:
         if (s) CopyDialogText(*s, window);
         return 0;
+    case kExpandMessage:
+        if (s && !s->details.empty() && s->expanded != (wParam != 0)) { s->expanded = wParam != 0; Resize(*s, false); UpdateWindow(window); }
+        return s ? 1 : 0;
+    case kClippedMessage:
+        return s ? s->clipped : -1;
     case kPressMessage:
         if (!s) return 0;
         for (const auto& c : s->radios)
@@ -711,10 +756,12 @@ int ThemedMessageBox(HWND owner, const wchar_t* text, const wchar_t* caption, UI
     return pressed;
 }
 
-bool RenderPreview(const TASKDIALOGCONFIG* config, UINT dpi, int& width, int& height, std::vector<uint32_t>& pixels) {
+bool RenderPreview(const TASKDIALOGCONFIG* config, UINT dpi, int& width, int& height, std::vector<uint32_t>& pixels,
+                   bool expanded, int* clipped) {
     if (!config) return false;
     State s;
     FromConfig(s, config);
+    if (expanded && !s.details.empty()) s.expanded = true;
     s.dpi = dpi ? dpi : 96;
     MakeFonts(s);
     s.clientW = InitialWidth(s);
@@ -736,6 +783,7 @@ bool RenderPreview(const TASKDIALOGCONFIG* config, UINT dpi, int& width, int& he
         HGDIOBJ old = SelectObject(dc, bitmap);
         Layout(s, dc, true);
         GdiFlush();
+        if (clipped) *clipped = s.clipped;
         width = s.clientW;
         height = s.clientH;
         pixels.assign(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + static_cast<size_t>(width) * static_cast<size_t>(height));

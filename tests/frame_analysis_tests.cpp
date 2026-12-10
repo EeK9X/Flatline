@@ -333,3 +333,25 @@ TEST(ComparisonFlagsDisagreement) {
     const auto none = CompareWithPresentMon(ours, {});
     CHECK(!none.usable);
 }
+
+// Golden numbers (1.56): a 60 fps game with one 33 ms stutter every 100 frames,
+// against a reference computed outside Flatline (NumPy-style linear percentiles):
+// mean 16.83366 ms, 59.4048 fps, p99 16.83366 ms, p99.9 33.333 ms, 10 spikes.
+TEST(GoldenSixtyFpsWithStutters) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 1'000'000;
+    std::vector<double> intervals;
+    for (int i = 0; i < 1000; ++i) intervals.push_back(i % 100 == 50 ? 33.333 : 16.667);
+    Feed(analyzer, qpc, intervals);
+    const auto s = analyzer.Stats();
+    CHECK(Near(s.avgFrameTimeMs, 16.83366, 1e-3));
+    CHECK(Near(s.avgFps, 59.40479, 5e-3));
+    CHECK(Near(s.p50FrameTimeMs, 16.667, 1e-3));
+    CHECK(Near(s.p99FrameTimeMs, 16.83366, 2e-3));
+    CHECK(Near(s.p999FrameTimeMs, 33.333, 1e-3));
+    CHECK(Near(s.maxFrameTimeMs, 33.333, 1e-3));
+    CHECK(Near(s.low01Fps, 1000.0 / 33.333, 5e-3));
+    CHECK_EQ(s.spikes, size_t(10));
+    CHECK_EQ(s.dropped, size_t(0));
+}

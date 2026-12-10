@@ -251,3 +251,22 @@ TEST(OledTextFixesAreRecognizedAndExplained) {
     CHECK(FindingFor(all, OverlayId::MacType) != nullptr);
     CHECK(ConflictNames(all).empty());
 }
+
+// 1.56: Check other apps shows what Phosphor's filter adds per frame (EeK asked for
+// Phosphor's "Filter on (0.xx ms per frame)" in Flatline too).
+TEST(PhosphorFilterCostIsListedAsFineToKeep) {
+    OverlayState s;
+    CHECK(!FindingFor(AssessOverlays(s), OverlayId::Phosphor));   // Not in the game.
+    s.phosphorFilter = 1;
+    s.phosphorGpuMs = 0.4237f;
+    auto all = AssessOverlays(s);
+    const auto on = FindingFor(all, OverlayId::Phosphor);
+    CHECK(on && on->kind == OverlayKind::Info && !on->closable);
+    CHECK(on && on->summary == L"Phosphor's CRT filter is on: it adds about 0.42 ms of GPU time per frame.");
+    CHECK(ConflictNames(all).empty());
+    CHECK_EQ(PhosphorCostText(1, 12.34f), std::wstring(L"Phosphor's CRT filter is on: it adds about 12.3 ms of GPU time per frame."));
+    CHECK(PhosphorCostText(1, -1).find(L"once it has measured") != std::wstring::npos);
+    CHECK(PhosphorCostText(0, 0.4f).find(L"filter off") != std::wstring::npos);
+    CHECK(PhosphorCostText(-1, 0.4f).empty());
+    CHECK_EQ(OverlayName(OverlayId::Phosphor), std::wstring(L"Phosphor"));
+}

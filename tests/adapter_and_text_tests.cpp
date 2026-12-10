@@ -155,3 +155,18 @@ TEST(TooltipWrapKeepsMenuPathsTogether) {
         for (const auto& line : Lines(wrapped)) CHECK(line.front() != L'>' && line.back() != L'>');
     }
 }
+
+// 1.56 dialogs: only a paragraph that would end on a short line (under 40%) is evened out.
+TEST(DialogWrapEvensOnlyShortLastLines) {
+    // Plain wrap at 40: a full line and "settings." (9 of 40): evened out.
+    const std::wstring lone = L"Flatline sets no cap. Set the target in the game's own settings.";
+    const auto even = Lines(BalanceWrap(lone, 40, Chars, 0.4));
+    CHECK_EQ(even.size(), static_cast<size_t>(2));
+    CHECK(Chars(even[1]) >= 16);
+    // Plain wrap ends on a long line (over 40%): kept as the plain wrap, full width used.
+    const std::wstring full = L"Each side uses the newest ten sessions of a minute or longer.";
+    const auto plain = Lines(BalanceWrap(full, 40, Chars, 0.4));
+    CHECK_EQ(plain[0], std::wstring(L"Each side uses the newest ten sessions"));
+    CHECK(Chars(plain.back()) >= 16);
+    for (const auto& line : plain) CHECK(Chars(line) <= 40);
+}

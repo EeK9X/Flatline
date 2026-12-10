@@ -1,0 +1,27 @@
+# Feature map and test coverage
+
+Each feature, what checks it automatically, and what only a real gaming PC can check.
+Unit tests: `tests/*.cpp` (Linux and Windows). UI tests: `tests/ui/flatline_ui_test.cpp` (Windows CI).
+Self-tests: `Flatline.exe --osd-preview`, `--motion-selftest`, `--latency-selftest` (Windows CI).
+
+| Feature | Checked automatically | Only on a real PC |
+|---|---|---|
+| Frame analysis (FPS, lows, spikes, flatness, LFC, flicker risk) | Unit: frame_analysis_tests (incl. golden numbers vs. a NumPy-style reference), property_tests | Values in a real game match PresentMon or RTSS |
+| Frame limiter (Flatline pacer, driver cap, game's limiter) | Unit: pacer_tests, limiter_tests (Reflex cap formula, per-game rules) | Flat frame times in games; driver cap on NVIDIA |
+| Low latency pacing and GPU lag cut | Unit: low_latency_tests; self-test: --latency-selftest (DirectX 11/12) | Feel and measured lag with LDAT or a camera |
+| Latency readings and Phosphor off/on comparison | Unit: latency_tests | Phosphor in a game (status block read live) |
+| Check other apps (overlays, conflicts, Phosphor's cost) | Unit: overlay_tests | Each tool really running beside a game |
+| Overlay (OSD) | Unit: osd_tests; self-test: --osd-preview pictures | Drawn over a real game at 4K |
+| Game detection (built-in list, allow/block lists, anti-cheat) | Unit: game_filter_tests | Store games (Xbox app, Game Pass) |
+| G-SYNC tab, Apps that flicker, present method | Unit: gsync_tests | NVIDIA driver profile writes (no NVIDIA GPU on CI) |
+| HDR tab, HDR fixes, SDR to HDR, ReShade presets | Unit: hdr_tests, hdr_fix_tests, sdr_hdr_tests, reshade_preset_tests | Picture on an HDR display |
+| Motion clarity | Unit: motion_tests; self-test: --motion-selftest (never gates the build) | **Off in 1.56** while it's rebuilt; must pass a display-timing simulation before it returns |
+| Dialogs (themed, details links, text fit) | UI tests drive them; --osd-preview dialog-check.txt fails on cut-off text (100-525%) | Look at 4K / 300% with each text size |
+| Window, tabs, text size, resize | UI tests (every tab fits, no embossed text), resize-check.txt | Dragging and multi-monitor DPI changes |
+| Updates and channels | Unit: update_tests; UI test switches channel | A real download from the builds branch |
+| Experimental features and their undo | Unit: experimental_tests, overlay_block_tests; UI tests (Experimental build) | Blocking real overlay files, service changes |
+| Uninstall (keep / delete everything) | UI tests run both | Registry and driver changes put back on a real PC |
+
+Real-user flows the cloud can't run: launching, closing and switching between real games,
+alt-tabbing out of exclusive fullscreen, Game Pass games, and anything that needs an NVIDIA GPU
+or a VRR/OLED display. Those stay on EeK's checklist for each release.

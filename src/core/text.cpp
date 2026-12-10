@@ -74,7 +74,8 @@ std::wstring EndSentences(const std::wstring& text) {
     return JoinLines(lines);
 }
 
-std::wstring BalanceWrap(const std::wstring& text, int maxWidth, const std::function<int(const std::wstring&)>& measure) {
+std::wstring BalanceWrap(const std::wstring& text, int maxWidth, const std::function<int(const std::wstring&)>& measure,
+                         double shortLast) {
     if (maxWidth <= 0 || !measure) return text;
     auto lines = SplitLines(text);
     std::vector<std::wstring> out;
@@ -114,7 +115,12 @@ std::wstring BalanceWrap(const std::wstring& text, int maxWidth, const std::func
             wrapped.push_back(current);
             return wrapped;
         };
-        const size_t count = wrap(maxWidth).size();
+        const auto plain = wrap(maxWidth);
+        const size_t count = plain.size();
+        if (count < 2 || measure(plain.back()) >= shortLast * maxWidth) {
+            for (const auto& part : plain) out.push_back(part);
+            continue;
+        }
         // The narrowest width that still needs no more lines: the lines come out even.
         int low = 1, high = maxWidth;
         while (low < high) {

@@ -25,6 +25,10 @@ std::wstring EndSentences(const std::wstring& text);
 // number of lines a plain wrap gives, but as evenly as possible, so no first line
 // is much longer than the next. `measure` returns a string's width. Lines that
 // start with a "\u2022 " bullet indent their wrapped lines under the text.
-std::wstring BalanceWrap(const std::wstring& text, int maxWidth, const std::function<int(const std::wstring&)>& measure);
+// 1.56: `shortLast` below 1 evens out only lines whose plain wrap would end on a
+// line narrower than that share of maxWidth (dialogs: 0.4, a lone word or two);
+// other lines keep the plain wrap.
+std::wstring BalanceWrap(const std::wstring& text, int maxWidth, const std::function<int(const std::wstring&)>& measure,
+                         double shortLast = 1.0);
 
 } // namespace spikebuster::core

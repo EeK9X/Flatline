@@ -168,6 +168,7 @@ enum : int {
     kIdAboutSaveToken, kIdAboutRemoveToken, kIdAboutTokenHint, kIdAboutCredits,
     kIdAboutSupport,                     // 1.45: Ko-fi link under the license line.
     kIdAboutChannelLabel, kIdAboutChannel,   // 1.48: update channel, Stable or Experimental.
+    kIdAboutAdmin,                       // 1.56: why Flatline asks for administrator rights.
     // Settings > Detection (1.20)
     kIdExclusionsHint = 1670, kIdShowBuiltIn, kIdAllowLabel, kIdAllow, kIdBrowseAllow, kIdAllowHint,
     // 1.21: "Not a game" shortcut; what anti-cheat games use.
@@ -435,7 +436,7 @@ struct Controls {
     HWND presentHeader{}, presentStatus{}, expPresent{};                  // 1.53
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
-    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutTokenLabel{}, aboutToken{}, aboutSaveToken{}, aboutRemoveToken{}, aboutTokenHint{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{};
+    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutTokenLabel{}, aboutToken{}, aboutSaveToken{}, aboutRemoveToken{}, aboutTokenHint{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{}, aboutAdmin{};
     HWND expHint{}, expOverlayBlock{}, expOverlayChoose{}, expBgApps{}, expBgChoose{}, expCompare{};
     // Motion tab (1.24).
     HWND motionHint{}, motionWarning{}, motionGame{}, motionModeLabel{}, motionMode{}, motionModeInfo{}, motionRateLabel{}, motionRate{};
@@ -1619,6 +1620,14 @@ void RecomputeOverlays(bool newGame) {
     state.fossilizeEveryFrame = g_overlays.fossilizeEveryFrame;
     state.fthActive = g_overlays.fthActive;
     state.gameModeListed = g_overlays.gameModeListed;
+    // Phosphor (1.56): what its filter costs, read from its status block in the game.
+    if (g_overlays.phosphor) {
+        spikebuster::phosphor::StatusReader reader;
+        if (reader.Open(g_overlays.pid)) {
+            const auto status = reader.Read();
+            if (status.valid) { state.phosphorFilter = status.drawing ? 1 : 0; state.phosphorGpuMs = status.gpuMs; }
+        }
+    }
     g_overlays.findings = core::AssessOverlays(state);
 
     std::vector<ConflictingTool> closable;
@@ -6274,7 +6283,7 @@ DWORD RunningCappedGame(std::wstring& exe) {
 
 bool AnyMotionRule() {
     for (const auto& [name, rule] : g_gameRules.All())
-        if ((rule.motionMode >= 1 && rule.motionMode <= 3) || rule.hdrFix || rule.sdrHdr) return true;   // 1.42: HDR fixes join Vulkan games early too; 1.43: SDR to HDR before the swap chain.
+        if ((MotionModeFor(name) != core::MotionMode::Off) || rule.hdrFix || rule.sdrHdr) return true;   // 1.42: HDR fixes join Vulkan games early too; 1.43: SDR to HDR before the swap chain.
     return false;
 }
 
@@ -9005,6 +9014,36 @@ void StartExperimentalFeatures() {
                            L"This is the Stable build, so Flatline turned off the Experimental build's features.");
 }
 
+constexpr wchar_t kAdminReasons[] =
+    L"Windows lets only administrators do these, and Flatline needs them:\n"
+    L"- Measure frame timing: Flatline reads the same Windows event trace PresentMon and CapFrameX use. Windows starts it only for administrators.\n"
+    L"- Limit a game's frame rate: Flatline's limiter loads into the game you play, and many games run with rights only an administrator can reach.\n"
+    L"- Change NVIDIA driver settings you ask for (G-SYNC, frame caps, Apps that flicker). Windows protects them, and Flatline saves the old values first.\n"
+    L"- Start with Windows, if you turn it on: a Windows scheduled task starts Flatline with these rights at sign-in, without asking each time.\n"
+    L"- Experimental build: block overlay files and stop RGB or sensor services, only when you turn those on.\n\n"
+    L"Flatline doesn't install a service or driver, starts with Windows only if you turn that on, and sends nothing anywhere. It only goes online when you click Check for updates or Find HDR mods. "
+    L"Uninstall puts back everything it changed. The source code is public under GPL-3.0.";
+constexpr wchar_t kAdminWithout[] =
+    L"Nothing: Windows asks for administrator rights before Flatline starts, and if you choose No, Flatline doesn't open. "
+    L"Without the event trace it couldn't measure a single frame, and every other feature builds on that.";
+
+// Settings > About (1.56): why Flatline runs as administrator, and what that does and
+// doesn't mean, so nobody has to take it on trust.
+void ShowAdminReasons() {
+    TASKDIALOGCONFIG config{sizeof(config)};
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+    config.hwndParent = g_settingsWindow;
+    config.dwCommonButtons = TDCBF_OK_BUTTON;
+    config.pszWindowTitle = L"Flatline";
+    config.pszMainIcon = TD_INFORMATION_ICON;
+    config.pszMainInstruction = L"Why Flatline asks for administrator rights";
+    config.pszContent = kAdminReasons;
+    config.pszExpandedInformation = kAdminWithout;
+    config.pszCollapsedControlText = L"What works without them";
+    config.pszExpandedControlText = L"Hide";
+    spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
+}
+
 int LayoutSettingsPage(int w) {
     auto& c = g_controls;
     const int row = RowH(), line = UiTextHeight();
@@ -9233,7 +9272,7 @@ int LayoutSettingsPage(int w) {
         y += row + Ui(8);
     }
     open = header(kAboutSection);
-    SetVisible({c.aboutText, c.aboutSupport, c.aboutChannelLabel, c.aboutChannel, c.aboutCheck, c.aboutLicense, c.aboutStatus, c.aboutTokenLabel, c.aboutToken, c.aboutSaveToken, c.aboutRemoveToken, c.aboutTokenHint, c.aboutCredits}, open);
+    SetVisible({c.aboutText, c.aboutSupport, c.aboutChannelLabel, c.aboutChannel, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutTokenLabel, c.aboutToken, c.aboutSaveToken, c.aboutRemoveToken, c.aboutTokenHint, c.aboutCredits}, open);
     if (open) {
         const int textH = UiWrappedTextHeight(ControlText(c.aboutText), w);
         Place(c.aboutText, 0, y, w, textH);
@@ -9254,7 +9293,7 @@ int LayoutSettingsPage(int w) {
             }
             y += row + Ui(8);
         }
-        y = FlowButtons({c.aboutCheck, c.aboutLicense}, y, w) + Ui(6);
+        y = FlowButtons({c.aboutCheck, c.aboutLicense, c.aboutAdmin}, y, w) + Ui(6);
         const auto status = ControlText(c.aboutStatus);
         if (!status.empty()) {
             const int statusH = UiWrappedTextHeight(status, w);
@@ -9448,14 +9487,22 @@ bool MotionDisplayHas120() {
 // 120 when the game runs at 60 fps with the display at 120 Hz: chosen, picked
 // by Auto, or Auto with Flatline's own cap for the game at 60 fps or less.
 int MotionHzFor(const std::wstring& exe) {
+    if (MotionModeFor(exe) == core::MotionMode::Off) return 0;
     const auto rule = RuleFor(exe);
     if (rule.motionHz == core::kMotion120Hz) return core::kMotion120Hz;
     if (rule.motionFps == 0 && rule.mode == core::LimiterMode::Manual && rule.manualFps > 0 && rule.manualFps <= 62) return core::kMotion120Hz;
     return 0;
 }
 
+// 1.56: motion clarity is off in every build while it is rebuilt and validated. EeK saw
+// flicker at random times, beams on half the screen and frame drops in a 60 fps game:
+// each added refresh is presented from the game's own thread, so a late game frame makes
+// the display repeat a refresh that lights only part of the screen. Saved choices stay
+// in each game's profile; the game runs without it. --motion-selftest still runs it.
+constexpr bool kMotionClarityAvailable = false;
+
 core::MotionMode MotionModeFor(const std::wstring& exe) {
-    if (exe.empty()) return core::MotionMode::Off;
+    if (!kMotionClarityAvailable || exe.empty()) return core::MotionMode::Off;
     const int mode = RuleFor(exe).motionMode;
     return mode >= 1 && mode <= 3 ? static_cast<core::MotionMode>(mode) : core::MotionMode::Off;
 }
@@ -9713,6 +9760,10 @@ void MotionAutoTick(const pc::HostStatus& live) {
 }
 
 std::wstring MotionHintText() {
+    if (!kMotionClarityAvailable)
+        return L"Motion clarity is off in this version while it's rebuilt and tested.\n\n"
+               L"It could flicker, light only part of the screen, or slow games down. It comes back once it passes Flatline's own "
+               L"checks. Until then games run without it, and your choices for each game are kept.";
     return L"Sharper motion, like on a CRT or with NVIDIA's G-SYNC Pulsar.\n\n"
            L"Most displays keep each frame lit until the next one, and your eyes smear it as it moves. "
            L"Flatline shows each frame for a shorter time and keeps the screen dark for the rest.\n\n"
@@ -10092,6 +10143,15 @@ int LayoutMotionPage(int w) {
     const int row = RowH();
     const int line = UiTextHeight();
     int y = -g_scroll[kMotionTab] + Ui(4);
+    if (!kMotionClarityAvailable) {   // 1.56: only the note.
+        EnumChildWindows(c.pages[kMotionTab], [](HWND child, LPARAM) -> BOOL {
+            if (child != g_controls.motionHint && GetParent(child) == g_controls.pages[kMotionTab]) ShowWindow(child, SW_HIDE);
+            return TRUE;
+        }, 0);
+        const int h = UiWrappedTextHeight(ControlText(c.motionHint), w);
+        Place(c.motionHint, 0, y, w, h);
+        return y + h + Ui(8) + g_scroll[kMotionTab];
+    }
     const auto mode = CurrentMotionMode();
     const bool on = mode != core::MotionMode::Off;
     auto text = [&](HWND control, int gap) {
@@ -10344,7 +10404,7 @@ pc::HdrFixRequest HdrFixRequestNow() {
     r.gamePeakNits = HdrGamePeakNits(rule);
     r.targetNits = !rule.hdrTonemap ? 0 : rule.hdrPeakNits > 0 ? rule.hdrPeakNits : -1;   // -1: the display's peak, as the game's own display reports it.
     // Motion clarity has its own split screen: the two together would hide each other.
-    const bool motion = rule.motionMode >= 1 && rule.motionMode <= 3;
+    const bool motion = kMotionClarityAvailable && rule.motionMode >= 1 && rule.motionMode <= 3;
     r.compare = g_hdrFixCompare && !motion;
     return r;
 }
@@ -10397,7 +10457,7 @@ void SyncHdrFixControls() {
     FillHdrGamePeaks();
     if (!SendMessageW(c.hdrFixGamePeak, CB_GETDROPPEDSTATE, 0, 0)) SetComboSelIfChanged(c.hdrFixGamePeak, HdrGamePeakIndex(rule.hdrGamePeakNits));
     // With motion clarity on, its own split screen (Motion tab) is the one that works.
-    enable(c.hdrFixCompare, on && !(rule.motionMode >= 1 && rule.motionMode <= 3));
+    enable(c.hdrFixCompare, on && !(kMotionClarityAvailable && rule.motionMode >= 1 && rule.motionMode <= 3));
     for (HWND check : {c.hdrFixOn, c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixCompare}) InvalidateRect(check, nullptr, FALSE);
     // Peak brightness: 200 nits to the display's peak; the right end follows the display.
     const int maxPeak = HdrDisplayPeak();
@@ -12021,6 +12081,7 @@ void CreateSettingsControls(HWND window) {
         SyncChannelCombo();
         c.aboutCheck = AddButton(p, kIdAboutCheck, L"Check for updates");
         c.aboutLicense = AddButton(p, kIdAboutLicense, L"View license");
+        c.aboutAdmin = AddButton(p, kIdAboutAdmin, L"Why administrator rights?");
         c.aboutStatus = AddText(p, kIdAboutStatus, L"", false);
         c.aboutTokenLabel = AddLabel(p, kIdAboutTokenLabel, L"GitHub access token (read-only)");
         c.aboutToken = AddControl(L"EDIT", L"", ES_PASSWORD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, p, kIdAboutToken);
@@ -14324,16 +14385,47 @@ int RunOsdPreview(const std::wstring& folder) {
                                    L"- Game's limiter: Flatline sets no cap. You set it in the game's settings, and Flatline checks it holds.\n"
                                    L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned.";
             antiCheat.pButtons = acButtons; antiCheat.cButtons = 3; antiCheat.nDefaultButton = 300;
-            const struct { const TASKDIALOGCONFIG* config; const wchar_t* name; } dialogs[] = {{&update, L"dialog-update"}, {&uninstall, L"dialog-uninstall"}, {&builtIn, L"dialog-built-in-list"}, {&antiCheat, L"dialog-anti-cheat"}};
+            // Details behind a link (1.56: the link lost its last letter, "mysel"), as Check other apps and
+            // Before and after show them.
+            TASKDIALOG_BUTTON checkButtons[]{{300, L"Quit RivaTuner Statistics Server for me"}, {301, L"Done"}};
+            TASKDIALOGCONFIG check{sizeof(check)};
+            check.pszWindowTitle = L"Flatline";
+            check.pszMainIcon = TD_WARNING_ICON;
+            check.pszMainInstruction = L"RivaTuner Statistics Server is also limiting this game's frame rate";
+            check.pszContent = L"Needs fixing:\n\u2022 RivaTuner Statistics Server caps this game at 60 FPS while Flatline caps it too. Two limiters "
+                               L"fight over each frame and add stutter.\n\nFine to keep:\n\u2022 Steam's overlay is drawn over the game. It doesn't limit frames.";
+            check.pszExpandedInformation = L"RivaTuner Statistics Server: open it, pick this game, and set Framerate limit to 0.";
+            check.pszCollapsedControlText = L"Show me how to fix it myself";
+            check.pszExpandedControlText = L"Hide steps";
+            check.pButtons = checkButtons; check.cButtons = 2; check.nDefaultButton = 301;
+            TASKDIALOGCONFIG compare{sizeof(compare)};
+            compare.dwCommonButtons = TDCBF_OK_BUTTON;
+            compare.pszWindowTitle = L"Before and after (experimental)";
+            compare.pszMainIcon = TD_INFORMATION_ICON;
+            compare.pszMainInstruction = L"Nothing to compare yet";
+            compare.pszContent = L"Turn on one of the experimental features above, then play as usual. Flatline compares each game's sessions from before the change with the ones after it.";
+            compare.pszExpandedInformation = L"Each side uses the newest 10 sessions of a minute or longer, and at least 3.";
+            compare.pszCollapsedControlText = L"How this is measured";
+            compare.pszExpandedControlText = L"Hide";
+            const struct { const TASKDIALOGCONFIG* config; const wchar_t* name; } dialogs[] = {{&update, L"dialog-update"}, {&uninstall, L"dialog-uninstall"}, {&builtIn, L"dialog-built-in-list"}, {&antiCheat, L"dialog-anti-cheat"},
+                                                                                              {&check, L"dialog-check-other-apps"}, {&compare, L"dialog-before-after"}};
+            // Every text a dialog draws on one line must fit its place, at every text size the app has and with
+            // the details open and closed (1.56). Results in dialog-check.txt; the CI step fails on a miss.
+            std::wofstream checkLog(std::filesystem::path(folder) / L"dialog-check.txt");
+            int misses = 0;
             for (const auto& d : dialogs)
                 for (const bool dark : {true, false})
-                    for (const UINT dpi : {96u, 288u}) {
-                        dlg::SetDark(dark);
-                        int w = 0, h = 0;
-                        std::vector<uint32_t> rgb;
-                        if (dlg::RenderPreview(d.config, dpi, w, h, rgb))
-                            SaveBmp(std::filesystem::path(folder) / (std::wstring(d.name) + (dark ? L"" : L"-light") + L"-" + std::to_wstring(dpi * 100 / 96) + L"pct.bmp"), w, h, rgb);
-                    }
+                    for (const UINT dpi : {96u, 120u, 144u, 168u, 288u, 504u})
+                        for (const bool expanded : {false, true}) {
+                            dlg::SetDark(dark);
+                            int w = 0, h = 0, clipped = 0;
+                            std::vector<uint32_t> rgb;
+                            if (!dlg::RenderPreview(d.config, dpi, w, h, rgb, expanded, &clipped)) continue;
+                            if (clipped) { ++misses; checkLog << d.name << L" at " << dpi * 100 / 96 << L"%" << (expanded ? L", details open" : L"") << L": " << clipped << L" text(s) cut off\n"; }
+                            if ((dpi == 96 || dpi == 288) && (!expanded || d.config->pszExpandedInformation))
+                                SaveBmp(std::filesystem::path(folder) / (std::wstring(d.name) + (dark ? L"" : L"-light") + (expanded ? L"-open" : L"") + L"-" + std::to_wstring(dpi * 100 / 96) + L"pct.bmp"), w, h, rgb);
+                        }
+            checkLog << (misses ? L"FAILED\n" : L"PASSED\n");
             dlg::SetDark(true);
         }
     }
@@ -14807,6 +14899,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdGsyncApplyAgain: if (click) ApplyGsyncAgain(); return true;
     case kIdGsyncDefaults: if (click) RestoreGsyncDefaults(); return true;
     case kIdAboutCheck: if (click) CheckForUpdates(); return true;
+    case kIdAboutAdmin: if (click) ShowAdminReasons(); return true;
     case kIdExpOverlayBlock: if (click) ToggleOverlayBlock(); return true;
     case kIdExpOverlayChoose: if (click) ChooseOverlays(); return true;
     case kIdExpBgApps: if (click) ToggleBackgroundApps(); return true;
