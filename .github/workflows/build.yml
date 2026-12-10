@@ -139,6 +139,15 @@ jobs:
           Get-Content $log | Write-Host
           if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Stale pictures after a resize"; exit 1 }
 
+      # Dialog text check (1.56): a details link or button whose text is cut off fails the build.
+      - name: Dialog text check
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD "osd-preview/dialog-check.txt"
+          if (-not (Test-Path $log)) { Write-Error "The dialog text check did not run"; exit 1 }
+          Get-Content $log | Write-Host
+          if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Dialog text cut off"; exit 1 }
+
       - name: Upload overlay previews
         if: always()
         continue-on-error: true

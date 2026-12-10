@@ -3,6 +3,7 @@
 #include "hdr.h"
 
 #include <cmath>
+#include <cwchar>
 #include <cwctype>
 
 namespace spikebuster::core {
@@ -186,6 +187,7 @@ std::wstring OverlayName(OverlayId id) {
     case OverlayId::OledTextFix: return L"OLEDTextFix";
     case OverlayId::PureType: return L"PureType";
     case OverlayId::MacType: return L"MacType";
+    case OverlayId::Phosphor: return L"Phosphor";
     }
     return {};
 }
@@ -269,6 +271,15 @@ int RtssLimitFps(int limit, int denominator) {
     if (limit <= 0) return 0;
     if (denominator <= 1) return limit;
     return static_cast<int>(std::lround(static_cast<double>(limit) / denominator));
+}
+
+std::wstring PhosphorCostText(int filter, float gpuMs) {
+    if (filter < 0) return {};
+    if (filter == 0) return L"Phosphor is in this game with its filter off, so it adds nothing.";
+    if (!(gpuMs > 0)) return L"Phosphor's CRT filter is on. Its time per frame shows once it has measured a few frames.";
+    wchar_t ms[32];
+    std::swprintf(ms, 32, gpuMs < 10 ? L"%.2f" : L"%.1f", static_cast<double>(gpuMs));
+    return std::wstring(L"Phosphor's CRT filter is on: it adds about ") + ms + L" ms of GPU time per frame.";
 }
 
 std::vector<OverlayFinding> AssessOverlays(const OverlayState& s) {
@@ -399,6 +410,9 @@ std::vector<OverlayFinding> AssessOverlays(const OverlayState& s) {
     if (s.gameModeListed == 0)
         add(OverlayId::GameModeList, OverlayKind::Info, L"Windows doesn't recognize this as a game, so Game Mode may stay off for it.",
             L"While the game is running, press Win+G, open Settings > General and check \"Remember this is a game\".", false);
+    if (s.phosphorFilter >= 0)
+        add(OverlayId::Phosphor, OverlayKind::Info, PhosphorCostText(s.phosphorFilter, s.phosphorGpuMs),
+            L"Its effect on input lag: Analyzer > Latency compares frames with the filter off and on by itself. Switch it with Ctrl+F10 in the game.", false);
     return out;
 }
 

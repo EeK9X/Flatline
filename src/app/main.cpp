@@ -1619,6 +1619,14 @@ void RecomputeOverlays(bool newGame) {
     state.fossilizeEveryFrame = g_overlays.fossilizeEveryFrame;
     state.fthActive = g_overlays.fthActive;
     state.gameModeListed = g_overlays.gameModeListed;
+    // Phosphor (1.56): what its filter costs, read from its status block in the game.
+    if (g_overlays.phosphor) {
+        spikebuster::phosphor::StatusReader reader;
+        if (reader.Open(g_overlays.pid)) {
+            const auto status = reader.Read();
+            if (status.valid) { state.phosphorFilter = status.drawing ? 1 : 0; state.phosphorGpuMs = status.gpuMs; }
+        }
+    }
     g_overlays.findings = core::AssessOverlays(state);
 
     std::vector<ConflictingTool> closable;
@@ -14324,16 +14332,47 @@ int RunOsdPreview(const std::wstring& folder) {
                                    L"- Game's limiter: Flatline sets no cap. You set it in the game's settings, and Flatline checks it holds.\n"
                                    L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned.";
             antiCheat.pButtons = acButtons; antiCheat.cButtons = 3; antiCheat.nDefaultButton = 300;
-            const struct { const TASKDIALOGCONFIG* config; const wchar_t* name; } dialogs[] = {{&update, L"dialog-update"}, {&uninstall, L"dialog-uninstall"}, {&builtIn, L"dialog-built-in-list"}, {&antiCheat, L"dialog-anti-cheat"}};
+            // Details behind a link (1.56: the link lost its last letter, "mysel"), as Check other apps and
+            // Before and after show them.
+            TASKDIALOG_BUTTON checkButtons[]{{300, L"Quit RivaTuner Statistics Server for me"}, {301, L"Done"}};
+            TASKDIALOGCONFIG check{sizeof(check)};
+            check.pszWindowTitle = L"Flatline";
+            check.pszMainIcon = TD_WARNING_ICON;
+            check.pszMainInstruction = L"RivaTuner Statistics Server is also limiting this game's frame rate";
+            check.pszContent = L"Needs fixing:\n\u2022 RivaTuner Statistics Server caps this game at 60 FPS while Flatline caps it too. Two limiters "
+                               L"fight over each frame and add stutter.\n\nFine to keep:\n\u2022 Steam's overlay is drawn over the game. It doesn't limit frames.";
+            check.pszExpandedInformation = L"RivaTuner Statistics Server: open it, pick this game, and set Framerate limit to 0.";
+            check.pszCollapsedControlText = L"Show me how to fix it myself";
+            check.pszExpandedControlText = L"Hide steps";
+            check.pButtons = checkButtons; check.cButtons = 2; check.nDefaultButton = 301;
+            TASKDIALOGCONFIG compare{sizeof(compare)};
+            compare.dwCommonButtons = TDCBF_OK_BUTTON;
+            compare.pszWindowTitle = L"Before and after (experimental)";
+            compare.pszMainIcon = TD_INFORMATION_ICON;
+            compare.pszMainInstruction = L"Nothing to compare yet";
+            compare.pszContent = L"Turn on one of the experimental features above, then play as usual. Flatline compares each game's sessions from before the change with the ones after it.";
+            compare.pszExpandedInformation = L"Each side uses the newest 10 sessions of a minute or longer, and at least 3.";
+            compare.pszCollapsedControlText = L"How this is measured";
+            compare.pszExpandedControlText = L"Hide";
+            const struct { const TASKDIALOGCONFIG* config; const wchar_t* name; } dialogs[] = {{&update, L"dialog-update"}, {&uninstall, L"dialog-uninstall"}, {&builtIn, L"dialog-built-in-list"}, {&antiCheat, L"dialog-anti-cheat"},
+                                                                                              {&check, L"dialog-check-other-apps"}, {&compare, L"dialog-before-after"}};
+            // Every text a dialog draws on one line must fit its place, at every text size the app has and with
+            // the details open and closed (1.56). Results in dialog-check.txt; the CI step fails on a miss.
+            std::wofstream checkLog(std::filesystem::path(folder) / L"dialog-check.txt");
+            int misses = 0;
             for (const auto& d : dialogs)
                 for (const bool dark : {true, false})
-                    for (const UINT dpi : {96u, 288u}) {
-                        dlg::SetDark(dark);
-                        int w = 0, h = 0;
-                        std::vector<uint32_t> rgb;
-                        if (dlg::RenderPreview(d.config, dpi, w, h, rgb))
-                            SaveBmp(std::filesystem::path(folder) / (std::wstring(d.name) + (dark ? L"" : L"-light") + L"-" + std::to_wstring(dpi * 100 / 96) + L"pct.bmp"), w, h, rgb);
-                    }
+                    for (const UINT dpi : {96u, 120u, 144u, 168u, 288u, 504u})
+                        for (const bool expanded : {false, true}) {
+                            dlg::SetDark(dark);
+                            int w = 0, h = 0, clipped = 0;
+                            std::vector<uint32_t> rgb;
+                            if (!dlg::RenderPreview(d.config, dpi, w, h, rgb, expanded, &clipped)) continue;
+                            if (clipped) { ++misses; checkLog << d.name << L" at " << dpi * 100 / 96 << L"%" << (expanded ? L", details open" : L"") << L": " << clipped << L" text(s) cut off\n"; }
+                            if ((dpi == 96 || dpi == 288) && (!expanded || d.config->pszExpandedInformation))
+                                SaveBmp(std::filesystem::path(folder) / (std::wstring(d.name) + (dark ? L"" : L"-light") + (expanded ? L"-open" : L"") + L"-" + std::to_wstring(dpi * 100 / 96) + L"pct.bmp"), w, h, rgb);
+                        }
+            checkLog << (misses ? L"FAILED\n" : L"PASSED\n");
             dlg::SetDark(true);
         }
     }

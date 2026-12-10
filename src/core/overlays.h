@@ -30,6 +30,7 @@ enum class OverlayId {
     FaultTolerantHeap, GameModeList, SensorApps,
     // OLED text-fringing fixes (a desktop copy over the screen, or text hooks inside every app).
     OledTextFix, PureType, MacType,
+    Phosphor,   // 1.56: EeK's CRT filter app, with what its filter costs per frame.
 };
 
 enum class OverlayKind { Conflict, Latency, Info };
@@ -89,7 +90,15 @@ struct OverlayState {
     bool fossilizeEveryFrame = false;   // Steam Fossilize records every frame in this game.
     bool fthActive = false;             // Windows' Fault Tolerant Heap is on for this game.
     int gameModeListed = -1;            // On Windows' game list (Game Mode): 1 yes, 0 no, -1 unknown or Game Mode off.
+    // Phosphor's filter in this game (1.56), from its status block: -1 not in the game,
+    // 0 in the game with the filter off, 1 drawing. phosphorGpuMs is its GPU time per
+    // frame, -1 when unknown.
+    int phosphorFilter = -1;
+    float phosphorGpuMs = -1;
 };
+
+// "Phosphor's CRT filter is on: it adds about 0.42 ms per frame." (Check other apps).
+std::wstring PhosphorCostText(int filter, float gpuMs);
 
 struct OverlayFinding {
     OverlayId id{};
