@@ -6245,17 +6245,21 @@ int LiveCapFps() {
 // Low latency's GPU lag cut (1.39): on unless turned off in Settings > Limiter,
 // or the game has NVIDIA Reflex of its own (that one is better: turn it on in the game).
 bool GpuCutWanted() { return g_settings.gpuCut && CurrentReflex() != core::ReflexSupport::Yes; }
+// The cap Flatline's live limiter applies now (0: none).
+int LiveCapNow() {
+    const bool on = UsingLive() && CurrentLimiterMode() != core::LimiterMode::Off && LimiterGameRunning();
+    return on ? LiveCapFps() : 0;
+}
+
 void ApplyGpuCut() {
     pc::SetGpuCut(GpuCutWanted());
     // 1.57 (Experimental): the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
-    const bool on = UsingLive() && CurrentLimiterMode() != core::LimiterMode::Off && LimiterGameRunning();
     pc::SetDriverPacing(core::DriverPacingFor(kExperimentalBuild, ExpOn(kExpDriverPacingOn), EffectivePacing() == 1,
-                                              on ? LiveCapFps() : 0, CurrentReflex()));
+                                              LiveCapNow(), CurrentReflex()));
 }
 
 void ApplyLiveCap() {
-    const bool on = UsingLive() && CurrentLimiterMode() != core::LimiterMode::Off && LimiterGameRunning();
-    pc::SetCap(on ? LiveCapFps() : 0, static_cast<core::PacingPoint>(EffectivePacing()), true);
+    pc::SetCap(LiveCapNow(), static_cast<core::PacingPoint>(EffectivePacing()), true);
     ApplyGpuCut();
 }
 
