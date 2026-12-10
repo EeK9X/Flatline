@@ -80,6 +80,17 @@ MotionRate PickMotionRate(MotionMode mode, double refreshHz, int contentFps, int
 // reach it; a game that holds about 60 fps but not the full rate gets 60 fps at
 // 120 Hz instead. True for a measured game frame rate that fits 60 fps.
 bool MotionAutoFits60(double gameFps);
+// 1.58: the game doesn't hold the motion clarity rate. `late` is the number of
+// cycles that showed the frame before again, `shown` the game frames shown, both
+// over the same second or so. A 60 fps game on a 72 fps scan is late in 1 of 6
+// cycles; a game that hitches now and then stays far below 1 in 10.
+bool MotionGameBehind(uint64_t late, uint64_t shown);
+// 1.58: what the Motion tab's status adds while motion clarity runs (each part
+// starts with " · "; empty when all is well). `hold`: the strobing is held steady
+// now after the display skipped refreshes; `holds`: how often that happened;
+// `missed`: refreshes the display skipped; `selfPaced`: the game runs slower than
+// the rate or by its own limiter.
+std::wstring MotionHealthText(bool hold, uint64_t holds, uint64_t missed, bool selfPaced);
 
 // "72 fps · 2 refreshes each", "60 fps · 2.4 refreshes each", "Up to 72 fps",
 // "60 fps · display at 120 Hz", "Up to 60 fps · display at 120 Hz".
@@ -368,31 +379,11 @@ void BeamLightRgb(const double n0[3], const double n1[3], const double n2[3], do
 double MotionDecode(double encoded, double gamma);
 double MotionEncode(double linear, double gamma);
 
-// Flatline measures every present, so with motion clarity on it would see the
-// added refreshes as frames (144 "fps" instead of the game's 72). The DLL writes
-// the QPC time of each game frame's own present into the shared block; this
-// merges each game frame and its added refreshes back into one frame record.
-class SubframeMerger {
-public:
-    void Reset();
-    // New starts from the block, oldest first.
-    void AddStarts(const std::vector<int64_t>& qpcs);
-    // Feeds one measured present (in time order). Returns true when `frame` is
-    // a game frame to keep (rewritten to span the whole game frame), false for an
-    // added refresh, which is folded into its game frame.
-    bool Process(FrameRecord& frame, uint64_t qpcFrequency);
-    bool Active() const { return m_active; }
-
-private:
-    std::deque<int64_t> m_starts;   // Starts not yet matched, oldest first.
-    bool m_active = false;
-    uint64_t m_swapChain = 0;
-    int64_t m_lastStartQpc = 0;
-    double m_addedDisplayMs = 0;    // Display time of the current frame's added refreshes.
-    double m_addedGpuMs = 0;
-};
-
-// Reads the starts the block holds since `seen` (updated). At most the ring's size.
-std::vector<int64_t> ReadMotionStarts(const PacerBlock& block, uint32_t& seen);
+// 1.58: motion clarity shows the game's frames on Flatline's own swap chain inside
+// the game, one present per refresh. Flatline measures every present of the game's
+// process, so those would count as frames (144 "fps" for a 72 fps game): this takes
+// them out. `overlayChain` is PacerBlock::motionOverlayChain (0: nothing to remove).
+// Returns how many were removed.
+size_t DropOverlayPresents(std::vector<FrameRecord>& frames, uint64_t overlayChain);
 
 } // namespace spikebuster::core

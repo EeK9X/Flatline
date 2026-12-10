@@ -340,48 +340,25 @@ FrameRecord Present(int64_t qpc, float between, float display) {
 }
 } // namespace
 
-// 72 fps with one added refresh each (144 Hz): Flatline must see 72 fps frames
-// of 13.9 ms, not 144 fps.
-TEST(SubframeMergerFoldsAddedRefreshes) {
-    constexpr uint64_t freq = 10'000'000;
-    const int64_t refresh = 69444;   // 6.94 ms in 10 MHz ticks.
-    SubframeMerger merger;
-    std::vector<int64_t> starts;
-    for (int i = 0; i < 6; ++i) starts.push_back(1'000'000 + i * 2 * refresh - 5);   // Just before each game frame's present.
-    merger.AddStarts(starts);
-    std::vector<FrameRecord> kept;
+// 72 fps game with Flatline's presenter at 144 Hz in the same process: Flatline
+// must count the game's 72 frames, not the presenter's 144 pictures.
+TEST(DropOverlayPresentsKeepsOnlyTheGamesFrames) {
+    std::vector<FrameRecord> frames;
     for (int i = 0; i < 12; ++i) {
-        auto f = Present(1'000'000 + i * refresh, 6.94f, 6.94f);
-        if (merger.Process(f, freq)) kept.push_back(f);
+        auto overlay = Present(1'000'000 + i * 69444, 6.94f, 6.94f);
+        overlay.swapChain = 99;
+        frames.push_back(overlay);
+        if (i % 2 == 0) frames.push_back(Present(1'000'100 + i * 69444, 13.89f, 13.89f));
     }
-    CHECK_EQ(kept.size(), size_t{6});
-    for (size_t i = 1; i < kept.size(); ++i) {
-        CHECK(std::fabs(kept[i].msBetweenPresents - 13.888f) < 0.01f);
-        CHECK(std::fabs(kept[i].msBetweenDisplayChange - 13.88f) < 0.01f);
+    auto untouched = frames;
+    CHECK_EQ(DropOverlayPresents(untouched, 0), size_t{0});   // Motion clarity not running.
+    CHECK_EQ(untouched.size(), size_t{18});
+    CHECK_EQ(DropOverlayPresents(frames, 99), size_t{12});
+    CHECK_EQ(frames.size(), size_t{6});
+    for (const auto& f : frames) {
+        CHECK_EQ(f.swapChain, uint64_t{7});
+        CHECK(std::fabs(f.msBetweenPresents - 13.89f) < 0.001f);
     }
-}
-
-TEST(SubframeMergerPassesThroughWithoutStarts) {
-    SubframeMerger merger;
-    auto f = Present(5'000, 16.6f, 16.6f);
-    CHECK(merger.Process(f, 10'000'000));
-    CHECK(std::fabs(f.msBetweenPresents - 16.6f) < 0.001f);
-}
-
-TEST(ReadMotionStartsHandlesWrap) {
-    PacerBlock block;
-    std::memset(&block, 0, sizeof(block));
-    for (uint32_t i = 0; i < 300; ++i) block.motionStartQpc[i % kMotionStartRing] = 1000 + i;
-    block.motionStartCount = 300;
-    uint32_t seen = 290;
-    auto last = ReadMotionStarts(block, seen);
-    CHECK_EQ(last.size(), size_t{10});
-    CHECK_EQ(last.front(), int64_t{1290});
-    CHECK_EQ(seen, uint32_t{300});
-    seen = 0;
-    auto all = ReadMotionStarts(block, seen);
-    CHECK_EQ(all.size(), size_t{kMotionStartRing});
-    CHECK_EQ(all.back(), int64_t{1299});
 }
 
 TEST(MotionRulesRoundTrip) {
@@ -766,4 +743,22 @@ TEST(SharpRollingLcdGuardShiftStillSlides) {
         const double expected = std::max(0.0, std::min(start + 1.5, std::floor(start + 0.5) + 1.0) - std::max(start + 0.5, std::floor(start + 0.5)));
         CHECK(Near(out[0], expected));
     }
+}
+
+// 1.58: Auto moves a game to 60 fps at 120 Hz when it keeps missing the full rate.
+TEST(MotionGameBehindNeedsASteadyShareOfLateCycles) {
+    CHECK(MotionGameBehind(12, 60));     // 60 fps on a 72 fps scan: 1 cycle in 6 repeats.
+    CHECK(!MotionGameBehind(0, 72));     // Holds the rate.
+    CHECK(!MotionGameBehind(3, 69));     // A hitch.
+    CHECK(!MotionGameBehind(5, 5));      // Too few frames to tell (loading, paused).
+    CHECK(MotionGameBehind(36, 36));     // Half the rate.
+}
+
+TEST(MotionHealthTextSaysOnlyWhatHappened) {
+    CHECK(MotionHealthText(false, 0, 0, false).empty());
+    CHECK(MotionHealthText(false, 1, 0, false) == L" \u00B7 held steady 1 time");
+    CHECK(MotionHealthText(false, 2, 7, false) == L" \u00B7 held steady 2 times \u00B7 display skipped 7 refreshes");
+    CHECK(MotionHealthText(true, 2, 1, true).find(L"no strobing") != std::wstring::npos);
+    CHECK(MotionHealthText(true, 2, 1, true).find(L"show twice") == std::wstring::npos);   // Not while held: nothing strobes.
+    CHECK(MotionHealthText(false, 0, 0, true) == L" \u00B7 the game runs below this rate, so some frames show twice");
 }

@@ -49,7 +49,7 @@ struct HostStatus {
     uint32_t upscalerHooks = 0;
     uint64_t upscaleTickMs = 0;
     // Motion clarity (DLL 1.24 and later; see core/motion.h).
-    bool motionCapable = false;     // The DLL in the game knows motion clarity.
+    bool motionCapable = false;     // The DLL in the game has the display-paced presenter (1.58 and later).
     core::MotionState motionState = core::MotionState::Off;
     int32_t motionError = 0;
     uint32_t motionApi = 0;
@@ -62,6 +62,12 @@ struct HostStatus {
     int32_t motionAblBudgetNits = 0; // 1.33 bright-scene guard: the TV's full-screen brightness used (0: not running).
     int32_t motionAblLimitNits = 0;  // Nonzero while a bright scene is being held within it.
     int32_t motionQueueKeep = 0;     // 1.33: refreshes kept queued (0: old pacing).
+    // 1.58 (the presenter on Flatline's own thread; see PacerBlock).
+    uint64_t motionMissed = 0;       // Refreshes the display repeated (Windows or the GPU was late).
+    uint64_t motionDropped = 0;      // Game frames that were never shown (the game ran ahead).
+    uint64_t motionOverlayChain = 0; // Flatline's own swap chain in the game: its presents aren't game frames.
+    bool motionHold = false;         // Held steady (no strobing) after repeated misses.
+    bool motionSelfPaced = false;    // The game sets its own pace (slower than the scan, or its own limiter).
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
     // Low latency pacing (DLL 1.39 and later; core/low_latency.h).
     core::GpuCutState gpuCutState = core::GpuCutState::Off;
@@ -151,9 +157,6 @@ void SetHdrFix(const HdrFixRequest& request);
 // answers (call it right after Attach, so a starting game gets it before it
 // makes its swap chain). Turning it on wakes the DLL to put its hooks in.
 void SetSdrHdr(const SdrHdrRequest& request);
-
-// Game frame starts the DLL wrote since the last call (for core::SubframeMerger).
-std::vector<int64_t> TakeMotionStarts();
 
 HostStatus Status();
 

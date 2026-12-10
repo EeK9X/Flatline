@@ -253,6 +253,9 @@ enum class GpuCutState : int32_t {
 };
 
 constexpr uint32_t kMotionStartRing = 128;
+// 1.58: FlatlinePacer.dll versions from here on show motion clarity from Flatline's
+// own thread, paced by the display. Older ones are never asked for it.
+constexpr uint32_t kMotionPresenterDll = 15800;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar

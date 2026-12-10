@@ -69,6 +69,18 @@ MotionRate PickMotionRate(MotionMode mode, double refreshHz, int contentFps, int
 }
 
 bool MotionAutoFits60(double gameFps) { return gameFps >= 50.0 && gameFps <= 64.0; }
+bool MotionGameBehind(uint64_t late, uint64_t shown) { return late + shown >= 20 && late * 10 > late + shown; }
+
+std::wstring MotionHealthText(bool hold, uint64_t holds, uint64_t missed, bool selfPaced) {
+    std::wstring text;
+    if (hold)
+        text += L" \u00B7 held steady: the display skipped refreshes, so Flatline shows the game evenly lit (no strobing) until it is safe again";
+    else if (holds)
+        text += L" \u00B7 held steady " + std::to_wstring(holds) + (holds == 1 ? L" time" : L" times");
+    if (missed) text += L" \u00B7 display skipped " + std::to_wstring(missed) + (missed == 1 ? L" refresh" : L" refreshes");
+    if (selfPaced && !hold) text += L" \u00B7 the game runs below this rate, so some frames show twice";
+    return text;
+}
 
 namespace {
 std::wstring Number(double value) {
@@ -296,59 +308,12 @@ void BeamLightRgb(const double n0[3], const double n1[3], const double n2[3], do
 double MotionDecode(double encoded, double gamma) { return std::pow(std::clamp(encoded, 0.0, 1.0), gamma); }
 double MotionEncode(double linear, double gamma) { return std::pow(std::clamp(linear, 0.0, 1.0), 1.0 / gamma); }
 
-void SubframeMerger::Reset() { *this = SubframeMerger{}; }
-
-void SubframeMerger::AddStarts(const std::vector<int64_t>& qpcs) {
-    for (int64_t q : qpcs) {
-        if (!m_starts.empty() && q <= m_starts.back()) continue;
-        m_starts.push_back(q);
-    }
-    while (m_starts.size() > 4096) m_starts.pop_front();
-}
-
-bool SubframeMerger::Process(FrameRecord& frame, uint64_t qpcFrequency) {
-    const auto qpc = static_cast<int64_t>(frame.presentQpc);
-    // A start at or before this present, with no present of the swap chain since: this is that game frame.
-    bool isStart = false;
-    while (!m_starts.empty() && m_starts.front() <= qpc) { m_starts.pop_front(); isStart = true; }
-    if (isStart && (!m_active || m_swapChain == frame.swapChain || m_swapChain == 0)) {
-        const double previousAdded = m_addedDisplayMs;
-        if (m_active && m_lastStartQpc > 0 && qpcFrequency) {
-            frame.msBetweenPresents = static_cast<float>(static_cast<double>(qpc - m_lastStartQpc) * 1000.0 / static_cast<double>(qpcFrequency));
-            if (frame.msBetweenDisplayChange > 0) frame.msBetweenDisplayChange = static_cast<float>(frame.msBetweenDisplayChange + previousAdded);
-        }
-        frame.msGpuBusy = static_cast<float>(frame.msGpuBusy + m_addedGpuMs);
-        m_active = true;
-        m_swapChain = frame.swapChain;
-        m_lastStartQpc = qpc;
-        m_addedDisplayMs = 0;
-        m_addedGpuMs = 0;
-        return true;
-    }
-    if (!m_active || frame.swapChain != m_swapChain) return true;   // Not ours, or motion clarity not running.
-    // An added refresh: its display time belongs to the game frame before it.
-    if (frame.msBetweenDisplayChange > 0) m_addedDisplayMs += frame.msBetweenDisplayChange;
-    m_addedGpuMs += frame.msGpuBusy;
-    // A long gap with no new start: motion clarity stopped (or the game paused it). Let frames through again.
-    if (qpcFrequency && m_lastStartQpc > 0 && static_cast<double>(qpc - m_lastStartQpc) > static_cast<double>(qpcFrequency) * 0.25) {
-        m_active = false;
-        m_lastStartQpc = 0;
-        m_addedDisplayMs = 0;
-        m_addedGpuMs = 0;
-        return true;
-    }
-    return false;
-}
-
-std::vector<int64_t> ReadMotionStarts(const PacerBlock& block, uint32_t& seen) {
-    const uint32_t count = block.motionStartCount;
-    std::vector<int64_t> out;
-    if (count == seen) return out;
-    uint32_t first = seen;
-    if (count - first > kMotionStartRing || count < first) first = count - std::min<uint32_t>(count, kMotionStartRing);
-    for (uint32_t i = first; i != count; ++i) out.push_back(block.motionStartQpc[i % kMotionStartRing]);
-    seen = count;
-    return out;
+size_t DropOverlayPresents(std::vector<FrameRecord>& frames, uint64_t overlayChain) {
+    if (!overlayChain) return 0;
+    const auto first = std::remove_if(frames.begin(), frames.end(), [&](const FrameRecord& f) { return f.swapChain == overlayChain; });
+    const auto removed = static_cast<size_t>(frames.end() - first);
+    frames.erase(first, frames.end());
+    return removed;
 }
 
 // ---------------------------------------------------------------------------
