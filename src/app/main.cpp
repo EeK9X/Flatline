@@ -168,6 +168,7 @@ enum : int {
     kIdAboutSaveToken, kIdAboutRemoveToken, kIdAboutTokenHint, kIdAboutCredits,
     kIdAboutSupport,                     // 1.45: Ko-fi link under the license line.
     kIdAboutChannelLabel, kIdAboutChannel,   // 1.48: update channel, Stable or Experimental.
+    kIdAboutAdmin,                       // 1.56: why Flatline asks for administrator rights.
     // Settings > Detection (1.20)
     kIdExclusionsHint = 1670, kIdShowBuiltIn, kIdAllowLabel, kIdAllow, kIdBrowseAllow, kIdAllowHint,
     // 1.21: "Not a game" shortcut; what anti-cheat games use.
@@ -435,7 +436,7 @@ struct Controls {
     HWND presentHeader{}, presentStatus{}, expPresent{};                  // 1.53
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
-    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutTokenLabel{}, aboutToken{}, aboutSaveToken{}, aboutRemoveToken{}, aboutTokenHint{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{};
+    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutTokenLabel{}, aboutToken{}, aboutSaveToken{}, aboutRemoveToken{}, aboutTokenHint{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{}, aboutAdmin{};
     HWND expHint{}, expOverlayBlock{}, expOverlayChoose{}, expBgApps{}, expBgChoose{}, expCompare{};
     // Motion tab (1.24).
     HWND motionHint{}, motionWarning{}, motionGame{}, motionModeLabel{}, motionMode{}, motionModeInfo{}, motionRateLabel{}, motionRate{};
@@ -9013,6 +9014,36 @@ void StartExperimentalFeatures() {
                            L"This is the Stable build, so Flatline turned off the Experimental build's features.");
 }
 
+constexpr wchar_t kAdminReasons[] =
+    L"Windows lets only administrators do these, and Flatline needs them:\n"
+    L"- Measure frame timing: Flatline reads the same Windows event trace PresentMon and CapFrameX use. Windows starts it only for administrators.\n"
+    L"- Limit a game's frame rate: Flatline's limiter loads into the game you play, and many games run with rights only an administrator can reach.\n"
+    L"- Change NVIDIA driver settings you ask for (G-SYNC, frame caps, Apps that flicker). Windows protects them, and Flatline saves the old values first.\n"
+    L"- Start with Windows, if you turn it on: a Windows scheduled task starts Flatline with these rights at sign-in, without asking each time.\n"
+    L"- Experimental build: block overlay files and stop RGB or sensor services, only when you turn those on.\n\n"
+    L"Flatline doesn't install a service or driver, starts with Windows only if you turn that on, and sends nothing anywhere. It only goes online when you click Check for updates or Find HDR mods. "
+    L"Uninstall puts back everything it changed. The source code is public under GPL-3.0.";
+constexpr wchar_t kAdminWithout[] =
+    L"Nothing: Windows asks for administrator rights before Flatline starts, and if you choose No, Flatline doesn't open. "
+    L"Without the event trace it couldn't measure a single frame, and every other feature builds on that.";
+
+// Settings > About (1.56): why Flatline runs as administrator, and what that does and
+// doesn't mean, so nobody has to take it on trust.
+void ShowAdminReasons() {
+    TASKDIALOGCONFIG config{sizeof(config)};
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+    config.hwndParent = g_settingsWindow;
+    config.dwCommonButtons = TDCBF_OK_BUTTON;
+    config.pszWindowTitle = L"Flatline";
+    config.pszMainIcon = TD_INFORMATION_ICON;
+    config.pszMainInstruction = L"Why Flatline asks for administrator rights";
+    config.pszContent = kAdminReasons;
+    config.pszExpandedInformation = kAdminWithout;
+    config.pszCollapsedControlText = L"What works without them";
+    config.pszExpandedControlText = L"Hide";
+    spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
+}
+
 int LayoutSettingsPage(int w) {
     auto& c = g_controls;
     const int row = RowH(), line = UiTextHeight();
@@ -9241,7 +9272,7 @@ int LayoutSettingsPage(int w) {
         y += row + Ui(8);
     }
     open = header(kAboutSection);
-    SetVisible({c.aboutText, c.aboutSupport, c.aboutChannelLabel, c.aboutChannel, c.aboutCheck, c.aboutLicense, c.aboutStatus, c.aboutTokenLabel, c.aboutToken, c.aboutSaveToken, c.aboutRemoveToken, c.aboutTokenHint, c.aboutCredits}, open);
+    SetVisible({c.aboutText, c.aboutSupport, c.aboutChannelLabel, c.aboutChannel, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutTokenLabel, c.aboutToken, c.aboutSaveToken, c.aboutRemoveToken, c.aboutTokenHint, c.aboutCredits}, open);
     if (open) {
         const int textH = UiWrappedTextHeight(ControlText(c.aboutText), w);
         Place(c.aboutText, 0, y, w, textH);
@@ -9262,7 +9293,7 @@ int LayoutSettingsPage(int w) {
             }
             y += row + Ui(8);
         }
-        y = FlowButtons({c.aboutCheck, c.aboutLicense}, y, w) + Ui(6);
+        y = FlowButtons({c.aboutCheck, c.aboutLicense, c.aboutAdmin}, y, w) + Ui(6);
         const auto status = ControlText(c.aboutStatus);
         if (!status.empty()) {
             const int statusH = UiWrappedTextHeight(status, w);
@@ -12050,6 +12081,7 @@ void CreateSettingsControls(HWND window) {
         SyncChannelCombo();
         c.aboutCheck = AddButton(p, kIdAboutCheck, L"Check for updates");
         c.aboutLicense = AddButton(p, kIdAboutLicense, L"View license");
+        c.aboutAdmin = AddButton(p, kIdAboutAdmin, L"Why administrator rights?");
         c.aboutStatus = AddText(p, kIdAboutStatus, L"", false);
         c.aboutTokenLabel = AddLabel(p, kIdAboutTokenLabel, L"GitHub access token (read-only)");
         c.aboutToken = AddControl(L"EDIT", L"", ES_PASSWORD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, p, kIdAboutToken);
@@ -14867,6 +14899,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdGsyncApplyAgain: if (click) ApplyGsyncAgain(); return true;
     case kIdGsyncDefaults: if (click) RestoreGsyncDefaults(); return true;
     case kIdAboutCheck: if (click) CheckForUpdates(); return true;
+    case kIdAboutAdmin: if (click) ShowAdminReasons(); return true;
     case kIdExpOverlayBlock: if (click) ToggleOverlayBlock(); return true;
     case kIdExpOverlayChoose: if (click) ChooseOverlays(); return true;
     case kIdExpBgApps: if (click) ToggleBackgroundApps(); return true;

@@ -28,12 +28,13 @@ namespace {
 
 // From src/app/main.cpp and src/app/themed_dialog.h (kept in step by the test failing when they change).
 constexpr UINT kPressMessage = WM_APP + 0x3A1;
+constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3;
 constexpr int kIdTabFirst = 1001, kIdPageFirst = 1011, kTabCount = 7;
 constexpr int kSettingsTab = 6;
 constexpr int kIdCloseToTray = 1401;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
-constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662;
+constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeFirst = 1851;   // 100, 125, 150, 175 %
 constexpr int kIdResetWindowSize = 1860;
@@ -455,6 +456,18 @@ int wmain(int argc, wchar_t** argv) {
     Log(L"  About: " + aboutText.substr(0, 160));
     Check(Contains(aboutText, version), L"About shows the version");
     Check(Contains(aboutText, L"EeK"), L"About shows who developed it");
+    // 1.56: About explains why Flatline needs administrator rights and what works without them.
+    ClickLater(main, kIdAboutAdmin);
+    HWND admin = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+    Check(admin != nullptr, L"About > Why administrator rights? opens");
+    if (admin) {
+        const std::wstring text = DialogText(admin);
+        Check(Contains(text, L"event trace") && Contains(text, L"sends nothing"), L"the admin dialog says what the rights are for");
+        SendMessageW(admin, kExpandMessage, 1, 0);
+        Check(SendMessageW(admin, kClippedMessage, 0, 0) == 0, L"the admin dialog's link and buttons aren't cut off");
+        Shot(admin, L"05b-about-admin");
+        Press(admin, IDOK);
+    }
     HWND support = Control(main, kIdAboutSupport);
     Check(support && IsWindowVisible(support) && Contains(Text(support), L"ko-fi.com/eek9x"), L"About shows the Ko-fi support link");
     if (support && about) {   // the link sits under the About text and is not cut off

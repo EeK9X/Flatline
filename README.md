@@ -9,7 +9,16 @@ Get `Flatline-<version>-portable.zip` from the [`builds` branch](https://github.
 ## Requirements
 
 - Windows 10 or 11 (64-bit)
-- Administrator rights: Windows only lets administrators start the event trace that measures frame timing, so Flatline asks each time it starts.
+- Administrator rights. Windows asks each time Flatline starts, because only administrators can:
+  - start the Windows event trace that measures frame timing (the one PresentMon and CapFrameX use);
+  - load Flatline's frame limiter into games, many of which run with rights a normal app can't reach;
+  - change the NVIDIA driver settings you ask for (old values are saved first);
+  - start with Windows, if you turn that on: a scheduled task starts Flatline with these rights at sign-in without asking each time;
+  - in the Experimental build, block overlay files or stop RGB/sensor services, only if you turn that on.
+
+  Flatline installs no service or driver, starts with Windows only if you turn that on, and sends nothing anywhere: it goes online only when you click **Check for updates** or **Find HDR mods**. Uninstall puts back everything it changed.
+
+  Without administrator rights Flatline doesn't run at all: with no event trace it can't measure frames, and everything else builds on that. Settings > About > **Why administrator rights?** shows the same in the app.
 
 ## Install
 
