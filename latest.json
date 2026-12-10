@@ -1,6 +1,6 @@
 {
-  "version": "1.55.6",
-  "zip": "Flatline-1.55.6-portable.zip",
-  "sha256": "a946242337fefdfd83a6d93b76977416fdc742751c3548faba3f1bf33f6fe9fc",
-  "notes": "- Switching from Stable to Experimental now says it installs the Experimental build (of the same version when they match)\n- The program's file details name the GPL-3.0 license"
+  "version": "1.56.15",
+  "zip": "Flatline-1.56.15-portable.zip",
+  "sha256": "e03d761e73219299f043b817ef7968de99059f15409720bf5b47e7907029fdc9",
+  "notes": "- Dialog links such as \"Show me how to fix it myself\" no longer lose their last letter, and dialog text breaks evenly\n- Check other apps shows how much GPU time Phosphor's filter adds per frame\n- Settings > About > Why administrator rights? explains what Flatline needs them for\n- Motion clarity is turned off while it's rebuilt and tested (it could flicker or slow games down); your choices are kept"
 }
