@@ -189,6 +189,21 @@ struct PacerBlock {
     int32_t driverPacingState;    // DriverPacingState, written by the DLL.
     int32_t driverIntervalUs;     // The driver's minimum frame interval now (0: none), written by the DLL.
     int32_t driverReserved;       // Keeps the block 8-byte aligned.
+
+    // Motion clarity paced by the display (1.58, DLL version 15800 and later;
+    // core/refresh_pacing.h). A thread of Flatline's own presents one picture per
+    // refresh in a window of its own over the game. All written by the DLL. The
+    // older counters mean, from 1.58: motionSubframes pictures presented,
+    // motionFrames game frames shown, motionLate cycles that showed the frame
+    // before again (the game's frame wasn't there; no flash), motionPauses times
+    // the strobing was held steady, motionQueueKeep pictures kept queued (2 or 3).
+    uint64_t motionMissed;        // Refreshes the display repeated because Flatline's picture wasn't ready (these flicker).
+    uint64_t motionDropped;       // Game frames left out because the game ran ahead of the scan.
+    uint64_t motionOverlayChain;  // Flatline's own swap chain (its address): its presents are not the game's frames.
+    int32_t motionHold;           // 1: held steady now (refreshes were missed): every refresh shows the picture, same brightness.
+    int32_t motionSelfPaced;      // 1: the game keeps its own pace (slower than the scan); 0: Flatline times its frames.
+    int32_t motionTimed;          // 1: the display reports when each picture was shown (misses are counted exactly).
+    int32_t motionGateMicros;     // How long the game's last frame was held back, microseconds.
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
@@ -274,6 +289,10 @@ enum MotionError : int32_t {
     kMotionErrorQueue = 0x464C0003,       // Vulkan: the game presents from a queue Flatline can't draw on.
     kMotionErrorFormat = 0x464C0004,      // The swap chain's pixel format isn't supported.
     kMotionErrorSwapUsage = 0x464C0005,   // Vulkan: the swap chain images can't be copied or cleared. Restart the game.
+    // 1.58 (motion clarity paced by the display):
+    kMotionErrorApi = 0x464C0006,         // Not Direct3D 11 or 12 (Vulkan, Direct3D 9, OpenGL: not yet).
+    kMotionErrorFullscreen = 0x464C0007,  // Exclusive fullscreen: Flatline's window can't show over it. Use borderless or windowed.
+    kMotionErrorSharing = 0x464C0008,     // The graphics driver can't share the game's frames with Flatline's presenter.
 };
 
 enum PacerUpscaler : uint32_t {
