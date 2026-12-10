@@ -12,14 +12,17 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Experimental channel for risky features (system/driver/display changes, hooks, flicker, untestable on CI, per-frame work, EeK unsure); own off-by-default setting; fully reversible. Moves to Stable only with EeK's go.
 - US English everywhere. No personal data, usernames, machine names, absolute paths or secrets in code, docs, commits or builds.
 - Tests: new features and settings get tests; bug fixes get a test that fails without the fix. Never skip or weaken a test.
+- Private repos: no GitHub Actions; Claude runs all tests (Wine for Windows UI) and builds in its session. Public repos: full CI on GitHub (free). If a private app can't be tested or built in Claude's session, stop, tell EeK exactly why in plain words, and offer options before using GitHub.
 
 ## Budget (tokens and Actions minutes)
 - Run every test that works in the session before pushing; pipe output through `tail`. PRs stay drafts until done, then marked ready once.
 - At most one merge + builds publish per app per day; batch small changes.
 - Specialists are skills (research-first, design-pass, speed-pass, bug-hunt, simplify-pass). At most one helper agent at a time; code search uses Explore on Haiku. Medium effort by default.
+- Every helper agent brief restates: no personal data or secrets; no outside tools; read and report only; nothing destructive.
 - Quick check after each batch of edits, full gate once before ready (commands in the project notes below).
 
 ## Working style
+- When a task matches one of EeK's skills, name it and say when and how to use it.
 - Research first, scaled to the change; cite sources. Restate goal, steps and "done" before bigger tasks.
 - Keep going on reversible work; ask when a choice changes EeK's goal, is irreversible, or after 3 failed tries.
 - Done = a test or check proves it; say what wasn't verified. Subtract before adding; search for an existing helper first.
@@ -27,7 +30,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Before ready: `/code-review` and `/simplify`. Handoff notes go in the PR description.
 
 ## Git and safety
-- Work on a branch with a PR. Apps with a `builds` branch: once checks pass (all green; no CI: build and test the up-to-date branch, report in the PR), merge and publish without asking, unless EeK said hold or it deletes user data.
+- Work on a branch with a PR. Apps with a `builds` branch: once checks pass (all green; private or no CI: build and test the up-to-date branch in the session, report in the PR), merge and publish without asking, unless EeK said hold or it deletes user data.
 - Websites and live databases: open the PR and wait for EeK's go. Docs-only changes may go straight to main.
 - Nothing destructive without EeK's approval of that exact action. EeK does repo settings, tokens, force-pushes and deleting unmerged branches by hand; give the steps.
 - EeK is not a developer: deliver finished results and exact next steps for Windows and the Claude desktop app. Scripts ship zipped with a double-click `.cmd` that keeps its window open.
