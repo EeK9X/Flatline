@@ -6282,7 +6282,7 @@ DWORD RunningCappedGame(std::wstring& exe) {
 
 bool AnyMotionRule() {
     for (const auto& [name, rule] : g_gameRules.All())
-        if ((rule.motionMode >= 1 && rule.motionMode <= 3) || rule.hdrFix || rule.sdrHdr) return true;   // 1.42: HDR fixes join Vulkan games early too; 1.43: SDR to HDR before the swap chain.
+        if ((MotionModeFor(name) != core::MotionMode::Off) || rule.hdrFix || rule.sdrHdr) return true;   // 1.42: HDR fixes join Vulkan games early too; 1.43: SDR to HDR before the swap chain.
     return false;
 }
 
@@ -9456,14 +9456,22 @@ bool MotionDisplayHas120() {
 // 120 when the game runs at 60 fps with the display at 120 Hz: chosen, picked
 // by Auto, or Auto with Flatline's own cap for the game at 60 fps or less.
 int MotionHzFor(const std::wstring& exe) {
+    if (MotionModeFor(exe) == core::MotionMode::Off) return 0;
     const auto rule = RuleFor(exe);
     if (rule.motionHz == core::kMotion120Hz) return core::kMotion120Hz;
     if (rule.motionFps == 0 && rule.mode == core::LimiterMode::Manual && rule.manualFps > 0 && rule.manualFps <= 62) return core::kMotion120Hz;
     return 0;
 }
 
+// 1.56: motion clarity is off in every build while it is rebuilt and validated. EeK saw
+// flicker at random times, beams on half the screen and frame drops in a 60 fps game:
+// each added refresh is presented from the game's own thread, so a late game frame makes
+// the display repeat a refresh that lights only part of the screen. Saved choices stay
+// in each game's profile; the game runs without it. --motion-selftest still runs it.
+constexpr bool kMotionClarityAvailable = false;
+
 core::MotionMode MotionModeFor(const std::wstring& exe) {
-    if (exe.empty()) return core::MotionMode::Off;
+    if (!kMotionClarityAvailable || exe.empty()) return core::MotionMode::Off;
     const int mode = RuleFor(exe).motionMode;
     return mode >= 1 && mode <= 3 ? static_cast<core::MotionMode>(mode) : core::MotionMode::Off;
 }
@@ -9721,6 +9729,10 @@ void MotionAutoTick(const pc::HostStatus& live) {
 }
 
 std::wstring MotionHintText() {
+    if (!kMotionClarityAvailable)
+        return L"Motion clarity is off in this version while it's rebuilt and tested.\n\n"
+               L"It could flicker, light only part of the screen, or slow games down. It comes back once it passes Flatline's own "
+               L"checks. Until then games run without it, and your choices for each game are kept.";
     return L"Sharper motion, like on a CRT or with NVIDIA's G-SYNC Pulsar.\n\n"
            L"Most displays keep each frame lit until the next one, and your eyes smear it as it moves. "
            L"Flatline shows each frame for a shorter time and keeps the screen dark for the rest.\n\n"
@@ -10100,6 +10112,15 @@ int LayoutMotionPage(int w) {
     const int row = RowH();
     const int line = UiTextHeight();
     int y = -g_scroll[kMotionTab] + Ui(4);
+    if (!kMotionClarityAvailable) {   // 1.56: only the note.
+        EnumChildWindows(c.pages[kMotionTab], [](HWND child, LPARAM) -> BOOL {
+            if (child != g_controls.motionHint && GetParent(child) == g_controls.pages[kMotionTab]) ShowWindow(child, SW_HIDE);
+            return TRUE;
+        }, 0);
+        const int h = UiWrappedTextHeight(ControlText(c.motionHint), w);
+        Place(c.motionHint, 0, y, w, h);
+        return y + h + Ui(8) + g_scroll[kMotionTab];
+    }
     const auto mode = CurrentMotionMode();
     const bool on = mode != core::MotionMode::Off;
     auto text = [&](HWND control, int gap) {
@@ -10352,7 +10373,7 @@ pc::HdrFixRequest HdrFixRequestNow() {
     r.gamePeakNits = HdrGamePeakNits(rule);
     r.targetNits = !rule.hdrTonemap ? 0 : rule.hdrPeakNits > 0 ? rule.hdrPeakNits : -1;   // -1: the display's peak, as the game's own display reports it.
     // Motion clarity has its own split screen: the two together would hide each other.
-    const bool motion = rule.motionMode >= 1 && rule.motionMode <= 3;
+    const bool motion = kMotionClarityAvailable && rule.motionMode >= 1 && rule.motionMode <= 3;
     r.compare = g_hdrFixCompare && !motion;
     return r;
 }
@@ -10405,7 +10426,7 @@ void SyncHdrFixControls() {
     FillHdrGamePeaks();
     if (!SendMessageW(c.hdrFixGamePeak, CB_GETDROPPEDSTATE, 0, 0)) SetComboSelIfChanged(c.hdrFixGamePeak, HdrGamePeakIndex(rule.hdrGamePeakNits));
     // With motion clarity on, its own split screen (Motion tab) is the one that works.
-    enable(c.hdrFixCompare, on && !(rule.motionMode >= 1 && rule.motionMode <= 3));
+    enable(c.hdrFixCompare, on && !(kMotionClarityAvailable && rule.motionMode >= 1 && rule.motionMode <= 3));
     for (HWND check : {c.hdrFixOn, c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixCompare}) InvalidateRect(check, nullptr, FALSE);
     // Peak brightness: 200 nits to the display's peak; the right end follows the display.
     const int maxPeak = HdrDisplayPeak();

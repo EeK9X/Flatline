@@ -37,6 +37,7 @@ constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 166
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeFirst = 1851;   // 100, 125, 150, 175 %
 constexpr int kIdResetWindowSize = 1860;
+constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734;   // 1.56: motion clarity off while rebuilt
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
 
@@ -410,6 +411,11 @@ int wmain(int argc, wchar_t** argv) {
         if (page) EnumChildWindows(page, FindDisabledText, reinterpret_cast<LPARAM>(&disabled));
         Check(disabled.count == 0, L"tab " + std::wstring(kTabNames[tab]) + L": no text drawn embossed (disabled label)"
                                    + (disabled.count ? L" (" + std::to_wstring(disabled.count) + L", first " + disabled.first + L")" : L""));
+        if (tab == kMotionTab) {
+            HWND hint = Control(main, kIdMotionHint), mode = Control(main, kIdMotionMode);
+            Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"off in this version"), L"Motion: says motion clarity is off while it's rebuilt");
+            Check(!mode || !IsWindowVisible(mode), L"Motion: no mode list to turn it on");
+        }
         const int brightness = Shot(main, L"02-tab-" + std::to_wstring(tab) + L"-" + kTabNames[tab] + L"-dark");
         if (tab == 0) darkBrightness = brightness;
     }
