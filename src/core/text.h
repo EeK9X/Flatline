@@ -31,4 +31,14 @@ std::wstring EndSentences(const std::wstring& text);
 std::wstring BalanceWrap(const std::wstring& text, int maxWidth, const std::function<int(const std::wstring&)>& measure,
                          double shortLast = 1.0);
 
+// 1.58: how a check box draws. Only an available box that is checked (or
+// partly checked) is filled with the accent color; an unavailable one draws its
+// box and tick in the disabled color, so a sub-option under an unchecked main
+// box doesn't look on.
+struct CheckLook {
+    bool filled = false;    // Accent fill, white tick.
+    bool grayed = false;    // Disabled-color border and tick.
+};
+CheckLook CheckBoxLook(bool checked, bool partial, bool unavailable);
+
 } // namespace spikebuster::core

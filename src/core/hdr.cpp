@@ -252,12 +252,27 @@ std::wstring HdrDisplaySummary(const HdrDisplayFacts& d) {
     return s;
 }
 
+std::wstring HdrFixIdleText(const HdrGameFacts& g) {
+    if (g.madeBy == HdrMadeBy::Flatline)
+        return L"Not needed: Make this game HDR (below) makes this game's HDR with gamma 2.2 blacks and highlights fitted to your display. "
+               L"Set its brightest highlights there.";
+    if (g.madeBy == HdrMadeBy::Phosphor)
+        return L"Not needed: Phosphor's HDR switch makes this game's HDR, already fitted to your display, so Flatline leaves it alone.";
+    const bool autoHdr = g.autoHdrForced || g.autoHdrGlobal;
+    if (autoHdr || g.rtxHdr == 1)
+        return std::wstring(L"The game sends SDR, and ") + (autoHdr ? L"Windows Auto HDR" : L"RTX HDR") +
+               L" turns it into HDR after the game, where no app can fix it. For the fixes, turn it off for this game and use Make this game HDR below.";
+    return L"Waiting for HDR: the game sends SDR. If it has an HDR setting, turn that on. If not, use Make this game HDR below.";
+}
+
 std::wstring HdrGameSummary(const HdrGameFacts& g) {
     if (!g.running) return L"No game running.";
     std::wstring s = (g.name.empty() ? std::wstring(L"Game") : g.name) + L"\nOutput: ";
     switch (g.signal) {
     case HdrSignal::Sdr: s += L"SDR"; break;
-    case HdrSignal::Scrgb: s += L"HDR"; break;
+    case HdrSignal::Scrgb:
+        s += g.madeBy == HdrMadeBy::Flatline ? L"HDR, made by Flatline (Make this game HDR)" : g.madeBy == HdrMadeBy::Phosphor ? L"HDR, made by Phosphor" : L"HDR";
+        break;
     case HdrSignal::Hdr10: s += g.signalGuessed ? L"HDR10 (probably)" : L"HDR10"; break;
     default: s += L"shows once Flatline's limiter or motion clarity runs in the game"; break;
     }
@@ -290,6 +305,17 @@ std::vector<HdrNote> HdrNotes(const HdrDisplayFacts& d, const HdrGameFacts& g) {
             warnings.push_back({L"Windows HDR is off for this display, so " + tool + L" can't show HDR.", true});
     } else if (g.running && g.rtxHdr == 1 && autoHdr && g.signal != HdrSignal::Hdr10 && g.signal != HdrSignal::Scrgb) {
         warnings.push_back({L"RTX HDR and Windows Auto HDR are both on for this game. Keep one of them.", true});
+    }
+    // 1.58: an SDR game on an HDR display: say what can make it HDR, and that a
+    // conversion outside the game (Auto HDR, RTX HDR) is out of the fixes' reach.
+    if (g.running && g.signal == HdrSignal::Sdr && d.known && d.hdrOn && !mod) {
+        if (autoHdr || g.rtxHdr == 1)
+            notes.push_back({std::wstring(autoHdr ? L"Windows Auto HDR" : L"RTX HDR") +
+                                 L" turns this SDR game into HDR after the game has drawn it, where no app can change it, so Flatline's fixes can't reach it. "
+                                 L"For deeper blacks and highlights fitted to your display, turn it off for this game and use Make this game HDR below.",
+                             false, true});
+        else
+            notes.push_back({L"The game sends SDR, so Windows shows it at SDR brightness and there's no HDR to fix. Make this game HDR (below) turns it into HDR.", false, true});
     }
     if (g.running && g.signalGuessed)
         notes.push_back({L"The game chose its color mode before Flatline joined, so its 10-bit output is taken to be HDR10. Restart the game with Flatline running to be sure.", false, true});
@@ -399,21 +425,40 @@ std::wstring HdrModKey(const std::wstring& name) {
     return key;
 }
 
+namespace {
+
+// Words (runs of letters and digits) in a name: "Final Fantasy VII" has 3.
+int WordCount(const std::wstring& name) {
+    int words = 0;
+    bool in = false;
+    for (wchar_t ch : name) {
+        const bool alnum = std::iswalnum(ch) != 0;
+        if (alnum && !in) ++words;
+        in = alnum;
+    }
+    return words;
+}
+
+// A name that may stand for a longer one ("Final Fantasy VII Remake" for "...
+// Intergrade"): 6 or more characters, and more than one word unless it's long.
+// A single short word ("Content", a Game Pass folder) is too common to go by.
+bool PrefixWorthy(const std::wstring& key, const std::wstring& name) { return key.size() >= 6 && (WordCount(name) >= 2 || key.size() >= 10); }
+
+} // namespace
+
 std::vector<HdrMod> MatchHdrMods(const std::vector<HdrMod>& mods, const std::vector<std::wstring>& gameNames) {
     std::vector<std::pair<int, const HdrMod*>> scored;
-    std::vector<std::wstring> keys;
+    std::vector<std::pair<std::wstring, std::wstring>> keys;   // Key, name.
     for (const auto& name : gameNames)
-        if (auto key = HdrModKey(name); !key.empty()) keys.push_back(std::move(key));
+        if (auto key = HdrModKey(name); !key.empty()) keys.emplace_back(std::move(key), name);
     for (const auto& mod : mods) {
         const auto modKey = HdrModKey(mod.name);
         int best = 0;
-        for (const auto& key : keys) {
+        for (const auto& [key, name] : keys) {
             if (modKey == key) best = std::max(best, 3);
-            else {
-                const auto& shorter = modKey.size() < key.size() ? modKey : key;
-                const auto& longer = modKey.size() < key.size() ? key : modKey;
-                if (shorter.size() >= 6 && Starts(longer, shorter.c_str())) best = std::max(best, 2);
-            }
+            else if (modKey.size() < key.size() ? PrefixWorthy(modKey, mod.name) && Starts(key, modKey.c_str())
+                                                : PrefixWorthy(key, name) && Starts(modKey, key.c_str()))
+                best = std::max(best, 2);
         }
         if (best) scored.push_back({best * 10 + (mod.group.empty() ? 1 : 0), &mod});
     }
@@ -424,6 +469,69 @@ std::vector<HdrMod> MatchHdrMods(const std::vector<HdrMod>& mods, const std::vec
         out.push_back(*s.second);
     }
     return out;
+}
+
+std::vector<std::wstring> HdrGameNamesFromPath(const std::wstring& exePath) {
+    std::vector<std::wstring> parts;
+    std::wstring part;
+    for (wchar_t ch : exePath) {
+        if (ch == L'\\' || ch == L'/') { if (!part.empty()) parts.push_back(part); part.clear(); }
+        else part.push_back(ch);
+    }
+    if (parts.empty()) return {};   // `part` is the file name.
+    std::vector<std::wstring> names;
+    // The folder under a games library. Game Pass games sit in XboxGames\<game>\Content.
+    // A plain "Games" folder counts only when no store's own library folder is in the path.
+    for (int pass = 0; pass < 2 && names.empty(); ++pass) {
+        for (size_t i = 0; i + 1 < parts.size(); ++i) {
+            const auto lower = Lower(parts[i]);
+            const bool library = pass == 0 ? lower == L"common" || lower == L"gog games" || lower == L"epic games" || lower == L"xboxgames" || lower == L"windowsapps"
+                                           : lower == L"games";
+            if (!library) continue;
+            std::wstring name = parts[i + 1];
+            // WindowsApps folders are "Publisher.Game_1.0.0.0_x64__id": keep the part before the first underscore.
+            if (lower == L"windowsapps") name = name.substr(0, name.find(L'_'));
+            names.push_back(name);
+            break;
+        }
+    }
+    static const wchar_t* const kGeneric[] = {L"bin", L"binaries", L"win64", L"win32", L"x64", L"x86", L"game", L"retail", L"client",
+                                              L"shipping", L"content", L"build", L"release", L"app", L"data"};
+    const auto folder = parts.back();
+    const auto lowerFolder = Lower(folder);
+    bool generic = false;
+    for (const wchar_t* g : kGeneric) generic = generic || lowerFolder == g;
+    if (!generic && (names.empty() || names.front() != folder)) names.push_back(folder);
+    return names;
+}
+
+GameEngine DetectGameEngine(const std::wstring& exeName, const std::vector<std::wstring>& siblings) {
+    const std::wstring exe = Lower(exeName);
+    const std::wstring stem = exe.substr(0, exe.rfind(L'.'));
+    for (const auto& s : siblings) {
+        const auto lower = Lower(s);
+        if (lower == L"unityplayer.dll" || lower == L"gameassembly.dll" || lower == stem + L"_data") return GameEngine::Unity;
+    }
+    if (Ends(stem, L"-win64-shipping") || Ends(stem, L"-wingdk-shipping") || Ends(stem, L"-win32-shipping")) return GameEngine::Unreal;
+    return GameEngine::Unknown;
+}
+
+std::vector<HdrMod> EngineHdrMods(GameEngine engine) {
+    HdrMod mod;
+    mod.source = HdrModSource::RenoDx;
+    switch (engine) {
+    case GameEngine::Unity:
+        mod.name = L"Unity Engine mod for most Unity games";
+        mod.link = L"https://github.com/clshortfuse/renodx/wiki/Mods#unity-engine";
+        break;
+    case GameEngine::Unreal:
+        mod.name = L"Unreal Engine mod for most Unreal games";
+        mod.link = L"https://github.com/clshortfuse/renodx/wiki/Mods#multi-game-mods";
+        break;
+    default: return {};
+    }
+    mod.group = L"engine";
+    return {mod};
 }
 
 } // namespace spikebuster::core

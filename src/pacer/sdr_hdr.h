@@ -46,6 +46,10 @@ void BeforePresent(IDXGISwapChain* swapChain);
 HRESULT GetRealBuffer(IDXGISwapChain* swapChain, UINT index, REFIID riid, void** out);
 HRESULT GetRealDesc(IDXGISwapChain* swapChain, DXGI_SWAP_CHAIN_DESC* desc);
 
+// 1.58: who made the swap chain's HDR (core::HdrMadeBy): this DLL's SDR to HDR,
+// Phosphor's HDR output, or the game.
+int32_t MadeBy(IDXGISwapChain* swapChain);
+
 // SetColorSpace1 on a converted swap chain: the game's SDR color space is kept
 // away from it (it stays scRGB). True: handled, `result` is what to return.
 bool FilterSetColorSpace(IDXGISwapChain* swapChain, DXGI_COLOR_SPACE_TYPE colorSpace, HRESULT& result);

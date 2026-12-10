@@ -16,6 +16,7 @@
 #include "core/hdr.h"
 #include "core/sdr_hdr.h"
 #include "pacer/color_space.h"
+#include "pacer/motion_loop.h"
 
 namespace flatline::sdrhdr {
 namespace {
@@ -33,6 +34,18 @@ thread_local bool t_own = false;  // Flatline's own SetColorSpace1.
 
 // {6B3F2C1E-7A44-4C2B-9E61-0F1A3D5C8B72}: the converted swap chain's state, kept as its private data.
 constexpr GUID kChainKey{0x6b3f2c1e, 0x7a44, 0x4c2b, {0x9e, 0x61, 0x0f, 0x1a, 0x3d, 0x5c, 0x8b, 0x72}};
+// 1.58: Phosphor's key for the swap chains its HDR output made scRGB (Phosphor's
+// src/dx/hdr_output.cpp, kPhosphorKey). Phosphor shows the game, and so Flatline,
+// the old 8-bit format, so the key is the only sign.
+constexpr GUID kPhosphorKey{0x9d2e7a41, 0x3c5b, 0x4f18, {0xa6, 0x0d, 0x71, 0x2b, 0xe4, 0x95, 0x3f, 0xc8}};
+
+bool HasPrivateInterface(IDXGISwapChain* swapChain, const GUID& key) {
+    IUnknown* holder = nullptr;
+    UINT size = sizeof(holder);
+    if (!swapChain || FAILED(swapChain->GetPrivateData(key, &size, &holder)) || !holder) return false;
+    holder->Release();
+    return true;
+}
 
 constexpr DXGI_FORMAT kHdrFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 constexpr UINT kMaxBuffers = 16;
@@ -973,30 +986,15 @@ int32_t BlockedReason(bool d3d12) {
 }
 
 // Windows HDR on for the display `window` is on (true when it can't tell).
+// 1.58: read through a new DXGI factory. The game's own factory keeps what the
+// display was like when the game made it, so Windows HDR turned on later (by
+// Phosphor, or by hand) read as off and SDR to HDR never started.
 bool DisplayHdr(IUnknown* factoryUnknown, HWND window) {
+    (void)factoryUnknown;
     if (!window) return true;
-    const HMONITOR monitor = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
-    IDXGIFactory1* factory = nullptr;
-    if (!factoryUnknown || FAILED(factoryUnknown->QueryInterface(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory) return true;
-    bool known = false, hdr = false;
-    IDXGIAdapter1* adapter = nullptr;
-    for (UINT a = 0; !known && factory->EnumAdapters1(a, &adapter) != DXGI_ERROR_NOT_FOUND; ++a) {
-        IDXGIOutput* output = nullptr;
-        for (UINT o = 0; !known && adapter->EnumOutputs(o, &output) != DXGI_ERROR_NOT_FOUND; ++o) {
-            IDXGIOutput6* output6 = nullptr;
-            DXGI_OUTPUT_DESC1 desc{};
-            if (SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), reinterpret_cast<void**>(&output6))) && output6 &&
-                SUCCEEDED(output6->GetDesc1(&desc)) && desc.Monitor == monitor) {
-                known = true;
-                hdr = desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
-            }
-            if (output6) output6->Release();
-            output->Release();
-        }
-        adapter->Release();
-    }
-    factory->Release();
-    return !known || hdr;
+    bool hdr = false;
+    if (flatline::motion::PeakNitsForWindow(window, &hdr) <= 0) return true;
+    return hdr;
 }
 
 // The device a new swap chain is for: a Direct3D 12 queue or a Direct3D 11 device (held).
@@ -1261,6 +1259,10 @@ HRESULT Resize(IDXGISwapChain* swapChain, UINT count, DXGI_FORMAT format, Call c
     SafeRelease(device);
     SafeRelease(factory);
     if (!convert) return call(format, count);
+    if (HasPrivateInterface(swapChain, kPhosphorKey)) {   // 1.58: never on top of Phosphor's HDR.
+        WriteState(core::kSdrHdrBlocked, core::kSdrHdrReasonPhosphor);
+        return call(format, count);
+    }
     if (c) swapChain->SetPrivateDataInterface(kChainKey, nullptr);   // The game had switched away and comes back to SDR: its old state goes.
     ++t_depth;
     HRESULT hr = call(kHdrFormat, count);
@@ -1535,6 +1537,12 @@ void BeforePresent(IDXGISwapChain* swapChain) {
 HRESULT GetRealBuffer(IDXGISwapChain* swapChain, UINT index, REFIID riid, void** out) { return RealGetBuffer(swapChain, index, riid, out); }
 
 HRESULT GetRealDesc(IDXGISwapChain* swapChain, DXGI_SWAP_CHAIN_DESC* desc) { return RealDesc(swapChain, desc); }
+
+int32_t MadeBy(IDXGISwapChain* swapChain) {
+    if (FindConverted(swapChain)) return static_cast<int32_t>(core::HdrMadeBy::Flatline);
+    if (HasPrivateInterface(swapChain, kPhosphorKey)) return static_cast<int32_t>(core::HdrMadeBy::Phosphor);
+    return static_cast<int32_t>(core::HdrMadeBy::Game);
+}
 
 bool FilterSetColorSpace(IDXGISwapChain* swapChain, DXGI_COLOR_SPACE_TYPE colorSpace, HRESULT& result) {
     if (t_own || !FindConverted(swapChain)) return false;

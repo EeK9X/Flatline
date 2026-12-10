@@ -477,6 +477,7 @@ HostStatus Status() {
             copy.hdrDisplayOn = b->hdrDisplayOn != 0;
             if (b->dllVersion >= 14200) copy.hdrFixState = b->hdrFixState;
             if (b->dllVersion >= 14300) { copy.sdrHdrState = b->sdrHdrState; copy.sdrHdrReason = b->sdrHdrReason; }
+            if (b->dllVersion >= 15800 && b->hdrMadeBy >= 0 && b->hdrMadeBy <= 2) copy.hdrMadeBy = static_cast<core::HdrMadeBy>(b->hdrMadeBy);
         }
         if (copy.pacerState == core::PacerState::Failed && copy.state == HostState::Running) {
             copy.state = HostState::Failed;

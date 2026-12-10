@@ -4580,11 +4580,13 @@ void PaintCheck(const DRAWITEMSTRUCT* draw) {
     const int box = Ui(16);
     const int top = (draw->rcItem.top + draw->rcItem.bottom - box) / 2;
     RECT square{draw->rcItem.left + Ui(5), top, draw->rcItem.left + Ui(5) + box, top + box};
-    const bool filled = (checked || partial) && !IsSoftDisabled(id);
-    RoundFill(draw->hDC, square, filled ? AccentFill() : (hovered ? HoverBg() : PageBg()), filled ? AccentFill() : IsSoftDisabled(id) ? DisabledColor() : BorderColor(), Ui(4));
+    // 1.58: a disabled box (ODS_DISABLED too, not only soft-disabled) is never filled.
+    const auto look = core::CheckBoxLook(checked, partial, unavailable);
+    const bool filled = look.filled;
+    RoundFill(draw->hDC, square, filled ? AccentFill() : (hovered && !unavailable ? HoverBg() : PageBg()), filled ? AccentFill() : look.grayed ? DisabledColor() : BorderColor(), Ui(4));
     if (partial) {
         RECT dash{square.left + box / 4, square.top + box / 2 - std::max(1, Ui(1)), square.right - box / 4, square.top + box / 2 + std::max(1, Ui(1))};
-        Fill(draw->hDC, dash, RGB(255, 255, 255));
+        Fill(draw->hDC, dash, filled ? RGB(255, 255, 255) : DisabledColor());
     }
     if (checked) {
         HPEN pen = CreatePen(PS_SOLID, std::max(1, Ui(2)), filled ? RGB(255, 255, 255) : DisabledColor());
@@ -10304,21 +10306,24 @@ std::wstring HdrGameExePath() { return LimiterGameRunning() ? ProcessPath(g_limi
 std::vector<std::wstring> HdrGameNames() {
     std::vector<std::wstring> names;
     if (g_snapshot.valid && g_snapshot.processId == g_limiterPid && !g_snapshot.title.empty()) names.push_back(g_snapshot.title);
-    const std::filesystem::path path = HdrGameExePath();
     if (!g_limiterExe.empty()) names.push_back(std::filesystem::path(g_limiterExe).stem().wstring());
-    if (!path.empty()) {
-        // The folder under steamapps\common (or another library's games folder), else the exe's own folder.
-        std::vector<std::wstring> parts;
-        for (const auto& part : path.parent_path()) parts.push_back(part.wstring());
-        for (size_t i = 0; i + 1 < parts.size(); ++i) {
-            const auto lower = core::LowerName(parts[i]);
-            if (lower == L"common" || lower == L"games" || lower == L"gog games" || lower == L"epic games") { names.push_back(parts[i + 1]); break; }
-        }
-        static const std::set<std::wstring> generic{L"bin", L"binaries", L"win64", L"win32", L"x64", L"x86", L"game", L"retail", L"client", L"shipping"};
-        const auto folder = path.parent_path().filename().wstring();
-        if (!folder.empty() && !generic.count(core::LowerName(folder))) names.push_back(folder);
-    }
+    // 1.58: core::HdrGameNamesFromPath (Game Pass folders, no generic "Content").
+    for (auto& name : core::HdrGameNamesFromPath(HdrGameExePath())) names.push_back(std::move(name));
     return names;
+}
+
+// 1.58: the engine the running game is made with, from the files next to its exe.
+core::GameEngine HdrGameEngine() {
+    const std::filesystem::path path = HdrGameExePath();
+    if (path.empty()) return core::GameEngine::Unknown;
+    std::vector<std::wstring> siblings;
+    std::error_code error;
+    int seen = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(path.parent_path(), error)) {
+        if (++seen > 400) break;   // A folder that big is no game's own.
+        siblings.push_back(entry.path().filename().wstring());
+    }
+    return core::DetectGameEngine(path.filename().wstring(), siblings);
 }
 
 core::HdrGameFacts HdrGameNow() {
@@ -10330,6 +10335,7 @@ core::HdrGameFacts HdrGameNow() {
     if (live.processId == g_limiterPid && live.dllVersion >= 14100) {
         g.signal = live.hdrSignal;
         g.signalGuessed = live.hdrGuessed;
+        g.madeBy = live.hdrMadeBy;   // 1.58
     }
     if (g_overlays.pid == g_limiterPid) {
         g.tools = g_overlays.hdrTools;
@@ -10360,6 +10366,7 @@ void ReadHdrDisplay() {
 
 std::wstring HdrModLabel(const core::HdrMod& mod) {
     if (mod.group == L"list") return mod.name;   // A whole list (nothing matched).
+    if (mod.group == L"engine") return L"RenoDX: " + mod.name;   // 1.58
     std::wstring label = (mod.source == core::HdrModSource::RenoDx ? L"RenoDX: " : L"Luma: ") + mod.name;
     if (!mod.group.empty()) label += L" (" + mod.group + L")";
     if (mod.inProgress) label += L", in progress";
@@ -10463,7 +10470,7 @@ std::wstring HdrFixStatusText() {
     if (live.dllVersion < 14200) return L"Restart the game: it still has an older Flatline part loaded.";
     switch (live.hdrFixState) {
     case core::kHdrFixRunning: return L"On: fixing the game's HDR.";
-    case core::kHdrFixWaitingForHdr: return L"Waiting: the game sends SDR right now. Turn HDR on in the game's settings.";
+    case core::kHdrFixWaitingForHdr: case core::kHdrFixMadeHdr: return core::HdrFixIdleText(HdrGameNow());   // 1.58
     case core::kHdrFixUnsupported: return L"Not available in this game. The fixes work in DirectX 11, 12 and Vulkan games.";
     case core::kHdrFixLateLoad: return L"Restart the game with Flatline running: Vulkan games need Flatline from the start.";
     case core::kHdrFixFailed: return L"Flatline couldn't draw in this game.";
@@ -10581,7 +10588,9 @@ std::wstring SdrHdrStatusText() {
     switch (live.sdrHdrState) {
     case core::kSdrHdrRunning: text = L"On: the game is in HDR."; break;
     case core::kSdrHdrWaiting: text = L"Waiting for the game to set up its picture. If this stays, change the game's resolution or window mode once, or restart the game with Flatline running."; break;
-    case core::kSdrHdrNativeHdr: return L"The game has its own HDR on, so there is nothing to convert. Fixes for HDR games (above) can help it.";
+    case core::kSdrHdrNativeHdr:
+        if (live.hdrMadeBy == core::HdrMadeBy::Phosphor) return L"Off: Phosphor's HDR switch already makes this game HDR. Turn one of them off.";   // 1.58
+        return L"The game has its own HDR on, so there is nothing to convert. Fixes for HDR games (above) can help it.";
     case core::kSdrHdrUnsupported:
         if (live.sdrHdrReason == core::kSdrHdrReasonApi) return L"Not available in this game: SDR to HDR works in DirectX 11 and 12 games.";
         return L"Not available: this game's picture format can't be converted.";
@@ -10592,9 +10601,14 @@ std::wstring SdrHdrStatusText() {
         case core::kSdrHdrReasonHdrMod: return L"Off: an HDR mod (RenoDX, Luma or the AutoHDR add-on) is in this game already.";
         case core::kSdrHdrReasonVkd3d: return L"Not available: this game runs DirectX 12 through Vulkan (vkd3d-proton).";
         case core::kSdrHdrReasonDxvk: return L"Not available: this game runs DirectX 11 through Vulkan (DXVK).";
+        case core::kSdrHdrReasonPhosphor: return L"Off: Phosphor's HDR switch already makes this game HDR. Turn one of them off.";
         default: return L"Off because of another tool in this game.";
         }
-    case core::kSdrHdrDisplaySdr: return L"Turn on HDR in Windows (Settings > System > Display > Use HDR), then restart the game.";
+    case core::kSdrHdrDisplaySdr:
+        // 1.58: Windows HDR turned on after the game set up its picture (Phosphor turns it on as a game starts).
+        if (live.hdrDisplayOn || (g_hdrDisplay.known && g_hdrDisplay.hdrOn))
+            return L"Windows HDR came on after the game set up its picture. Change the game's resolution or window mode once (or press Alt+Enter twice), or restart the game.";
+        return L"Turn on HDR in Windows (Settings > System > Display > Use HDR), then restart the game.";
     case core::kSdrHdrFailed: return L"Flatline couldn't convert this game's picture, so it stays in SDR.";
     default: return L"Starting…";
     }
@@ -10678,11 +10692,20 @@ void ShowHdrResults() {
     const auto found = core::MatchHdrMods(g_hdrModList, names);
     const std::wstring game = names.empty() ? g_limiterExe : names.front();
     if (found.empty()) {
-        g_hdrModsMessage = L"No RenoDX or Luma mod found for " + game + L". The lists may use another name: open them to look.";
         core::HdrMod reno, luma;
         reno.name = L"Open the RenoDX mod list"; reno.link = kRenoDxListPage; reno.group = L"list";
         luma.source = core::HdrModSource::Luma; luma.name = L"Open the Luma mod list"; luma.link = kLumaListPage; luma.group = L"list";
         g_hdrFound = {reno, luma};
+        // 1.58: a game no list names may still work with RenoDX's mod for its engine.
+        const auto engine = HdrGameEngine();
+        const auto engineMods = core::EngineHdrMods(engine);
+        if (!engineMods.empty()) {
+            g_hdrModsMessage = L"No mod made for " + game + L" is listed. It's a " + std::wstring(engine == core::GameEngine::Unity ? L"Unity" : L"Unreal") +
+                               L" game, so RenoDX's mod for that engine may work: its page lists the games it's been tried with and the settings they need.";
+            g_hdrFound.insert(g_hdrFound.begin(), engineMods.front());
+        } else {
+            g_hdrModsMessage = L"No RenoDX or Luma mod found for " + game + L". The lists may use another name: open them to look.";
+        }
     } else {
         g_hdrModsMessage = found.size() == 1 ? L"1 mod found for " + game + L"." : std::to_wstring(found.size()) + L" mods found for " + game + L".";
         g_hdrModsMessage += L" Each button opens the mod's page or its list, where the download is. Install with the mod's own steps, or with ReShade HDR Installer.";
@@ -12204,7 +12227,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrGameNotes = AddText(p, kIdHdrGameNotes, L"", true);
         // 1.42: fixes for HDR games.
         c.hdrFixHeader = AddLabel(p, kIdHdrFixHeader, L"Fixes for HDR games");
-        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For games with their own HDR that look gray in the dark or lose detail in bright highlights. Saved for each game, off by default. Works in most DirectX 11, 12 and Vulkan games. Not in games with anti-cheat.", true);
+        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For HDR that looks gray in the dark or loses detail in bright highlights: a game's own HDR, or a mod's in the game (RenoDX, Luma). Saved for each game, off by default. Works in most DirectX 11, 12 and Vulkan games. Not in games with anti-cheat.", true);
         c.hdrFixOn = AddButton(p, kIdHdrFixOn, L"Fix this game's HDR");
         c.hdrFixBlack = AddButton(p, kIdHdrFixBlack, L"Deeper blacks (gamma 2.2)");
         c.hdrFixTonemap = AddButton(p, kIdHdrFixTonemap, L"Fit highlights to the display");

@@ -188,7 +188,9 @@ struct PacerBlock {
     int32_t driverPacing;         // DriverPacingRequest, written by the app.
     int32_t driverPacingState;    // DriverPacingState, written by the DLL.
     int32_t driverIntervalUs;     // The driver's minimum frame interval now (0: none), written by the DLL.
-    int32_t driverReserved;       // Keeps the block 8-byte aligned.
+    // 1.58 (was reserved, so the layout is the same; DLL 1.58 and later, 0 from
+    // older ones): core::HdrMadeBy for the game's DXGI swap chain, with hdrSignal.
+    int32_t hdrMadeBy;
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
@@ -217,6 +219,7 @@ enum SdrHdrReason : int32_t {
     kSdrHdrReasonHdrMod = 6,           // RenoDX, Luma or the AutoHDR add-on.
     kSdrHdrReasonVkd3d = 7,            // Direct3D 12 on Vulkan (vkd3d-proton).
     kSdrHdrReasonDxvk = 8,             // Direct3D 11 on Vulkan (DXVK).
+    kSdrHdrReasonPhosphor = 9,         // 1.58: Phosphor's HDR switch makes this swap chain HDR.
 };
 
 // What FlatlinePacer.dll does with the HDR fixes (PacerBlock::hdrFixState).
@@ -227,6 +230,7 @@ enum HdrFixState : int32_t {
     kHdrFixUnsupported = 3,     // An API or swap chain the fixes don't cover (DX9, OpenGL).
     kHdrFixFailed = 4,
     kHdrFixLateLoad = 5,        // Vulkan: Flatline joined after the game made its swap chain (restart the game).
+    kHdrFixMadeHdr = 6,         // 1.58: the HDR is Flatline's SDR to HDR or Phosphor's (hdrMadeBy), which already map to the display: left alone.
 };
 
 // What the GPU lag cut is doing (PacerBlock::gpuCutState).
