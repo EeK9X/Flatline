@@ -28,7 +28,8 @@ const std::array<GsyncTweak, kGsyncTweakCount>& GsyncTweaks() {
         {GsyncTweakId::CursorRate, L"minVrrCursorFPS", 30, L"Cursor refresh rate",
          L"While a game stalls (menus, loading), the driver refreshes the screen this often so the mouse keeps moving.\n"
          L"On OLEDs, each refresh can show as a small brightness step. Fewer: less flicker, but a choppier cursor during stalls.",
-         {{L"30 per second (NVIDIA default)", std::nullopt}, {L"15 per second", 15u}, {L"20 per second", 20u}, {L"60 per second", 60u}}},
+         {{L"30 per second (NVIDIA default)", std::nullopt}, {L"10 per second", 10u}, {L"15 per second", 15u}, {L"20 per second", 20u},
+          {L"60 per second", 60u}}},
     }};
     return tweaks;
 }
@@ -41,7 +42,7 @@ const std::vector<GsyncWatched>& GsyncWatchedValues() {
         {L"forceVrrTearingMode", 0, L"tearing behavior overridden"},
         {L"vrrMaxRRx1k", 0, L"VRR top refresh capped"},
         {L"disableOSVRR", 0, L"Windows VRR support turned off"},
-        {L"vrrSmartDetection", 0, L"experimental slideshow / jitter detection"},
+        {L"vrrSmartDetection", 0, L"smart detection, which turns G-SYNC off during stutters and loading screens: less flicker, but choppier and more lag"},
         {L"vrrDecayCoefficient", 30, L"frame-time estimate speed"},
         {L"anomalousFrametimeDetectionCooldown", 10, L"hitch filter"},
         {L"enableVrrFlipMetering", 3, L"frame-generation flip metering"},
@@ -50,6 +51,12 @@ const std::vector<GsyncWatched>& GsyncWatchedValues() {
         {L"vrrDeflickerMaxPulsar", 60, L"smoothing limit on Pulsar panels"},
     };
     return watched;
+}
+
+int GsyncUpgradeSavedChoice(GsyncTweakId id, int saved, int listVersion) {
+    // List 2 (1.61): Cursor refresh rate gained "10 per second" at index 1.
+    if (listVersion < 2 && id == GsyncTweakId::CursorRate && saved >= 1) return saved + 1;
+    return saved;
 }
 
 int GsyncChoiceFor(const GsyncTweak& tweak, const std::optional<uint32_t>& registry) {

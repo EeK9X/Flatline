@@ -59,6 +59,13 @@ struct GsyncWatched {
 };
 const std::vector<GsyncWatched>& GsyncWatchedValues();
 
+// Version of the choice lists above. Raise it when a choice is inserted, and
+// teach GsyncUpgradeSavedChoice to move older saved indexes along.
+constexpr int kGsyncListVersion = 2;
+// A choice index saved under list version `listVersion` (1 = before the key existed),
+// as an index into today's list.
+int GsyncUpgradeSavedChoice(GsyncTweakId id, int saved, int listVersion);
+
 // The choice index whose value equals `registry` (no value = absent). -1 when
 // the registry holds a value that is not in the list (set by another tool).
 int GsyncChoiceFor(const GsyncTweak& tweak, const std::optional<uint32_t>& registry);
