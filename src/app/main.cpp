@@ -5052,10 +5052,14 @@ void AppendSessionLog(const core::FrameStats& stats) {
     std::error_code ec;
     std::filesystem::create_directories(DataFolder(), ec);
     const auto path = SessionLogPath();
-    const bool exists = std::filesystem::exists(path, ec);
+    bool needsHeader = true;
+    if (std::filesystem::exists(path, ec)) {
+        std::ifstream old(path, std::ios::binary);
+        needsHeader = core::SessionLogNeedsHeader(old, core::SessionLogHeader());
+    }
     std::ofstream file(path, std::ios::binary | std::ios::app);
     if (!file) return;
-    if (!exists) file << core::SessionLogHeader();
+    if (needsHeader) file << core::SessionLogHeader();
     core::SessionInfo info{g_sessionStarted, Utf8(g_sessionProcess), g_sessionPid, g_analyzer.Truncated()};
     file << core::SessionLogRow(info, stats);
 }
