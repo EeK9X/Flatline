@@ -425,17 +425,7 @@ int wmain(int argc, wchar_t** argv) {
                 Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"Motion clarity is off"), L"Motion: off by default, and it says so");
                 Check(!mode || !IsWindowVisible(mode), L"Motion: no mode list while its switch is off");
                 Shot(main, L"02-tab-4-motion-off-dark");
-                // On: the whole tab, inside the window. Off again: only the note.
-                Click(main, kIdExpMotion, 1000);
-                if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
-                Check(mode && IsWindowVisible(mode), L"Motion: its switch shows the mode list");
-                Check(hint && Contains(Text(hint), L"DirectX 11 or 12") && Contains(Text(hint), L"borderless or windowed"), L"Motion: says which games it works in");
-                FitCheck on{main, ClientSize(main).cx, 0, 0, {}};
-                if (page) EnumChildWindows(page, CheckFit, reinterpret_cast<LPARAM>(&on));
-                Check(on.outside == 0, L"Motion (on): every control fits inside the window" + (on.outside ? L" (" + std::to_wstring(on.outside) + L" outside, first " + on.first + L")" : L""));
-                Shot(main, L"02-tab-4-motion-on-dark");
-                Click(main, kIdExpMotion, 1000);
-                Check(!IsWindowVisible(mode) && Contains(Text(hint), L"Motion clarity is off"), L"Motion: its switch turns it off again");
+                // Its switch is tried further down, after Before and after is checked with nothing changed yet.
             }
         }
         const int brightness = Shot(main, L"02-tab-" + std::to_wstring(tab) + L"-" + kTabNames[tab] + L"-dark");
@@ -552,6 +542,31 @@ int wmain(int argc, wchar_t** argv) {
         Check(compare != nullptr, L"Before and after opens");
         if (compare) {
             Check(Contains(DialogText(compare), L"Nothing to compare yet"), L"Before and after: nothing to compare before a change");
+            Press(compare, IDOK);
+        }
+        // Motion clarity's own switch (1.60), on the Motion tab. On: the whole tab, inside the window. Off
+        // again: only the note. It is an experimental feature, so Before and after counts from it.
+        Click(main, kIdTabFirst + kMotionTab, 1200);
+        if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
+        HWND motionPage = Control(main, kIdPageFirst + kMotionTab);
+        HWND motionHint = Control(main, kIdMotionHint), motionMode = Control(main, kIdMotionMode);
+        Click(main, kIdExpMotion, 1000);
+        if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
+        Check(motionMode && IsWindowVisible(motionMode), L"Motion: its switch shows the mode list");
+        Check(motionHint && Contains(Text(motionHint), L"DirectX 11 or 12") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
+        FitCheck on{main, ClientSize(main).cx, 0, 0, {}};
+        if (motionPage) EnumChildWindows(motionPage, CheckFit, reinterpret_cast<LPARAM>(&on));
+        Check(on.count > 0 && on.outside == 0, L"Motion (on): every control fits inside the window" + (on.outside ? L" (" + std::to_wstring(on.outside) + L" outside, first " + on.first + L")" : L""));
+        Shot(main, L"02-tab-4-motion-on-dark");
+        Click(main, kIdExpMotion, 1000);
+        Check(motionMode && !IsWindowVisible(motionMode) && motionHint && Contains(Text(motionHint), L"Motion clarity is off"), L"Motion: its switch turns it off again");
+        Click(main, kIdTabFirst + kSettingsTab, 1200);
+        ClickLater(main, kIdExpCompare);
+        compare = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+        Check(compare != nullptr, L"Before and after opens after a change");
+        if (compare) {
+            const std::wstring text = DialogText(compare);
+            Check(Contains(text, L"Since your change on") && !Contains(text, L"Nothing to compare yet"), L"Before and after: counts from the motion clarity switch");
             Press(compare, IDOK);
         }
         Click(main, kIdSectionFirst + kExperimentalSection, 600);
