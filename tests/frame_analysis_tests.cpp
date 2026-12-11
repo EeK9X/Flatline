@@ -205,7 +205,7 @@ TEST(SummaryLineAndReport) {
     // Every line stays short enough for the two-column layout.
     std::wstringstream lines(report); std::wstring line; size_t count = 0;
     while (std::getline(lines, line)) { CHECK(line.size() <= 40); ++count; }
-    CHECK_EQ(count, size_t(10));
+    CHECK_EQ(count, size_t(11));
     CHECK(report.find(L"Flicker risk: LOW (0/100)") != std::wstring::npos);
 }
 
@@ -221,7 +221,8 @@ TEST(StatsRowsForTable) {
     CHECK_EQ(rows.size(), kFrameStatsRowCount);
     CHECK_EQ(rows[0].value, std::wstring(L"500 in 4.0 s"));
     CHECK_EQ(rows[2].value, std::wstring(L"125.0 fps"));
-    CHECK_EQ(rows[10].value, std::wstring(L"LOW (0/100)"));
+    CHECK_EQ(rows[9].value, std::wstring(L"0 / 0"));
+    CHECK_EQ(rows[11].value, std::wstring(L"LOW (0/100)"));
     for (const auto& row : rows) CHECK(row.value.size() <= 22);
 }
 
@@ -241,7 +242,7 @@ TEST(FramesCsvHasPresentMonStyleColumns) {
     std::string header, first, second, third;
     std::getline(lines, header); std::getline(lines, first); std::getline(lines, second); std::getline(lines, third);
     CHECK(header.rfind("Application,ProcessID,SwapChainAddress,TimeInQPC,TimeInSeconds,MsBetweenPresents,MsBetweenDisplayChange,MsUntilDisplayed,Dropped", 0) == 0);
-    CHECK_EQ(first, std::string("\"game, deluxe.exe\",42,0x1A2B3C,101000,0.000000,10.0000,10.0000,5.0000,0,0,0,0,0,0,0,0"));
+    CHECK_EQ(first, std::string("\"game, deluxe.exe\",42,0x1A2B3C,101000,0.000000,10.0000,10.0000,5.0000,0,0,0,0,0,0,0,0,0,0"));
     CHECK(second.rfind("\"game, deluxe.exe\",42,0x1A2B3C,201000,0.010000,", 0) == 0);
     CHECK(third.find(",NA,NA,1,") != std::string::npos);
 }
@@ -257,7 +258,7 @@ TEST(SessionLogRowMatchesHeader) {
     auto commas = [](const std::string& text) { size_t n = 0; for (char c : text) n += c == ','; return n; };
     CHECK_EQ(commas(row), commas(header));
     CHECK(row.rfind("2026-11-05 21:14:03,ff7remake_.exe,1234,2.4,300,0,125.00,", 0) == 0);
-    CHECK(row.find(",LOW,0\n") != std::string::npos);
+    CHECK(row.find(",LOW,0,0,0,0.0\n") != std::string::npos);
 }
 
 namespace {
@@ -354,4 +355,83 @@ TEST(GoldenSixtyFpsWithStutters) {
     CHECK(Near(s.low01Fps, 1000.0 / 33.333, 5e-3));
     CHECK_EQ(s.spikes, size_t(10));
     CHECK_EQ(s.dropped, size_t(0));
+}
+
+// Stuttometer-style pause filter (1.61): a loading screen or Alt-Tab is not a stutter.
+TEST(PausesAreLeftOutOfTheStatistics) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(8.0, 500));
+    Feed(analyzer, qpc, {6000.0});   // A 6 s loading screen.
+    Feed(analyzer, qpc, Repeat(8.0, 500));
+    const auto s = analyzer.Stats();
+    CHECK_EQ(s.frames, size_t(1001));
+    CHECK_EQ(s.pauses, size_t(1));
+    CHECK(Near(s.pauseSeconds, 6.0, 1e-3));
+    CHECK(Near(s.maxFrameTimeMs, 8.0, 1e-4));
+    CHECK(Near(s.low01Fps, 125.0, 1e-2));
+    CHECK_EQ(s.spikes, size_t(0));
+    CHECK(Near(s.flatnessPct, 100));
+    CHECK(FrameStatsReport(s, L"Session").find(L"Pauses 1 (6.0 s)") != std::wstring::npos);
+    const auto rows = FrameStatsRows(s);
+    CHECK(rows[9].label == std::wstring(L"Uneven pacing / pauses"));
+    CHECK(rows[9].value == std::wstring(L"0 / 1 (6.0 s)"));
+    // A gap just under the cutoff is still a (huge) spike.
+    FrameAnalyzer other;
+    other.SetQpcFrequency(kFrequency);
+    qpc = 0;
+    Feed(other, qpc, Repeat(8.0, 500));
+    Feed(other, qpc, {1900.0});
+    CHECK_EQ(other.Stats().pauses, size_t(0));
+    CHECK_EQ(other.Stats().spikes, size_t(1));
+}
+
+TEST(APauseStartsTheHistoryOver) {
+    // A new scene at a different frame rate isn't judged against the old one.
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(8.0, 300));
+    Feed(analyzer, qpc, {3000.0});
+    Feed(analyzer, qpc, Repeat(16.0, 300));
+    CHECK_EQ(analyzer.Stats().spikes, size_t(0));
+    CHECK_EQ(analyzer.Stats().swings, size_t(0));
+}
+
+// Stuttometer-style uneven pacing (1.61): frame times flipping short, long, short.
+TEST(UnevenPacingCountsEpisodesNotFrames) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    Feed(analyzer, qpc, Repeat(16.7, 200));
+    for (int i = 0; i < 100; ++i) Feed(analyzer, qpc, {16.7, 33.3});   // 2 s of 16 / 33 judder.
+    Feed(analyzer, qpc, Repeat(16.7, 120));                             // 2 s steady: the episode ends.
+    for (int i = 0; i < 30; ++i) Feed(analyzer, qpc, {16.7, 33.3});
+    const auto s = analyzer.Stats();
+    CHECK_EQ(s.unevenEpisodes, size_t(2));
+    CHECK(s.unevenPerMinute > 0);
+    CHECK(FrameStatsReport(s, L"Session").find(L"Uneven pacing 2 ") != std::wstring::npos);
+}
+
+TEST(SteadyFramesAndVrrJitterAreNotUnevenPacing) {
+    FrameAnalyzer steady;
+    steady.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 0;
+    Feed(steady, qpc, Repeat(16.7, 1000));
+    CHECK_EQ(steady.Stats().unevenEpisodes, size_t(0));
+    // VRR: about 10% frame-to-frame jitter, alternating, is normal.
+    FrameAnalyzer vrr;
+    vrr.SetQpcFrequency(kFrequency);
+    qpc = 0;
+    for (int i = 0; i < 1000; ++i) Feed(vrr, qpc, {8.0, 8.8});
+    CHECK_EQ(vrr.Stats().unevenEpisodes, size_t(0));
+    // One hitch and back (a single flip) isn't a pattern.
+    FrameAnalyzer hitch;
+    hitch.SetQpcFrequency(kFrequency);
+    qpc = 0;
+    Feed(hitch, qpc, Repeat(16.7, 200));
+    Feed(hitch, qpc, {40.0});
+    Feed(hitch, qpc, Repeat(16.7, 200));
+    CHECK_EQ(hitch.Stats().unevenEpisodes, size_t(0));
 }

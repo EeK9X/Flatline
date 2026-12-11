@@ -89,6 +89,39 @@ TEST(PacerKeepsPhaseWithinTheTolerance) {
     CHECK_EQ(pacer.LateFrames(), uint64_t(0));
 }
 
+// SteamOS 3.9.8 (gamescope 261b9be): a VRR cap that schedules from each late release
+// drifts slow (72 fps ran at 71.4-71.9). Flatline keeps the phase, so wake-up jitter
+// below the tolerance must not lower the average rate.
+TEST(PacerAverageHoldsTheCapUnderWakeJitter) {
+    FramePacer pacer(kTps);
+    pacer.SetTarget(72, false);
+    int64_t now = 1'000'000, first = 0;
+    uint32_t seed = 12345;
+    const int frames = 3000;
+    for (int i = 0; i < frames; ++i) {
+        now += 20'000;                                     // The game could run at 500 fps.
+        const int64_t deadline = pacer.Deadline(now);
+        seed = seed * 1664525u + 1013904223u;
+        const int64_t late = static_cast<int64_t>(seed >> 8) % 2'001;   // 0 to 0.2 ms late.
+        if (deadline > now) now = deadline + late;
+        pacer.Release(now);
+        if (i == 0) first = now;
+    }
+    const double fps = (frames - 1) * static_cast<double>(kTps) / static_cast<double>(now - first);
+    CHECK(std::abs(fps - 72.0) < 0.01);
+    CHECK_EQ(pacer.LateFrames(), uint64_t(0));
+}
+
+// SteamOS 3.9.8 (gamescope 62707e1): a 30 fps game under a 60 fps cap at 120 Hz could
+// settle at 24 fps. Flatline's cap is a clock, not a refresh count: a game slower than
+// the cap is never held.
+TEST(PacerNeverSlowsAGameThatCapsItselfBelowTheCap) {
+    FramePacer pacer(kTps);
+    pacer.SetTarget(60, false);
+    const auto r = Run(pacer, std::vector<int64_t>(600, 333'333));   // The game's own 30 fps.
+    for (size_t i = 1; i < r.size(); ++i) CHECK_EQ(r[i] - r[i - 1], int64_t(333'333));
+}
+
 TEST(PacerRampsTowardANewCap) {
     FramePacer pacer(kTps);
     pacer.SetTarget(100, true);

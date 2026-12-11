@@ -20,7 +20,7 @@
 namespace spikebuster::core {
 
 // Classification bits set by FrameAnalyzer::Add on each displayed frame.
-enum FrameFlag : uint8_t {
+enum FrameFlag : uint16_t {
     kFrameRated = 1 << 0,     // Enough history to judge flatness, spikes and swings.
     kFrameFlat = 1 << 1,      // Display interval within tolerance of the recent median.
     kFrameSpike = 1 << 2,     // Display interval much longer than the recent median.
@@ -28,6 +28,13 @@ enum FrameFlag : uint8_t {
     kFrameLfc = 1 << 4,       // Display interval longer than the VRR minimum allows (LFC active).
     kFrameLfcEntry = 1 << 5,  // First frame of an LFC stretch (one LFC crossing).
     kFrameLowRate = 1 << 6,   // Refresh rate below the low-rate threshold (QD-OLED gamma risk).
+    // A gap of AnalyzerConfig::pauseMs or more (loading screen, Alt-Tab, a menu that stops
+    // drawing): left out of every statistic and counted on its own (FrameStats::pauses).
+    kFramePause = 1 << 7,
+    // Start of an uneven-pacing episode: display intervals flipping short, long, short
+    // (e.g. 16 / 33 / 16 ms) at least unevenMinFlips times in a row (after Stuttometer's
+    // cadence judder check, GPL-3.0, github.com/xdr0p/stuttometer).
+    kFrameUnevenEntry = 1 << 8,
 };
 
 struct FrameRecord {
@@ -37,7 +44,7 @@ struct FrameRecord {
     float msBetweenDisplayChange = 0; // 0 when not displayed or no previous display.
     float msUntilDisplayed = 0;       // 0 when the frame was not displayed (dropped).
     float msGpuBusy = 0;              // GPU busy time for this frame; 0 when not tracked.
-    uint8_t flags = 0;                // FrameFlag bits.
+    uint16_t flags = 0;               // FrameFlag bits.
 
     bool Displayed() const { return msUntilDisplayed > 0; }
 };
@@ -62,6 +69,16 @@ struct AnalyzerConfig {
     size_t swingFrames = 4;
     size_t referenceFrames = 120;    // Frames in the rolling median.
     size_t minReferenceFrames = 8;   // Frames needed before a frame is rated.
+    // Pause: a gap this long or longer is not gameplay. After it the rolling history starts
+    // over, so the first frames of a new scene aren't judged against the old one.
+    double pauseMs = 2000.0;
+    // Uneven pacing: a flip is a change of at least unevenSwingRatio x the rolling mean, in
+    // the opposite direction from the previous change. unevenMinFlips flips in a row start an
+    // episode; it ends after unevenGapMs of display time without a flip. VRR jitter (about
+    // 10%) stays far below the threshold.
+    double unevenSwingRatio = 0.5;
+    int unevenMinFlips = 3;
+    double unevenGapMs = 500.0;
 };
 
 enum class FlickerRisk { Unknown, Low, Moderate, High };
@@ -106,6 +123,13 @@ struct FrameStats {
     double lowRateTimePct = 0;   // Share of display time below lowRateHz.
     int flickerScore = 0;        // 0..100, higher is worse.
     FlickerRisk flickerRisk = FlickerRisk::Unknown;
+
+    // Pauses (kFramePause), left out of everything above except frames and seconds.
+    size_t pauses = 0;
+    double pauseSeconds = 0;
+    // Uneven-pacing episodes (kFrameUnevenEntry).
+    size_t unevenEpisodes = 0;
+    double unevenPerMinute = 0;  // Per minute of display time.
 };
 
 // Linear-interpolated percentile (p in 0..1) of unsorted values. 0 when empty.
@@ -159,6 +183,10 @@ private:
         std::vector<float> recent;    // Last swingFrames intervals (ring).
         size_t recentNext = 0;
         bool inSwing = false;
+        float lastDelta = 0;          // Previous large change (uneven pacing); 0 = none.
+        int flips = 0;                // Flips in a row.
+        bool inUneven = false;
+        double sinceFlipMs = 0;       // Display time since the last flip, while in an episode.
     };
 
     size_t FirstIndexAfter(uint64_t qpc) const;
@@ -181,7 +209,7 @@ std::wstring FrameStatsReport(const FrameStats& stats, const wchar_t* title);
 
 // The same statistics as label/value rows for the Analyzer table. Always
 // kFrameStatsRowCount rows in the same order; values are "—" when unknown.
-constexpr size_t kFrameStatsRowCount = 11;
+constexpr size_t kFrameStatsRowCount = 12;
 struct FrameStatsRow {
     const wchar_t* label;
     std::wstring value;
