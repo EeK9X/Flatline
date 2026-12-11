@@ -1,13 +1,11 @@
 #include "updater.h"
 
 #include <winhttp.h>
-#include <wincrypt.h>
 #include <bcrypt.h>
 #include <restartmanager.h>
 #include <array>
 #include <cwctype>
 #include <fstream>
-#include <map>
 #include <sstream>
 
 namespace spikebuster::updater {
@@ -27,74 +25,6 @@ std::wstring Widen(const std::string& text) {
     return out;
 }
 
-std::string Narrow(const std::wstring& text) {
-    if (text.empty()) return {};
-    const int size = WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
-    std::string out(static_cast<size_t>(size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size, nullptr, nullptr);
-    return out;
-}
-
-// --- Token (DPAPI, current user) -------------------------------------------
-
-std::map<std::string, std::string> ReadIni() {
-    std::map<std::string, std::string> values;
-    std::ifstream file(IniPath());
-    std::string line;
-    while (std::getline(file, line)) {
-        if (!line.empty() && line.back() == '\r') line.pop_back();
-        const auto equals = line.find('=');
-        if (equals == std::string::npos || line[0] == ';') continue;
-        values[line.substr(0, equals)] = line.substr(equals + 1);
-    }
-    return values;
-}
-
-bool WriteIni(const std::map<std::string, std::string>& values) {
-    std::error_code ec;
-    if (values.empty()) { std::filesystem::remove(IniPath(), ec); return true; }
-    std::filesystem::create_directories(g_data, ec);
-    std::ofstream file(IniPath(), std::ios::trunc);
-    file << "; Flatline update check. TokenEnc is encrypted for this Windows user only.\n";
-    for (const auto& [key, value] : values) file << key << '=' << value << '\n';
-    return static_cast<bool>(file);
-}
-
-std::string Encrypt(const std::wstring& token) {
-    const std::string plain = Narrow(token);
-    DATA_BLOB in{static_cast<DWORD>(plain.size()), reinterpret_cast<BYTE*>(const_cast<char*>(plain.data()))}, out{};
-    if (!CryptProtectData(&in, L"Flatline update token", nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return {};
-    std::string hex = core::HexDigest(out.pbData, out.cbData);
-    SecureZeroMemory(out.pbData, out.cbData);
-    LocalFree(out.pbData);
-    return hex;
-}
-
-std::wstring Decrypt(const std::string& hex) {
-    if (hex.empty() || hex.size() % 2) return {};
-    std::string bytes;
-    for (size_t i = 0; i < hex.size(); i += 2) bytes += static_cast<char>(std::stoi(hex.substr(i, 2), nullptr, 16));
-    DATA_BLOB in{static_cast<DWORD>(bytes.size()), reinterpret_cast<BYTE*>(bytes.data())}, out{};
-    if (!CryptUnprotectData(&in, nullptr, nullptr, nullptr, nullptr, CRYPTPROTECT_UI_FORBIDDEN, &out)) return {};
-    std::wstring token = Widen(std::string(reinterpret_cast<const char*>(out.pbData), out.cbData));
-    SecureZeroMemory(out.pbData, out.cbData);
-    LocalFree(out.pbData);
-    return token;
-}
-
-std::wstring LoadToken() {
-    auto values = ReadIni();
-    // A plain-text token from a hand-edited file is encrypted, then the plain copy is removed.
-    if (const auto plain = values.find("Token"); plain != values.end()) {
-        const std::string encrypted = plain->second.empty() ? std::string() : Encrypt(Widen(plain->second));
-        values.erase(plain);
-        if (!encrypted.empty()) values["TokenEnc"] = encrypted;
-        WriteIni(values);
-    }
-    const auto it = values.find("TokenEnc");
-    return it == values.end() ? std::wstring() : Decrypt(it->second);
-}
-
 // --- HTTP -------------------------------------------------------------------
 
 struct Response {
@@ -104,7 +34,7 @@ struct Response {
     DWORD error = 0;   // WinHTTP error when no response came.
 };
 
-Response Get(const std::wstring& url, const std::wstring& token, const wchar_t* accept) {
+Response Get(const std::wstring& url, const wchar_t* accept) {
     Response response;
     URL_COMPONENTS parts{sizeof(parts)};
     wchar_t host[256]{}, path[2048]{};
@@ -120,11 +50,10 @@ Response Get(const std::wstring& url, const std::wstring& token, const wchar_t* 
     const std::wstring object = std::wstring(path) + extra;
     HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", object.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
     if (request) {
-        // Redirects are followed by hand, so the token never goes to another host.
+        // Redirects are followed by hand (GetBuildsFile and FetchText allow a few hops).
         DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
         WinHttpSetOption(request, WINHTTP_OPTION_REDIRECT_POLICY, &policy, sizeof(policy));
         std::wstring headers = std::wstring(L"Accept: ") + accept + L"\r\nX-GitHub-Api-Version: 2022-11-28\r\n";
-        if (!token.empty()) headers += L"Authorization: Bearer " + token + L"\r\n";
         if (WinHttpSendRequest(request, headers.c_str(), static_cast<DWORD>(headers.size()), WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
             WinHttpReceiveResponse(request, nullptr)) {
             DWORD size = sizeof(response.status);
@@ -154,22 +83,19 @@ Response Get(const std::wstring& url, const std::wstring& token, const wchar_t* 
     return response;
 }
 
-// A file on the builds branch, raw. Follows one redirect (to GitHub's file host) without the token.
-Response GetBuildsFile(const std::wstring& name, const std::wstring& token) {
+// A file on the builds branch, raw. Follows the redirect to GitHub's file host.
+Response GetBuildsFile(const std::wstring& name) {
     const std::wstring url = std::wstring(L"https://api.github.com/repos/") + kRepo + L"/contents/" + name + L"?ref=builds";
-    Response response = Get(url, token, L"application/vnd.github.raw+json");
+    Response response = Get(url, L"application/vnd.github.raw+json");
     for (int hop = 0; hop < 3 && (response.status == 301 || response.status == 302 || response.status == 307) && !response.location.empty(); ++hop)
-        response = Get(response.location, L"", L"application/octet-stream");
+        response = Get(response.location, L"application/octet-stream");
     return response;
 }
 
-std::wstring Problem(const Response& response, bool haveToken, const wchar_t* what) {
+std::wstring Problem(const Response& response, const wchar_t* what) {
     if (!response.status) return L"Flatline couldn't reach GitHub. Check the internet connection and try again.";
-    if (response.status == 401) return L"GitHub refused the access token. It may have expired: create a new one and save it here.";
-    if (response.status == 403) return L"GitHub refused the request (the token may lack Contents: read for this repository, or the hourly limit was reached).";
-    if (response.status == 404)
-        return haveToken ? std::wstring(L"No ") + what + L" was found. Either no build is published yet, or the token can't read this repository."
-                         : L"The Flatline repository is private. Save a GitHub access token below first.";
+    if (response.status == 403 || response.status == 429) return L"GitHub is limiting requests right now. Try again in an hour.";
+    if (response.status == 404) return std::wstring(L"No ") + what + L" was found on GitHub. Try again later.";
     return L"GitHub answered with error " + std::to_wstring(response.status) + L".";
 }
 
@@ -261,10 +187,10 @@ std::wstring WhoHolds(const std::filesystem::path& file) {
 void SetDataFolder(std::filesystem::path folder) { g_data = std::move(folder); }
 
 bool FetchText(const std::wstring& url, std::string& body, std::wstring& error) {
-    Response response = Get(url, std::wstring(), L"text/plain");
-    // One redirect, to another https address (the token is never sent here).
+    Response response = Get(url, L"text/plain");
+    // One redirect, to another https address.
     if ((response.status == 301 || response.status == 302 || response.status == 307 || response.status == 308) && !response.location.empty())
-        response = Get(response.location, std::wstring(), L"text/plain");
+        response = Get(response.location, L"text/plain");
     if (response.status == 200 && !response.body.empty()) {
         body = std::move(response.body);
         return true;
@@ -274,39 +200,21 @@ bool FetchText(const std::wstring& url, std::string& body, std::wstring& error) 
     return false;
 }
 
-bool HasToken() { return !LoadToken().empty(); }
-
-bool SaveToken(const std::wstring& token, std::wstring& error) {
-    std::wstring trimmed;
-    for (wchar_t c : token) if (!iswspace(c)) trimmed += c;
-    if (trimmed.size() < 20) { error = L"That doesn't look like a GitHub token. Paste the whole token, starting with github_pat_."; return false; }
-    const std::string encrypted = Encrypt(trimmed);
-    SecureZeroMemory(trimmed.data(), trimmed.size() * sizeof(wchar_t));
-    if (encrypted.empty()) { error = L"Windows couldn't encrypt the token."; return false; }
-    auto values = ReadIni();
-    values.erase("Token");
-    values["TokenEnc"] = encrypted;
-    if (!WriteIni(values)) { error = L"Flatline couldn't save the token in its Data folder."; return false; }
-    return true;
-}
-
-void RemoveToken() {
-    auto values = ReadIni();
-    values.erase("Token");
-    values.erase("TokenEnc");
-    WriteIni(values);
+void ForgetOldToken() {
+    // Builds from before 1.59 kept an encrypted access token here; nothing else ever used this file.
+    std::error_code ec;
+    std::filesystem::remove(IniPath(), ec);
 }
 
 CheckResult Check(const std::string& currentVersion, bool runningExperimental, core::UpdateChannel channel) {
     CheckResult result;
-    const std::wstring token = LoadToken();
     const bool experimental = channel == core::UpdateChannel::Experimental;
-    const Response response = GetBuildsFile(Widen(core::LatestFileName(channel)), token);
-    if (experimental && response.status == 404 && !token.empty()) {
+    const Response response = GetBuildsFile(Widen(core::LatestFileName(channel)));
+    if (experimental && response.status == 404) {
         result.message = L"There's no Experimental build right now. Choose Stable to get the newest build.";
         return result;
     }
-    if (response.status != 200) { result.message = Problem(response, !token.empty(), L"update information"); return result; }
+    if (response.status != 200) { result.message = Problem(response, L"update information"); return result; }
     const auto info = core::ParseLatestJson(response.body);
     if (!info) { result.message = L"The update information on GitHub couldn't be read."; return result; }
     result.info = *info;
@@ -326,9 +234,8 @@ bool Install(const core::UpdateInfo& info, const std::filesystem::path& appFolde
     std::filesystem::create_directories(staging / L"new", ec);
     if (ec) { error = L"Flatline couldn't create its update folder."; return false; }
     // 1. Download.
-    const std::wstring token = LoadToken();
-    const Response response = GetBuildsFile(Widen(info.zip), token);
-    if (response.status != 200 || response.body.empty()) { error = Problem(response, !token.empty(), L"portable zip"); return false; }
+    const Response response = GetBuildsFile(Widen(info.zip));
+    if (response.status != 200 || response.body.empty()) { error = Problem(response, L"portable zip"); return false; }
     // 2. Verify.
     if (!info.sha256.empty()) {
         std::string actual;
