@@ -9761,7 +9761,7 @@ std::wstring MotionHintText() {
     if (!MotionClarityAvailable())
         return L"Motion clarity is off. It is an experimental feature: check the box above to try it.\n\n"
                L"It was rebuilt in 1.60: Flatline now shows every refresh itself, in step with the display, instead of from the game. "
-               L"That passed Flatline's own timing tests, but it hasn't been used on many PCs yet. Your choices for each game are kept.\n\n"
+               L"That passed Flatline's own timing tests, but it hasn't been tried on real graphics cards and displays yet. Your choices for each game are kept.\n\n"
                L"It flickers on purpose, 55 to 72 times a second. Don't use it if you have photosensitive epilepsy or are sensitive to flicker.";
     return L"Sharper motion, like on a CRT.\n\n"
            L"Most displays keep each frame lit until the next one, and your eyes smear it as it moves. "
