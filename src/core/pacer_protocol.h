@@ -206,6 +206,13 @@ struct PacerBlock {
     int32_t motionSelfPaced;      // 1: the game keeps its own pace (slower than the scan); 0: Flatline times its frames.
     int32_t motionTimed;          // 1: the display reports when each picture was shown (misses are counted exactly).
     int32_t motionGateMicros;     // How long the game's last frame was held back, microseconds.
+
+    // Limiter wait (1.62 test, DLL version 16200 and later; core/precise_wait.h).
+    int32_t preWake;              // Written by the app: 1 = pre-wake wait.
+    int32_t waitSpinUs;           // Smoothed spin per limiter wait, microseconds (DLL).
+    int32_t waitLateUs;           // Smoothed time a wait ended after its slot, microseconds (DLL).
+    int32_t waitReserved;
+    uint64_t waitMisses;          // Waits that ended over 0.1 ms after their slot (DLL).
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app

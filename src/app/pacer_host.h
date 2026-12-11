@@ -79,6 +79,10 @@ struct HostStatus {
     // NVIDIA driver low latency (DLL 1.57 and later, Experimental; core/driver_pacing.h).
     core::DriverPacingState driverPacingState = core::DriverPacingState::Off;
     int32_t driverIntervalUs = 0;
+    // Limiter wait (DLL 1.62 and later; core/precise_wait.h).
+    int32_t waitSpinUs = -1;         // -1: unknown (older DLL).
+    int32_t waitLateUs = 0;
+    uint64_t waitMisses = 0;
     // HDR status of the game's DXGI swap chain (DLL 1.41 and later; core/hdr.h).
     core::HdrSignal hdrSignal = core::HdrSignal::Unknown;
     int32_t hdrColorSpace = -1;
@@ -147,6 +151,8 @@ void SetCap(double fps, core::PacingPoint point, bool ramp);
 void SetGpuCut(bool on);
 // 1.57 (Experimental): NVIDIA driver low latency (DLL 1.57 and later; PacerBlock::driverPacing).
 void SetDriverPacing(core::DriverPacingRequest request);
+// 1.62 test: the limiter's two-step pre-wake wait (DLL 1.62 and later; PacerBlock::preWake).
+void SetPreWake(bool on);
 
 // Ignored until Running with a 1.24 DLL. Takes effect on the game's next frame.
 void SetMotion(const MotionRequest& request);

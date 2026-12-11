@@ -2,11 +2,13 @@
 
 #include "core/anticheat.h"
 #include "core/frame_pacer.h"
+#include "core/precise_wait.h"
 #include "core/game_filter.h"
 #include "core/limiter_store.h"
 #include "core/upscaler.h"
 
 #include <cmath>
+#include <cstdio>
 #include <sstream>
 #include <vector>
 
@@ -258,4 +260,69 @@ TEST(WindowedGamesNeedA3dRuntimeAndArentDesktopApps) {
     CHECK(!LooksLikeWindowedGame(L"Game.exe", {L"kernel32.dll", L"user32.dll"}));
     CHECK(!LooksLikeWindowedGame(L"chrome.exe", {L"d3d11.dll"}));
     CHECK(!LooksLikeWindowedGame(L"C:\\Windows\\System32\\Taskmgr.exe", {L"d3d11.dll"}));
+}
+
+namespace {
+
+struct WaitResult { double avgSpinMs = 0; int misses = 0; };
+
+// Simulates `waits` limiter waits of 8 ms. A timer sleep wakes 0.05 ms late; a sleep
+// longer than 1.5 ms lets the CPU reach deep idle, and 1 in 50 of those wakes another
+// 0.6 ms late (gamescope 055902c measured 0.33-0.72 ms on 2% of wakeups).
+WaitResult SimulateWaits(bool preWake, int waits) {
+    PreciseWait plan(static_cast<double>(kTps));
+    uint32_t seed = 7;
+    double spinTotal = 0;
+    WaitResult r;
+    for (int i = 0; i < waits; ++i) {
+        double now = 0;
+        const double deadline = 80'000;
+        for (;;) {
+            const auto step = plan.Next(deadline - now, preWake);
+            if (step.kind == PreciseWait::Step::Done) break;
+            if (step.kind == PreciseWait::Step::Spin) { spinTotal += deadline - now; now = deadline; break; }
+            double actual = step.ticks + 500;
+            seed = seed * 1664525u + 1013904223u;
+            if (step.ticks > 15'000 && (seed >> 8) % 50 == 0) actual += 6'000;
+            now += actual;
+            plan.Slept(step, actual, preWake);
+        }
+        if (now - deadline > 1'000) ++r.misses;   // Over 0.1 ms after the slot.
+    }
+    r.avgSpinMs = spinTotal / waits / (kTps / 1000.0);
+    return r;
+}
+
+} // namespace
+
+TEST(PreciseWaitWithoutPreWakeSleepsOnceThenSpins) {
+    PreciseWait plan(static_cast<double>(kTps));
+    const auto step = plan.Next(80'000, false);
+    CHECK(step.kind == PreciseWait::Step::Sleep);
+    CHECK(std::abs(step.ticks - (80'000 - plan.SpinTicks())) < 1e-9);
+    CHECK(!step.shortSleep);
+    CHECK(plan.Next(plan.SpinTicks() - 1, false).kind == PreciseWait::Step::Spin);
+    CHECK(plan.Next(0, false).kind == PreciseWait::Step::Done);
+}
+
+TEST(PreWakeEndsTheLongSleepEarlyThenSleepsShort) {
+    PreciseWait plan(static_cast<double>(kTps));
+    const double lead = kTps * PreciseWait::kPreWakeMs / 1000.0;
+    const auto first = plan.Next(80'000, true);
+    CHECK(first.kind == PreciseWait::Step::Sleep && !first.shortSleep);
+    CHECK(std::abs(first.ticks - (80'000 - plan.SpinTicks() - lead)) < 1e-9);
+    const auto second = plan.Next(plan.SpinTicks() + lead, true);
+    CHECK(second.kind == PreciseWait::Step::Sleep && second.shortSleep);
+    // A long sleep that wakes 0.6 ms late doesn't teach a longer spin: the lead covers it.
+    const double spin = plan.SpinTicks();
+    plan.Slept(first, first.ticks + 6'000, true);
+    CHECK(plan.SpinTicks() == spin);
+}
+
+TEST(PreWakeAvoidsLateDeepIdleWakeupsWithoutMoreSpin) {
+    const auto off = SimulateWaits(false, 5000);
+    const auto on = SimulateWaits(true, 5000);
+    CHECK(off.misses > 0);          // One long sleep: a deep-idle wakeup can outrun the spin.
+    CHECK_EQ(on.misses, 0);
+    CHECK(on.avgSpinMs <= off.avgSpinMs);
 }

@@ -37,6 +37,7 @@
 #include <MinHook.h>
 
 #include "core/frame_pacer.h"
+#include "core/precise_wait.h"
 #include "core/driver_pacing.h"
 #include "core/low_latency.h"
 #include "core/pacer_protocol.h"
@@ -88,53 +89,56 @@ int64_t TicksToUs(double ticks) { return static_cast<int64_t>(ticks * 1'000'000.
 
 struct Waiter {
     HANDLE timer{};
-    bool highResolution = false;
-    double spinTicks = 0;       // Spin this long before the deadline.
-    double overshoot = 0;       // Smoothed timer lateness.
+    core::PreciseWait* plan = nullptr;
+    int64_t lastSpin = 0;       // Ticks the last wait spun.
 
     void Init() {
         if (timer) return;
         // CREATE_WAITABLE_TIMER_HIGH_RESOLUTION (Windows 10 1803+): ~0.5 ms accuracy without timeBeginPeriod.
         timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002, TIMER_ALL_ACCESS);
-        highResolution = timer != nullptr;
+        const bool highResolution = timer != nullptr;
         if (!timer) timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
-        spinTicks = static_cast<double>(g_qpcFrequency) * (highResolution ? 0.0008 : 0.002);
+        static core::PreciseWait wait(static_cast<double>(g_qpcFrequency), highResolution);
+        plan = &wait;
     }
 
-    void WaitUntil(int64_t deadline) {
+    // `preWake` (1.62 test): sleep in two steps so the CPU isn't in deep idle at the deadline (core/precise_wait.h).
+    void WaitUntil(int64_t deadline, bool preWake = false) {
         Init();
-        const double minSpin = static_cast<double>(g_qpcFrequency) * 0.0002;
-        const double maxSpin = static_cast<double>(g_qpcFrequency) * 0.002;
+        lastSpin = 0;
         for (;;) {
             const int64_t now = Qpc();
-            const double remaining = static_cast<double>(deadline - now);
-            if (remaining <= 0) return;
-            if (timer && remaining > spinTicks) {
-                const double sleepTicks = remaining - spinTicks;
+            const auto step = plan->Next(static_cast<double>(deadline - now), preWake && timer);
+            if (step.kind == core::PreciseWait::Step::Done) return;
+            if (step.kind == core::PreciseWait::Step::Sleep && timer) {
                 LARGE_INTEGER due{};
-                due.QuadPart = -std::max<LONGLONG>(1, static_cast<LONGLONG>(sleepTicks * 10'000'000.0 / static_cast<double>(g_qpcFrequency)));
+                due.QuadPart = -std::max<LONGLONG>(1, static_cast<LONGLONG>(step.ticks * 10'000'000.0 / static_cast<double>(g_qpcFrequency)));
                 if (SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0)) {
                     WaitForSingleObject(timer, 100);
-                    // Learn how late the timer wakes and spin a little longer than that.
-                    const double late = static_cast<double>(Qpc() - now) - sleepTicks;
-                    overshoot = overshoot * 0.95 + std::max(0.0, late) * 0.05;
-                    spinTicks = std::clamp(std::max(overshoot * 1.5, late > spinTicks ? late * 1.1 : 0.0) + minSpin, minSpin, maxSpin);
+                    plan->Slept(step, static_cast<double>(Qpc() - now), preWake);
                     continue;
                 }
             }
+            const int64_t spinStart = Qpc();
             while (Qpc() < deadline) YieldProcessor();
+            lastSpin = Qpc() - spinStart;
             return;
         }
     }
 };
 
-// ---------------------------------------------------------------------------
-// Pacing state, shared by every hook.
-// ---------------------------------------------------------------------------
-
-SRWLOCK g_lock = SRWLOCK_INIT;
-core::FramePacer* g_pacer{};
 Waiter g_waiter;
+
+// Limiter wait statistics (1.62 test; PacerBlock::waitSpinUs, waitLateUs, waitMisses).
+double g_avgSpinTicks = 0, g_avgLateTicks = 0;
+void NoteWaitLocked(core::PacerBlock* block, int64_t lateTicks, int64_t spinTicks) {
+    g_avgSpinTicks = g_avgSpinTicks * 0.98 + static_cast<double>(spinTicks) * 0.02;
+    g_avgLateTicks = g_avgLateTicks * 0.98 + static_cast<double>(std::max<int64_t>(0, lateTicks)) * 0.02;
+    block->waitSpinUs = static_cast<int32_t>(TicksToUs(g_avgSpinTicks));
+    block->waitLateUs = static_cast<int32_t>(TicksToUs(g_avgLateTicks));
+    // A wait that ended over 0.1 ms after its slot: the timer woke too late for the spin to cover.
+    if (lateTicks * 10'000 > g_qpcFrequency) block->waitMisses = block->waitMisses + 1;
+}
 int32_t g_appliedMilliFps = -1;
 int32_t g_appliedRamp = -1;
 int64_t g_lastRelease = 0;
@@ -272,9 +276,11 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
         UpdateLowLatencyStatsLocked(block, true, cutOn, fence && flatline::gpufence::Supported(), cutting);
         ReleaseSRWLockExclusive(&g_lock);
         const int64_t now = Qpc();
-        if (release > now) g_waiter.WaitUntil(release);
+        const bool preWake = block->preWake == 1;
+        if (release > now) g_waiter.WaitUntil(release, preWake);
         AcquireSRWLockExclusive(&g_lock);
         g_gameStart = Qpc();
+        if (release > now) NoteWaitLocked(block, g_gameStart - release, g_waiter.lastSpin);
         if (g_pacer->Active()) g_avgWaitTicks = g_avgWaitTicks * 0.95 + static_cast<double>(g_gameStart - arrived) * 0.05;
         block->avgWaitUs = TicksToUs(g_avgWaitTicks);
         ReleaseSRWLockExclusive(&g_lock);
@@ -302,10 +308,13 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
     const int64_t deadline = g_pacer->Deadline(arrived);
     ReleaseSRWLockExclusive(&g_lock);
 
-    if (deadline > arrived) g_waiter.WaitUntil(deadline);
+    const bool preWake = block->preWake == 1;
+    const bool waited = deadline > arrived;
+    if (waited) g_waiter.WaitUntil(deadline, preWake);
 
     AcquireSRWLockExclusive(&g_lock);
     const int64_t released = Qpc();
+    if (waited) NoteWaitLocked(block, released - deadline, g_waiter.lastSpin);
     g_pacer->Release(released);
     if (g_pacer->Active()) {
         // Low latency counts its wait after Present (above); Smooth's is this one.

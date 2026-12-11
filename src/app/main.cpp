@@ -153,7 +153,7 @@ enum : int {
     kIdReportActionLabel, kIdReportAction, kIdVrrLabel, kIdVrrSlider, kIdVrrReadout, kIdVrrHint,
     kIdRenderScaleLabel, kIdRenderScale, kIdExclusionsLabel, kIdExclusions, kIdBrowseExe,
     kIdReportFolderLabel, kIdReportFolder, kIdReportBrowse, kIdReportOpen, kIdReportDelete,
-    kIdDriverHint, kIdRemoveCaps, kIdOpenProfiles, kIdCapNewGames, kIdGpuCut, kIdStartWithWindows,
+    kIdDriverHint, kIdRemoveCaps, kIdOpenProfiles, kIdCapNewGames, kIdGpuCut, kIdPreWakeWait, kIdStartWithWindows,
     kIdPowerYellowLabel, kIdPowerYellow, kIdPowerRedLabel, kIdPowerRed, kIdPowerAlertLabel, kIdPowerAlert, kIdPowerSound, kIdPowerCapGuard, kIdPowerCapFps, kIdPowerClose, kIdPowerHint, kIdPowerCapAfter, kIdPowerOverlayAlert, kIdPowerAlertAfter, kIdPowerAlertDelay, kIdPowerCapDelay, kIdPowerCloseAfter, kIdPowerCloseDelay, kIdPowerCountdownLabel, kIdPowerCountdown,
     kIdSectionFirst = 1450,              // General .. Driver
     kIdThemeFirst = 1460,                // Dark, Light, Match Windows
@@ -299,6 +299,7 @@ struct Settings {
     int defaultEngine = 2;        // core::LimiterEngine for games without a choice: Flatline's own (driver cap where it can't run).
     int antiCheatEngine = 1;      // 1.21: what anti-cheat games use instead of Flatline's own: 1 driver cap, 3 the game's own limiter.
     bool capNewGames = true;      // Games without a saved rule start at NVIDIA recommended.
+    bool preWakeWait = false;     // 1.62 test: the limiter wakes in two steps (core/precise_wait.h).
     bool gpuCut = true;           // 1.39: Low latency cuts extra lag when the GPU is maxed out (core/low_latency.h).
     int pacingPoint = 0;          // core::PacingPoint: 0 Smooth, 1 Low latency.
     // Last window position (physical pixels) and size (DIPs, so it survives scaling changes).
@@ -429,7 +430,7 @@ struct Controls {
     HWND vrrLabel{}, vrrSlider{}, vrrReadout{}, vrrHint{}, renderScaleLabel{}, renderScale{}, exclusionsLabel{}, exclusions{}, browse{};
     HWND exclusionsHint{}, showBuiltIn{}, allowLabel{}, allow{}, browseAllow{}, allowHint{};
     HWND reportFolderLabel{}, reportFolder{}, reportBrowse{}, reportOpen{}, reportDelete{};
-    HWND driverHint{}, removeCaps{}, openProfiles{}, capNewGames{}, gpuCut{};
+    HWND driverHint{}, removeCaps{}, openProfiles{}, capNewGames{}, gpuCut{}, preWakeWait{};
     HWND expDriverPacing{};   // 1.57, Experimental build only.
     HWND expMotion{};         // 1.60, Experimental build only.
     HWND notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
@@ -886,6 +887,7 @@ void LoadSettings() {
             else if (key == L"hintedgames") g_settings.hintedGames = value;
             else if (key == L"capnewgames") g_settings.capNewGames = std::stoi(value) != 0;
             else if (key == L"gpucut") g_settings.gpuCut = std::stoi(value) != 0;
+            else if (key == L"prewakewait") g_settings.preWakeWait = std::stoi(value) != 0;
             else if (key == L"limiterdefaults") limiterDefaults = std::stoi(value);
             else if (key == L"pacingpoint") g_settings.pacingPoint = std::clamp(std::stoi(value), 0, 1);
             else if (key == L"hotkey") g_settings.hotkey = value;
@@ -985,6 +987,7 @@ bool SaveSettings() {
          << L"antiCheatEngine=" << g_settings.antiCheatEngine << L"\n"
          << L"capNewGames=" << g_settings.capNewGames << L"\n"
          << L"gpuCut=" << g_settings.gpuCut << L"\n"
+         << L"preWakeWait=" << g_settings.preWakeWait << L"\n"
          << L"limiterDefaults=2\n"
          << L"pacingPoint=" << g_settings.pacingPoint << L"\n";
     for (size_t i = 0; i < g_settings.overlayStyles.size(); ++i) {
@@ -4264,7 +4267,7 @@ bool IsSectionId(int id) { return id >= kIdSectionFirst && id < kIdSectionFirst 
 bool IsPresetId(int id) { return id >= kIdPresetFirst && id < kIdPresetFirst + core::kOsdPresetCount; }
 bool IsGroupAllId(int id) { return id >= kIdGroupAllFirst && id < kIdGroupAllFirst + core::kOsdGroupCount; }
 bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlickerAppFirst + kMaxFlickerApps; }
-bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
+bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdPreWakeWait || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
     id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdExpPresent || id == kIdExpDriverPacing || id == kIdExpMotion; }
@@ -4551,6 +4554,7 @@ bool CheckState(int id) {
     case kIdPowerClose: return g_settings.powerCloseGuard;
     case kIdCapNewGames: return g_settings.capNewGames;
     case kIdGpuCut: return g_settings.gpuCut;
+    case kIdPreWakeWait: return g_settings.preWakeWait;
     case kIdCompactRows: return g_settings.overlayLayout == 1 ? g_settings.compactTwo : g_settings.compactOne;
     case kIdOledShift: return g_settings.oledShift;
     case kIdLatencyInput: case kIdOverlayLatencyInput: return g_settings.latencyInput;
@@ -6259,6 +6263,7 @@ int LiveCapNow() {
 
 void ApplyGpuCut() {
     pc::SetGpuCut(GpuCutWanted());
+    pc::SetPreWake(g_settings.preWakeWait);
     // 1.57 (Experimental): the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
     pc::SetDriverPacing(core::DriverPacingFor(kExperimentalBuild, ExpOn(kExpDriverPacingOn), EffectivePacing() == 1,
                                               LiveCapNow(), CurrentReflex()));
@@ -6924,6 +6929,9 @@ std::wstring LimiterReport() {
                 << L", last present via " << (live.lastHook.empty() ? std::wstring(L"none yet") : live.lastHook)
                 << L", presents " << live.presents << L", paced " << live.pacedFrames << L", late " << live.lateFrames
                 << L", interval " << FormatNumber(live.appliedIntervalUs / 1000.0, 3) << L" ms, average wait " << FormatNumber(live.avgWaitUs / 1000.0, 3) << L" ms";
+            if (live.waitSpinUs >= 0)
+                out << L", wake early " << (g_settings.preWakeWait ? L"on" : L"off") << L", spin " << FormatNumber(live.waitSpinUs / 1000.0, 3)
+                    << L" ms, past slot " << FormatNumber(live.waitLateUs / 1000.0, 3) << L" ms, late waits " << live.waitMisses;
         }
         out << L", pacing " << (EffectivePacing() == 1 ? L"low latency" : L"smooth") << L"\n";
         if (EffectivePacing() == 1 && live.state == pc::HostState::Running) {
@@ -9171,11 +9179,13 @@ int LayoutSettingsPage(int w) {
     }
     open = header(5);
     if (c.expDriverPacing) SetVisible(c.expDriverPacing, open);
-    SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps}, open);
+    SetVisible({c.capNewGames, c.gpuCut, c.preWakeWait, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps}, open);
     if (open) {
         Place(c.capNewGames, 0, y, w, row);
         y += row + Ui(4);
         Place(c.gpuCut, 0, y, w, row);
+        y += row + Ui(4);
+        Place(c.preWakeWait, 0, y, w, row);
         y += row + Ui(8);
         if (c.expDriverPacing) {
             Place(c.expDriverPacing, 0, y, w, row);
@@ -12041,6 +12051,7 @@ void CreateSettingsControls(HWND window) {
         section(5);
         c.capNewGames = AddButton(p, kIdCapNewGames, L"Cap new games at the recommended rate");
         c.gpuCut = AddButton(p, kIdGpuCut, L"Cut extra lag when the GPU is maxed out");
+        c.preWakeWait = AddButton(p, kIdPreWakeWait, L"Wake the CPU early before each frame (test)");
         if (kExperimentalBuild) c.expDriverPacing = AddButton(p, kIdExpDriverPacing, L"Let the NVIDIA driver pace Low latency (experimental)");
         c.antiCheatLabel = AddLabel(p, kIdAntiCheatLabel, L"Anti-cheat");
         c.antiCheatEngine = AddCombo(p, kIdAntiCheatEngine);
@@ -12311,6 +12322,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.capNewGames, L"Games without their own setting start at NVIDIA recommended.");
     if (c.expMotion) AddTooltip(c.expMotion, L"Black frames and CRT beam, rebuilt in 1.60: Flatline shows every refresh itself, in step with the display.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n\u2022 It flickers on purpose. Don't use it if you are sensitive to flicker.\n\u2022 Nothing is changed outside the game: unchecking it, closing the game or going back to Stable ends it.");
     if (c.expDriverPacing) AddTooltip(c.expDriverPacing, L"Low latency pacing only, NVIDIA graphics cards, 64-bit DirectX 11 and 12 games.\nThe NVIDIA driver caps the frame rate and starts each frame just in time, as RTSS's NVIDIA Reflex mode does.\n\u2022 Games with NVIDIA Reflex of their own are left alone: turn it on in the game instead.\n\u2022 Nothing is saved in the driver: unchecking it, closing the game or going back to Stable ends it.");
+    AddTooltip(c.preWakeWait, L"Flatline's limiter only.\nWaits for each frame in two short sleeps instead of one long sleep and a busy wait, so it may use less CPU.\n\u2022 Status > Export report shows the limiter's busy wait (spin) and late waits to compare.");
     AddTooltip(c.gpuCut, L"Low latency pacing only.\nFrames no longer wait in line for the GPU, so your input shows up sooner.\n\u2022 Costs a few % fps.\n\u2022 Can rarely cause small stutters.");
     AddTooltip(c.powerYellow, L"Overlay POWER value turns yellow at or above this. Color only, no alert.");
     AddTooltip(c.powerRed, L"Overlay POWER value turns red at or above this. Color only, no alert.");
@@ -14829,6 +14841,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         }
         return true;
     case kIdCapNewGames: if (click) { g_settings.capNewGames = !g_settings.capNewGames; InvalidateRect(control, nullptr, FALSE); SaveSettings(); UpdateLimiterUi(); } return true;
+    case kIdPreWakeWait: if (click) { g_settings.preWakeWait = !g_settings.preWakeWait; InvalidateRect(control, nullptr, FALSE); SaveSettings(); ApplyGpuCut(); } return true;
     case kIdGpuCut: if (click) { g_settings.gpuCut = !g_settings.gpuCut; InvalidateRect(control, nullptr, FALSE); SaveSettings(); ApplyGpuCut(); UpdateLimiterUi(); } return true;
     case kIdPowerOverlayAlert: if (click) { g_settings.powerOverlayAlert = !g_settings.powerOverlayAlert; InvalidateRect(control, nullptr, FALSE); SaveSettings(); RenderOverlay(); } return true;
     case kIdPowerAlertDelay: case kIdPowerCapDelay: case kIdPowerCloseDelay: case kIdPowerCountdown:

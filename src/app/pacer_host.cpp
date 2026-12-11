@@ -356,6 +356,11 @@ void SetDriverPacing(core::DriverPacingRequest request) {
     if (g_block->driverPacing != value) g_block->driverPacing = value;
 }
 
+void SetPreWake(bool on) {
+    std::lock_guard lock(g_mutex);
+    if (g_block && g_block->dllVersion >= 16200) g_block->preWake = on ? 1 : 0;
+}
+
 void SetMotion(const MotionRequest& request) {
     std::lock_guard lock(g_mutex);
     SetMotionLocked(request);
@@ -465,6 +470,11 @@ HostStatus Status() {
             copy.gpuQueuedMilli = b->gpuQueuedMilli;
             copy.gpuCutWaitUs = b->gpuCutWaitUs;
             copy.gpuCutFrames = b->gpuCutFrames;
+        }
+        if (b->dllVersion >= 16200) {
+            copy.waitSpinUs = b->waitSpinUs;
+            copy.waitLateUs = b->waitLateUs;
+            copy.waitMisses = b->waitMisses;
         }
         if (b->dllVersion >= 15700) {
             copy.driverPacingState = static_cast<core::DriverPacingState>(b->driverPacingState);

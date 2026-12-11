@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.61 LANGUAGES C CXX)
+project(Flatline VERSION 1.62 LANGUAGES C CXX)
 
 # Builds must not reveal the build machine: trim the source folder from __FILE__
 # (PresentMon's asserts and logs use it), in both slash styles.
@@ -28,6 +28,7 @@ add_library(spikebuster_core STATIC
     src/core/anticheat.cpp
     src/core/frame_analysis.cpp
     src/core/frame_pacer.cpp
+    src/core/precise_wait.cpp
     src/core/game_filter.cpp
     src/core/gsync.cpp
     src/core/latency.cpp
@@ -84,6 +85,7 @@ if(WIN32)
         src/pacer/motion_vulkan.cpp
         src/pacer/motion_d3d9.cpp
         src/core/frame_pacer.cpp
+        src/core/precise_wait.cpp
         src/core/low_latency.cpp
         src/core/driver_pacing.cpp
         src/pacer/nv_sleep.cpp
