@@ -1,4 +1,4 @@
-// FlatlinePacer.dll: motion clarity's presenter (1.58).
+// FlatlinePacer.dll: motion clarity's presenter (1.60).
 //
 // Up to 1.55 the game's own thread presented the refreshes Flatline adds, inside
 // its present call. A game frame that came late then left the display showing a

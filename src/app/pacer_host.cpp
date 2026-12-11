@@ -365,7 +365,7 @@ namespace {
 void SetMotionLocked(const MotionRequest& request) {
     if (!g_block || g_block->dllVersion < 12400) return;
     auto* b = g_block;
-    // 1.58: a game still running an older FlatlinePacer.dll would show the added
+    // 1.60: a game still running an older FlatlinePacer.dll would show the added
     // refreshes from its own thread (the fault 1.56 turned off): only off goes to it.
     const int32_t mode = b->dllVersion >= core::kMotionPresenterDll ? static_cast<int32_t>(request.mode) : 0;
     if (b->motionMode == mode && b->motionContentMilliHz == request.contentMilliHz && b->motionGainMilli == request.gainMilli &&
@@ -478,6 +478,7 @@ HostStatus Status() {
             copy.hdrDisplayOn = b->hdrDisplayOn != 0;
             if (b->dllVersion >= 14200) copy.hdrFixState = b->hdrFixState;
             if (b->dllVersion >= 14300) { copy.sdrHdrState = b->sdrHdrState; copy.sdrHdrReason = b->sdrHdrReason; }
+            if (b->dllVersion >= 15800 && b->hdrMadeBy >= 0 && b->hdrMadeBy <= 2) copy.hdrMadeBy = static_cast<core::HdrMadeBy>(b->hdrMadeBy);
         }
         if (copy.pacerState == core::PacerState::Failed && copy.state == HostState::Running) {
             copy.state = HostState::Failed;

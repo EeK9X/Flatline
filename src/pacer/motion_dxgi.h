@@ -1,7 +1,7 @@
 // FlatlinePacer.dll: Direct3D 11 and 12 for motion clarity and the fixes for HDR games.
 //
 // Called from the DXGI Present hooks for the game's main swap chain. Motion
-// clarity (1.58): the frame goes to the presenter (motion_presenter.h), which
+// clarity (1.60): the frame goes to the presenter (motion_presenter.h), which
 // shows it on its own thread. The fixes for HDR games alone are drawn into the
 // game's own back buffer here. Nothing runs while both are off.
 #pragma once
@@ -29,7 +29,7 @@ using Present1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, con
 // Handles the game's present call. False: not handled (both off, starting or an
 // unsupported swap chain; the HDR fixes may have been drawn into the frame):
 // call the game's Present as usual.
-// 1.58: call with every frame of the game while motion clarity is off (any
+// 1.60: call with every frame of the game while motion clarity is off (any
 // API): stops the presenter with the first one after it was turned off.
 void EndMotion();
 

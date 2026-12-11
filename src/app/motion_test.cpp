@@ -516,7 +516,7 @@ static const wchar_t* ScanName(int crtScan) {
 
 int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
     const auto args = ArgsAfter(commandLine, L"--motion-test");
-    int mode = std::clamp(IntArg(args, 0, 1), 0, 2);   // 1.58: Pulsar-style (3) isn't offered.
+    int mode = std::clamp(IntArg(args, 0, 1), 0, 2);   // 1.60: Pulsar-style (3) isn't offered.
     const int gainBfi = IntArg(args, 1, 0);
     const int gammaMilli = IntArg(args, 2, 2200);
     const POINT at{IntArg(args, 3, 0), IntArg(args, 4, 0)};
@@ -686,14 +686,14 @@ enum Variant {
     kHdr = 2,          // HDR (scRGB; 1.33).
     kGlobal = 3,       // CRT beam, whole screen at once (1.49).
     kSharp = 4,        // CRT beam, sharper rolling scan (1.52).
-    kStalls = 5,       // 1.58: a game that hitches and jitters.
-    kFlat = 6,         // 1.58: an even gray picture, for the light checks.
+    kStalls = 5,       // 1.60: a game that hitches and jitters.
+    kFlat = 6,         // 1.60: an even gray picture, for the light checks.
     kFlatGlobal = 7,
     kFlatSharp = 8,
 };
 } // namespace
 
-// 1.58: motion clarity is shown by Flatline's own presenter thread in the game
+// 1.60: motion clarity is shown by Flatline's own presenter thread in the game
 // (FlatlinePacer.dll, motion_presenter.cpp). A run plays a small "game" and then
 // checks what the presenter really did, from the lines it wrote per picture
 // (core/motion_capture_check.h): every strobed cycle whole and in order, also
@@ -712,7 +712,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const int crtScan = variant == kGlobal || variant == kFlatGlobal ? static_cast<int>(core::CrtScan::Global)
                       : variant == kSharp || variant == kFlatSharp ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
     const bool hdr = variant == kHdr && (api == Api::D3D11 || api == Api::D3D12);
-    // 1.58: Direct3D 11 and 12 with black frames or CRT beam. Everything else must say so and leave the game alone.
+    // 1.60: Direct3D 11 and 12 with black frames or CRT beam. Everything else must say so and leave the game alone.
     const bool supported = (api == Api::D3D11 || api == Api::D3D12) && (mode == core::MotionMode::BlackFrames || mode == core::MotionMode::CrtBeam);
     std::wofstream out(folder / L"result.txt");
     std::wstring error;
@@ -1066,7 +1066,7 @@ int RunSelfTest(const std::wstring& commandLine) {
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     struct Run { const wchar_t* api; int mode; int variant; };
-    // 1.58: Direct3D 11 and 12 run it (black frames 1, CRT beam 2). The other APIs and
+    // 1.60: Direct3D 11 and 12 run it (black frames 1, CRT beam 2). The other APIs and
     // Pulsar-style (3, no longer offered) must report "not supported" and leave the game alone.
     const Run runs[]{{L"d3d11", 1, kPlain}, {L"d3d11", 2, kPlain}, {L"d3d11", 1, kSplit}, {L"d3d11", 1, kHdr}, {L"d3d11", 2, kGlobal}, {L"d3d11", 2, kSharp},
                      {L"d3d11", 1, kStalls}, {L"d3d11", 2, kStalls}, {L"d3d11", 1, kFlat}, {L"d3d11", 2, kFlat}, {L"d3d11", 2, kFlatGlobal}, {L"d3d11", 2, kFlatSharp},

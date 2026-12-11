@@ -1,12 +1,12 @@
-# Motion clarity (Flatline 1.24; rebuilt in 1.58: Experimental, off by default, DirectX 11 and 12)
+# Motion clarity (Flatline 1.24; rebuilt in 1.60: Experimental, off by default, DirectX 11 and 12)
 
 What the Motion tab does, why it is built this way, and where it stops. Written for the Samsung S90F (QD-OLED, 4K 144 Hz, G-SYNC compatible) on an RTX 4090, but it applies to any display of 110 Hz or more.
 
-## 0. Rebuilt in 1.58 (Experimental only, off by default)
+## 0. Rebuilt in 1.60 (Experimental only, off by default)
 
 Motion clarity was turned off in 1.56 after it flickered at random, lit only half the screen at times and cost frame rate in a game locked to 60 fps. The cause was the design described in section 4: the game's own thread presented every refresh, so one late game frame made the display repeat a refresh that lit only part of the screen, and the present call held the game back while it waited for the added refreshes.
 
-1.58 replaces that design. Sections 1 to 3 still apply; in sections 4 to 6 the parts about how refreshes are presented, Pulsar-style, DirectX 9, Vulkan and OpenGL describe the old engine and are history.
+1.60 replaces that design. Sections 1 to 3 still apply; in sections 4 to 6 the parts about how refreshes are presented, Pulsar-style, DirectX 9, Vulkan and OpenGL describe the old engine and are history.
 
 **How it works now**
 

@@ -391,7 +391,7 @@ bool HookSlot(Slots& slots, void* target, void* const* detours) {
     return false;
 }
 
-// 1.58: motion clarity doesn't run on Direct3D 9, so the game's own V-SYNC
+// 1.60: motion clarity doesn't run on Direct3D 9, so the game's own V-SYNC
 // choice is left alone (before, a device made with a mode on was made to wait).
 void WantVsync(D3DPRESENT_PARAMETERS* params, DWORD behavior, D3DPRESENT_PARAMETERS& copy, D3DPRESENT_PARAMETERS*& use) {
     (void)behavior;

@@ -233,3 +233,91 @@ TEST(HdrModsMatchGameNames) {
     CHECK(MatchHdrMods(mods, {L"Final"}).empty());   // Too short to match on a prefix.
     CHECK(MatchHdrMods(mods, {L"Some Other Game"}).empty());
 }
+
+// 1.58: EeK's Game Pass copy of MARVEL Cosmic Invasion (XboxGames\<game>\Content)
+// matched RenoDX's "Content Warning" through its "Content" folder.
+TEST(HdrModsDontMatchGenericFolders) {
+    const char* list =
+        "### Unity Engine\n\n| Name | Status | Notes |\n|---|---|---|\n"
+        "| Content Warning | :construction: | |\n| Control | :white_check_mark: | |\n";
+    const auto mods = ParseHdrModList(list, HdrModSource::RenoDx, L"https://github.com/clshortfuse/renodx/wiki/Mods");
+    CHECK(mods.size() == 2);
+    const auto names = HdrGameNamesFromPath(L"C:\\XboxGames\\MARVEL Cosmic Invasion\\Content\\MarvelCosmicInvasion.exe");
+    CHECK(names.size() == 1 && names[0] == L"MARVEL Cosmic Invasion");
+    std::vector<std::wstring> all{L"MARVEL Cosmic Invasion", L"MarvelCosmicInvasion"};
+    all.insert(all.end(), names.begin(), names.end());
+    CHECK(MatchHdrMods(mods, all).empty());
+    // Even if a single short word gets through, it is no prefix of a longer name.
+    CHECK(MatchHdrMods(mods, {L"Content"}).empty());
+    CHECK(MatchHdrMods(mods, {L"Control"}).size() == 1);   // The same name still matches.
+}
+
+TEST(HdrGameNamesComeFromLibraryFolders) {
+    auto names = HdrGameNamesFromPath(L"D:\\SteamLibrary\\steamapps\\common\\Hades II\\Ship\\Hades2.exe");
+    CHECK(names.size() == 2 && names[0] == L"Hades II" && names[1] == L"Ship");
+    names = HdrGameNamesFromPath(L"C:/Games/Epic Games/Jusant/Jusant/Binaries/Win64/ASC-Win64-Shipping.exe");
+    CHECK(names.size() == 1 && names[0] == L"Jusant");
+    names = HdrGameNamesFromPath(L"C:\\Program Files\\WindowsApps\\Publisher.SomeGame_1.0.0.0_x64__abc\\Content\\Game.exe");
+    CHECK(names.size() == 1 && names[0] == L"Publisher.SomeGame");
+    CHECK(HdrGameNamesFromPath(L"Game.exe").empty());
+}
+
+TEST(GameEngineIsFoundFromItsFiles) {
+    CHECK(DetectGameEngine(L"MarvelCosmicInvasion.exe", {L"UnityPlayer.dll", L"MarvelCosmicInvasion_Data"}) == GameEngine::Unity);
+    CHECK(DetectGameEngine(L"Game.exe", {L"Game_Data"}) == GameEngine::Unity);
+    CHECK(DetectGameEngine(L"ASC-Win64-Shipping.exe", {}) == GameEngine::Unreal);
+    CHECK(DetectGameEngine(L"Hades2.exe", {L"Content", L"fmod.dll"}) == GameEngine::Unknown);
+    const auto unity = EngineHdrMods(GameEngine::Unity);
+    CHECK(unity.size() == 1 && IsAllowedModLink(unity[0].link) && !IsDownloadLink(unity[0].link));
+    const auto unreal = EngineHdrMods(GameEngine::Unreal);
+    CHECK(unreal.size() == 1 && IsAllowedModLink(unreal[0].link));
+    CHECK(EngineHdrMods(GameEngine::Unknown).empty());
+}
+
+// 1.58: "Fix this game's HDR" said "Turn HDR on in the game's settings" for every
+// SDR game, and fixed Flatline's own SDR to HDR a second time.
+TEST(HdrFixSaysWhyItIsIdle) {
+    HdrGameFacts game;
+    game.running = true;
+    game.signal = HdrSignal::Sdr;
+    CHECK(HdrFixIdleText(game).find(L"Make this game HDR below") != std::wstring::npos);
+    game.autoHdrGlobal = true;
+    CHECK(HdrFixIdleText(game).find(L"Windows Auto HDR turns it into HDR after the game") != std::wstring::npos);
+    game.autoHdrGlobal = false;
+    game.rtxHdr = 1;
+    CHECK(HdrFixIdleText(game).find(L"RTX HDR") != std::wstring::npos);
+    game.rtxHdr = 0;
+    game.signal = HdrSignal::Scrgb;
+    game.madeBy = HdrMadeBy::Flatline;
+    CHECK(HdrFixIdleText(game).find(L"Not needed") != std::wstring::npos);
+    game.madeBy = HdrMadeBy::Phosphor;
+    CHECK(HdrFixIdleText(game).find(L"Phosphor") != std::wstring::npos);
+}
+
+TEST(HdrSummaryNamesWhoMadeTheHdr) {
+    HdrGameFacts game;
+    game.running = true;
+    game.name = L"MARVEL Cosmic Invasion";
+    game.signal = HdrSignal::Scrgb;
+    game.madeBy = HdrMadeBy::Phosphor;
+    CHECK(HdrGameSummary(game) == L"MARVEL Cosmic Invasion\nOutput: HDR, made by Phosphor");
+    game.madeBy = HdrMadeBy::Flatline;
+    CHECK(HdrGameSummary(game).find(L"made by Flatline") != std::wstring::npos);
+}
+
+TEST(SdrGameOnHdrDisplayGetsANote) {
+    HdrDisplayFacts display;
+    display.known = true;
+    display.hdrOn = true;
+    display.calibrated = 1;
+    HdrGameFacts game;
+    game.running = true;
+    game.signal = HdrSignal::Sdr;
+    auto notes = HdrNotes(display, game);
+    CHECK(notes.size() == 1 && notes[0].game && notes[0].text.find(L"Make this game HDR") != std::wstring::npos);
+    game.autoHdrForced = true;
+    notes = HdrNotes(display, game);
+    CHECK(notes.size() == 1 && notes[0].text.find(L"Windows Auto HDR turns this SDR game") != std::wstring::npos);
+    display.hdrOn = false;
+    CHECK(HdrNotes(display, game).empty());
+}

@@ -1,4 +1,4 @@
-// Checks on what motion clarity's presenter really showed (1.58), for the
+// Checks on what motion clarity's presenter really showed (1.60), for the
 // Windows self-test (Flatline.exe --motion-selftest). The presenter writes one
 // line per picture it presents and saves some of them; these functions decide
 // whether the strobing was whole: every cycle shown from its first picture to

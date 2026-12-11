@@ -364,22 +364,17 @@ void ReportHdr(IDXGISwapChain* swapChain) {
     static int32_t seenSpace = core::kColorSpaceUnknown;
     static HMONITOR seenMonitor = nullptr;
     static bool hdrDisplay = false;
-    static IDXGIFactory1* factory = nullptr;   // Not current after a display or HDR change.
+    // 1.58: Flatline's own factory, made again when Windows changes the displays
+    // (HDR on or off). The game's factory keeps the state it was made in, so
+    // Windows HDR turned on after the game started read as off.
+    static IDXGIFactory1* factory = nullptr;
     bool reread = swapChain != seenChain || desc.BufferDesc.Format != seenFormat || colorSpace != seenSpace || monitor != seenMonitor || !factory;
     if (!reread && !factory->IsCurrent()) reread = true;
     if (reread) {
         if (factory) { factory->Release(); factory = nullptr; }
-        swapChain->GetParent(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory));
+        factory = flatline::motion::NewDxgiFactory();
         hdrDisplay = false;
-        IDXGIOutput* output = nullptr;
-        IDXGIOutput6* output6 = nullptr;
-        DXGI_OUTPUT_DESC1 outputDesc{};
-        if (SUCCEEDED(swapChain->GetContainingOutput(&output)) && output &&
-            SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), reinterpret_cast<void**>(&output6))) && output6 &&
-            SUCCEEDED(output6->GetDesc1(&outputDesc)))
-            hdrDisplay = outputDesc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
-        if (output6) output6->Release();
-        if (output) output->Release();
+        if (factory && desc.OutputWindow) flatline::motion::PeakNitsForWindow(desc.OutputWindow, &hdrDisplay, nullptr, factory);
         seenChain = swapChain;
         seenFormat = desc.BufferDesc.Format;
         seenSpace = colorSpace;
@@ -390,7 +385,24 @@ void ReportHdr(IDXGISwapChain* swapChain) {
     block->hdrColorSpace = colorSpace;
     block->hdrDisplayOn = hdrDisplay ? 1 : 0;
     block->hdrGuessed = core::HdrSignalGuessed(format, colorSpace, hdrDisplay) ? 1 : 0;
-    block->hdrSignal = static_cast<int32_t>(core::DxgiHdrSignal(format, colorSpace, hdrDisplay));
+    // 1.58: who made the HDR. Phosphor shows Flatline the game's 8-bit format;
+    // its HDR output is 16-bit float (scRGB).
+    const int32_t madeBy = flatline::sdrhdr::MadeBy(swapChain);
+    block->hdrMadeBy = madeBy;
+    block->hdrSignal = madeBy == static_cast<int32_t>(core::HdrMadeBy::Phosphor) ? static_cast<int32_t>(core::HdrSignal::Scrgb)
+                                                                                  : static_cast<int32_t>(core::DxgiHdrSignal(format, colorSpace, hdrDisplay));
+}
+
+// The HDR fixes for this DXGI frame (1.42). 1.58: not on HDR that Flatline's SDR
+// to HDR or Phosphor made: both already map the picture to the display (gamma
+// 2.2, its peak), so the fixes would apply twice.
+bool GradeDxgi(IDXGISwapChain* swapChain) {
+    if (!flatline::motion::HdrFixWanted()) return false;
+    if (g_block && g_block->hdrMadeBy != static_cast<int32_t>(core::HdrMadeBy::Game) && flatline::sdrhdr::MadeBy(swapChain) != static_cast<int32_t>(core::HdrMadeBy::Game)) {
+        flatline::motion::WriteHdrFixState(core::kHdrFixMadeHdr);
+        return false;
+    }
+    return true;
 }
 
 // The API the game itself presents with, for the overlay's Graphics API line (1.29).
@@ -506,7 +518,7 @@ void* g_vkPresentTarget[kVkSlots]{};
 // the cap waits are skipped then.
 template <int N>
 HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags) {
-    if (flatline::motion::presenter::OnThread()) return g_present[N](swapChain, syncInterval, flags);   // 1.58: Flatline's own swap chain.
+    if (flatline::motion::presenter::OnThread()) return g_present[N](swapChain, syncInterval, flags);   // 1.60: Flatline's own swap chain.
     if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
     if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);   // 1.43: SDR to HDR first.
     const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimarySwapChain(swapChain);
@@ -517,8 +529,8 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterv
     if (capWaits) Pace(L"DXGI Present", true, swapChain);
     HRESULT hr = S_OK;
     // 1.42: fixes for HDR games also run with motion clarity off (drawn into the frame, presented below).
-    const bool grade = pace && !motion && flatline::motion::HdrFixWanted();
-    if (pace && !motion) flatline::motion::EndMotion();   // 1.58: off means off, with this frame.
+    const bool grade = pace && !motion && GradeDxgi(swapChain);
+    if (pace && !motion) flatline::motion::EndMotion();   // Off means off, with this frame.
     if (!((motion || grade) && flatline::motion::Present(swapChain, syncInterval, flags, nullptr, g_present[N], nullptr, hr)))
         hr = g_present[N](swapChain, syncInterval, flags);
     if (capWaits) Pace(L"DXGI Present", false);
@@ -538,8 +550,8 @@ HRESULT STDMETHODCALLTYPE HookPresent1(IDXGISwapChain1* swapChain, UINT syncInte
     if (pace) { CountPresent(); ReportHdr(swapChain); }
     if (capWaits) Pace(L"DXGI Present1", true, swapChain);
     HRESULT hr = S_OK;
-    const bool grade = pace && !motion && flatline::motion::HdrFixWanted();
-    if (pace && !motion) flatline::motion::EndMotion();
+    const bool grade = pace && !motion && GradeDxgi(swapChain);
+    if (pace && !motion) flatline::motion::EndMotion();   // Off means off, with this frame.
     if (!((motion || grade) && flatline::motion::Present(swapChain, syncInterval, flags, parameters, nullptr, g_present1[N], hr)))
         hr = g_present1[N](swapChain, syncInterval, flags, parameters);
     if (capWaits) Pace(L"DXGI Present1", false);
@@ -570,7 +582,7 @@ void STDMETHODCALLTYPE HookExecuteCommandLists(ID3D12CommandQueue* queue, UINT c
     g_executeCommandLists(queue, count, lists);
 }
 
-// OpenGL: the cap only. Motion clarity reports "not supported" here (1.58).
+// OpenGL: the cap only. Motion clarity reports "not supported" here (1.60).
 BOOL WINAPI HookSwapBuffers(HDC dc) {
     NotePresentApi(core::kMotionApiOpenGl, _ReturnAddress());
     HWND window = WindowFromDC(dc);
@@ -581,7 +593,7 @@ BOOL WINAPI HookSwapBuffers(HDC dc) {
     if (pace) CountPresent();
     if (pace && !motion && flatline::motion::HdrFixWanted()) flatline::motion::WriteHdrFixState(core::kHdrFixUnsupported);   // 1.42: HDR fixes need DXGI or Vulkan.
     if (capWaits) Pace(L"OpenGL SwapBuffers", true);
-    // 1.58: motion clarity has no display-paced presenter on OpenGL yet.
+    // 1.60: motion clarity has no display-paced presenter on OpenGL yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiOpenGl, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
     const BOOL ok = g_swapBuffers(dc);
@@ -603,7 +615,7 @@ HRESULT D3D9Paced(void* key, const wchar_t* api, const flatline::motion::d3d9::P
     if (pace) CountPresent();
     if (pace && !motion && flatline::motion::HdrFixWanted()) flatline::motion::WriteHdrFixState(core::kHdrFixUnsupported);   // 1.42: HDR fixes need DXGI or Vulkan.
     if (capWaits) Pace(api, true);
-    // 1.58: motion clarity has no display-paced presenter on Direct3D 9 yet.
+    // 1.60: motion clarity has no display-paced presenter on Direct3D 9 yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiD3D9, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
     HRESULT hr = S_OK;

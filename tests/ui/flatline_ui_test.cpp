@@ -39,7 +39,7 @@ constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145
 constexpr int kIdTextSizeFirst = 1851;   // 100, 125, 150, 175 %
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734;   // 1.56: motion clarity off while rebuilt
-constexpr int kIdExpMotion = 2180;   // 1.58: its own switch on the Motion tab, Experimental build only
+constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
 
@@ -414,7 +414,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(disabled.count == 0, L"tab " + std::wstring(kTabNames[tab]) + L": no text drawn embossed (disabled label)"
                                    + (disabled.count ? L" (" + std::to_wstring(disabled.count) + L", first " + disabled.first + L")" : L""));
         if (tab == kMotionTab) {
-            // 1.58: motion clarity is an Experimental feature with its own switch, off by default.
+            // 1.60: motion clarity is an Experimental feature with its own switch, off by default.
             HWND hint = Control(main, kIdMotionHint), mode = Control(main, kIdMotionMode), box = Control(main, kIdExpMotion);
             if (!Contains(version, L"Experimental")) {
                 Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"Experimental build"), L"Motion: Stable says motion clarity is in the Experimental build");
@@ -477,6 +477,8 @@ int wmain(int argc, wchar_t** argv) {
     Log(L"  About: " + aboutText.substr(0, 160));
     Check(Contains(aboutText, version), L"About shows the version");
     Check(Contains(aboutText, L"EeK"), L"About shows who developed it");
+    // 1.59: the repository is public, so About has no access token field (its old id was 1655) and asks for none.
+    Check(Control(main, 1655) == nullptr && !Contains(aboutText, L"token"), L"About has no access token field");
     // 1.56: About explains why Flatline needs administrator rights and what works without them.
     ClickLater(main, kIdAboutAdmin);
     HWND admin = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
@@ -583,9 +585,14 @@ int wmain(int argc, wchar_t** argv) {
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
+    // 1.59: a token file left by an older build is deleted on start.
+    fs::create_directories(app / L"Data");
+    std::ofstream(app / L"Data" / L"update.ini", std::ios::binary | std::ios::trunc) << "TokenEnc=00ff\n";
+
     process = Start(exe, L"");
     main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
     Check(main != nullptr, L"Flatline starts again, with no first-start question");
+    Check(!fs::exists(app / L"Data" / L"update.ini"), L"an access token saved by an older build is deleted");
     if (main) {
         Pause(2000);
         Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 200), L"no question on the second start");

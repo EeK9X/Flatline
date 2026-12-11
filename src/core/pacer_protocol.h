@@ -120,7 +120,7 @@ struct PacerBlock {
     // brightness (core::AblTargetCeiling). 0 while the guard isn't running.
     int32_t motionAblBudgetNits;  // The display's full-screen brightness used.
     int32_t motionAblLimitNits;   // Black frames: most light per refresh now; Pulsar: the lit refresh's peak now. 0: no limit needed.
-    // Shorter present queue (1.33; from 1.58 core::RefreshHealth): refreshes kept queued
+    // Shorter present queue (1.33; from 1.60 core::RefreshHealth): refreshes kept queued
     // when the game is let go, 0 when the swap chain gives no timing (old pacing).
     int32_t motionQueueKeep;
     uint32_t motionAblReads;      // Bright-scene measurements read back (self-test check).
@@ -188,12 +188,14 @@ struct PacerBlock {
     int32_t driverPacing;         // DriverPacingRequest, written by the app.
     int32_t driverPacingState;    // DriverPacingState, written by the DLL.
     int32_t driverIntervalUs;     // The driver's minimum frame interval now (0: none), written by the DLL.
-    int32_t driverReserved;       // Keeps the block 8-byte aligned.
+    // 1.58 (was reserved, so the layout is the same; DLL 1.58 and later, 0 from
+    // older ones): core::HdrMadeBy for the game's DXGI swap chain, with hdrSignal.
+    int32_t hdrMadeBy;
 
-    // Motion clarity paced by the display (1.58, DLL version 15800 and later;
+    // Motion clarity paced by the display (1.60, DLL version 16000 and later;
     // core/refresh_pacing.h). A thread of Flatline's own presents one picture per
     // refresh in a window of its own over the game. All written by the DLL. The
-    // older counters mean, from 1.58: motionSubframes pictures presented,
+    // older counters mean, from 1.60: motionSubframes pictures presented,
     // motionFrames game frames shown, motionLate cycles that showed the frame
     // before again (the game's frame wasn't there; no flash), motionPauses times
     // the strobing was held steady, motionQueueKeep pictures kept queued (2 or 3).
@@ -232,6 +234,7 @@ enum SdrHdrReason : int32_t {
     kSdrHdrReasonHdrMod = 6,           // RenoDX, Luma or the AutoHDR add-on.
     kSdrHdrReasonVkd3d = 7,            // Direct3D 12 on Vulkan (vkd3d-proton).
     kSdrHdrReasonDxvk = 8,             // Direct3D 11 on Vulkan (DXVK).
+    kSdrHdrReasonPhosphor = 9,         // 1.58: Phosphor's HDR switch makes this swap chain HDR.
 };
 
 // What FlatlinePacer.dll does with the HDR fixes (PacerBlock::hdrFixState).
@@ -242,6 +245,7 @@ enum HdrFixState : int32_t {
     kHdrFixUnsupported = 3,     // An API or swap chain the fixes don't cover (DX9, OpenGL).
     kHdrFixFailed = 4,
     kHdrFixLateLoad = 5,        // Vulkan: Flatline joined after the game made its swap chain (restart the game).
+    kHdrFixMadeHdr = 6,         // 1.58: the HDR is Flatline's SDR to HDR or Phosphor's (hdrMadeBy), which already map to the display: left alone.
 };
 
 // What the GPU lag cut is doing (PacerBlock::gpuCutState).
@@ -253,9 +257,9 @@ enum class GpuCutState : int32_t {
 };
 
 constexpr uint32_t kMotionStartRing = 128;
-// 1.58: FlatlinePacer.dll versions from here on show motion clarity from Flatline's
+// 1.60: FlatlinePacer.dll versions from here on show motion clarity from Flatline's
 // own thread, paced by the display. Older ones are never asked for it.
-constexpr uint32_t kMotionPresenterDll = 15800;
+constexpr uint32_t kMotionPresenterDll = 16000;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar
@@ -270,7 +274,7 @@ enum class MotionMode : int32_t {
 enum class MotionState : int32_t {
     Off = 0,          // Mode Off, or no frame yet.
     Running = 1,
-    Paused = 2,       // 1.58: ready, but not showing (the game's window isn't in front, or it draws nothing); frames pass through unchanged.
+    Paused = 2,       // 1.60: ready, but not showing (the game's window isn't in front, or it draws nothing); frames pass through unchanged.
     Unsupported = 3,  // The game's API or setup isn't supported; `motionError` may say why (kMotionError*).
     Failed = 4,       // Setup failed; `motionError` says why.
 };
@@ -292,7 +296,7 @@ enum MotionError : int32_t {
     kMotionErrorQueue = 0x464C0003,       // Vulkan: the game presents from a queue Flatline can't draw on.
     kMotionErrorFormat = 0x464C0004,      // The swap chain's pixel format isn't supported.
     kMotionErrorSwapUsage = 0x464C0005,   // Vulkan: the swap chain images can't be copied or cleared. Restart the game.
-    // 1.58 (motion clarity paced by the display):
+    // 1.60 (motion clarity paced by the display):
     kMotionErrorApi = 0x464C0006,         // Not Direct3D 11 or 12 (Vulkan, Direct3D 9, OpenGL: not yet).
     kMotionErrorFullscreen = 0x464C0007,  // Exclusive fullscreen: Flatline's window can't show over it. Use borderless or windowed.
     kMotionErrorSharing = 0x464C0008,     // The graphics driver can't share the game's frames with Flatline's presenter.

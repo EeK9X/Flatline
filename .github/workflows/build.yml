@@ -6,7 +6,7 @@ name: Build and test
 #   (Actions > Build and test > Run workflow, on the branch).
 # - A newer push to a pull request cancels its build that is still running.
 # - Changes to Markdown files and docs/ alone start no build.
-# - The motion clarity self-test fails the build (1.58). It runs on main, on request,
+# - The motion clarity self-test fails the build (1.60). It runs on main, on request,
 #   and when a pull request changes motion code.
 # - A push to main repeats no test the merged pull request already passed on an up-to-date branch
 #   (tools/tested-on-pr.sh): it builds, runs the gating checks and packages.
@@ -158,7 +158,7 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      # Motion clarity (1.58): Flatline's own presenter in a small test game on WARP,
+      # Motion clarity (1.60): Flatline's own presenter in a small test game on WARP,
       # Direct3D 11 and 12, black frames and CRT beam. Checked from what the presenter
       # really showed: every strobed cycle whole and in order (also while the game
       # hitches), one picture per refresh, the game's frame rate kept, every row of the

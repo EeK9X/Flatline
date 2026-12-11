@@ -133,4 +133,11 @@ std::wstring BalanceWrap(const std::wstring& text, int maxWidth, const std::func
     return JoinLines(out);
 }
 
+CheckLook CheckBoxLook(bool checked, bool partial, bool unavailable) {
+    CheckLook look;
+    look.filled = (checked || partial) && !unavailable;
+    look.grayed = unavailable;
+    return look;
+}
+
 } // namespace spikebuster::core

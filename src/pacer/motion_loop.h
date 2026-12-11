@@ -1,6 +1,6 @@
 // FlatlinePacer.dll: what motion clarity and the fixes for HDR games share.
 //
-// Motion clarity (1.58): each game frame is shown on more than one refresh
+// Motion clarity (1.60): each game frame is shown on more than one refresh
 // (black, or a step of the CRT beam scan, see motion_shader.h). A thread of
 // Flatline's own presents one picture per refresh, on the display's clock, in a
 // window of its own over the game (motion_presenter.h); the game's present call
@@ -26,6 +26,8 @@
 #include <cstdint>
 
 #include "core/pacer_protocol.h"
+
+struct IDXGIFactory1;
 
 namespace flatline::motion {
 
@@ -127,7 +129,7 @@ void FillHdrFix(Params& params, int encoding, double peakNits);
 bool CaptureConfig(wchar_t* folder, size_t size, int& count, bool* noHold = nullptr);
 
 // Vulkan, Direct3D 9 and OpenGL: reports that motion clarity doesn't run on
-// this API yet (1.58). Always false: present the game's frame as usual.
+// this API yet (1.60). Always false: present the game's frame as usual.
 bool RunFrame(void* key, Target& target);
 // 1.42: applies the fixes for HDR games to the game's frame in the current
 // image (motion clarity off or paused). Drawn: the caller presents the frame as
@@ -149,8 +151,12 @@ void* ActiveKey();
 // Exact refresh rate of the display a window is on, 0 when unknown.
 double RefreshForWindow(HWND window);
 // The display's peak brightness in nits (DXGI's output data for the window's
-// monitor), 0 when unknown. Only for HDR swap chains.
-double PeakNitsForWindow(HWND window, bool* hdrOutput = nullptr, double* fullFrameNits = nullptr);
+// monitor), 0 when unknown. Only for HDR swap chains. 1.58: `factory` is a
+// current DXGI factory to read through (a new one is made when null); a
+// factory made before Windows HDR changed still reports the old state.
+double PeakNitsForWindow(HWND window, bool* hdrOutput = nullptr, double* fullFrameNits = nullptr, IDXGIFactory1* factory = nullptr);
+// 1.58: a new DXGI factory (dxgi.dll loaded here when needed), or null.
+IDXGIFactory1* NewDxgiFactory();
 
 // Self-test captures: writes 8-bit BGRA or RGBA rows as a small BMP.
 void WriteBmp(const wchar_t* path, const uint8_t* data, uint32_t pitch, uint32_t width, uint32_t height, bool bgra, bool bottomUp = false);

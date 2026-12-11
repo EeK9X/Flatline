@@ -49,7 +49,7 @@ struct HostStatus {
     uint32_t upscalerHooks = 0;
     uint64_t upscaleTickMs = 0;
     // Motion clarity (DLL 1.24 and later; see core/motion.h).
-    bool motionCapable = false;     // The DLL in the game has the display-paced presenter (1.58 and later).
+    bool motionCapable = false;     // The DLL in the game has the display-paced presenter (1.60 and later).
     core::MotionState motionState = core::MotionState::Off;
     int32_t motionError = 0;
     uint32_t motionApi = 0;
@@ -62,7 +62,7 @@ struct HostStatus {
     int32_t motionAblBudgetNits = 0; // 1.33 bright-scene guard: the TV's full-screen brightness used (0: not running).
     int32_t motionAblLimitNits = 0;  // Nonzero while a bright scene is being held within it.
     int32_t motionQueueKeep = 0;     // 1.33: refreshes kept queued (0: old pacing).
-    // 1.58 (the presenter on Flatline's own thread; see PacerBlock).
+    // 1.60 (the presenter on Flatline's own thread; see PacerBlock).
     uint64_t motionMissed = 0;       // Refreshes the display repeated (Windows or the GPU was late).
     uint64_t motionDropped = 0;      // Game frames that were never shown (the game ran ahead).
     uint64_t motionOverlayChain = 0; // Flatline's own swap chain in the game: its presents aren't game frames.
@@ -88,6 +88,7 @@ struct HostStatus {
     int32_t hdrFixState = 0;         // core::HdrFixState (DLL 1.42 and later).
     int32_t sdrHdrState = 0;         // core::SdrHdrState (DLL 1.43 and later).
     int32_t sdrHdrReason = 0;        // core::SdrHdrReason.
+    core::HdrMadeBy hdrMadeBy = core::HdrMadeBy::Game;   // DLL 1.58 and later.
 };
 
 // What Flatline asks the DLL for (see PacerBlock's motion fields).

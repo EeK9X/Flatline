@@ -41,7 +41,7 @@ TEST(MotionRatesAt144Hz) {
     CHECK_EQ(bfi[0].contentMilliHz, 72000);
     CHECK(Near(bfi[0].ratio, 2.0));
     const auto crt = MotionRates(MotionMode::CrtBeam, 144.0);
-    CHECK_EQ(crt.size(), size_t{1});   // 72 fps. 1.58: no 60 fps at 2.4 refreshes (its light swings at 36 Hz).
+    CHECK_EQ(crt.size(), size_t{1});   // 72 fps. 1.60: no 60 fps at 2.4 refreshes (its light swings at 36 Hz).
     CHECK_EQ(crt[0].contentMilliHz, 72000);
     CHECK(!crt[0].fractional);
     const auto pulsar = MotionRates(MotionMode::Pulsar, 144.0);
@@ -169,7 +169,7 @@ TEST(Motion60At120Hz) {
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 0, 120, true).displayHz, 120);
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 0, 0, true).contentMilliHz, 72000);
     CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 72, 0, true).displayHz, 0);
-    // 1.58: 60 fps saved for the 2.4-refresh rate (no longer offered) runs at 120 Hz, or at 72 fps without that mode.
+    // 1.60: 60 fps saved for the 2.4-refresh rate (no longer offered) runs at 120 Hz, or at 72 fps without that mode.
     CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, true).displayHz, 120);
     CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, true).contentMilliHz, 60000);
     CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, false).contentMilliHz, 72000);
@@ -562,7 +562,7 @@ TEST(SharpRollingLcdGuardShiftStillSlides) {
     }
 }
 
-// 1.58: Auto moves a game to 60 fps at 120 Hz when it keeps missing the full rate.
+// 1.60: Auto moves a game to 60 fps at 120 Hz when it keeps missing the full rate.
 TEST(MotionGameBehindNeedsASteadyShareOfLateCycles) {
     CHECK(MotionGameBehind(12, 60));     // 60 fps on a 72 fps scan: 1 cycle in 6 repeats.
     CHECK(!MotionGameBehind(0, 72));     // Holds the rate.

@@ -1,4 +1,4 @@
-// Display-timing simulation for motion clarity (1.58).
+// Display-timing simulation for motion clarity (1.60).
 //
 // A model of what happens between a game and the screen, in simulated time:
 //

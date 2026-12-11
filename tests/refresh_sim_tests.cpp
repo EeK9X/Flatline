@@ -1,4 +1,4 @@
-// Motion clarity paced by the display (1.58): the logic's own tests and the
+// Motion clarity paced by the display (1.60): the logic's own tests and the
 // display-timing simulation (refresh_sim.h). These gate every build: motion
 // clarity may only be offered while they pass.
 #include "check.h"

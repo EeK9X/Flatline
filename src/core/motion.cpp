@@ -33,7 +33,7 @@ std::vector<MotionRate> MotionRates(MotionMode mode, double refreshHz, bool disp
     };
     if (mode == MotionMode::Pulsar) { add(2.0, false); add120(); return rates; }
     for (int n = 2; n <= kMotionMaxRatio && refreshHz / n >= kMotionMinFlickerHz - 0.5; ++n) add(n, false);
-    // 1.58: no rate with a fraction of a refresh per frame (60 fps at 144 Hz was
+    // 1.60: no rate with a fraction of a refresh per frame (60 fps at 144 Hz was
     // 2.4). Even with perfect timing the light of each scanline then swings
     // below the strobe's own rate (measured in tests/refresh_sim_tests.cpp), so
     // 60 fps games get two whole refreshes at 120 Hz instead (add120).
@@ -49,7 +49,7 @@ MotionRate PickMotionRate(MotionMode mode, double refreshHz, int contentFps, int
     if (contentFps <= 0) return rates.front();
     // The nearest rate offered. One of the display's own rates wins a tie; the
     // 120 Hz entry is taken when it is nearer (a 60 fps choice saved for the
-    // 2.4-refresh rate that 1.58 no longer offers, or on another display).
+    // 2.4-refresh rate that 1.60 no longer offers, or on another display).
     auto distance = [&](const MotionRate& r) { return std::abs(r.contentMilliHz - contentFps * 1000); };
     const MotionRate* best = nullptr;
     for (const auto& r : rates)

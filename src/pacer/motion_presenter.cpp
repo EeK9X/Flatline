@@ -450,7 +450,7 @@ void Presenter::Replan() {
     const auto mode = static_cast<core::MotionMode>(b->motionMode);
     const double refresh = m_refreshHz > 0 ? m_refreshHz : 120.0;
     const double content = b->motionContentMilliHz > 0 ? b->motionContentMilliHz / 1000.0 : refresh / 2.0;
-    // Whole refreshes per frame only (1.58): a fraction makes the light itself swing.
+    // Whole refreshes per frame only (1.60): a fraction makes the light itself swing.
     const double ratio = std::clamp(std::round(core::MotionRatio(refresh, content, true)), 2.0, static_cast<double>(core::kMotionMaxRatio));
     // Brightness, gamma, scan or split screen changed: the next picture takes
     // them (BuildParams). The cadence, and what it learned about this PC, go on.
@@ -585,7 +585,8 @@ Params Presenter::BuildParams(const core::RefreshPlan& plan, int64_t now) {
     p.boost = 1.0f;
     p.ceiling = 1.0f;
     p.phase = static_cast<float>(m_phase);
-    FillHdrFix(p, m_encoding, m_peakNits);
+    // Not on HDR that SDR to HDR or Phosphor made (they already map the picture to the display).
+    if (b->hdrMadeBy == static_cast<int32_t>(core::HdrMadeBy::Game)) FillHdrFix(p, m_encoding, m_peakNits);
     return p;
 }
 
@@ -716,7 +717,9 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionLcdPhaseMilli = static_cast<int32_t>(std::lround(m_phase * 1000.0));
     b->motionAblBudgetNits = m_ablBudget;
     b->motionAblLimitNits = m_ablLimit;
-    WriteHdrFixState(!b->hdrFixOn ? core::kHdrFixOff : m_encoding ? core::kHdrFixRunning : core::kHdrFixWaitingForHdr);
+    WriteHdrFixState(!b->hdrFixOn ? core::kHdrFixOff
+                     : b->hdrMadeBy != static_cast<int32_t>(core::HdrMadeBy::Game) ? core::kHdrFixMadeHdr
+                     : m_encoding ? core::kHdrFixRunning : core::kHdrFixWaitingForHdr);
     SetState(core::MotionState::Running);
 }
 

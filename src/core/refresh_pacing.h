@@ -1,4 +1,4 @@
-// Flatline core: motion clarity paced by the display (1.58).
+// Flatline core: motion clarity paced by the display (1.60).
 //
 // Until 1.55 the refreshes motion clarity adds were presented from the game's
 // own thread, inside its Present call. A game frame that came late therefore

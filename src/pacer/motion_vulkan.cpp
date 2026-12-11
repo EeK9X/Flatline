@@ -974,7 +974,7 @@ VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, c
     }
     if (!d || !info) return original(device, info, allocator, swapchain);
     // Ask for what the fixes for HDR games need: images that can be copied and
-    // drawn on (harmless when they're off). 1.58: motion clarity doesn't run on
+    // drawn on (harmless when they're off). 1.60: motion clarity doesn't run on
     // Vulkan, so the game's own present mode and image count are left alone.
     VkSwapchainCreateInfoKHR wanted = *info;
     VkSurfaceCapabilitiesKHR caps{};
@@ -1150,7 +1150,7 @@ bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent) {
 }
 
 bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, VkResult& result) {
-    // 1.58: motion clarity has no display-paced presenter on Vulkan yet. The
+    // 1.60: motion clarity has no display-paced presenter on Vulkan yet. The
     // fixes for HDR games (1.42) are drawn into the game's frame as before.
     const bool grade = HdrFixWanted();
     if (Enabled()) NoteUnsupported(core::kMotionApiVulkan, core::kMotionErrorApi);

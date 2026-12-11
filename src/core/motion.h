@@ -78,12 +78,12 @@ MotionRate PickMotionRate(MotionMode mode, double refreshHz, int contentFps, int
 // reach it; a game that holds about 60 fps but not the full rate gets 60 fps at
 // 120 Hz instead. True for a measured game frame rate that fits 60 fps.
 bool MotionAutoFits60(double gameFps);
-// 1.58: the game doesn't hold the motion clarity rate. `late` is the number of
+// 1.60: the game doesn't hold the motion clarity rate. `late` is the number of
 // cycles that showed the frame before again, `shown` the game frames shown, both
 // over the same second or so. A 60 fps game on a 72 fps scan is late in 1 of 6
 // cycles; a game that hitches now and then stays far below 1 in 10.
 bool MotionGameBehind(uint64_t late, uint64_t shown);
-// 1.58: what the Motion tab's status adds while motion clarity runs (each part
+// 1.60: what the Motion tab's status adds while motion clarity runs (each part
 // starts with " · "; empty when all is well). `hold`: the strobing is held steady
 // now after the display skipped refreshes; `holds`: how often that happened;
 // `missed`: refreshes the display skipped; `selfPaced`: the game runs slower than
@@ -265,7 +265,7 @@ void BeamLightRgb(const double n0[3], const double n1[3], const double n2[3], do
 double MotionDecode(double encoded, double gamma);
 double MotionEncode(double linear, double gamma);
 
-// 1.58: motion clarity shows the game's frames on Flatline's own swap chain inside
+// 1.60: motion clarity shows the game's frames on Flatline's own swap chain inside
 // the game, one present per refresh. Flatline measures every present of the game's
 // process, so those would count as frames (144 "fps" for a 72 fps game): this takes
 // them out. `overlayChain` is PacerBlock::motionOverlayChain (0: nothing to remove).
