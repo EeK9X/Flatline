@@ -91,6 +91,17 @@ float ParseMs(const std::string& text) {
     return static_cast<float>(value);
 }
 
+// "2 (9.4 s)", or "0".
+std::wstring PauseCount(const FrameStats& s) {
+    std::wstring text = std::to_wstring(s.pauses);
+    if (s.pauses) text += L" (" + Fixed(s.pauseSeconds, 1) + L" s)";
+    return text;
+}
+
+std::wstring PauseText(const FrameStats& s) {
+    return L"Pauses " + PauseCount(s);
+}
+
 } // namespace
 
 const wchar_t* FlickerRiskName(FlickerRisk risk) {
@@ -126,7 +137,11 @@ void FrameAnalyzer::Reset() {
 void FrameAnalyzer::Add(FrameRecord frame) {
     frame.flags = 0;
     const float interval = frame.msBetweenDisplayChange;
-    if (interval > 0) {
+    if (m_config.pauseMs > 0 && (frame.msBetweenPresents >= m_config.pauseMs || interval >= m_config.pauseMs)) {
+        // A pause, not a stutter: count it, and start the swap chain's history over.
+        frame.flags = kFramePause;
+        m_chains.erase(frame.swapChain);
+    } else if (interval > 0) {
         auto& chain = m_chains[frame.swapChain];
         if (chain.sorted.size() >= std::max<size_t>(1, m_config.minReferenceFrames)) {
             const size_t n = chain.sorted.size();
@@ -174,6 +189,27 @@ void FrameAnalyzer::Add(FrameRecord frame) {
             chain.inLfc = false;
         }
         if (m_config.lowRateHz > 0 && interval > 1000.0 / m_config.lowRateHz) frame.flags |= kFrameLowRate;
+
+        // Uneven pacing: large changes that keep reversing direction.
+        if (!chain.history.empty() && m_config.unevenSwingRatio > 0) {
+            const double mean = chain.historySum / static_cast<double>(chain.history.size());
+            const float delta = interval - chain.previous;
+            if (chain.inUneven) chain.sinceFlipMs += interval;
+            if (std::fabs(delta) >= mean * m_config.unevenSwingRatio) {
+                const bool flip = chain.lastDelta != 0 && (delta > 0) != (chain.lastDelta > 0);
+                chain.flips = flip ? chain.flips + 1 : 0;
+                chain.lastDelta = delta;
+                if (flip && chain.flips >= std::max(1, m_config.unevenMinFlips)) {
+                    if (!chain.inUneven) frame.flags |= kFrameUnevenEntry;
+                    chain.inUneven = true;
+                    chain.sinceFlipMs = 0;
+                }
+            } else {
+                chain.flips = 0;
+                chain.lastDelta = 0;
+            }
+            if (chain.inUneven && chain.sinceFlipMs >= m_config.unevenGapMs) chain.inUneven = false;
+        }
 
         // Rolling median window.
         const size_t capacity = std::max<size_t>(1, m_config.referenceFrames);
@@ -272,6 +308,12 @@ FrameStats FrameAnalyzer::Summarize(size_t begin, size_t end, uint64_t beginQpc,
         firstQpc = std::min(firstQpc, f.presentQpc);
         lastQpc = std::max(lastQpc, f.presentQpc);
         if (f.Displayed()) ++s.displayed; else ++s.dropped;
+        if (f.flags & kFramePause) {
+            ++s.pauses;
+            s.pauseSeconds += std::max(f.msBetweenPresents, f.msBetweenDisplayChange) / 1000.0;
+            continue;
+        }
+        if (f.flags & kFrameUnevenEntry) ++s.unevenEpisodes;
         if (f.msBetweenPresents > 0) {
             frameTimes.push_back(f.msBetweenPresents);
             frameTimeSum += f.msBetweenPresents;
@@ -329,6 +371,7 @@ FrameStats FrameAnalyzer::Summarize(size_t begin, size_t end, uint64_t beginQpc,
     if (s.displayIntervals > 0) {
         const double minutes = displaySum / 60000.0;
         s.swingsPerMinute = minutes > 0 ? static_cast<double>(s.swings) / minutes : 0;
+        s.unevenPerMinute = minutes > 0 ? static_cast<double>(s.unevenEpisodes) / minutes : 0;
         const double swing = std::min(1.0, s.swingsPerMinute / 30.0);
         const double lowRate = std::min(1.0, s.lowRateTimePct / 100.0 / 0.5);
         const double lfc = minutes > 0 ? std::min(1.0, static_cast<double>(s.lfcCrossings) / minutes / 3.0) : 0;
@@ -361,6 +404,7 @@ std::wstring FrameStatsReport(const FrameStats& s, const wchar_t* title) {
         out += L"\nDisplay: " + Fixed(s.avgDisplayFps, 1) + L" Hz, jitter ±" + Fixed(s.stdDevDisplayMs, 2) + L" ms";
         out += L"\nFlatness: " + (s.rated > 0 ? Fixed(s.flatnessPct, 1) + L"% within ±0.5 ms" : std::wstring(L"not rated yet"));
         out += L"\nSpikes " + std::to_wstring(s.spikes) + L" · Swings " + std::to_wstring(s.swings) + L" · LFC " + std::to_wstring(s.lfcCrossings);
+        out += L"\nUneven pacing " + std::to_wstring(s.unevenEpisodes) + L" · " + PauseText(s);
         out += L"\nIn LFC " + Fixed(s.lfcTimePct, 1) + L"% · Below 80 Hz " + Fixed(s.lowRateTimePct, 1) + L"%";
         out += L"\nFlicker risk: ";
         out += FlickerRiskName(s.flickerRisk);
@@ -385,6 +429,7 @@ std::vector<FrameStatsRow> FrameStatsRows(const FrameStats& s) {
     rows.push_back({L"Display jitter", display ? L"\u00B1" + Fixed(s.stdDevDisplayMs, 2) + L" ms" : none});
     rows.push_back({L"Flatness (\u00B10.5 ms)", display && s.rated > 0 ? Fixed(s.flatnessPct, 1) + L"%" : none});
     rows.push_back({L"Spikes / swings / LFC", display ? std::to_wstring(s.spikes) + L" / " + std::to_wstring(s.swings) + L" / " + std::to_wstring(s.lfcCrossings) : none});
+    rows.push_back({L"Uneven pacing / pauses", display ? std::to_wstring(s.unevenEpisodes) + L" / " + PauseCount(s) : none});
     rows.push_back({L"In LFC / below 80 Hz", display ? Fixed(s.lfcTimePct, 1) + L"% / " + Fixed(s.lowRateTimePct, 1) + L"%" : none});
     rows.push_back({L"Flicker risk", display ? std::wstring(FlickerRiskName(s.flickerRisk)) + L" (" + std::to_wstring(s.flickerScore) + L"/100)" : none});
     return rows;
@@ -393,7 +438,7 @@ std::vector<FrameStatsRow> FrameStatsRows(const FrameStats& s) {
 void WriteFramesCsv(std::ostream& out, const std::vector<FrameRecord>& frames, uint64_t qpcFrequency,
     const std::string& application, uint32_t processId) {
     out << "Application,ProcessID,SwapChainAddress,TimeInQPC,TimeInSeconds,MsBetweenPresents,MsBetweenDisplayChange,"
-           "MsUntilDisplayed,Dropped,Rated,Flat,Spike,RateSwing,LFC,LFCCrossing,BelowLowRate\n";
+           "MsUntilDisplayed,Dropped,Rated,Flat,Spike,RateSwing,LFC,LFCCrossing,BelowLowRate,Pause,UnevenStart\n";
     uint64_t first = UINT64_MAX;
     for (const auto& f : frames) first = std::min(first, f.presentQpc);
     const std::string app = CsvField(application);
@@ -409,14 +454,15 @@ void WriteFramesCsv(std::ostream& out, const std::vector<FrameRecord>& frames, u
             << ((f.flags & kFrameRated) ? 1 : 0) << ',' << ((f.flags & kFrameFlat) ? 1 : 0) << ','
             << ((f.flags & kFrameSpike) ? 1 : 0) << ',' << ((f.flags & kFrameSwing) ? 1 : 0) << ','
             << ((f.flags & kFrameLfc) ? 1 : 0) << ',' << ((f.flags & kFrameLfcEntry) ? 1 : 0) << ','
-            << ((f.flags & kFrameLowRate) ? 1 : 0) << '\n';
+            << ((f.flags & kFrameLowRate) ? 1 : 0) << ',' << ((f.flags & kFramePause) ? 1 : 0) << ','
+            << ((f.flags & kFrameUnevenEntry) ? 1 : 0) << '\n';
     }
 }
 
 std::string SessionLogHeader() {
     return "Started,Application,ProcessID,Seconds,Frames,NotDisplayed,AvgFps,Low1PctFps,Low01PctFps,P99FrameTimeMs,"
            "MaxFrameTimeMs,AvgDisplayHz,DisplayJitterMs,FlatnessPct,Spikes,RateSwings,LfcCrossings,LfcTimePct,"
-           "Below80HzTimePct,FlickerScore,FlickerRisk,Truncated\n";
+           "Below80HzTimePct,FlickerScore,FlickerRisk,Truncated,UnevenPacing,Pauses,PauseSeconds\n";
 }
 
 std::string SessionLogRow(const SessionInfo& session, const FrameStats& s) {
@@ -430,7 +476,8 @@ std::string SessionLogRow(const SessionInfo& session, const FrameStats& s) {
         << FixedA(s.avgDisplayFps, 2) << ',' << FixedA(s.stdDevDisplayMs, 3) << ','
         << FixedA(s.flatnessPct, 2) << ',' << s.spikes << ',' << s.swings << ',' << s.lfcCrossings << ','
         << FixedA(s.lfcTimePct, 2) << ',' << FixedA(s.lowRateTimePct, 2) << ','
-        << s.flickerScore << ',' << risk << ',' << (session.truncated ? 1 : 0) << '\n';
+        << s.flickerScore << ',' << risk << ',' << (session.truncated ? 1 : 0) << ','
+        << s.unevenEpisodes << ',' << s.pauses << ',' << FixedA(s.pauseSeconds, 1) << '\n';
     return out.str();
 }
 

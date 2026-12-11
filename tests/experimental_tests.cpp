@@ -4,6 +4,7 @@
 #include <sstream>
 
 #include "core/background_apps.h"
+#include "core/frame_analysis.h"
 #include "core/session_compare.h"
 
 using namespace spikebuster::core;
@@ -118,4 +119,46 @@ TEST(ComparisonUsesMediansSoOneBadSessionDoesntDecide) {
     CHECK_EQ(games.size(), static_cast<size_t>(1));
     CHECK(games[0].ready);
     CHECK(std::abs(games[0].spikesPerMinAfter - 2.0) < 1e-9);
+}
+
+// 1.61: sessions.csv gains UnevenPacing, Pauses and PauseSeconds. An older file gets the new
+// header appended below its rows, and both parts still read.
+TEST(SessionLogKeepsOlderRowsWhenColumnsAreAdded) {
+    std::string text = Log({Row("2026-12-01 20:00:00", "game.exe", 120, 100, 80, 10)});
+    {
+        std::istringstream in(text);
+        CHECK(SessionLogNeedsHeader(in, SessionLogHeader()));
+    }
+    text += SessionLogHeader();
+    text += "2026-12-08 20:00:00,game.exe,100,120.0,1000,0,100.00,80.00,1,1,1,1,1,1,4,0,0,0,0,0,LOW,0,6,1,5.0\n";
+    {
+        std::istringstream in(text);
+        CHECK(!SessionLogNeedsHeader(in, SessionLogHeader()));
+    }
+    std::istringstream in(text);
+    const auto sessions = ParseSessionLog(in);
+    CHECK_EQ(sessions.size(), static_cast<size_t>(2));
+    CHECK(sessions[0].uneven < 0);
+    CHECK(sessions[1].spikes == 4 && sessions[1].uneven == 6);
+    std::istringstream empty("");
+    CHECK(SessionLogNeedsHeader(empty, SessionLogHeader()));
+}
+
+TEST(ComparisonAddsUnevenPacingWhenBothSidesLoggedIt) {
+    std::vector<LoggedSession> s;
+    for (int i = 0; i < 3; ++i) s.push_back({"2026-12-0" + std::to_string(1 + i) + " 20:00:00", "g.exe", 120, 100, 80, 4, 10});
+    for (int i = 0; i < 3; ++i) s.push_back({"2026-12-0" + std::to_string(7 + i) + " 20:00:00", "g.exe", 120, 100, 80, 4, 2});
+    auto games = CompareBeforeAfter(s, "2026-12-06 00:00:00");
+    CHECK(games[0].unevenKnown);
+    CHECK(std::abs(games[0].unevenPerMinBefore - 5.0) < 1e-9);
+    auto line = ComparisonLine(games[0]);
+    CHECK(line.find(L"Uneven pacing a minute: 5.0 \u2192 1.0") != std::wstring::npos);
+    CHECK(line.find(L"Overall: better.") != std::wstring::npos);   // Spikes and lows the same, uneven better.
+    // One session from before 1.61 on a side: the line is left out, as before.
+    s[0].uneven = -1;
+    games = CompareBeforeAfter(s, "2026-12-06 00:00:00");
+    CHECK(!games[0].unevenKnown);
+    line = ComparisonLine(games[0]);
+    CHECK(line.find(L"Uneven") == std::wstring::npos);
+    CHECK(line.find(L"about the same") != std::wstring::npos);
 }

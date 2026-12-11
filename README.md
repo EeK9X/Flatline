@@ -37,7 +37,7 @@ Settings > General > **Uninstall Flatline** (or `Flatline.exe --uninstall`) asks
 
 ## Features and details
 
-Everything Flatline measures and changes, tab by tab: [docs/DETAILS.md](docs/DETAILS.md). Experimental features: [EXPERIMENTAL.md](EXPERIMENTAL.md). Files it writes: [docs/FILES.md](docs/FILES.md).
+Everything Flatline measures and changes, tab by tab: [docs/DETAILS.md](docs/DETAILS.md). Flatline measures stutter and smooths it out; to find what causes a stutter (a driver, shader compiling, disk reads), run [Stuttometer](https://github.com/xdr0p/stuttometer) alongside it. Experimental features: [EXPERIMENTAL.md](EXPERIMENTAL.md). Files it writes: [docs/FILES.md](docs/FILES.md).
 
 ## Build from source
 
