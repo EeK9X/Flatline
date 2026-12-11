@@ -39,6 +39,7 @@ constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145
 constexpr int kIdTextSizeFirst = 1851;   // 100, 125, 150, 175 %
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734;   // 1.56: motion clarity off while rebuilt
+constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
 
@@ -413,9 +414,29 @@ int wmain(int argc, wchar_t** argv) {
         Check(disabled.count == 0, L"tab " + std::wstring(kTabNames[tab]) + L": no text drawn embossed (disabled label)"
                                    + (disabled.count ? L" (" + std::to_wstring(disabled.count) + L", first " + disabled.first + L")" : L""));
         if (tab == kMotionTab) {
-            HWND hint = Control(main, kIdMotionHint), mode = Control(main, kIdMotionMode);
-            Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"off in this version"), L"Motion: says motion clarity is off while it's rebuilt");
-            Check(!mode || !IsWindowVisible(mode), L"Motion: no mode list to turn it on");
+            // 1.60: motion clarity is an Experimental feature with its own switch, off by default.
+            HWND hint = Control(main, kIdMotionHint), mode = Control(main, kIdMotionMode), box = Control(main, kIdExpMotion);
+            if (!Contains(version, L"Experimental")) {
+                Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"Experimental build"), L"Motion: Stable says motion clarity is in the Experimental build");
+                Check(!box || !IsWindowVisible(box), L"Motion: Stable has no switch for it");
+                Check(!mode || !IsWindowVisible(mode), L"Motion: Stable has no mode list to turn it on");
+            } else {
+                Check(box && IsWindowVisible(box) && Contains(Text(box), L"(experimental)"), L"Motion: the Experimental build has its own switch, labeled (experimental)");
+                Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"Motion clarity is off"), L"Motion: off by default, and it says so");
+                Check(!mode || !IsWindowVisible(mode), L"Motion: no mode list while its switch is off");
+                Shot(main, L"02-tab-4-motion-off-dark");
+                // On: the whole tab, inside the window. Off again: only the note.
+                Click(main, kIdExpMotion, 1000);
+                if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
+                Check(mode && IsWindowVisible(mode), L"Motion: its switch shows the mode list");
+                Check(hint && Contains(Text(hint), L"DirectX 11 or 12") && Contains(Text(hint), L"borderless or windowed"), L"Motion: says which games it works in");
+                FitCheck on{main, ClientSize(main).cx, 0, 0, {}};
+                if (page) EnumChildWindows(page, CheckFit, reinterpret_cast<LPARAM>(&on));
+                Check(on.outside == 0, L"Motion (on): every control fits inside the window" + (on.outside ? L" (" + std::to_wstring(on.outside) + L" outside, first " + on.first + L")" : L""));
+                Shot(main, L"02-tab-4-motion-on-dark");
+                Click(main, kIdExpMotion, 1000);
+                Check(!IsWindowVisible(mode) && Contains(Text(hint), L"Motion clarity is off"), L"Motion: its switch turns it off again");
+            }
         }
         const int brightness = Shot(main, L"02-tab-" + std::to_wstring(tab) + L"-" + kTabNames[tab] + L"-dark");
         if (tab == 0) darkBrightness = brightness;

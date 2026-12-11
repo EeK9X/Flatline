@@ -7,15 +7,6 @@
 
 namespace spikebuster::core {
 
-const wchar_t* MotionModeName(MotionMode mode) {
-    switch (mode) {
-    case MotionMode::BlackFrames: return L"Black frames";
-    case MotionMode::CrtBeam: return L"CRT beam";
-    case MotionMode::Pulsar: return L"Pulsar-style";
-    default: return L"Off";
-    }
-}
-
 bool MotionOffers120(double refreshHz, bool displayHas120) {
     if (!displayHas120 || !(refreshHz > 125.0) || refreshHz > 1000.0) return false;
     const double ratio = refreshHz / 60.0;
@@ -42,15 +33,10 @@ std::vector<MotionRate> MotionRates(MotionMode mode, double refreshHz, bool disp
     };
     if (mode == MotionMode::Pulsar) { add(2.0, false); add120(); return rates; }
     for (int n = 2; n <= kMotionMaxRatio && refreshHz / n >= kMotionMinFlickerHz - 0.5; ++n) add(n, false);
-    if (mode == MotionMode::CrtBeam) {
-        const double ratio = refreshHz / 60.0;
-        const bool whole = std::fabs(ratio - std::round(ratio)) < 0.03;
-        if (!whole && ratio > 2.0) {
-            add(ratio, true);
-            rates.back().contentMilliHz = 60000;
-            std::sort(rates.begin(), rates.end(), [](const MotionRate& a, const MotionRate& b) { return a.contentMilliHz > b.contentMilliHz; });
-        }
-    }
+    // 1.60: no rate with a fraction of a refresh per frame (60 fps at 144 Hz was
+    // 2.4). Even with perfect timing the light of each scanline then swings
+    // below the strobe's own rate (measured in tests/refresh_sim_tests.cpp), so
+    // 60 fps games get two whole refreshes at 120 Hz instead (add120).
     add120();
     return rates;
 }
@@ -61,13 +47,31 @@ MotionRate PickMotionRate(MotionMode mode, double refreshHz, int contentFps, int
     if (displayHz == kMotion120Hz)
         for (const auto& r : rates) if (r.displayHz == kMotion120Hz) return r;
     if (contentFps <= 0) return rates.front();
-    const MotionRate* best = &rates.front();
+    // The nearest rate offered. One of the display's own rates wins a tie; the
+    // 120 Hz entry is taken when it is nearer (a 60 fps choice saved for the
+    // 2.4-refresh rate that 1.60 no longer offers, or on another display).
+    auto distance = [&](const MotionRate& r) { return std::abs(r.contentMilliHz - contentFps * 1000); };
+    const MotionRate* best = nullptr;
     for (const auto& r : rates)
-        if (r.displayHz == 0 && std::abs(r.contentMilliHz - contentFps * 1000) < std::abs(best->contentMilliHz - contentFps * 1000)) best = &r;
+        if (r.displayHz == 0 && (!best || distance(r) < distance(*best))) best = &r;
+    for (const auto& r : rates)
+        if (r.displayHz != 0 && (!best || distance(r) < distance(*best))) best = &r;
     return *best;
 }
 
 bool MotionAutoFits60(double gameFps) { return gameFps >= 50.0 && gameFps <= 64.0; }
+bool MotionGameBehind(uint64_t late, uint64_t shown) { return late + shown >= 20 && late * 10 > late + shown; }
+
+std::wstring MotionHealthText(bool hold, uint64_t holds, uint64_t missed, bool selfPaced) {
+    std::wstring text;
+    if (hold)
+        text += L" \u00B7 held steady: the display skipped refreshes, so Flatline shows the game evenly lit (no strobing) until it is safe again";
+    else if (holds)
+        text += L" \u00B7 held steady " + std::to_wstring(holds) + (holds == 1 ? L" time" : L" times");
+    if (missed) text += L" \u00B7 display skipped " + std::to_wstring(missed) + (missed == 1 ? L" refresh" : L" refreshes");
+    if (selfPaced && !hold) text += L" \u00B7 the game runs below this rate, so some frames show twice";
+    return text;
+}
 
 namespace {
 std::wstring Number(double value) {
@@ -119,123 +123,6 @@ int SubframeSchedule::NextFrame(double& firstWindowStart) {
         frame = 0;
     }
     return count;
-}
-
-double PulsarBoost(double frameMs, double refreshHz, double maxBoost) {
-    if (!(frameMs > 0) || !(refreshHz > 0)) return 1.0;
-    const double steady = 2000.0 / refreshHz;
-    return std::clamp(frameMs / steady, 1.0, std::max(1.0, maxBoost));
-}
-
-double PulsarHold(double frameMs, double refreshHz, double average) {
-    if (!(frameMs > 0) || !(refreshHz > 0) || !(average > 0)) return 0.0;
-    const double period = 1000.0 / refreshHz;
-    if (frameMs <= period * 1.05) return 0.0;
-    const double hold = (average * frameMs - period) / (frameMs - period);
-    return hold < 0.02 ? 0.0 : std::min(hold, average);
-}
-
-void PulsarCadence::Reset(double twoRefreshTime, double oneSecond) {
-    twoRefreshes = twoRefreshTime;
-    minPeriod = twoRefreshTime * 0.997;
-    second = oneSecond > 0 ? oneSecond : 1;
-    maxPeriod = std::max(minPeriod, second / 50.0);
-    period = minPeriod;
-    workPeak = 0;
-    slack = 0;
-}
-
-bool PulsarCadence::Update(double interval, double lateBy, double waits, double releaseWait, double work) {
-    if (!(period > 0) || !(interval > 0)) return false;
-    if (work > 0) workPeak = std::max(work, workPeak * 0.99 + work * 0.01);
-    // Late: the frame came after its lit refresh was due. At two refreshes the
-    // V-SYNC queue sets the pace (frames wait in the present), so a frame counts
-    // as late only when the rate fell below that.
-    if (lateBy > 0 && interval > twoRefreshes * 1.03) {
-        slack = 0;
-        // Flatline let the game go too late (without its own wait it was in time): no change.
-        if (lateBy <= releaseWait) return false;
-        period = std::min(maxPeriod, std::clamp(period + lateBy * 1.5, period * 1.01, period * 1.15));
-        return true;
-    }
-    if (interval - waits < period * 0.8) {
-        slack += interval;
-        if (slack >= 2.0 * second) period = std::max(minPeriod, period * 0.998);
-    } else {
-        slack = 0;
-    }
-    return false;
-}
-
-double PulsarCadence::Lead() const {
-    if (!(workPeak > 0)) return period;
-    return std::clamp(workPeak * 1.3 + second * 0.001, second * 0.0015, period);
-}
-
-void MotionPauseGuard::Reset(double oneSecond) {
-    *this = MotionPauseGuard{};
-    m_second = oneSecond > 0 ? oneSecond : 1;
-}
-
-double MotionPauseGuard::ResumeAfter() const {
-    static constexpr double kWait[3]{3.0, 10.0, 30.0};
-    return kWait[std::clamp(m_level, 0, 2)] * m_second;
-}
-
-MotionPauseGuard::Change MotionPauseGuard::Update(double now, double interval, double lateLimit, double keepLimit, bool sustained) {
-    // A stall: start the counts over, and wait the full time again when paused.
-    if (interval > 0.25 * m_second) {
-        m_lateCount = 0;
-        m_recentCount = 0;
-        m_recentNext = 0;
-        m_recentSum = 0;
-        m_goodSince = -1;
-        return Change::None;
-    }
-    if (paused) {
-        if (interval > 0 && interval <= keepLimit) { if (m_goodSince < 0) m_goodSince = now; }
-        else m_goodSince = -1;
-        if (m_goodSince >= 0 && now - m_goodSince >= ResumeAfter() && now - m_pausedAt >= ResumeAfter()) {
-            paused = false;
-            m_resumedAt = now;
-            m_lateCount = 0;
-            m_recentCount = 0;
-            m_recentNext = 0;
-            m_recentSum = 0;
-            return Change::Resumed;
-        }
-        return Change::None;
-    }
-    if (!(interval > 0)) return Change::None;
-    // 60 s since the last resume without a pause: back to the short wait.
-    if (m_level > 0 && m_resumedAt >= 0 && now - m_resumedAt >= 60.0 * m_second) m_level = 0;
-    bool pause = false;
-    if (interval > lateLimit) {
-        ++late;
-        if (!sustained) {
-            m_lateTimes[0] = m_lateTimes[1];
-            m_lateTimes[1] = m_lateTimes[2];
-            m_lateTimes[2] = now;
-            m_lateCount = std::min(m_lateCount + 1, 3);
-            pause = m_lateCount >= 3 && now - m_lateTimes[0] < 2.0 * m_second;
-        }
-    }
-    if (sustained) {
-        constexpr int n = static_cast<int>(sizeof(m_recent) / sizeof(m_recent[0]));
-        if (m_recentCount == n) m_recentSum -= m_recent[m_recentNext];
-        else ++m_recentCount;
-        m_recent[m_recentNext] = interval;
-        m_recentSum += interval;
-        m_recentNext = (m_recentNext + 1) % n;
-        pause = m_recentCount == n && m_recentSum > n * lateLimit;
-    }
-    if (!pause) return Change::None;
-    if (m_resumedAt >= 0 && now - m_resumedAt < 30.0 * m_second) m_level = std::min(m_level + 1, 2);
-    paused = true;
-    ++pauses;
-    m_pausedAt = now;
-    m_goodSince = -1;
-    return Change::Paused;
 }
 
 namespace {
@@ -295,59 +182,12 @@ void BeamLightRgb(const double n0[3], const double n1[3], const double n2[3], do
 double MotionDecode(double encoded, double gamma) { return std::pow(std::clamp(encoded, 0.0, 1.0), gamma); }
 double MotionEncode(double linear, double gamma) { return std::pow(std::clamp(linear, 0.0, 1.0), 1.0 / gamma); }
 
-void SubframeMerger::Reset() { *this = SubframeMerger{}; }
-
-void SubframeMerger::AddStarts(const std::vector<int64_t>& qpcs) {
-    for (int64_t q : qpcs) {
-        if (!m_starts.empty() && q <= m_starts.back()) continue;
-        m_starts.push_back(q);
-    }
-    while (m_starts.size() > 4096) m_starts.pop_front();
-}
-
-bool SubframeMerger::Process(FrameRecord& frame, uint64_t qpcFrequency) {
-    const auto qpc = static_cast<int64_t>(frame.presentQpc);
-    // A start at or before this present, with no present of the swap chain since: this is that game frame.
-    bool isStart = false;
-    while (!m_starts.empty() && m_starts.front() <= qpc) { m_starts.pop_front(); isStart = true; }
-    if (isStart && (!m_active || m_swapChain == frame.swapChain || m_swapChain == 0)) {
-        const double previousAdded = m_addedDisplayMs;
-        if (m_active && m_lastStartQpc > 0 && qpcFrequency) {
-            frame.msBetweenPresents = static_cast<float>(static_cast<double>(qpc - m_lastStartQpc) * 1000.0 / static_cast<double>(qpcFrequency));
-            if (frame.msBetweenDisplayChange > 0) frame.msBetweenDisplayChange = static_cast<float>(frame.msBetweenDisplayChange + previousAdded);
-        }
-        frame.msGpuBusy = static_cast<float>(frame.msGpuBusy + m_addedGpuMs);
-        m_active = true;
-        m_swapChain = frame.swapChain;
-        m_lastStartQpc = qpc;
-        m_addedDisplayMs = 0;
-        m_addedGpuMs = 0;
-        return true;
-    }
-    if (!m_active || frame.swapChain != m_swapChain) return true;   // Not ours, or motion clarity not running.
-    // An added refresh: its display time belongs to the game frame before it.
-    if (frame.msBetweenDisplayChange > 0) m_addedDisplayMs += frame.msBetweenDisplayChange;
-    m_addedGpuMs += frame.msGpuBusy;
-    // A long gap with no new start: motion clarity stopped (or the game paused it). Let frames through again.
-    if (qpcFrequency && m_lastStartQpc > 0 && static_cast<double>(qpc - m_lastStartQpc) > static_cast<double>(qpcFrequency) * 0.25) {
-        m_active = false;
-        m_lastStartQpc = 0;
-        m_addedDisplayMs = 0;
-        m_addedGpuMs = 0;
-        return true;
-    }
-    return false;
-}
-
-std::vector<int64_t> ReadMotionStarts(const PacerBlock& block, uint32_t& seen) {
-    const uint32_t count = block.motionStartCount;
-    std::vector<int64_t> out;
-    if (count == seen) return out;
-    uint32_t first = seen;
-    if (count - first > kMotionStartRing || count < first) first = count - std::min<uint32_t>(count, kMotionStartRing);
-    for (uint32_t i = first; i != count; ++i) out.push_back(block.motionStartQpc[i % kMotionStartRing]);
-    seen = count;
-    return out;
+size_t DropOverlayPresents(std::vector<FrameRecord>& frames, uint64_t overlayChain) {
+    if (!overlayChain) return 0;
+    const auto first = std::remove_if(frames.begin(), frames.end(), [&](const FrameRecord& f) { return f.swapChain == overlayChain; });
+    const auto removed = static_cast<size_t>(frames.end() - first);
+    frames.erase(first, frames.end());
+    return removed;
 }
 
 // ---------------------------------------------------------------------------
@@ -379,40 +219,6 @@ double LcdSaverPhase(LcdSaverStyle style, double now, double second) {
     constexpr double kHalf = 500.0;
     const double cycle = std::fmod(t, 2 * kHalf);
     return cycle < kHalf ? cycle / kHalf : 2 - cycle / kHalf;
-}
-
-// ---------------------------------------------------------------------------
-// Shorter present queue (1.33)
-// ---------------------------------------------------------------------------
-
-void MotionQueueDepth::Update(double work, bool late, double now, double second) {
-    if (work > 0 && work < second) workPeak = std::max(work, workPeak * 0.995);   // Halves in about 140 frames.
-    if (late) {
-        extra = std::min(kMaxExtra, extra + 1);
-        cleanSince = now;
-    } else if (cleanSince < 0) {
-        cleanSince = now;
-    } else if (extra > 0 && now - cleanSince >= 20.0 * second) {
-        --extra;
-        cleanSince = now;
-    }
-}
-
-int MotionQueueDepth::Keep(int count, double refresh, double second) const {
-    if (refresh <= 0) return count + kMaxExtra;
-    const double margin = 0.002 * second;
-    const int forWork = static_cast<int>(std::ceil((workPeak + margin) / refresh - 1e-9));
-    return std::max(std::max(count, 1), forWork) + extra;
-}
-
-double MotionQueueDepth::ReleaseAt(double shownAt, int queued, int count, double refresh, double now, double period, double second) const {
-    if (refresh <= 0 || queued < 0 || queued > 16 || shownAt > now || now - shownAt > 0.1 * second) return 0;
-    const int keep = Keep(count, refresh, second);
-    if (queued <= keep) return 0;
-    // Present (newest - keep) starts showing (queued - keep) refreshes after the one on screen.
-    const double at = shownAt + (queued - keep) * refresh + 0.0002 * second;
-    if (at <= now || at > now + period) return 0;
-    return at;
 }
 
 // ---------------------------------------------------------------------------
@@ -478,28 +284,6 @@ double AblTargetCeiling(const float* bins, double peakNits, double budgetNits, d
     for (int i = 0; i < 30; ++i) {
         const double mid = (lo + hi) / 2;
         if (AblDemand(bins, mid) <= allowed) lo = mid; else hi = mid;
-    }
-    return lo;
-}
-
-double AblTargetScale(const float* bins, double peakNits, double budgetNits, double lightPerFrame) {
-    const double allowed = AblAllowed(bins, peakNits, budgetNits, lightPerFrame);
-    const double n = AblSamples(bins);
-    if (n <= 0) return 1.0;
-    // Light of the lit refresh with every sample scaled by s, capped at the peak.
-    auto demand = [&](double s) {
-        double light = 0;
-        for (int b = 0; b < kAblBins; ++b) {
-            const double count = std::max(0.0f, bins[2 * b]);
-            light += std::min<double>(std::max(0.0f, bins[2 * b + 1]) * s, count);
-        }
-        return light / n;
-    };
-    if (demand(1.0) <= allowed) return 1.0;
-    double lo = 0.05, hi = 1.0;
-    for (int i = 0; i < 30; ++i) {
-        const double mid = (lo + hi) / 2;
-        if (demand(mid) <= allowed) lo = mid; else hi = mid;
     }
     return lo;
 }

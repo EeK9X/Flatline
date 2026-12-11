@@ -1,16 +1,18 @@
-// FlatlinePacer.dll: motion clarity, the part every graphics API shares (1.25).
+// FlatlinePacer.dll: what motion clarity and the fixes for HDR games share.
 //
-// When a motion clarity mode is on, each game frame is shown on more than one
-// refresh: the DLL draws the frame's refreshes itself (black, or a step of the
-// CRT beam scan, see motion_shader.h) into the game's own swap chain images and
-// presents each with V-SYNC, so every refresh the TV shows is one Flatline drew.
-// The schedule is in core/motion.h.
+// Motion clarity (1.60): each game frame is shown on more than one refresh
+// (black, or a step of the CRT beam scan, see motion_shader.h). A thread of
+// Flatline's own presents one picture per refresh, on the display's clock, in a
+// window of its own over the game (motion_presenter.h); the game's present call
+// only hands its finished frame over. Direct3D 11 and 12.
 //
-// This file holds what doesn't depend on the API: the schedule, the late-frame
-// pause, the shader settings, the pace the game is let go at and the shared
-// block. Each API (motion_dxgi.cpp, motion_vulkan.cpp, motion_d3d9.cpp,
-// motion_gl.cpp) supplies a Target that draws and presents one refresh, and
-// calls RunFrame from its present hook. Nothing runs while the mode is Off.
+// The fixes for HDR games (1.42) are drawn into the game's own frame by a
+// Target (motion_dxgi.cpp, motion_vulkan.cpp) through GradeFrame.
+//
+// Up to 1.55 the Targets also presented the added refreshes from the game's
+// thread (RunFrame). A late game frame then left a dark or partly scanned
+// refresh on screen, so that is gone; Vulkan, Direct3D 9 and OpenGL report
+// "not supported" until they get a presenter of the new kind.
 #pragma once
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -44,8 +46,11 @@ bool Enabled();
 // 1.42 fixes for HDR games are on for this game (the app asked).
 bool HdrFixWanted();
 // The game's own pacing (Flatline's cap) should run around this frame: motion
-// clarity is off, paused, unsupported, or in Pulsar mode (variable rate).
+// clarity is off, waiting or unsupported. While it runs, it times the game's
+// frames itself (core::DisplayPacedMotion).
 bool GamePacing();
+// Writes motion clarity's state (and the error for Unsupported and Failed).
+void SetState(spikebuster::core::MotionState state, int32_t error = 0);
 
 // A present that no engine handles while a mode is on (an API or setup that
 // isn't supported): says so in the block unless an engine is running.
@@ -116,9 +121,15 @@ public:
     int ringSlots = 3;
 };
 
-// Runs one game frame through motion clarity. `key` names the swap chain (a new
-// key starts the schedule over). False: not handled; present the game's frame
-// as usual (the mode is off, or this swap chain failed: see Failed).
+// 1.42 fixes for HDR games: fills their part of the shader's parameters from the
+// block (`encoding` as in Target, 0 = SDR: nothing to fix).
+void FillHdrFix(Params& params, int encoding, double peakNits);
+// Self-test only: FLATLINE_MOTION_CAPTURE=<folder>|<count> is set (the presenter
+// then saves that many refreshes in a row as small BMPs).
+bool CaptureConfig(wchar_t* folder, size_t size, int& count, bool* noHold = nullptr);
+
+// Vulkan, Direct3D 9 and OpenGL: reports that motion clarity doesn't run on
+// this API yet (1.60). Always false: present the game's frame as usual.
 bool RunFrame(void* key, Target& target);
 // 1.42: applies the fixes for HDR games to the game's frame in the current
 // image (motion clarity off or paused). Drawn: the caller presents the frame as

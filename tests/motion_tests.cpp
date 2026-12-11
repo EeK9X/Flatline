@@ -41,15 +41,12 @@ TEST(MotionRatesAt144Hz) {
     CHECK_EQ(bfi[0].contentMilliHz, 72000);
     CHECK(Near(bfi[0].ratio, 2.0));
     const auto crt = MotionRates(MotionMode::CrtBeam, 144.0);
-    CHECK_EQ(crt.size(), size_t{2});   // 72 fps and 60 fps (2.4).
+    CHECK_EQ(crt.size(), size_t{1});   // 72 fps. 1.60: no 60 fps at 2.4 refreshes (its light swings at 36 Hz).
     CHECK_EQ(crt[0].contentMilliHz, 72000);
-    CHECK_EQ(crt[1].contentMilliHz, 60000);
-    CHECK(crt[1].fractional);
-    CHECK(Near(crt[1].ratio, 2.4));
+    CHECK(!crt[0].fractional);
     const auto pulsar = MotionRates(MotionMode::Pulsar, 144.0);
     CHECK_EQ(pulsar.size(), size_t{1});
     CHECK_EQ(MotionRateLabel(MotionMode::Pulsar, pulsar[0]), std::wstring(L"Up to 72 fps"));
-    CHECK_EQ(MotionRateLabel(MotionMode::CrtBeam, crt[1]), std::wstring(L"60 fps · 2.4 refreshes each"));
 }
 
 TEST(MotionRatesOtherDisplays) {
@@ -163,164 +160,26 @@ TEST(Motion60At120Hz) {
     CHECK(Near(bfi[1].ratio, 2.0));
     CHECK_EQ(MotionRateLabel(MotionMode::BlackFrames, bfi[1]), std::wstring(L"60 fps · display at 120 Hz"));
     const auto crt = MotionRates(MotionMode::CrtBeam, 144.0, true);
-    CHECK_EQ(crt.size(), size_t{3});          // 72, 60 (2.4), 60 at 120 Hz.
-    CHECK_EQ(crt[2].displayHz, 120);
+    CHECK_EQ(crt.size(), size_t{2});          // 72, 60 at 120 Hz.
+    CHECK_EQ(crt[1].displayHz, 120);
     const auto pulsar = MotionRates(MotionMode::Pulsar, 144.0, true);
     CHECK_EQ(pulsar.size(), size_t{2});
     CHECK_EQ(MotionRateLabel(MotionMode::Pulsar, pulsar[1]), std::wstring(L"Up to 60 fps · display at 120 Hz"));
-    // Picking: the 120 Hz entry only when asked for; a saved 60 stays the native one.
+    // Picking: the 120 Hz entry when asked for, or when it is nearer to the saved rate than any of the display's own.
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 0, 120, true).displayHz, 120);
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 0, 0, true).contentMilliHz, 72000);
-    CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, true).displayHz, 0);
-    CHECK(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, true).fractional);
+    CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 72, 0, true).displayHz, 0);
+    // 1.60: 60 fps saved for the 2.4-refresh rate (no longer offered) runs at 120 Hz, or at 72 fps without that mode.
+    CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, true).displayHz, 120);
+    CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, true).contentMilliHz, 60000);
+    CHECK_EQ(PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, false).contentMilliHz, 72000);
+    CHECK(!PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, false).fractional);
     // Without a 120 Hz mode a saved 120 Hz choice falls back to the first offered.
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 0, 120, false).contentMilliHz, 72000);
     CHECK(MotionAutoFits60(58.0));
     CHECK(MotionAutoFits60(60.0));
     CHECK(!MotionAutoFits60(70.0));
     CHECK(!MotionAutoFits60(45.0));
-}
-
-namespace {
-// Feeds `frames` frames `interval` apart, with an optional slow frame every `every`.
-MotionPauseGuard::Change Feed(MotionPauseGuard& g, double& now, int frames, double interval, double lateLimit, double keepLimit, bool sustained,
-                              int every = 0, double slow = 0) {
-    MotionPauseGuard::Change last = MotionPauseGuard::Change::None;
-    for (int i = 0; i < frames; ++i) {
-        const double step = every && i % every == every - 1 ? slow : interval;
-        now += step;
-        const auto c = g.Update(now, step, lateLimit, keepLimit, sustained);
-        if (c != MotionPauseGuard::Change::None) last = c;
-    }
-    return last;
-}
-} // namespace
-
-TEST(MotionPauseGuardFixedRate) {
-    MotionPauseGuard g;
-    g.Reset(1000.0);   // Milliseconds.
-    double now = 0;
-    const double period = 1000.0 / 60.0;
-    // 58-60 fps on a 60 fps plan: never a frame half a period late.
-    CHECK(Feed(g, now, 600, 1000.0 / 58.0, period * 1.5, period * 1.1, false) == MotionPauseGuard::Change::None);
-    // A loading stall (one 400 ms frame) doesn't count.
-    CHECK(Feed(g, now, 3, 400.0, period * 1.5, period * 1.1, false) == MotionPauseGuard::Change::None);
-    CHECK_EQ(g.late, uint64_t{0});
-    // Three late frames within 2 s pause.
-    CHECK(Feed(g, now, 30, period, period * 1.5, period * 1.1, false, 10, 30.0) == MotionPauseGuard::Change::Paused);
-    CHECK(g.paused);
-    // Resumes after 3 s at full rate.
-    CHECK(Feed(g, now, 170, period, period * 1.5, period * 1.1, false) == MotionPauseGuard::Change::None);
-    CHECK(Feed(g, now, 20, period, period * 1.5, period * 1.1, false) == MotionPauseGuard::Change::Resumed);
-    // Falling behind again soon: the next resume waits 10 s.
-    CHECK(Feed(g, now, 30, period, period * 1.5, period * 1.1, false, 10, 30.0) == MotionPauseGuard::Change::Paused);
-    CHECK(Near(g.ResumeAfter(), 10000.0));
-    CHECK(Feed(g, now, 300, period, period * 1.5, period * 1.1, false) == MotionPauseGuard::Change::None);
-    CHECK(g.paused);
-    CHECK(Feed(g, now, 320, period, period * 1.5, period * 1.1, false) == MotionPauseGuard::Change::Resumed);
-    // A minute without pausing: back to 3 s.
-    Feed(g, now, 3700, period, period * 1.5, period * 1.1, false);
-    CHECK(Feed(g, now, 30, period, period * 1.5, period * 1.1, false, 10, 30.0) == MotionPauseGuard::Change::Paused);
-    CHECK(Near(g.ResumeAfter(), 3000.0));
-}
-
-TEST(MotionPauseGuardPulsarIgnoresSingleSlowFrames) {
-    MotionPauseGuard g;
-    g.Reset(1000.0);
-    double now = 0;
-    const double lateLimit = 20.0, keepLimit = 1000.0 / 55.0;
-    // A 60 fps game with a 30 ms hitch every 10 frames (menus, loading areas): runs on.
-    CHECK(Feed(g, now, 600, 1000.0 / 60.0, lateLimit, keepLimit, true, 10, 30.0) == MotionPauseGuard::Change::None);
-    CHECK(!g.paused);
-    CHECK(g.late > 0);
-    // Below 50 fps for a while: pauses.
-    CHECK(Feed(g, now, 60, 25.0, lateLimit, keepLimit, true) == MotionPauseGuard::Change::Paused);
-}
-
-TEST(PulsarBoostKeepsBrightnessSteady) {
-    CHECK(Near(PulsarBoost(1000.0 / 72.0, 144.0, 2.0), 1.0));
-    CHECK(Near(PulsarBoost(1000.0 / 48.0, 144.0, 2.0), 1.5));
-    CHECK(Near(PulsarBoost(1000.0 / 30.0, 144.0, 2.0), 2.0));
-    CHECK(Near(PulsarBoost(5.0, 144.0, 2.0), 1.0));
-}
-
-// SDR Pulsar: at 50 fps on 144 Hz the hold refresh carries enough light that the
-// average stays at half; at 70 fps it is black.
-TEST(PulsarHoldKeepsAverage) {
-    const double period = 1000.0 / 144.0;
-    CHECK(Near(PulsarHold(1000.0 / 72.0, 144.0, 0.5), 0.0));
-    for (double fps : {40.0, 50.0, 60.0}) {
-        const double t = 1000.0 / fps;
-        const double hold = PulsarHold(t, 144.0, 0.5);
-        CHECK(hold > 0.0 && hold < 0.5);
-        CHECK(Near((period * 1.0 + (t - period) * hold) / t, 0.5, 1e-9));
-    }
-}
-
-// Pulsar-style's frame clock (1.27): steady at two refreshes while V-SYNC sets
-// the pace, up at once when the game falls behind, down slowly with room to spare.
-TEST(PulsarCadenceHoldsFullRate) {
-    const double two = 1000.0 / 72.0;   // ms
-    PulsarCadence c;
-    c.Reset(two, 1000.0);
-    CHECK(Near(c.period, two * 0.997));
-    CHECK(Near(c.maxPeriod, 20.0));
-    // V-SYNC holds each frame in the present: frames come at two refreshes, a little "late" by the clock.
-    for (int i = 0; i < 500; ++i) CHECK(!c.Update(two, 0.05, 0.0, 0.0, 3.0));
-    CHECK(Near(c.period, two * 0.997));
-}
-
-TEST(PulsarCadenceSlowsForSlowGame) {
-    const double two = 1000.0 / 72.0;
-    PulsarCadence c;
-    c.Reset(two, 1000.0);
-    // The game needs 16 ms a frame: the period rises above it within a few frames, then stays.
-    double interval = 16.0;
-    int raises = 0;
-    for (int i = 0; i < 40; ++i) {
-        const double late = interval - c.period;
-        if (c.Update(interval, late, 0.0, 0.0, 15.5)) ++raises;
-        interval = std::max(16.0, c.period);
-    }
-    CHECK(raises >= 1 && raises <= 4);
-    CHECK(c.period >= 16.0 && c.period < 16.0 * 1.2);
-    // One very late frame raises it at most 15 %.
-    const double before = c.period;
-    c.Update(60.0, 60.0 - c.period, 0.0, 0.0, 15.5);
-    CHECK(c.period <= before * 1.15 + 1e-9);
-    // Never past 50 fps.
-    for (int i = 0; i < 100; ++i) c.Update(40.0, 40.0 - c.period, 0.0, 0.0, 39.0);
-    CHECK(Near(c.period, 20.0));
-}
-
-TEST(PulsarCadenceIgnoresItsOwnLateRelease) {
-    const double two = 1000.0 / 72.0;
-    PulsarCadence c;
-    c.Reset(two, 1000.0);
-    c.period = 16.0;
-    // 1 ms late, but Flatline held the game back 5 ms before letting it go.
-    CHECK(!c.Update(17.0, 1.0, 6.0, 5.0, 8.0));
-    CHECK(Near(c.period, 16.0));
-    CHECK(c.workPeak >= 8.0);
-    CHECK(c.Lead() > 8.0 && c.Lead() <= 16.0);
-}
-
-TEST(PulsarCadenceSpeedsUpSlowlyWithRoom) {
-    const double two = 1000.0 / 72.0;
-    PulsarCadence c;
-    c.Reset(two, 1000.0);
-    c.period = 18.0;
-    // The game now needs 6 ms: nothing changes for 2 seconds, then the period comes down gently.
-    double elapsed = 0;
-    double last = c.period;
-    while (elapsed < 1900.0) { c.Update(c.period, -1.0, c.period - 6.0, 2.0, 6.0); elapsed += c.period; }
-    CHECK(Near(c.period, 18.0));
-    for (int i = 0; i < 2000; ++i) {
-        c.Update(c.period, -1.0, c.period - 6.0, 2.0, 6.0);
-        CHECK(c.period >= last * 0.998 - 1e-9);
-        last = c.period;
-    }
-    CHECK(Near(c.period, two * 0.997));
 }
 
 TEST(MotionGammaRoundTrip) {
@@ -339,48 +198,25 @@ FrameRecord Present(int64_t qpc, float between, float display) {
 }
 } // namespace
 
-// 72 fps with one added refresh each (144 Hz): Flatline must see 72 fps frames
-// of 13.9 ms, not 144 fps.
-TEST(SubframeMergerFoldsAddedRefreshes) {
-    constexpr uint64_t freq = 10'000'000;
-    const int64_t refresh = 69444;   // 6.94 ms in 10 MHz ticks.
-    SubframeMerger merger;
-    std::vector<int64_t> starts;
-    for (int i = 0; i < 6; ++i) starts.push_back(1'000'000 + i * 2 * refresh - 5);   // Just before each game frame's present.
-    merger.AddStarts(starts);
-    std::vector<FrameRecord> kept;
+// 72 fps game with Flatline's presenter at 144 Hz in the same process: Flatline
+// must count the game's 72 frames, not the presenter's 144 pictures.
+TEST(DropOverlayPresentsKeepsOnlyTheGamesFrames) {
+    std::vector<FrameRecord> frames;
     for (int i = 0; i < 12; ++i) {
-        auto f = Present(1'000'000 + i * refresh, 6.94f, 6.94f);
-        if (merger.Process(f, freq)) kept.push_back(f);
+        auto overlay = Present(1'000'000 + i * 69444, 6.94f, 6.94f);
+        overlay.swapChain = 99;
+        frames.push_back(overlay);
+        if (i % 2 == 0) frames.push_back(Present(1'000'100 + i * 69444, 13.89f, 13.89f));
     }
-    CHECK_EQ(kept.size(), size_t{6});
-    for (size_t i = 1; i < kept.size(); ++i) {
-        CHECK(std::fabs(kept[i].msBetweenPresents - 13.888f) < 0.01f);
-        CHECK(std::fabs(kept[i].msBetweenDisplayChange - 13.88f) < 0.01f);
+    auto untouched = frames;
+    CHECK_EQ(DropOverlayPresents(untouched, 0), size_t{0});   // Motion clarity not running.
+    CHECK_EQ(untouched.size(), size_t{18});
+    CHECK_EQ(DropOverlayPresents(frames, 99), size_t{12});
+    CHECK_EQ(frames.size(), size_t{6});
+    for (const auto& f : frames) {
+        CHECK_EQ(f.swapChain, uint64_t{7});
+        CHECK(std::fabs(f.msBetweenPresents - 13.89f) < 0.001f);
     }
-}
-
-TEST(SubframeMergerPassesThroughWithoutStarts) {
-    SubframeMerger merger;
-    auto f = Present(5'000, 16.6f, 16.6f);
-    CHECK(merger.Process(f, 10'000'000));
-    CHECK(std::fabs(f.msBetweenPresents - 16.6f) < 0.001f);
-}
-
-TEST(ReadMotionStartsHandlesWrap) {
-    PacerBlock block;
-    std::memset(&block, 0, sizeof(block));
-    for (uint32_t i = 0; i < 300; ++i) block.motionStartQpc[i % kMotionStartRing] = 1000 + i;
-    block.motionStartCount = 300;
-    uint32_t seen = 290;
-    auto last = ReadMotionStarts(block, seen);
-    CHECK_EQ(last.size(), size_t{10});
-    CHECK_EQ(last.front(), int64_t{1290});
-    CHECK_EQ(seen, uint32_t{300});
-    seen = 0;
-    auto all = ReadMotionStarts(block, seen);
-    CHECK_EQ(all.size(), size_t{kMotionStartRing});
-    CHECK_EQ(all.back(), int64_t{1299});
 }
 
 TEST(MotionRulesRoundTrip) {
@@ -447,7 +283,6 @@ TEST(AblDarkSceneIsLeftAlone) {
     FillBins(bins, 0.2, 2304);
     CHECK(Near(AblDemand(bins, 1.0), 0.2));
     CHECK(Near(AblTargetCeiling(bins, 1000, 250, 2.0), 1.0));
-    CHECK(Near(AblTargetScale(bins, 1000, 250, 2.0), 1.0));
 }
 
 TEST(AblBrightSceneGetsCeiling) {
@@ -461,8 +296,6 @@ TEST(AblBrightSceneGetsCeiling) {
     // Demand at the ceiling: half the samples at c = 0.25 -> c = 0.5.
     CHECK(Near(c, 0.5, 1e-3));
     CHECK(AblDemand(bins, c) <= 0.25 + 1e-6);
-    const double s = AblTargetScale(bins, 1000, 250, 2.0);
-    CHECK(Near(s, 0.25 / 0.3, 1e-3));
 }
 
 TEST(AblNeverBelowTheGamesOwnLight) {
@@ -483,44 +316,6 @@ TEST(AblSmootherDownFastUpSlow) {
     CHECK(s.value < 0.52);
     for (int i = 0; i < 200; ++i) s.Update(1.0);
     CHECK(s.value > 0.99);
-}
-
-TEST(MotionQueueDepthKeepsOneFrame) {
-    const double second = 1e7;   // QPC ticks.
-    const double refresh = second / 144.0;
-    MotionQueueDepth q;
-    double now = second;
-    // A light game (4 ms per frame): keep only this frame's two refreshes.
-    for (int i = 0; i < 100; ++i) { q.Update(0.004 * second, false, now, second); now += 2 * refresh; }
-    CHECK_EQ(q.Keep(2, refresh, second), 2);
-    // Four queued behind the shown one: wait until two more have shown.
-    const double shown = now - 0.001 * second;
-    const double at = q.ReleaseAt(shown, 4, 2, refresh, now, 2 * refresh, second);
-    CHECK(Near(at, shown + 2 * refresh + 0.0002 * second, 1.0));
-    CHECK(Near(q.ReleaseAt(shown, 2, 2, refresh, now, 2 * refresh, second), 0));
-    // Stale or odd statistics: don't wait.
-    CHECK(Near(q.ReleaseAt(now - 0.5 * second, 4, 2, refresh, now, 2 * refresh, second), 0));
-    CHECK(Near(q.ReleaseAt(now + 1, 4, 2, refresh, now, 2 * refresh, second), 0));
-    // A heavy game (12 ms at 144 Hz, 6.9 ms refreshes) needs two refreshes plus margin: 3.
-    MotionQueueDepth heavy;
-    heavy.Update(0.012 * second, false, now, second);
-    CHECK_EQ(heavy.Keep(2, refresh, second), 3);
-}
-
-TEST(MotionQueueDepthBacksOffAfterLateFrames) {
-    const double second = 1e7;
-    const double refresh = second / 144.0;
-    MotionQueueDepth q;
-    double now = second;
-    q.Update(0.003 * second, true, now, second);
-    q.Update(0.003 * second, true, now, second);
-    CHECK_EQ(q.Keep(2, refresh, second), 4);
-    for (int i = 0; i < 5; ++i) q.Update(0.003 * second, true, now, second);
-    CHECK_EQ(q.extra, MotionQueueDepth::kMaxExtra);
-    // 20 s clean narrows one step.
-    now += 21 * second;
-    q.Update(0.003 * second, false, now, second);
-    CHECK_EQ(q.extra, MotionQueueDepth::kMaxExtra - 1);
 }
 
 TEST(LcdSaverPicksStyleByRatio) {
@@ -765,4 +560,22 @@ TEST(SharpRollingLcdGuardShiftStillSlides) {
         const double expected = std::max(0.0, std::min(start + 1.5, std::floor(start + 0.5) + 1.0) - std::max(start + 0.5, std::floor(start + 0.5)));
         CHECK(Near(out[0], expected));
     }
+}
+
+// 1.60: Auto moves a game to 60 fps at 120 Hz when it keeps missing the full rate.
+TEST(MotionGameBehindNeedsASteadyShareOfLateCycles) {
+    CHECK(MotionGameBehind(12, 60));     // 60 fps on a 72 fps scan: 1 cycle in 6 repeats.
+    CHECK(!MotionGameBehind(0, 72));     // Holds the rate.
+    CHECK(!MotionGameBehind(3, 69));     // A hitch.
+    CHECK(!MotionGameBehind(5, 5));      // Too few frames to tell (loading, paused).
+    CHECK(MotionGameBehind(36, 36));     // Half the rate.
+}
+
+TEST(MotionHealthTextSaysOnlyWhatHappened) {
+    CHECK(MotionHealthText(false, 0, 0, false).empty());
+    CHECK(MotionHealthText(false, 1, 0, false) == L" \u00B7 held steady 1 time");
+    CHECK(MotionHealthText(false, 2, 7, false) == L" \u00B7 held steady 2 times \u00B7 display skipped 7 refreshes");
+    CHECK(MotionHealthText(true, 2, 1, true).find(L"no strobing") != std::wstring::npos);
+    CHECK(MotionHealthText(true, 2, 1, true).find(L"show twice") == std::wstring::npos);   // Not while held: nothing strobes.
+    CHECK(MotionHealthText(false, 0, 0, true) == L" \u00B7 the game runs below this rate, so some frames show twice");
 }

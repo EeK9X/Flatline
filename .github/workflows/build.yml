@@ -6,8 +6,8 @@ name: Build and test
 #   (Actions > Build and test > Run workflow, on the branch).
 # - A newer push to a pull request cancels its build that is still running.
 # - Changes to Markdown files and docs/ alone start no build.
-# - The motion self-tests never fail the build, so they run only on main, on request,
-#   or when a pull request changes motion code.
+# - The motion clarity self-test fails the build (1.60). It runs on main, on request,
+#   and when a pull request changes motion code.
 # - A push to main repeats no test the merged pull request already passed on an up-to-date branch
 #   (tools/tested-on-pr.sh): it builds, runs the gating checks and packages.
 # - The Experimental build (EXPERIMENTAL.md) is built only to publish: on main, or on request
@@ -66,7 +66,7 @@ jobs:
           if ("${{ github.event_name }}" -eq "workflow_dispatch") { $motion = "${{ inputs.motion }}" -eq "true" }
           elseif ("${{ github.event_name }}" -eq "pull_request") {
             $changed = git diff --name-only HEAD^1 HEAD
-            $pattern = '^(src/pacer/|src/core/(motion|frame_pacer|pacer_protocol)|src/app/(motion_test|pacer_host|display_mode)|tests/(motion|pacer)_tests|third_party/(crt-beam-simulator|lottes-rbf|vulkan)/|\.github/workflows/)'
+            $pattern = '^(src/pacer/|src/core/(motion|refresh_pacing|frame_pacer|pacer_protocol)|src/app/(motion_test|pacer_host|display_mode)|tests/(motion|pacer|refresh_sim)|third_party/(crt-beam-simulator|lottes-rbf|vulkan)/|\.github/workflows/)'
             $motion = [bool]($changed | Where-Object { $_ -match $pattern })
           }
           Write-Host "Motion self-tests: $motion; UI tests: $ui"
@@ -158,18 +158,21 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      # Motion clarity (1.24, 1.25): every API in every mode, with the refreshes the
-      # engine drew saved as pictures: Direct3D 9, 11 and 12 on WARP, OpenGL on
-      # Windows' own software OpenGL (1.1: black frames only). Reported, never fails the build.
+      # Motion clarity (1.60): Flatline's own presenter in a small test game on WARP,
+      # Direct3D 11 and 12, black frames and CRT beam. Checked from what the presenter
+      # really showed: every strobed cycle whole and in order (also while the game
+      # hitches), one picture per refresh, the game's frame rate kept, every row of the
+      # screen lit the same, off means off; other APIs report "not supported".
+      # A failing check fails the build.
       - name: Motion clarity self-test
         if: env.RUN_MOTION == 'True'
-        continue-on-error: true
         shell: pwsh
         run: |
           $out = Join-Path $PWD "motion-selftest"
           $proc = Start-Process -FilePath "build/Release/Flatline.exe" -ArgumentList @("--motion-selftest", "`"$out`"") -PassThru
-          if (-not $proc.WaitForExit(240000)) { $proc.Kill(); Write-Warning "Motion self-test timed out" }
+          if (-not $proc.WaitForExit(900000)) { $proc.Kill(); Write-Error "Motion self-test timed out"; exit 1 }
           Get-Content (Join-Path $out "results.txt") -ErrorAction SilentlyContinue | Write-Host
+          if ($proc.ExitCode -ne 0) { Write-Error "Motion clarity self-test failed (exit $($proc.ExitCode))"; exit 1 }
 
       - name: Upload motion self-test
         if: always() && env.RUN_MOTION == 'True'
@@ -181,8 +184,6 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-      # The Khronos Vulkan loader (vulkan-1.dll) for the Mesa self-test: built
-      # once from source and cached (the runner has no Vulkan). Test only.
       - name: Low latency self-test
         shell: pwsh
         run: |
@@ -199,75 +200,6 @@ jobs:
         with:
           name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-latency-selftest
           path: latency-selftest/
-          if-no-files-found: warn
-          retention-days: 7
-
-      - name: Cache Vulkan loader
-        if: env.RUN_MOTION == 'True'
-        id: vkcache
-        continue-on-error: true
-        uses: actions/cache@v4
-        with:
-          path: vk-loader
-          key: vulkan-loader-windows-x64-1
-
-      - name: Build Vulkan loader
-        if: env.RUN_MOTION == 'True' && steps.vkcache.outputs.cache-hit != 'true'
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          git clone --depth 1 https://github.com/KhronosGroup/Vulkan-Loader.git "$env:RUNNER_TEMP/Vulkan-Loader"
-          cmake -S "$env:RUNNER_TEMP/Vulkan-Loader" -B "$env:RUNNER_TEMP/vkl" -A x64 -DUPDATE_DEPS=ON -DBUILD_TESTS=OFF
-          cmake --build "$env:RUNNER_TEMP/vkl" --config Release --parallel
-          New-Item -ItemType Directory -Force vk-loader | Out-Null
-          $dll = Get-ChildItem "$env:RUNNER_TEMP/vkl" -Recurse -Filter vulkan-1.dll | Select-Object -First 1
-          Copy-Item $dll.FullName vk-loader/ -Force
-          Write-Host "Built $($dll.FullName)"
-
-      # OpenGL 2+ and Vulkan on the CPU: Mesa's llvmpipe and lavapipe (mesa-dist-win),
-      # with the Khronos Vulkan loader, in a separate test folder. Used only for
-      # this test; nothing of it is in the build. Reported, never fails the build.
-      - name: Motion clarity self-test (Mesa OpenGL and Vulkan)
-        if: env.RUN_MOTION == 'True'
-        continue-on-error: true
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          $ErrorActionPreference = "Stop"
-          $dir = Join-Path $PWD "mesa-test"
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          $release = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } "https://api.github.com/repos/pal1000/mesa-dist-win/releases/latest"
-          $asset = $release.assets | Where-Object { $_.name -like "mesa3d-*-release-msvc.7z" } | Select-Object -First 1
-          Write-Host "Mesa $($release.tag_name): $($asset.name)"
-          Invoke-WebRequest $asset.browser_download_url -OutFile (Join-Path $env:RUNNER_TEMP "mesa.7z")
-          7z x (Join-Path $env:RUNNER_TEMP "mesa.7z") "-o$(Join-Path $env:RUNNER_TEMP 'mesa')" -y | Out-Null
-          Copy-Item (Join-Path $env:RUNNER_TEMP "mesa/x64/*") $dir -Force
-          if (Test-Path "vk-loader/vulkan-1.dll") { Copy-Item "vk-loader/vulkan-1.dll" $dir -Force; Write-Host "Vulkan loader: built from Khronos Vulkan-Loader" }
-          else { Write-Warning "No Vulkan loader: Vulkan is skipped" }
-          Copy-Item build/Release/Flatline.exe, build/Release/FlatlinePacer.dll $dir -Force
-          $icd = Get-ChildItem $dir -Filter "lvp_icd*.json" | Select-Object -First 1
-          if ($icd) {
-            # Flatline runs as administrator, where the Vulkan loader ignores VK_DRIVER_FILES:
-            # register lavapipe in the runner's registry instead (the runner is thrown away after the job).
-            $env:VK_DRIVER_FILES = $icd.FullName; $env:VK_ICD_FILENAMES = $icd.FullName
-            New-Item -Force "HKLM:\SOFTWARE\Khronos\Vulkan\Drivers" | Out-Null
-            New-ItemProperty -Path "HKLM:\SOFTWARE\Khronos\Vulkan\Drivers" -Name $icd.FullName -Value 0 -PropertyType DWord -Force | Out-Null
-            Write-Host "Vulkan driver: $($icd.Name)"
-          } else { Write-Warning "No lavapipe in this Mesa build" }
-          $env:GALLIUM_DRIVER = "llvmpipe"
-          $out = Join-Path $PWD "motion-selftest-mesa"
-          $proc = Start-Process -FilePath (Join-Path $dir "Flatline.exe") -ArgumentList @("--motion-selftest", "`"$out`"", "opengl,vulkan") -PassThru
-          if (-not $proc.WaitForExit(240000)) { $proc.Kill(); Write-Warning "Motion self-test timed out" }
-          Get-Content (Join-Path $out "results.txt") -ErrorAction SilentlyContinue | Write-Host
-
-      - name: Upload motion self-test (Mesa)
-        if: always() && env.RUN_MOTION == 'True'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-motion-selftest-mesa
-          path: motion-selftest-mesa/
           if-no-files-found: warn
           retention-days: 7
 

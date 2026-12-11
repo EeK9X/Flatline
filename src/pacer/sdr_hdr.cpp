@@ -1534,6 +1534,9 @@ void BeforePresent(IDXGISwapChain* swapChain) {
         WriteState(core::kSdrHdrWaiting);
 }
 
+OwnCalls::OwnCalls() { ++t_depth; }
+OwnCalls::~OwnCalls() { --t_depth; }
+
 HRESULT GetRealBuffer(IDXGISwapChain* swapChain, UINT index, REFIID riid, void** out) { return RealGetBuffer(swapChain, index, riid, out); }
 
 HRESULT GetRealDesc(IDXGISwapChain* swapChain, DXGI_SWAP_CHAIN_DESC* desc) { return RealDesc(swapChain, desc); }

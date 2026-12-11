@@ -1,0 +1,214 @@
+// Flatline core: motion clarity paced by the display (1.60).
+//
+// Until 1.55 the refreshes motion clarity adds were presented from the game's
+// own thread, inside its Present call. A game frame that came late therefore
+// left the display repeating whatever refresh was last (a black one, or a
+// partly lit step of the CRT beam's scan: a flash, or a beam held on part of
+// the screen), and the Present call held the game for the added refreshes,
+// which fought a game's own frame limiter (a 60 fps game dropped to 48).
+//
+// Now the display sets the pace. A presenter of Flatline's own, on its own
+// thread and its own swap chain over the game's window, draws exactly one
+// picture per display refresh, whatever the game does. The game's Present call
+// only hands its finished frame over and goes on:
+//
+//   ScanCadence   which game-frame cycle each presented refresh belongs to and
+//                 where in it the refresh starts (the shader's window start).
+//   FrameQueue    the frames handed over and not shown yet, and the three the
+//                 shader reads (frames c, c-1, c-2). A cycle that finds no new
+//                 frame shows the last one again: a repeated picture (a stutter,
+//                 as on a CRT), never a missed refresh.
+//   The gate      (in DisplayPacedMotion) when the game may go on after handing
+//                 a frame over, so its next frame is finished just before the
+//                 cycle that shows it. It paces a game that could run faster to
+//                 the scan; a game that is slower, or paces itself, is not held.
+//   RefreshHealth the presenter's own refreshes: when several are missed in a
+//                 short time (the PC can't keep time), the strobing stops and
+//                 the picture is held steady at the same average brightness.
+//   RefreshClock  the display's refresh period, measured from its vblank times.
+//   DisplayPacedMotion ties them together; FlatlinePacer.dll and the
+//                 display-timing simulation (tests/refresh_sim_tests.cpp) both
+//                 run it, so the simulation tests the logic that ships.
+//
+// Times are in one unit throughout (QPC ticks in the DLL); `second` is one
+// second in that unit. No Windows headers: unit tested on any platform. The
+// callers serialize access (the DLL holds one lock around every call).
+#pragma once
+
+#include <cstdint>
+
+namespace spikebuster::core {
+
+// Subframe g covers [g, g + 1) in refreshes; cycle c's scan starts at c * ratio.
+// A refresh belongs to the cycle its end falls in: g + 1 in (c * ratio, (c + 1) * ratio].
+struct ScanCadence {
+    double ratio = 2.0;
+    double pos = 1.0;       // Window start of the last refresh planned.
+    int64_t cycle = -1;
+
+    struct Step {
+        bool newCycle = false;     // This refresh is the first of its cycle.
+        double windowStart = 0;    // Where the refresh starts in its cycle, in refreshes (-1..ratio - 1].
+    };
+    void Reset(double newRatio);
+    Step Next();
+};
+
+// The frames the game handed over. Five image slots: three the shader reads,
+// up to two waiting, and at least one free (or the oldest waiting, dropped).
+class FrameQueue {
+public:
+    static constexpr int kSlots = 5;
+    static constexpr int kMaxWaiting = 2;
+
+    void Reset();
+    // Game thread: the slot to copy the next frame into. Never one the shader
+    // reads. When two frames already wait, the older is dropped and its slot reused.
+    int AcquireWriteSlot();
+    // Game thread: the copy into `slot` was submitted; the GPU has finished it
+    // once its progress reaches `fence`. `arrival` is when the game presented it.
+    void Publish(int slot, uint64_t fence, double arrival);
+    // Presenter, first refresh of a cycle: takes the oldest waiting frame the GPU
+    // has finished. False: none, the frame shown stays (a repeated picture).
+    bool Latch(uint64_t completedFence);
+
+    // Frames c, c-1, c-2; -1 until the first frame came.
+    const int* Shown() const { return m_shown; }
+    bool HasFrame() const { return m_shown[0] >= 0; }
+    int Waiting() const { return m_waitingCount; }
+    double ShownArrival() const { return m_shownArrival; }
+
+    uint64_t latched = 0;    // Cycles that started with a new frame.
+    uint64_t repeated = 0;   // Cycles that showed the frame before again (after the first frame).
+    uint64_t dropped = 0;    // Frames never shown (the game ran ahead of the scan).
+
+private:
+    struct Entry { int slot = -1; uint64_t fence = 0; double arrival = 0; };
+    Entry m_waiting[kMaxWaiting];
+    int m_waitingCount = 0;
+    int m_shown[3]{-1, -1, -1};
+    double m_shownArrival = 0;
+};
+
+// The presenter's own refreshes. A missed one (the display repeated a refresh
+// because the next picture came too late) is a flash, so:
+//   - three missed within 2 s stop the strobing ("hold": every refresh shows
+//     the frame steadily at the same average brightness, so a miss can't be seen);
+//   - it resumes once no refresh was missed for 5 s; held again within 30 s of
+//     a resume, it waits 15 s, then 60 s; a minute without a miss resets that.
+struct RefreshHealth {
+    static constexpr int kStartDepth = 2;
+    static constexpr int kMaxDepth = 3;
+    bool hold = false;
+    // Pictures the presenter keeps queued ahead of the display. Each one is a
+    // refresh of lag and a refresh more that a stalled presenter can be late by
+    // before the display runs dry. Starts at 2; every missed refresh adds one, up to 3.
+    int depth = kStartDepth;
+    uint64_t missed = 0;   // Refreshes missed in all.
+    uint64_t holds = 0;    // Times the strobing stopped.
+
+    void Reset(double oneSecond);
+    // One presented refresh at `now`; `missedBefore`: refreshes the display
+    // repeated since the one before. Returns true when `hold` changed.
+    bool Update(double now, int missedBefore);
+    double ResumeAfter() const;
+
+private:
+    double m_second = 1;
+    double m_missTimes[3]{};
+    int m_missCount = 0;
+    double m_cleanSince = -1;
+    double m_resumedAt = -1;
+    int m_level = 0;
+};
+
+// The display's refresh period from its vblank times (count, time), as DXGI
+// frame statistics give them. A long baseline, so the timestamps' jitter
+// averages out; starts over when the numbers jump (a mode change).
+struct RefreshClock {
+    double period = 0;   // 0 until two vblanks were seen.
+
+    void Reset(double nominalPeriod);
+    void Observe(uint64_t count, double time);
+
+private:
+    double m_nominal = 0;
+    uint64_t m_firstCount = 0, m_lastCount = 0;
+    double m_firstTime = 0, m_lastTime = 0;
+    bool m_have = false;
+};
+
+// What one refresh shows.
+struct RefreshPlan {
+    bool show = false;         // False: no frame came yet, nothing to draw.
+    bool hold = false;         // Steady picture, no strobe (RefreshHealth).
+    int queueDepth = RefreshHealth::kStartDepth;   // Pictures to keep queued ahead of the display.
+    bool newCycle = false;
+    bool latched = false;      // A new game frame started this cycle.
+    double windowStart = 0;    // The shader's window start for this refresh.
+    int slots[3]{-1, -1, -1};  // Image slots of frames c, c-1, c-2.
+};
+
+class DisplayPacedMotion {
+public:
+    // `ratio`: refreshes per game frame. `paceGame` false: the game is never held.
+    void Reset(double ratio, double oneSecond, bool paceGame = true);
+
+    // --- Game thread, once per game frame ---
+    int AcquireWriteSlot() { return m_queue.AcquireWriteSlot(); }
+    // Returns when the game may go on (at or before `arrival`: at once).
+    double Publish(int slot, uint64_t fence, double arrival);
+
+    // --- Presenter thread, once per refresh it presents ---
+    // `wake`: now. `refreshTicks`: the display's refresh period. `missedBefore`:
+    // refreshes the display repeated since the last call. `completedFence`: how
+    // far the GPU has come with the game's frame copies.
+    RefreshPlan BeginRefresh(double wake, double refreshTicks, int missedBefore, uint64_t completedFence);
+
+    const FrameQueue& Queue() const { return m_queue; }
+    const RefreshHealth& Health() const { return m_health; }
+    double Ratio() const { return m_cadence.ratio; }
+    uint64_t refreshes = 0;      // Refreshes planned.
+    uint64_t gatedFrames = 0;    // Game frames that were held for the scan.
+    // The game sets its own pace and it is slower than the scan (its own frame
+    // limiter, or it can't draw faster): holding it could only cost it frames, so
+    // it is left alone until it runs ahead of the scan again.
+    bool selfPaced = false;
+    double lastWait = 0;         // How long the last game frame was held.
+    double margin = 0;           // Safety before a cycle's start the game is asked to finish by (adapts).
+
+private:
+    double LatchTime(int64_t cyclesAhead) const;
+    double IdealStart(int64_t cyclesAhead) const;
+
+    ScanCadence m_cadence;
+    FrameQueue m_queue;
+    RefreshHealth m_health;
+    double m_second = 1;
+    bool m_paceGame = true;
+    // The last cycle start the presenter planned: its time, the refresh's window
+    // start there and the refresh period, from which the next cycles follow.
+    bool m_haveAnchor = false;
+    double m_anchorWake = 0;
+    double m_anchorWindowStart = 0;
+    double m_refresh = 0;
+    double m_wakeFloor = 0;      // The presenter's wake times without their delays (their lower edge).
+    // The game's pace.
+    double m_lastRelease = 0;
+    bool m_lastGated = false;
+    static constexpr int kWorkWindow = 16;
+    double m_work[kWorkWindow]{};   // The last frames' times from letting the game go to its next frame.
+    int m_workCount = 0;
+    int m_workNext = 0;
+    double WorkEstimate() const;
+    double m_lastTarget = 0;     // When the frame now being drawn was asked for.
+    static constexpr int kAloneWindow = 64;
+    int m_aloneFrames = 0;       // Frames since it was left alone (or since the last look at its pace),
+    double m_aloneSince = 0;     // and when the first of them came.
+    int m_lateInARow = 0;        // Frames in a row that came after that.
+    uint64_t m_seenDropped = 0;
+    double m_marginExtra = 0;
+    double m_cleanSince = 0;
+};
+
+} // namespace spikebuster::core

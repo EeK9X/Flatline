@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.59 LANGUAGES C CXX)
+project(Flatline VERSION 1.60 LANGUAGES C CXX)
 
 # Builds must not reveal the build machine: trim the source folder from __FILE__
 # (PresentMon's asserts and logs use it), in both slash styles.
@@ -42,6 +42,8 @@ add_library(spikebuster_core STATIC
     src/core/session_compare.cpp
     src/core/presentation.cpp
     src/core/reflex.cpp
+    src/core/refresh_pacing.cpp
+    src/core/motion_capture_check.cpp
     src/core/hdr.cpp
     src/core/hdr_fix.cpp
     src/core/sdr_hdr.cpp
@@ -77,9 +79,10 @@ if(WIN32)
         src/pacer/pacer_dll.cpp
         src/pacer/motion_loop.cpp
         src/pacer/motion_dxgi.cpp
+        src/pacer/motion_presenter.cpp
+        src/core/refresh_pacing.cpp
         src/pacer/motion_vulkan.cpp
         src/pacer/motion_d3d9.cpp
-        src/pacer/motion_gl.cpp
         src/core/frame_pacer.cpp
         src/core/low_latency.cpp
         src/core/driver_pacing.cpp
@@ -278,6 +281,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/pacer_tests.cpp
         tests/game_filter_tests.cpp
         tests/motion_tests.cpp
+        tests/refresh_sim_tests.cpp
         tests/reflex_tests.cpp
         tests/hdr_tests.cpp
         tests/hdr_fix_tests.cpp

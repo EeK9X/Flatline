@@ -973,20 +973,14 @@ VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, c
         if (info) window = WindowOfSurface(info->surface);
     }
     if (!d || !info) return original(device, info, allocator, swapchain);
-    // Ask for what motion clarity needs: images that can be copied and cleared
-    // (harmless when it's off), and, with a mode on, a swap chain that waits for
-    // V-SYNC (FIFO is always there; with G-SYNC on it follows the game).
+    // Ask for what the fixes for HDR games need: images that can be copied and
+    // drawn on (harmless when they're off). 1.60: motion clarity doesn't run on
+    // Vulkan, so the game's own present mode and image count are left alone.
     VkSwapchainCreateInfoKHR wanted = *info;
     VkSurfaceCapabilitiesKHR caps{};
     if (g_surfaceCapabilities && g_surfaceCapabilities(d->physical, info->surface, &caps) == VK_SUCCESS) {
         wanted.imageUsage |= caps.supportedUsageFlags & (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-        if (Enabled()) {
-            uint32_t images = std::max<uint32_t>(wanted.minImageCount, 3);
-            if (caps.maxImageCount) images = std::min(images, caps.maxImageCount);
-            wanted.minImageCount = std::max(images, caps.minImageCount);
-        }
     }
-    if (Enabled() && wanted.presentMode != VK_PRESENT_MODE_FIFO_RELAXED_KHR) wanted.presentMode = VK_PRESENT_MODE_FIFO_KHR;
     VkResult r = original(device, &wanted, allocator, swapchain);
     if (r != VK_SUCCESS) {
         wanted = *info;
@@ -1156,8 +1150,11 @@ bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent) {
 }
 
 bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, VkResult& result) {
-    const bool grade = !Enabled() && HdrFixWanted();   // 1.42: fixes for HDR games with motion clarity off.
-    if (!Enabled() && !grade) {
+    // 1.60: motion clarity has no display-paced presenter on Vulkan yet. The
+    // fixes for HDR games (1.42) are drawn into the game's frame as before.
+    const bool grade = HdrFixWanted();
+    if (Enabled()) NoteUnsupported(core::kMotionApiVulkan, core::kMotionErrorApi);
+    if (!grade) {
         WriteHdrFixState(core::kHdrFixOff);
         if (g_engine || g_engineSwapchain) {
             Lock lock;
@@ -1207,15 +1204,7 @@ bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR 
         g_engine = engine.release();
     }
     g_engine->SetCall(info, present);
-    if (grade) {
-        if (GradeFrame(*g_engine) != GradeResult::Presented) return false;
-        result = g_engine->result;
-        return true;
-    }
-    if (!RunFrame(key, *g_engine)) {
-        if (Failed(key)) { Lock lock; DestroyEngine(); }
-        return false;
-    }
+    if (GradeFrame(*g_engine) != GradeResult::Presented) return false;
     result = g_engine->result;
     return true;
 }

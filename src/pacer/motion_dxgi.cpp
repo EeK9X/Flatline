@@ -1,10 +1,12 @@
-// FlatlinePacer.dll: motion clarity for Direct3D 11 and 12 (see motion_dxgi.h).
+// FlatlinePacer.dll: Direct3D 11 and 12 for motion clarity and the fixes for
+// HDR games (see motion_dxgi.h).
 //
-// The frame loop is shared by every API (motion_loop.cpp). Here: the two DXGI
-// engines, which draw a refresh into the swap chain's current back buffer, and
-// the DXGI Present that shows it. Direct3D 11 draws on its own device context
-// state, so the game's state is untouched; Direct3D 12 records its own command
-// lists on the game's queue.
+// Motion clarity's frames go to the presenter (motion_presenter.cpp). The two
+// engines here draw the fixes for HDR games into the swap chain's current back
+// buffer (motion_loop.h's GradeFrame): Direct3D 11 on its own device context
+// state, so the game's state is untouched; Direct3D 12 with its own command
+// lists on the game's queue. (Up to 1.55 they also drew and presented motion
+// clarity's added refreshes from the game's thread.)
 
 #include "pacer/motion_dxgi.h"
 
@@ -25,14 +27,10 @@
 
 #include "core/motion.h"
 #include "pacer/motion_loop.h"
+#include "pacer/motion_presenter.h"
 #include "pacer/motion_shader.h"
 
 namespace flatline::motion {
-namespace {
-
-namespace core = spikebuster::core;
-
-template <class T> void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
 
 // The typeless family of a back buffer format, and the view that reads its raw values.
 bool FormatFamily(DXGI_FORMAT format, DXGI_FORMAT& typeless, DXGI_FORMAT& view) {
@@ -49,8 +47,8 @@ bool FormatFamily(DXGI_FORMAT format, DXGI_FORMAT& typeless, DXGI_FORMAT& view) 
     }
 }
 
-bool IsSrgb(DXGI_FORMAT format) { return format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB; }
 // d3dcompiler_47.dll, loaded on first use.
+namespace {
 using CompileFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, LPCSTR, LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**);
 CompileFn Compiler() {
     static CompileFn compile = [] {
@@ -60,16 +58,25 @@ CompileFn Compiler() {
     return compile;
 }
 
-HRESULT Compile(const char* entry, const char* target, ID3DBlob** blob) {
+} // namespace
+
+HRESULT CompileMotionShader(const char* entry, const char* target, ID3DBlob** blob) {
     auto compile = Compiler();
     if (!compile) return HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
     ID3DBlob* errors = nullptr;
     const HRESULT hr = compile(kMotionShader, sizeof(kMotionShader) - 1, "flatline-motion", nullptr, nullptr, entry, target,
                                D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, blob, &errors);
-    SafeRelease(errors);
+    if (errors) errors->Release();
     return hr;
 }
 
+namespace {
+
+namespace core = spikebuster::core;
+
+template <class T> void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
+
+bool IsSrgb(DXGI_FORMAT format) { return format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB; }
 
 // ---------------------------------------------------------------------------
 // Engines: a motion Target on a DXGI swap chain.
@@ -143,14 +150,14 @@ public:
         if (FAILED(hr = m_dev1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), &chosen, &m_state))) return false;
         ID3DBlob* vs = nullptr;
         ID3DBlob* ps = nullptr;
-        if (FAILED(hr = Compile("VS", "vs_4_0", &vs)) || FAILED(hr = Compile("PS", "ps_4_0", &ps))) { SafeRelease(vs); SafeRelease(ps); return false; }
+        if (FAILED(hr = CompileMotionShader("VS", "vs_4_0", &vs)) || FAILED(hr = CompileMotionShader("PS", "ps_4_0", &ps))) { SafeRelease(vs); SafeRelease(ps); return false; }
         hr = m_dev->CreateVertexShader(vs->GetBufferPointer(), vs->GetBufferSize(), nullptr, &m_vs);
         if (SUCCEEDED(hr)) hr = m_dev->CreatePixelShader(ps->GetBufferPointer(), ps->GetBufferSize(), nullptr, &m_ps);
         SafeRelease(vs);
         SafeRelease(ps);
         // The bright-scene guard's measurement (1.33) is optional: without it HDR runs as before.
         ID3DBlob* ms = nullptr;
-        if (SUCCEEDED(hr) && SUCCEEDED(Compile("MS", "ps_4_0", &ms)) && ms) m_dev->CreatePixelShader(ms->GetBufferPointer(), ms->GetBufferSize(), nullptr, &m_ms);
+        if (SUCCEEDED(hr) && SUCCEEDED(CompileMotionShader("MS", "ps_4_0", &ms)) && ms) m_dev->CreatePixelShader(ms->GetBufferPointer(), ms->GetBufferSize(), nullptr, &m_ms);
         SafeRelease(ms);
         if (FAILED(hr)) return false;
         D3D11_BUFFER_DESC cb{};
@@ -413,8 +420,8 @@ public:
         hr = m_dev->CreateRootSignature(0, blob->GetBufferPointer(), blob->GetBufferSize(), __uuidof(ID3D12RootSignature), reinterpret_cast<void**>(&m_root));
         SafeRelease(blob);
         if (FAILED(hr)) return false;
-        if (FAILED(hr = Compile("VS", "vs_5_0", &m_vsBlob)) || FAILED(hr = Compile("PS", "ps_5_0", &m_psBlob))) return false;
-        if (FAILED(Compile("MS", "ps_5_0", &m_msBlob))) SafeRelease(m_msBlob);   // Optional (bright-scene guard, 1.33).
+        if (FAILED(hr = CompileMotionShader("VS", "vs_5_0", &m_vsBlob)) || FAILED(hr = CompileMotionShader("PS", "ps_5_0", &m_psBlob))) return false;
+        if (FAILED(CompileMotionShader("MS", "ps_5_0", &m_msBlob))) SafeRelease(m_msBlob);   // Optional (bright-scene guard, 1.33).
         return true;
     }
 
@@ -750,27 +757,9 @@ HRESULT CallPresent(IDXGISwapChain* swapChain, UINT flags, const DXGI_PRESENT_PA
     return present(swapChain, 1, flags);
 }
 
-// HDR: how the game's swap chain encodes light, and the display's peak.
 void ReadOutput(Engine& engine) {
-    engine.encoding = 0;
-    engine.peakNits = 0;
-    IDXGIOutput* output = nullptr;
-    IDXGIOutput6* output6 = nullptr;
-    DXGI_OUTPUT_DESC1 desc{};
-    bool haveDesc = false;
-    if (SUCCEEDED(engine.chain->GetContainingOutput(&output)) && output) {
-        if (SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), reinterpret_cast<void**>(&output6))) && output6)
-            haveDesc = SUCCEEDED(output6->GetDesc1(&desc));
-    }
-    SafeRelease(output6);
-    SafeRelease(output);
-    const bool hdrDisplay = haveDesc && desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
-    // 1.41: a 10-bit buffer is HDR10 only with the PQ color space the game set
-    // (many Unreal Engine games draw SDR into 10-bit buffers); core/hdr.h.
+    ReadChainOutput(engine.chain, engine.dxgiFormat, engine.encoding, engine.peakNits, engine.fullFrameNits);
     engine.colorSpace = flatline::pacer::ColorSpaceOf(engine.chain);
-    engine.encoding = core::MotionEncodingFor(core::DxgiHdrSignal(static_cast<uint32_t>(engine.dxgiFormat), engine.colorSpace, hdrDisplay));
-    if (engine.encoding) engine.peakNits = haveDesc && desc.MaxLuminance >= 200.0f ? desc.MaxLuminance : 800.0;
-    engine.fullFrameNits = engine.encoding && haveDesc ? desc.MaxFullFrameLuminance : 0.0;
 }
 
 bool Engine::Begin(int index) {
@@ -828,42 +817,32 @@ void DestroyEngine() {
 // off), so they aren't tried again every frame. Cleared when the fixes go off.
 void* g_gradeFailed = nullptr;
 
-// `grade`: for the fixes for HDR games alone. A failure then shows on the HDR
-// tab only and leaves motion clarity's state alone.
-Engine* EnsureEngine(IDXGISwapChain* swapChain, bool grade = false) {
+// The engine that draws the fixes for HDR games on this swap chain. A failure
+// shows on the HDR tab and isn't tried again every frame.
+Engine* EnsureEngine(IDXGISwapChain* swapChain) {
     if (g_swapChain != swapChain) {
         DestroyEngine();
         g_swapChain = swapChain;
     }
-    if (grade && g_gradeFailed == swapChain) return nullptr;
-    if (Failed(swapChain)) {
-        DestroyEngine();
-        if (grade) WriteHdrFixState(core::kHdrFixFailed);
-        return nullptr;
-    }
+    if (g_gradeFailed == swapChain) return nullptr;
     if (!g_engine) {
         HRESULT hr = S_OK;
-        uint32_t api = core::kMotionApiNone;
         Engine* created = nullptr;
         ID3D11Device* d11 = nullptr;
         if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&d11))) && d11) {
             d11->Release();
             auto* engine = new D3D11Engine();
             if (engine->Init(swapChain)) created = engine;
-            else { hr = engine->hr; api = engine->api; delete engine; }
+            else { hr = engine->hr; delete engine; }
         } else {
             auto* engine = new D3D12Engine();
             if (engine->Init(swapChain)) created = engine;
-            else { hr = engine->hr; api = engine->api; delete engine; }
+            else { hr = engine->hr; delete engine; }
         }
         if (!created) {
             const bool unsupported = hr == E_NOINTERFACE || hr == DXGI_ERROR_UNSUPPORTED || hr == E_NOTIMPL;
-            if (grade) {
-                g_gradeFailed = swapChain;
-                WriteHdrFixState(unsupported ? core::kHdrFixUnsupported : core::kHdrFixFailed);
-            } else {
-                Fail(swapChain, api, static_cast<int32_t>(hr), unsupported);
-            }
+            g_gradeFailed = swapChain;
+            WriteHdrFixState(unsupported ? core::kHdrFixUnsupported : core::kHdrFixFailed);
             return nullptr;
         }
         DXGI_SWAP_CHAIN_DESC desc{};
@@ -876,43 +855,75 @@ Engine* EnsureEngine(IDXGISwapChain* swapChain, bool grade = false) {
 
 } // namespace
 
+// 1.41: a 10-bit buffer is HDR10 only with the PQ color space the game set
+// (many Unreal Engine games draw SDR into 10-bit buffers); core/hdr.h.
+void ReadChainOutput(IDXGISwapChain* chain, DXGI_FORMAT format, int& encoding, double& peakNits, double& fullFrameNits) {
+    encoding = 0;
+    peakNits = 0;
+    fullFrameNits = 0;
+    IDXGIOutput* output = nullptr;
+    IDXGIOutput6* output6 = nullptr;
+    DXGI_OUTPUT_DESC1 desc{};
+    bool haveDesc = false;
+    if (SUCCEEDED(chain->GetContainingOutput(&output)) && output) {
+        if (SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), reinterpret_cast<void**>(&output6))) && output6)
+            haveDesc = SUCCEEDED(output6->GetDesc1(&desc));
+    }
+    if (output6) output6->Release();
+    if (output) output->Release();
+    const bool hdrDisplay = haveDesc && desc.ColorSpace == DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
+    encoding = spikebuster::core::MotionEncodingFor(spikebuster::core::DxgiHdrSignal(static_cast<uint32_t>(format), flatline::pacer::ColorSpaceOf(chain), hdrDisplay));
+    if (encoding) peakNits = haveDesc && desc.MaxLuminance >= 200.0f ? desc.MaxLuminance : 800.0;
+    fullFrameNits = encoding && haveDesc ? desc.MaxFullFrameLuminance : 0.0;
+}
+
 void NoteQueue(ID3D12CommandQueue* queue) { t_lastQueue = queue; }
 ID3D12CommandQueue* LastQueue() { return t_lastQueue; }
 
+namespace {
+bool g_presenterUsed = false;   // A frame went to the presenter since motion clarity was last off.
+}
+
+// Motion clarity was turned off (the game's next frame after it, on any API):
+// the presenter is gone before that frame shows, and the state says off again.
+void EndMotion() {
+    if (Enabled()) return;
+    auto* b = HostInfo().block;
+    if (g_presenterUsed) {
+        g_presenterUsed = false;
+        presenter::Stop();
+        Reset();
+    }
+    if (b && b->motionState != static_cast<int32_t>(core::MotionState::Off)) SetState(core::MotionState::Off);
+}
+
 bool Present(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters,
              PresentFn present, Present1Fn present1, HRESULT& result) {
-    if (!Enabled()) {
-        if (HdrFixWanted()) {
-            // 1.42: motion clarity off, fixes for HDR games on: the fixes are drawn
-            // into the game's frame and it is presented as the game asked (VRR,
-            // tearing and its own sync interval kept).
-            // DO_NOT_WAIT may be refused and sent again: grading it twice would apply the fixes twice.
-            if (flags & (DXGI_PRESENT_DO_NOT_WAIT | DXGI_PRESENT_TEST)) return false;
-            Engine* engine = EnsureEngine(swapChain, true);
-            if (!engine) return false;   // EnsureEngine wrote why.
-            engine->chain = swapChain;
-            GradeFrame(*engine);
-            return false;   // The caller presents the frame.
-        }
-        g_gradeFailed = nullptr;
-        WriteHdrFixState(core::kHdrFixOff);
-        if (g_engine || g_swapChain) { DestroyEngine(); g_swapChain = nullptr; Reset(); }
-        return false;
+    // Motion clarity: the frame goes to the presenter, which draws the fixes for
+    // HDR games with it. While it isn't running (starting, the game's window not
+    // in front, not supported here) the frame is presented as usual, below.
+    if (Enabled()) {
+        g_presenterUsed = true;
+        // DO_NOT_WAIT may be refused and sent again: the frame would be handed over
+        // twice. A game that presents that way runs as usual, and the Motion tab says so.
+        if (flags & DXGI_PRESENT_DO_NOT_WAIT) NoteUnsupported(core::kMotionApiNone, core::kMotionErrorFormat);
+        else if (presenter::Submit(swapChain, syncInterval, flags, parameters, present, present1, result)) return true;
     }
-    Engine* engine = EnsureEngine(swapChain);
-    if (!engine) return false;
-    engine->chain = swapChain;
-    engine->syncInterval = syncInterval;
-    engine->flags = flags;
-    engine->parameters = parameters;
-    engine->present = present;
-    engine->present1 = present1;
-    if (!RunFrame(swapChain, *engine)) {
-        if (Failed(swapChain)) DestroyEngine();
-        return false;
+    if (HdrFixWanted()) {
+        // 1.42: the fixes are drawn into the game's frame and it is presented as
+        // the game asked (VRR, tearing and its own sync interval kept).
+        // DO_NOT_WAIT may be refused and sent again: grading it twice would apply the fixes twice.
+        if (flags & (DXGI_PRESENT_DO_NOT_WAIT | DXGI_PRESENT_TEST)) return false;
+        Engine* engine = EnsureEngine(swapChain);
+        if (!engine) return false;   // EnsureEngine wrote why.
+        engine->chain = swapChain;
+        GradeFrame(*engine);
+        return false;   // The caller presents the frame.
     }
-    result = engine->result;
-    return true;
+    g_gradeFailed = nullptr;
+    WriteHdrFixState(core::kHdrFixOff);
+    if (g_engine || g_swapChain) { DestroyEngine(); g_swapChain = nullptr; }
+    return false;
 }
 
 } // namespace flatline::motion

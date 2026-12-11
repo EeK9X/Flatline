@@ -21,7 +21,6 @@ HANDLE g_mapping{};
 core::PacerBlock* g_block{};
 uint64_t g_generation = 0;
 bool g_allowAntiCheat = false;
-uint32_t g_motionStartsSeen = 0;
 // Motion clarity settings for a game Flatline loads into as it starts (1.25):
 // written as soon as the block opens, before the game sets up its graphics.
 bool g_earlyMotionSet = false;
@@ -246,7 +245,6 @@ void Finish(uint64_t generation, HostState state, std::wstring reason, std::wstr
     g_status.antiCheat = std::move(antiCheat);
     g_mapping = mapping;
     g_block = block;
-    g_motionStartsSeen = block && block->dllVersion >= 12400 ? block->motionStartCount : 0;
     if (block && g_earlyMotionSet) SetMotionLocked(g_earlyMotion);
     SetSdrHdrLocked(block, g_status.processId);
     g_earlyMotionSet = false;
@@ -367,7 +365,9 @@ namespace {
 void SetMotionLocked(const MotionRequest& request) {
     if (!g_block || g_block->dllVersion < 12400) return;
     auto* b = g_block;
-    const int32_t mode = static_cast<int32_t>(request.mode);
+    // 1.60: a game still running an older FlatlinePacer.dll would show the added
+    // refreshes from its own thread (the fault 1.56 turned off): only off goes to it.
+    const int32_t mode = b->dllVersion >= core::kMotionPresenterDll ? static_cast<int32_t>(request.mode) : 0;
     if (b->motionMode == mode && b->motionContentMilliHz == request.contentMilliHz && b->motionGainMilli == request.gainMilli &&
         b->motionGammaMilli == request.gammaMilli && b->motionCompare == (request.compare ? 1 : 0) &&
         (b->dllVersion < 13400 || b->motionLcd == (request.lcd ? 1 : 0)) &&
@@ -402,12 +402,6 @@ void SetSdrHdr(const SdrHdrRequest& request) {
     SetSdrHdrLocked(g_block, g_status.processId);
 }
 
-std::vector<int64_t> TakeMotionStarts() {
-    std::lock_guard lock(g_mutex);
-    if (!g_block || g_block->dllVersion < 12400) return {};
-    return core::ReadMotionStarts(*g_block, g_motionStartsSeen);
-}
-
 HostStatus Status() {
     std::lock_guard lock(g_mutex);
     HostStatus copy = g_status;
@@ -437,7 +431,7 @@ HostStatus Status() {
             copy.upscaleTickMs = b->upscaleTickMs;
         }
         if (b->dllVersion >= 12400) {
-            copy.motionCapable = true;
+            copy.motionCapable = b->dllVersion >= core::kMotionPresenterDll;
             copy.motionState = static_cast<core::MotionState>(b->motionState);
             copy.motionError = b->motionError;
             copy.motionApi = b->motionApi;
@@ -456,6 +450,13 @@ HostStatus Status() {
             copy.motionAblBudgetNits = b->motionAblBudgetNits;
             copy.motionAblLimitNits = b->motionAblLimitNits;
             copy.motionQueueKeep = b->motionQueueKeep;
+        }
+        if (b->dllVersion >= core::kMotionPresenterDll) {
+            copy.motionMissed = b->motionMissed;
+            copy.motionDropped = b->motionDropped;
+            copy.motionOverlayChain = b->motionOverlayChain;
+            copy.motionHold = b->motionHold != 0;
+            copy.motionSelfPaced = b->motionSelfPaced != 0;
         }
         if (b->dllVersion >= 13900) {
             copy.gpuCutState = static_cast<core::GpuCutState>(b->gpuCutState);
