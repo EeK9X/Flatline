@@ -61,6 +61,35 @@ TEST(GsyncChoicesMapRegistryValues) {
     CHECK_EQ(FormatFps(48.0), std::wstring(L"48"));
 }
 
+// 1.61 inserted "10 per second" into Cursor refresh rate: older saved indexes must
+// still name the same rate, or Flatline would see a "missing" choice and write 10.
+TEST(GsyncCursorRateOffersTenAndKeepsOldSavedChoices) {
+    const auto& cursor = GsyncTweakFor(GsyncTweakId::CursorRate);
+    CHECK_EQ(GsyncChoiceFor(cursor, 10u), 1);
+    CHECK_EQ(cursor.choices.size(), size_t{5});
+    const uint32_t oldList[] = {30, 15, 20, 60};   // Index 0 is the driver default (30).
+    for (int saved = 0; saved < 4; ++saved) {
+        const int now = GsyncUpgradeSavedChoice(GsyncTweakId::CursorRate, saved, 1);
+        CHECK_EQ(GsyncEffective(cursor, cursor.choices[static_cast<size_t>(now)].value), oldList[saved]);
+        CHECK_EQ(GsyncUpgradeSavedChoice(GsyncTweakId::CursorRate, now, kGsyncListVersion), now);
+    }
+    CHECK_EQ(GsyncUpgradeSavedChoice(GsyncTweakId::CursorRate, -1, 1), -1);   // Set by another tool.
+    CHECK_EQ(GsyncUpgradeSavedChoice(GsyncTweakId::SmoothingMax, 2, 1), 2);  // Other lists unchanged.
+}
+
+// Smart detection, when another tool turned it on, is reported with what it costs.
+TEST(GsyncSmartDetectionReportSaysWhatItDoes) {
+    bool found = false;
+    for (const auto& watched : GsyncWatchedValues()) {
+        if (std::wstring(watched.valueName) != L"vrrSmartDetection") continue;
+        found = true;
+        const std::wstring meaning = watched.meaning;
+        CHECK(meaning.find(L"turns G-SYNC off") != std::wstring::npos);
+        CHECK(meaning.find(L';') == std::wstring::npos);   // The report joins entries with "; ".
+    }
+    CHECK(found);
+}
+
 // A steady 50 FPS on a 144 Hz display: the driver doubles by default, not with lowest-fit.
 TEST(AnalyzerCountsLfcWithTheDriverModel) {
     auto run = [](uint32_t split) {

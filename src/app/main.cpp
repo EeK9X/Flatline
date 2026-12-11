@@ -794,6 +794,7 @@ void LoadSettings() {
     bool haveOpacityPct = false;
     bool haveTheme = false;
     int itemsVersion = 1;   // No version key: a 1.7 or older file.
+    int gsyncList = 1;      // No gsyncList key: G-SYNC choice lists from before 1.61.
     int limiterDefaults = 0;
     bool stylesLoaded = false;
     int legacyOpacity = -1;
@@ -868,6 +869,7 @@ void LoadSettings() {
                 g_settings.gsyncChoice[i] = std::clamp(std::stoi(value), -1, static_cast<int>(core::GsyncTweaks()[i].choices.size()) - 1);
                 g_settings.gsyncKnown = true;
             }
+            else if (key == L"gsynclist") gsyncList = std::stoi(value);
             else if (key == L"gsyncpending") g_settings.gsyncPending = std::stoi(value) != 0;
             else if (key == L"gsyncchangedat") g_settings.gsyncChangedAt = std::stoull(value);
             else if (key == L"liveconsent") g_settings.liveConsent = std::stoi(value) != 0;
@@ -901,6 +903,11 @@ void LoadSettings() {
         } catch (...) {}
     }
     g_settings.overlayItems = core::MigrateOsdMask(g_settings.overlayItems, itemsVersion);
+    for (size_t i = 0; i < g_settings.gsyncChoice.size(); ++i) {
+        const auto& tweak = core::GsyncTweaks()[i];
+        g_settings.gsyncChoice[i] = std::min(core::GsyncUpgradeSavedChoice(tweak.id, g_settings.gsyncChoice[i], gsyncList),
+                                             static_cast<int>(tweak.choices.size()) - 1);
+    }
     if (!stylesLoaded) {
         // Before 1.11 one style served every preset: FPS only and Standard start without a background.
         for (size_t i = 0; i < g_settings.overlayStyles.size(); ++i)
@@ -977,6 +984,7 @@ bool SaveSettings() {
          << L"vrrMinHz=" << g_settings.vrrMinHz << L"\n";
     if (g_settings.gsyncKnown) {
         for (size_t i = 0; i < g_settings.gsyncChoice.size(); ++i) file << L"gsync" << i << L"=" << g_settings.gsyncChoice[i] << L"\n";
+        file << L"gsyncList=" << core::kGsyncListVersion << L"\n";
         file << L"gsyncPending=" << g_settings.gsyncPending << L"\n" << L"gsyncChangedAt=" << g_settings.gsyncChangedAt << L"\n";
     }
     file
