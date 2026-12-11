@@ -456,6 +456,8 @@ int wmain(int argc, wchar_t** argv) {
     Log(L"  About: " + aboutText.substr(0, 160));
     Check(Contains(aboutText, version), L"About shows the version");
     Check(Contains(aboutText, L"EeK"), L"About shows who developed it");
+    // 1.59: the repository is public, so About has no access token field (its old id was 1655) and asks for none.
+    Check(Control(main, 1655) == nullptr && !Contains(aboutText, L"token"), L"About has no access token field");
     // 1.56: About explains why Flatline needs administrator rights and what works without them.
     ClickLater(main, kIdAboutAdmin);
     HWND admin = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
@@ -562,9 +564,14 @@ int wmain(int argc, wchar_t** argv) {
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
+    // 1.59: a token file left by an older build is deleted on start.
+    fs::create_directories(app / L"Data");
+    std::ofstream(app / L"Data" / L"update.ini", std::ios::binary | std::ios::trunc) << "TokenEnc=00ff\n";
+
     process = Start(exe, L"");
     main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
     Check(main != nullptr, L"Flatline starts again, with no first-start question");
+    Check(!fs::exists(app / L"Data" / L"update.ini"), L"an access token saved by an older build is deleted");
     if (main) {
         Pause(2000);
         Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 200), L"no question on the second start");

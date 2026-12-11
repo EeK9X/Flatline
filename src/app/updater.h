@@ -3,9 +3,7 @@
 // Runs only when the user clicks: never at start, never on a timer. Reads
 // latest.json and the portable zip from the `builds` branch of the app's own
 // GitHub repository through the contents API (WinHTTP, no extra library).
-// The repository is private, so a read-only GitHub token is needed; it is
-// stored encrypted for the current Windows user (DPAPI) in Data\update.ini,
-// never in plain text, never in the settings copy, never in logs.
+// The repository is public, so no sign-in or token is sent.
 //
 // Install: download into Data\update, check the SHA-256, unpack with Windows'
 // own tar.exe, back up the settings, rename the running files to *.old, move the
@@ -24,12 +22,11 @@ namespace spikebuster::updater {
 
 constexpr wchar_t kRepo[] = L"EeK9X/Flatline";   // The one place the repository is named.
 
-// Folder for update.ini and the download (the app's Data folder).
+// Folder for the download (the app's Data folder).
 void SetDataFolder(std::filesystem::path folder);
 
-bool HasToken();
-bool SaveToken(const std::wstring& token, std::wstring& error);
-void RemoveToken();
+// Deletes Data\update.ini, which only builds from before 1.59 wrote. Quiet; call once at start.
+void ForgetOldToken();
 
 struct CheckResult {
     // SwitchChannel: the other kind of build (to Experimental, or "Go back to Stable").
@@ -38,7 +35,7 @@ struct CheckResult {
     std::wstring message;   // Error: one plain sentence.
 };
 
-// Blocking: a public text file over https, without the token (1.41: the HDR mod
+// Blocking: a public text file over https (1.41: the HDR mod
 // lists, fetched only when "Find HDR mods" is clicked). Call it on a worker thread.
 bool FetchText(const std::wstring& url, std::string& body, std::wstring& error);
 

@@ -164,8 +164,8 @@ enum : int {
     kIdGsyncLabelFirst = 1630,           // One label and one list per core::GsyncTweaks entry.
     kIdGsyncComboFirst = 1640,
     // Settings > About
-    kIdAboutText = 1650, kIdAboutCheck, kIdAboutLicense, kIdAboutStatus, kIdAboutTokenLabel, kIdAboutToken,
-    kIdAboutSaveToken, kIdAboutRemoveToken, kIdAboutTokenHint, kIdAboutCredits,
+    kIdAboutText = 1650, kIdAboutCheck, kIdAboutLicense, kIdAboutStatus, kIdAboutRetired1, kIdAboutRetired2,
+    kIdAboutRetired3, kIdAboutRetired4, kIdAboutRetired5, kIdAboutCredits,   // Retired: kept so later ids don't move.
     kIdAboutSupport,                     // 1.45: Ko-fi link under the license line.
     kIdAboutChannelLabel, kIdAboutChannel,   // 1.48: update channel, Stable or Experimental.
     kIdAboutAdmin,                       // 1.56: why Flatline asks for administrator rights.
@@ -439,7 +439,7 @@ struct Controls {
     HWND presentHeader{}, presentStatus{}, expPresent{};                  // 1.53
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
-    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutTokenLabel{}, aboutToken{}, aboutSaveToken{}, aboutRemoveToken{}, aboutTokenHint{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{}, aboutAdmin{};
+    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{}, aboutAdmin{};
     HWND expHint{}, expOverlayBlock{}, expOverlayChoose{}, expBgApps{}, expBgChoose{}, expCompare{};
     // Motion tab (1.24).
     HWND motionHint{}, motionWarning{}, motionGame{}, motionModeLabel{}, motionMode{}, motionModeInfo{}, motionRateLabel{}, motionRate{};
@@ -4319,7 +4319,7 @@ void RecreateUiFont() {
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM font) -> BOOL {
         SendMessageW(child, WM_SETFONT, font, TRUE); return TRUE;
     }, reinterpret_cast<LPARAM>(g_uiFont));
-    for (HWND field : {g_controls.hotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow, g_controls.aboutToken})
+    for (HWND field : {g_controls.hotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow})
         if (field) SendMessageW(field, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(Ui(8), Ui(8)));
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
     for (HWND link : {g_controls.notGame, g_controls.aboutSupport})
@@ -4729,7 +4729,7 @@ LRESULT CALLBACK CenteredEditSubclassProc(HWND window, UINT message, WPARAM wPar
     };
     switch (message) {
     case WM_PAINT: {
-        // Dark mode: Windows draws the placeholder ("Paste token here") in a fixed dark gray that is
+        // Dark mode: Windows draws the placeholder ("Press keys") in a fixed dark gray that is
         // hard to read on the dark field, so the app draws it in its muted text color (1.30).
         wchar_t cue[64]{};
         if (!g_settings.darkMode || GetWindowTextLengthW(window) > 0 ||
@@ -8424,12 +8424,6 @@ const wchar_t* AboutCredits() {
            L"The PresentMon, MinHook, CapFrameX, Vulkan-Headers, CRT beam simulator and Lottes rolling black frame license files are in the Flatline folder.";
 }
 
-std::wstring AboutTokenText() {
-    return updater::HasToken()
-        ? L"A token is saved, encrypted for your Windows account. Flatline uses it only when you click Check for updates."
-        : L"Flatline's GitHub repository is private, so checking for updates needs a read-only GitHub access token.\nPaste it once here. Flatline keeps it encrypted for your Windows account.";
-}
-
 void SetAboutStatus(const std::wstring& text) {
     if (!g_controls.aboutStatus) return;
     SetWindowTextW(g_controls.aboutStatus, text.c_str());
@@ -8441,28 +8435,11 @@ void SyncAboutControls() {
     if (!c.aboutCheck) return;
     SetWindowTextW(c.aboutCheck, g_updateBusy ? L"Checking…" : L"Check for updates");
     EnableWindow(c.aboutCheck, !g_updateBusy);
-    EnableWindow(c.aboutRemoveToken, updater::HasToken());
-    SetWindowTextW(c.aboutTokenHint, AboutTokenText().c_str());
     if (g_sectionOpen[kAboutSection]) LayoutScrollPage(kSettingsTab);
-}
-
-void OpenAboutSection() {
-    ShowSettings();
-    g_activeTab = kSettingsTab;
-    ShowActiveTab();
-    g_sectionOpen[kAboutSection] = true;
-    LayoutSettingsControls(g_settingsWindow);
-    ScrollPage(kSettingsTab, g_contentHeight[kSettingsTab], false);
 }
 
 void CheckForUpdates() {
     if (g_updateBusy) return;
-    if (!updater::HasToken()) {
-        OpenAboutSection();
-        SetAboutStatus(L"Paste your GitHub access token below and click Save token, then check again.");
-        if (g_controls.aboutToken) SetFocus(g_controls.aboutToken);
-        return;
-    }
     g_updateBusy = true;
     SyncAboutControls();
     SetAboutStatus(L"Checking GitHub for a newer Flatline…");
@@ -8634,26 +8611,6 @@ void OnUpdateInstalled(WPARAM wParam, LPARAM lParam) {
     const std::wstring content = problem + L"\n\n" FLATLINE_TITLE_W L" is unchanged.";
     config.pszContent = content.c_str();
     spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
-}
-
-void SaveUpdateToken() {
-    auto& c = g_controls;
-    const std::wstring token = Trim(ControlText(c.aboutToken));
-    if (token.empty()) { SetAboutStatus(L"Paste the token into the box first."); return; }
-    std::wstring error;
-    if (updater::SaveToken(token, error)) {
-        SetWindowTextW(c.aboutToken, L"");
-        SetAboutStatus(L"Token saved. Click Check for updates.");
-    } else {
-        SetAboutStatus(error);
-    }
-    SyncAboutControls();
-}
-
-void RemoveUpdateToken() {
-    updater::RemoveToken();
-    SetAboutStatus(L"Token removed.");
-    SyncAboutControls();
 }
 
 void ShowUpdatedNotice() {
@@ -9302,7 +9259,7 @@ int LayoutSettingsPage(int w) {
         y += row + Ui(8);
     }
     open = header(kAboutSection);
-    SetVisible({c.aboutText, c.aboutSupport, c.aboutChannelLabel, c.aboutChannel, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutTokenLabel, c.aboutToken, c.aboutSaveToken, c.aboutRemoveToken, c.aboutTokenHint, c.aboutCredits}, open);
+    SetVisible({c.aboutText, c.aboutSupport, c.aboutChannelLabel, c.aboutChannel, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutCredits}, open);
     if (open) {
         const int textH = UiWrappedTextHeight(ControlText(c.aboutText), w);
         Place(c.aboutText, 0, y, w, textH);
@@ -9333,14 +9290,6 @@ int LayoutSettingsPage(int w) {
             Place(c.aboutStatus, 0, y, w, 0);
         }
         y += Ui(10);
-        Place(c.aboutTokenLabel, 0, y, w, line + Ui(4));
-        y += line + Ui(6);
-        Place(c.aboutToken, 0, y, std::min(w, Ui(420)), row);
-        y += row + Ui(4);
-        y = FlowButtons({c.aboutSaveToken, c.aboutRemoveToken}, y, w) + Ui(6);
-        const int tokenH = UiWrappedTextHeight(ControlText(c.aboutTokenHint), w);
-        Place(c.aboutTokenHint, 0, y, w, tokenH);
-        y += tokenH + Ui(14);
         const int creditsH = UiWrappedTextHeight(ControlText(c.aboutCredits), w);
         Place(c.aboutCredits, 0, y, w, creditsH);
         y += creditsH + Ui(8);
@@ -12135,15 +12084,6 @@ void CreateSettingsControls(HWND window) {
         c.aboutLicense = AddButton(p, kIdAboutLicense, L"View license");
         c.aboutAdmin = AddButton(p, kIdAboutAdmin, L"Why administrator rights?");
         c.aboutStatus = AddText(p, kIdAboutStatus, L"", false);
-        c.aboutTokenLabel = AddLabel(p, kIdAboutTokenLabel, L"GitHub access token (read-only)");
-        c.aboutToken = AddControl(L"EDIT", L"", ES_PASSWORD | ES_AUTOHSCROLL | WS_TABSTOP, 0, 0, 10, 10, p, kIdAboutToken);
-        SetWindowLongPtrW(c.aboutToken, GWL_EXSTYLE, GetWindowLongPtrW(c.aboutToken, GWL_EXSTYLE) | WS_EX_CLIENTEDGE);
-        SetWindowPos(c.aboutToken, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-        SendMessageW(c.aboutToken, EM_SETCUEBANNER, TRUE, reinterpret_cast<LPARAM>(L"Paste token here"));
-        CenterEditText(c.aboutToken);
-        c.aboutSaveToken = AddButton(p, kIdAboutSaveToken, L"Save token");
-        c.aboutRemoveToken = AddButton(p, kIdAboutRemoveToken, L"Remove token");
-        c.aboutTokenHint = AddText(p, kIdAboutTokenHint, AboutTokenText().c_str(), true);
         c.aboutCredits = AddText(p, kIdAboutCredits, AboutCredits(), true);
         SyncAboutControls();
     }
@@ -13161,7 +13101,7 @@ std::filesystem::path SettingsCopyFolder() {
     return g_settingsCopy;
 }
 
-// Mirrors Flatline.ini and the per-game profiles (not logs, caches or the update token) to the copy.
+// Mirrors Flatline.ini and the per-game profiles (not logs or caches) to the copy.
 void MirrorSettings() {
     const auto copy = SettingsCopyFolder();
     if (copy.empty() || copy == ProfilesFolder()) return;
@@ -13522,7 +13462,7 @@ int RunUninstall(bool fromSetup, bool silent) {
         for (const auto& file : reports) std::filesystem::remove(file, ec);
         if (g_settings.reportFolder.empty() && std::filesystem::is_empty(ReportFolder(), ec)) std::filesystem::remove(ReportFolder(), ec);
     }
-    // Logs, backups, Verify captures, the update token (portable: the whole Data folder, after the last dialog).
+    // Logs, backups, Verify captures (portable: the whole Data folder, after the last dialog).
     if (!portable) {
         std::filesystem::remove_all(LocalAppData() / L"Flatline", ec);
         std::filesystem::remove_all(LocalAppData() / L"SpikeBuster", ec);   // Before the rename.
@@ -14972,8 +14912,6 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdAboutChannel: if (code == CBN_SELCHANGE) ChangeUpdateChannel(static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0))); return true;
     case kIdAboutSupport: if (code == STN_CLICKED) ShellExecuteW(g_settingsWindow, L"open", kSupportUrl, nullptr, nullptr, SW_SHOWNORMAL); return true;
     case kIdAboutLicense: if (click) ShellExecuteW(g_settingsWindow, L"open", (ExeFolder() / L"Flatline-LICENSE.txt").c_str(), nullptr, nullptr, SW_SHOWNORMAL); return true;
-    case kIdAboutSaveToken: if (click) SaveUpdateToken(); return true;
-    case kIdAboutRemoveToken: if (click) RemoveUpdateToken(); return true;
     case 2006: CheckForUpdates(); return true;
     case 2007: NotAGameFromApp(); return true;
     case 2001: ShowSettings(); return true;
@@ -15457,6 +15395,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     spikebuster::dialogs::SetDark(g_settings.darkMode);
     AdoptKeptDriverBackup();
     updater::SetDataFolder(DataFolder());
+    updater::ForgetOldToken();
     const bool updated = updater::CleanUpAfterUpdate(ExeFolder()) && commandLine.find(L"/updated") != std::wstring::npos;
     LoadGameRules();
     if (commandLine.find(L"--osd-preview") == std::wstring::npos) ReadGsync();   // Once; the G-SYNC tab reads again when opened.
