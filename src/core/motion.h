@@ -30,7 +30,6 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <string>
 #include <vector>
 
@@ -39,7 +38,6 @@
 
 namespace spikebuster::core {
 
-const wchar_t* MotionModeName(MotionMode mode);
 
 // Lowest game frame rate a mode may flicker at. Below about 55 Hz flicker is
 // harsh for most people (CRTs ran at 60 Hz and up for a reason).
@@ -133,115 +131,6 @@ struct SubframeSchedule {
     int NextFrame(double& firstWindowStart);
 };
 
-// Pulsar: how much brighter to make the lit refresh so the average stays as at
-// a steady half refresh rate: frame time / (2 x refresh period), 1..maxBoost.
-double PulsarBoost(double frameMs, double refreshHz, double maxBoost);
-
-// Pulsar, SDR (no headroom to brighten): the share of the frame's own light
-// shown on the held refresh (the one G-SYNC keeps up until the next frame) so
-// the average brightness stays at `average` when the game runs below refresh / 2.
-// 0 at full rate (pure black hold); a dim hold is a little blur on a slow frame
-// instead of a brightness pump. average is gain x ratio / 2 (0.5 by default).
-double PulsarHold(double frameMs, double refreshHz, double average);
-
-// Pulsar-style's frame clock (1.27). On an OLED the dark refresh lasts until
-// the next frame, so any wobble in the game's frame times changes how long each
-// frame stays lit against dark, and the picture flickers (as OLEDs do with
-// VRR). So every lit refresh comes after the same time, the period: two
-// refreshes (72 fps at 144 Hz) while the game keeps up, the same as black
-// frames; with G-SYNC, longer when it can't, raised at once when frames come
-// late and lowered slowly once the game has had room for 2 seconds, so the
-// brightness compensation changes smoothly too. All times in one unit (QPC
-// ticks in the DLL); `second` is one second in that unit.
-struct PulsarCadence {
-    double minPeriod = 0;      // Just under two refreshes: V-SYNC does the exact timing.
-    double twoRefreshes = 0;
-    double maxPeriod = 0;      // 50 fps.
-    double second = 1;
-    double period = 0;         // Current time between lit refreshes.
-    double workPeak = 0;       // Recent longest time the game takes from its release to its next frame.
-    double slack = 0;          // How long the game has had room to spare.
-
-    void Reset(double twoRefreshTime, double oneSecond);
-    // One game frame: `interval` since the last frame came, `lateBy` how long
-    // after its lit refresh was due it came (0 or less: in time), `waits` how
-    // long Flatline itself waited in between (before the present and before
-    // letting the game go), `releaseWait` the second of these, `work` from
-    // letting the game go to this frame. Returns true when the period went up.
-    bool Update(double interval, double lateBy, double waits, double releaseWait, double work);
-    // How long before the next lit refresh to let the game go.
-    double Lead() const;
-};
-
-// When motion clarity pauses because the game fell behind (1.31). Rules:
-//   - A stall (over 250 ms: loading, alt-tab) is ignored: the picture froze
-//     anyway, and pausing afterward would only change the brightness.
-//   - Fixed-rate modes: a frame later than `lateLimit` made the display repeat
-//     a refresh (a flash). Three within 2 s pause.
-//   - Pulsar-style (`sustained`): a late frame only stretches one dark refresh
-//     (G-SYNC holds it), so single slow frames don't count; it pauses only when
-//     the last 50 frames averaged slower than `lateLimit` (below 50 fps).
-//   - Resume once every frame has kept within `keepLimit` for 3 s. A pause that
-//     comes within 30 s of the last resume waits longer: 10 s, then 30 s, so a
-//     game on the edge doesn't switch on and off; 60 s without a pause resets it.
-// Times in one unit (QPC ticks in the DLL); `second` is one second in it.
-struct MotionPauseGuard {
-    enum class Change { None, Paused, Resumed };
-    bool paused = false;
-    uint64_t late = 0;          // Late frames counted.
-    uint64_t pauses = 0;        // Times paused.
-
-    void Reset(double oneSecond);
-    // One game frame at `now`, `interval` after the one before (0: the first).
-    Change Update(double now, double interval, double lateLimit, double keepLimit, bool sustained);
-    // How long the game must keep up before the next resume.
-    double ResumeAfter() const;
-
-private:
-    double m_second = 1;
-    double m_lateTimes[3]{};
-    int m_lateCount = 0;
-    double m_recent[50]{};
-    int m_recentCount = 0;
-    int m_recentNext = 0;
-    double m_recentSum = 0;
-    double m_pausedAt = 0;
-    double m_goodSince = -1;
-    double m_resumedAt = -1;
-    int m_level = 0;            // 0: 3 s, 1: 10 s, 2: 30 s.
-};
-
-// Shorter present queue for black frames and CRT beam (1.33). Flatline lets
-// the game go at an even pace just above the planned rate and lets V-SYNC do
-// the exact timing, so the queue of presented refreshes slowly fills to the
-// driver's limit (about three refreshes), and every frame waits that long
-// before it is seen: input lag. Where the swap chain tells when the refresh on
-// screen started and how many are queued behind it (DXGI frame statistics),
-// Flatline now holds the game until only this frame's refreshes are left, plus
-// enough for the game's longest recent frame and a margin; then its next frame
-// is drawn just in time. A frame that still comes late widens the margin by a
-// refresh (up to three, which is the old behavior); 20 s without one narrows
-// it again. Times in one unit (QPC ticks in the DLL); `second` is one second.
-// The idea follows BFI Presenter's just-in-time release (artzox, GPL-3.0;
-// written here from its description, no code taken).
-struct MotionQueueDepth {
-    static constexpr int kMaxExtra = 3;
-    double workPeak = 0;       // The game's longest recent frame (release to its next present).
-    int extra = 0;             // Refreshes added after late frames.
-    double cleanSince = -1;
-
-    void Reset() { *this = MotionQueueDepth{}; }
-    // One game frame: `work` from letting the game go to this frame (0: unknown),
-    // `late` true when it came too late (a refresh was repeated).
-    void Update(double work, bool late, double now, double second);
-    // Refreshes to leave queued when letting the game go (`count`: this frame's).
-    int Keep(int count, double refresh, double second) const;
-    // When to let the game go: `shownAt` is when the refresh on screen started,
-    // `queued` how many presents are behind it. Returns 0 when there's no need
-    // to wait (or the data looks wrong), else the time.
-    double ReleaseAt(double shownAt, int queued, int count, double refresh, double now, double period, double second) const;
-};
-
 // LCD image-retention guard (1.34). An LCD drives every refresh with the
 // opposite voltage of the one before, so over time it evens out. With motion
 // clarity at an even number of refreshes per frame (2 at 144 Hz, 4 at 240 Hz)
@@ -304,9 +193,6 @@ double AblGameAverage(const float* bins, double lightPerFrame);
 // Black frames: highest ceiling (fraction of peak, at most 1) that keeps the lit
 // refresh within the budget (or the game's own average when that is higher).
 double AblTargetCeiling(const float* bins, double peakNits, double budgetNits, double lightPerFrame);
-// Pulsar-style: brightness factor (at most 1) for the lit refresh, same limit.
-double AblTargetScale(const float* bins, double peakNits, double budgetNits, double lightPerFrame);
-
 // Smooths the guard per frame: down quickly (the TV's limit reacts within a
 // few frames), back up over about a second, so the change is never a jump.
 struct AblSmoother {

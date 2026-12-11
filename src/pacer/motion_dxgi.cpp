@@ -908,8 +908,6 @@ bool Present(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXG
         // twice. A game that presents that way runs as usual, and the Motion tab says so.
         if (flags & DXGI_PRESENT_DO_NOT_WAIT) NoteUnsupported(core::kMotionApiNone, core::kMotionErrorFormat);
         else if (presenter::Submit(swapChain, syncInterval, flags, parameters, present, present1, result)) return true;
-    } else {
-        EndMotion();
     }
     if (HdrFixWanted()) {
         // 1.42: the fixes are drawn into the game's frame and it is presented as

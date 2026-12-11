@@ -10047,9 +10047,8 @@ std::wstring MotionStatusText() {
     }
 }
 
-std::wstring MotionTipsText(core::MotionMode mode) {
+std::wstring MotionTipsText() {
     std::wstring tips;
-    (void)mode;
     tips += L"• Play in borderless or windowed mode. Exclusive fullscreen isn't supported: Flatline draws in its own window over the game.\n";
     tips += L"• Turn G-SYNC off for this game, so every dark refresh stays in place: "
             L"NVIDIA Control Panel > Manage 3D settings > Program Settings > Monitor Technology: Fixed Refresh.\n";
@@ -10134,7 +10133,7 @@ void SyncMotionControls() {
     enable(c.motionGammaLabel, !hdr);
     InvalidateRect(c.motionCompare, nullptr, FALSE);
     SetTextIfChanged(c.motionStatus, MotionStatusText());
-    SetTextIfChanged(c.motionTips, MotionTipsText(mode));
+    SetTextIfChanged(c.motionTips, MotionTipsText());
     SetTextIfChanged(c.motionTipsHeader, mode == core::MotionMode::Off ? std::wstring(L"For the sharpest picture") : L"Tips for " + std::wstring(MotionModeLabel(mode)));
     SetTextIfChanged(c.motionWarning, MotionWarningText());
 }

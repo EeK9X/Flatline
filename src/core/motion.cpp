@@ -7,15 +7,6 @@
 
 namespace spikebuster::core {
 
-const wchar_t* MotionModeName(MotionMode mode) {
-    switch (mode) {
-    case MotionMode::BlackFrames: return L"Black frames";
-    case MotionMode::CrtBeam: return L"CRT beam";
-    case MotionMode::Pulsar: return L"Pulsar-style";
-    default: return L"Off";
-    }
-}
-
 bool MotionOffers120(double refreshHz, bool displayHas120) {
     if (!displayHas120 || !(refreshHz > 125.0) || refreshHz > 1000.0) return false;
     const double ratio = refreshHz / 60.0;
@@ -134,123 +125,6 @@ int SubframeSchedule::NextFrame(double& firstWindowStart) {
     return count;
 }
 
-double PulsarBoost(double frameMs, double refreshHz, double maxBoost) {
-    if (!(frameMs > 0) || !(refreshHz > 0)) return 1.0;
-    const double steady = 2000.0 / refreshHz;
-    return std::clamp(frameMs / steady, 1.0, std::max(1.0, maxBoost));
-}
-
-double PulsarHold(double frameMs, double refreshHz, double average) {
-    if (!(frameMs > 0) || !(refreshHz > 0) || !(average > 0)) return 0.0;
-    const double period = 1000.0 / refreshHz;
-    if (frameMs <= period * 1.05) return 0.0;
-    const double hold = (average * frameMs - period) / (frameMs - period);
-    return hold < 0.02 ? 0.0 : std::min(hold, average);
-}
-
-void PulsarCadence::Reset(double twoRefreshTime, double oneSecond) {
-    twoRefreshes = twoRefreshTime;
-    minPeriod = twoRefreshTime * 0.997;
-    second = oneSecond > 0 ? oneSecond : 1;
-    maxPeriod = std::max(minPeriod, second / 50.0);
-    period = minPeriod;
-    workPeak = 0;
-    slack = 0;
-}
-
-bool PulsarCadence::Update(double interval, double lateBy, double waits, double releaseWait, double work) {
-    if (!(period > 0) || !(interval > 0)) return false;
-    if (work > 0) workPeak = std::max(work, workPeak * 0.99 + work * 0.01);
-    // Late: the frame came after its lit refresh was due. At two refreshes the
-    // V-SYNC queue sets the pace (frames wait in the present), so a frame counts
-    // as late only when the rate fell below that.
-    if (lateBy > 0 && interval > twoRefreshes * 1.03) {
-        slack = 0;
-        // Flatline let the game go too late (without its own wait it was in time): no change.
-        if (lateBy <= releaseWait) return false;
-        period = std::min(maxPeriod, std::clamp(period + lateBy * 1.5, period * 1.01, period * 1.15));
-        return true;
-    }
-    if (interval - waits < period * 0.8) {
-        slack += interval;
-        if (slack >= 2.0 * second) period = std::max(minPeriod, period * 0.998);
-    } else {
-        slack = 0;
-    }
-    return false;
-}
-
-double PulsarCadence::Lead() const {
-    if (!(workPeak > 0)) return period;
-    return std::clamp(workPeak * 1.3 + second * 0.001, second * 0.0015, period);
-}
-
-void MotionPauseGuard::Reset(double oneSecond) {
-    *this = MotionPauseGuard{};
-    m_second = oneSecond > 0 ? oneSecond : 1;
-}
-
-double MotionPauseGuard::ResumeAfter() const {
-    static constexpr double kWait[3]{3.0, 10.0, 30.0};
-    return kWait[std::clamp(m_level, 0, 2)] * m_second;
-}
-
-MotionPauseGuard::Change MotionPauseGuard::Update(double now, double interval, double lateLimit, double keepLimit, bool sustained) {
-    // A stall: start the counts over, and wait the full time again when paused.
-    if (interval > 0.25 * m_second) {
-        m_lateCount = 0;
-        m_recentCount = 0;
-        m_recentNext = 0;
-        m_recentSum = 0;
-        m_goodSince = -1;
-        return Change::None;
-    }
-    if (paused) {
-        if (interval > 0 && interval <= keepLimit) { if (m_goodSince < 0) m_goodSince = now; }
-        else m_goodSince = -1;
-        if (m_goodSince >= 0 && now - m_goodSince >= ResumeAfter() && now - m_pausedAt >= ResumeAfter()) {
-            paused = false;
-            m_resumedAt = now;
-            m_lateCount = 0;
-            m_recentCount = 0;
-            m_recentNext = 0;
-            m_recentSum = 0;
-            return Change::Resumed;
-        }
-        return Change::None;
-    }
-    if (!(interval > 0)) return Change::None;
-    // 60 s since the last resume without a pause: back to the short wait.
-    if (m_level > 0 && m_resumedAt >= 0 && now - m_resumedAt >= 60.0 * m_second) m_level = 0;
-    bool pause = false;
-    if (interval > lateLimit) {
-        ++late;
-        if (!sustained) {
-            m_lateTimes[0] = m_lateTimes[1];
-            m_lateTimes[1] = m_lateTimes[2];
-            m_lateTimes[2] = now;
-            m_lateCount = std::min(m_lateCount + 1, 3);
-            pause = m_lateCount >= 3 && now - m_lateTimes[0] < 2.0 * m_second;
-        }
-    }
-    if (sustained) {
-        constexpr int n = static_cast<int>(sizeof(m_recent) / sizeof(m_recent[0]));
-        if (m_recentCount == n) m_recentSum -= m_recent[m_recentNext];
-        else ++m_recentCount;
-        m_recent[m_recentNext] = interval;
-        m_recentSum += interval;
-        m_recentNext = (m_recentNext + 1) % n;
-        pause = m_recentCount == n && m_recentSum > n * lateLimit;
-    }
-    if (!pause) return Change::None;
-    if (m_resumedAt >= 0 && now - m_resumedAt < 30.0 * m_second) m_level = std::min(m_level + 1, 2);
-    paused = true;
-    ++pauses;
-    m_pausedAt = now;
-    m_goodSince = -1;
-    return Change::Paused;
-}
-
 namespace {
 double Overlap(double a0, double a1, double b0, double b1) { return std::max(0.0, std::min(a1, b1) - std::max(a0, b0)); }
 } // namespace
@@ -348,40 +222,6 @@ double LcdSaverPhase(LcdSaverStyle style, double now, double second) {
 }
 
 // ---------------------------------------------------------------------------
-// Shorter present queue (1.33)
-// ---------------------------------------------------------------------------
-
-void MotionQueueDepth::Update(double work, bool late, double now, double second) {
-    if (work > 0 && work < second) workPeak = std::max(work, workPeak * 0.995);   // Halves in about 140 frames.
-    if (late) {
-        extra = std::min(kMaxExtra, extra + 1);
-        cleanSince = now;
-    } else if (cleanSince < 0) {
-        cleanSince = now;
-    } else if (extra > 0 && now - cleanSince >= 20.0 * second) {
-        --extra;
-        cleanSince = now;
-    }
-}
-
-int MotionQueueDepth::Keep(int count, double refresh, double second) const {
-    if (refresh <= 0) return count + kMaxExtra;
-    const double margin = 0.002 * second;
-    const int forWork = static_cast<int>(std::ceil((workPeak + margin) / refresh - 1e-9));
-    return std::max(std::max(count, 1), forWork) + extra;
-}
-
-double MotionQueueDepth::ReleaseAt(double shownAt, int queued, int count, double refresh, double now, double period, double second) const {
-    if (refresh <= 0 || queued < 0 || queued > 16 || shownAt > now || now - shownAt > 0.1 * second) return 0;
-    const int keep = Keep(count, refresh, second);
-    if (queued <= keep) return 0;
-    // Present (newest - keep) starts showing (queued - keep) refreshes after the one on screen.
-    const double at = shownAt + (queued - keep) * refresh + 0.0002 * second;
-    if (at <= now || at > now + period) return 0;
-    return at;
-}
-
-// ---------------------------------------------------------------------------
 // Bright-scene guard (1.33)
 // ---------------------------------------------------------------------------
 
@@ -444,28 +284,6 @@ double AblTargetCeiling(const float* bins, double peakNits, double budgetNits, d
     for (int i = 0; i < 30; ++i) {
         const double mid = (lo + hi) / 2;
         if (AblDemand(bins, mid) <= allowed) lo = mid; else hi = mid;
-    }
-    return lo;
-}
-
-double AblTargetScale(const float* bins, double peakNits, double budgetNits, double lightPerFrame) {
-    const double allowed = AblAllowed(bins, peakNits, budgetNits, lightPerFrame);
-    const double n = AblSamples(bins);
-    if (n <= 0) return 1.0;
-    // Light of the lit refresh with every sample scaled by s, capped at the peak.
-    auto demand = [&](double s) {
-        double light = 0;
-        for (int b = 0; b < kAblBins; ++b) {
-            const double count = std::max(0.0f, bins[2 * b]);
-            light += std::min<double>(std::max(0.0f, bins[2 * b + 1]) * s, count);
-        }
-        return light / n;
-    };
-    if (demand(1.0) <= allowed) return 1.0;
-    double lo = 0.05, hi = 1.0;
-    for (int i = 0; i < 30; ++i) {
-        const double mid = (lo + hi) / 2;
-        if (demand(mid) <= allowed) lo = mid; else hi = mid;
     }
     return lo;
 }

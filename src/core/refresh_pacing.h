@@ -88,7 +88,6 @@ private:
     int m_waitingCount = 0;
     int m_shown[3]{-1, -1, -1};
     double m_shownArrival = 0;
-    int m_writing = -1;
 };
 
 // The presenter's own refreshes. A missed one (the display repeated a refresh

@@ -46,13 +46,12 @@ int FrameQueue::AcquireWriteSlot() {
         for (int i = 1; i < m_waitingCount; ++i) m_waiting[i - 1] = m_waiting[i];
         --m_waitingCount;
         ++dropped;
-        m_writing = slot;
         return slot;
     }
     for (int s = 0; s < kSlots; ++s) {
         bool used = s == m_shown[0] || s == m_shown[1] || s == m_shown[2];
         for (int i = 0; i < m_waitingCount && !used; ++i) used = m_waiting[i].slot == s;
-        if (!used) { m_writing = s; return s; }
+        if (!used) return s;
     }
     return -1;   // Not reached: three shown and one waiting leave one of five free.
 }
@@ -60,7 +59,6 @@ int FrameQueue::AcquireWriteSlot() {
 void FrameQueue::Publish(int slot, uint64_t fence, double arrival) {
     if (slot < 0 || slot >= kSlots || m_waitingCount >= kMaxWaiting) return;
     m_waiting[m_waitingCount++] = Entry{slot, fence, arrival};
-    m_writing = -1;
 }
 
 bool FrameQueue::Latch(uint64_t completedFence) {
@@ -191,7 +189,6 @@ void DisplayPacedMotion::Reset(double ratio, double oneSecond, bool paceGame) {
     m_second = oneSecond > 0 ? oneSecond : 1;
     m_paceGame = paceGame;
     m_cadence.Reset(ratio);
-    m_queue.Reset();
     m_health.Reset(m_second);
     margin = kBaseMarginMs * m_second / 1000.0;
 }

@@ -83,7 +83,6 @@ if(WIN32)
         src/core/refresh_pacing.cpp
         src/pacer/motion_vulkan.cpp
         src/pacer/motion_d3d9.cpp
-        src/pacer/motion_gl.cpp
         src/core/frame_pacer.cpp
         src/core/low_latency.cpp
         src/core/driver_pacing.cpp

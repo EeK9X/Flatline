@@ -48,7 +48,6 @@
 #include "pacer/motion_dxgi.h"
 #include "pacer/motion_presenter.h"
 #include "pacer/motion_d3d9.h"
-#include "pacer/motion_gl.h"
 #include "pacer/motion_vulkan.h"
 
 #include <algorithm>
@@ -571,7 +570,7 @@ void STDMETHODCALLTYPE HookExecuteCommandLists(ID3D12CommandQueue* queue, UINT c
     g_executeCommandLists(queue, count, lists);
 }
 
-// OpenGL: motion clarity (motion_gl.h) as for DXGI, one window at a time.
+// OpenGL: the cap only. Motion clarity reports "not supported" here (1.58).
 BOOL WINAPI HookSwapBuffers(HDC dc) {
     NotePresentApi(core::kMotionApiOpenGl, _ReturnAddress());
     HWND window = WindowFromDC(dc);

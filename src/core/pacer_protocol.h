@@ -120,7 +120,7 @@ struct PacerBlock {
     // brightness (core::AblTargetCeiling). 0 while the guard isn't running.
     int32_t motionAblBudgetNits;  // The display's full-screen brightness used.
     int32_t motionAblLimitNits;   // Black frames: most light per refresh now; Pulsar: the lit refresh's peak now. 0: no limit needed.
-    // Shorter present queue (1.33, core::MotionQueueDepth): refreshes kept queued
+    // Shorter present queue (1.33; from 1.58 core::RefreshHealth): refreshes kept queued
     // when the game is let go, 0 when the swap chain gives no timing (old pacing).
     int32_t motionQueueKeep;
     uint32_t motionAblReads;      // Bright-scene measurements read back (self-test check).
@@ -270,7 +270,7 @@ enum class MotionMode : int32_t {
 enum class MotionState : int32_t {
     Off = 0,          // Mode Off, or no frame yet.
     Running = 1,
-    Paused = 2,       // The game fell behind the frame rate it needs; frames pass through unchanged until it keeps up.
+    Paused = 2,       // 1.58: ready, but not showing (the game's window isn't in front, or it draws nothing); frames pass through unchanged.
     Unsupported = 3,  // The game's API or setup isn't supported; `motionError` may say why (kMotionError*).
     Failed = 4,       // Setup failed; `motionError` says why.
 };

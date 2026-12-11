@@ -222,7 +222,6 @@ private:
     core::AblSmoother m_abl;
     double m_ablTarget = 1.0;
     bool m_ablHave = false;
-    double m_ablCeiling = 1.0;
     int32_t m_ablBudget = 0, m_ablLimit = 0;
     int m_shaderScan = 0;
 
@@ -319,7 +318,7 @@ bool Presenter::Init() {
     wc.lpfnWndProc = WindowProc;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&WindowProc), &wc.hInstance);
     wc.lpszClassName = kWindowClass;
-    wc.hbrBackground = static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH));
+    // No background brush: WM_ERASEBKGND is answered, and the DLL imports nothing from GDI (CI checks its imports).
     RegisterClassExW(&wc);   // Already registered after a restart: fine.
     // Topmost, never active, out of the taskbar and Alt+Tab; layered and
     // transparent so that every click and the pointer go to the game below.
@@ -788,8 +787,8 @@ void Presenter::Run() {
             }
             if (m_ablHave) {
                 m_ablBudget = static_cast<int32_t>(std::lround(budget));
-                const double v = plan.newCycle ? m_abl.Update(m_ablTarget) : m_ablCeiling;
-                m_ablCeiling = v;
+                if (plan.newCycle) m_abl.Update(m_ablTarget);   // It changes between cycles only.
+                const double v = m_abl.value;
                 params.ceiling = static_cast<float>(v);
                 if (v < 0.999) m_ablLimit = static_cast<int32_t>(std::lround(v * peak));
             }

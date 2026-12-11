@@ -391,14 +391,12 @@ bool HookSlot(Slots& slots, void* target, void* const* detours) {
     return false;
 }
 
-// A device made or reset while a mode is on waits for V-SYNC.
+// 1.58: motion clarity doesn't run on Direct3D 9, so the game's own V-SYNC
+// choice is left alone (before, a device made with a mode on was made to wait).
 void WantVsync(D3DPRESENT_PARAMETERS* params, DWORD behavior, D3DPRESENT_PARAMETERS& copy, D3DPRESENT_PARAMETERS*& use) {
+    (void)behavior;
+    (void)copy;
     use = params;
-    if (!params || !Enabled() || (behavior & D3DCREATE_ADAPTERGROUP_DEVICE)) return;
-    if (params->PresentationInterval != D3DPRESENT_INTERVAL_IMMEDIATE) return;
-    copy = *params;
-    copy.PresentationInterval = D3DPRESENT_INTERVAL_ONE;
-    use = &copy;
 }
 
 // Direct3D writes the sizes it picked back into the game's parameters.
