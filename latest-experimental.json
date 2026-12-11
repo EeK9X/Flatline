@@ -1,7 +1,7 @@
 {
-  "version": "1.59.28",
-  "zip": "Flatline-1.59.28-experimental-portable.zip",
-  "sha256": "6cbfd5289024cec8fe4d16a3ac2b8636a321bee878298c57324bf4ad486e400c",
+  "version": "1.60.34",
+  "zip": "Flatline-1.60.34-experimental-portable.zip",
+  "sha256": "ebdd99d1d108c94e495f3455ff2fbcc9c61fc8db52fabc1c6039ae0dac74b76a",
   "channel": "experimental",
-  "notes": "- Check for updates works on every copy of Flatline, with nothing to set up first\n- Experimental features are still three: Game-time cleanup (overlays, RGB and sensor apps, before and after), Prefer layered on DXGI swapchain, and NVIDIA driver pacing"
+  "notes": "- Motion clarity is back, rebuilt: Flatline now shows every refresh itself, in step with the display, so a late game frame can't cause flicker or cost frame rate. Off by default: Motion tab > Motion clarity (experimental)\n- It works in DirectX 11 and 12 games in borderless or windowed mode. It passed Flatline's own timing tests but hasn't been tried on real graphics cards and displays yet\n- It flickers on purpose, 55 to 72 times a second. Don't use it if you have photosensitive epilepsy or are sensitive to flicker\n- Experimental features are now four: Game-time cleanup (overlays, RGB and sensor apps, before and after), Prefer layered on DXGI swapchain, NVIDIA driver pacing, and Motion clarity"
 }

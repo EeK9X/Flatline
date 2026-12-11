@@ -1,6 +1,6 @@
 {
-  "version": "1.59.28",
-  "zip": "Flatline-1.59.28-portable.zip",
-  "sha256": "11237c9a06988ec6c043d3e565c530a7c8a862ec488edffff3a3d639985b8123",
-  "notes": "- Check for updates works on every copy of Flatline, with nothing to set up first"
+  "version": "1.60.34",
+  "zip": "Flatline-1.60.34-portable.zip",
+  "sha256": "0dc26254b1494328acc03418430099914037bdc13825284a5840e9203d64ab00",
+  "notes": "- Motion clarity stays off here. It was rebuilt and is back for testing in the Experimental build only"
 }
