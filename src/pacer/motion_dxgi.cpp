@@ -904,8 +904,10 @@ bool Present(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXG
     // in front, not supported here) the frame is presented as usual, below.
     if (Enabled()) {
         g_presenterUsed = true;
-        // DO_NOT_WAIT may be refused and sent again: the frame would be handed over twice.
-        if (!(flags & DXGI_PRESENT_DO_NOT_WAIT) && presenter::Submit(swapChain, syncInterval, flags, parameters, present, present1, result)) return true;
+        // DO_NOT_WAIT may be refused and sent again: the frame would be handed over
+        // twice. A game that presents that way runs as usual, and the Motion tab says so.
+        if (flags & DXGI_PRESENT_DO_NOT_WAIT) NoteUnsupported(core::kMotionApiNone, core::kMotionErrorFormat);
+        else if (presenter::Submit(swapChain, syncInterval, flags, parameters, present, present1, result)) return true;
     } else {
         EndMotion();
     }
