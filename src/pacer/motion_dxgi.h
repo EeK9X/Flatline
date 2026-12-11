@@ -29,6 +29,10 @@ using Present1Fn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain1*, UINT, UINT, con
 // Handles the game's present call. False: not handled (both off, starting or an
 // unsupported swap chain; the HDR fixes may have been drawn into the frame):
 // call the game's Present as usual.
+// 1.58: call with every frame of the game while motion clarity is off (any
+// API): stops the presenter with the first one after it was turned off.
+void EndMotion();
+
 bool Present(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters,
              PresentFn present, Present1Fn present1, HRESULT& result);
 

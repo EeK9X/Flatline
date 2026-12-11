@@ -77,15 +77,20 @@ void FillHdrFix(Params& params, int encoding, double peakNits) {
 }
 
 // Self-test captures (Flatline.exe --motion-selftest only): the environment
-// variable FLATLINE_MOTION_CAPTURE=<folder>|<count> makes the presenter save
-// that many refreshes in a row as small BMPs. Never set in games.
-bool CaptureConfig(wchar_t* folder, size_t size, int& count) {
+// variable FLATLINE_MOTION_CAPTURE=<folder>|<count> makes the presenter write
+// one line per picture it presents (refreshes.txt) and save that many of them
+// in a row as small BMPs. It also shows without the game's window being in
+// front. "|nohold" after the count: repeated refreshes don't stop the strobing
+// (the pixel checks need strobed pictures whatever the test machine's timing).
+// Never set in games.
+bool CaptureConfig(wchar_t* folder, size_t size, int& count, bool* noHold) {
     wchar_t value[MAX_PATH + 16]{};
     if (!GetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", value, static_cast<DWORD>(std::size(value)))) return false;
     wchar_t* bar = wcschr(value, L'|');
     if (!bar) return false;
     *bar = 0;
     count = _wtoi(bar + 1);
+    if (noHold) *noHold = wcsstr(bar + 1, L"|nohold") != nullptr;
     wcsncpy_s(folder, size, value, _TRUNCATE);
     return count > 0;
 }

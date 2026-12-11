@@ -169,7 +169,7 @@ private:
     void Draw(const Params& params, ID3D11ShaderResourceView* const views[3]);
     bool EnsureMeasure();
     bool Measure(const Params& params, ID3D11ShaderResourceView* view, float* bins);
-    void Capture(const core::RefreshPlan& plan);
+    void Capture(const core::RefreshPlan& plan, int missed);
     void WriteBlock(const core::RefreshPlan& plan);
     void Show();
     void Hide(core::MotionState state);
@@ -233,8 +233,10 @@ private:
 
     // Self-test captures.
     wchar_t m_captureFolder[MAX_PATH]{};
-    int m_captureCount = 0, m_captureTaken = 0;
+    int m_captureCount = 0, m_captureTaken = 0, m_captureLines = 0;
+    static constexpr int kCaptureLines = 6000;
     bool m_selfTest = false;
+    bool m_noHold = false;   // Self-test pixel runs: repeated refreshes are counted but don't stop the strobing.
     FILE* m_captureLog = nullptr;
 };
 
@@ -245,7 +247,7 @@ bool Presenter::Init() {
     // The strobe first, then the driver, then the game (Blur Busters' advice): a
     // late refresh flickers, a late game frame only stutters.
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
-    m_selfTest = CaptureConfig(m_captureFolder, std::size(m_captureFolder), m_captureCount);
+    m_selfTest = CaptureConfig(m_captureFolder, std::size(m_captureFolder), m_captureCount, &m_noHold);
 
     HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
     HMODULE d3d11 = LoadLibraryW(L"d3d11.dll");
@@ -629,31 +631,43 @@ bool Presenter::Measure(const Params& params, ID3D11ShaderResourceView* view, fl
     return true;
 }
 
-// Self-test only: saves the picture about to be presented, and what it is.
-void Presenter::Capture(const core::RefreshPlan& plan) {
-    if (m_captureTaken >= m_captureCount || !m_back) return;
-    if (m_format != DXGI_FORMAT_B8G8R8A8_UNORM && m_format != DXGI_FORMAT_R8G8B8A8_UNORM) { m_captureTaken = m_captureCount; return; }
-    D3D11_TEXTURE2D_DESC desc{};
-    m_back->GetDesc(&desc);
-    desc.BindFlags = 0; desc.MiscFlags = 0; desc.Usage = D3D11_USAGE_STAGING; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-    ID3D11Texture2D* staging = nullptr;
-    if (FAILED(m_dev->CreateTexture2D(&desc, nullptr, &staging))) return;
-    m_ctx->CopyResource(staging, m_back);
-    D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (SUCCEEDED(m_ctx->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
-        wchar_t path[MAX_PATH + 64]{};
-        swprintf(path, std::size(path), L"%ls\\refresh%03d.bmp", m_captureFolder, m_captureTaken);
-        WriteBmp(path, static_cast<const uint8_t*>(mapped.pData), mapped.RowPitch, desc.Width, desc.Height, m_format == DXGI_FORMAT_B8G8R8A8_UNORM);
-        m_ctx->Unmap(staging, 0);
-        if (!m_captureLog) {
-            swprintf(path, std::size(path), L"%ls\\refreshes.txt", m_captureFolder);
-            _wfopen_s(&m_captureLog, path, L"w");
+// Self-test only: one line per picture about to be presented (what it is), and
+// the picture itself for the first few once things have settled.
+void Presenter::Capture(const core::RefreshPlan& plan, int missed) {
+    int saved = -1;
+    const bool eightBit = m_format == DXGI_FORMAT_B8G8R8A8_UNORM || m_format == DXGI_FORMAT_R8G8B8A8_UNORM;
+    if (m_picture > 30 && m_captureTaken < m_captureCount && m_back && eightBit) {
+        D3D11_TEXTURE2D_DESC desc{};
+        m_back->GetDesc(&desc);
+        desc.BindFlags = 0; desc.MiscFlags = 0; desc.Usage = D3D11_USAGE_STAGING; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        ID3D11Texture2D* staging = nullptr;
+        if (SUCCEEDED(m_dev->CreateTexture2D(&desc, nullptr, &staging))) {
+            m_ctx->CopyResource(staging, m_back);
+            D3D11_MAPPED_SUBRESOURCE mapped{};
+            if (SUCCEEDED(m_ctx->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
+                wchar_t path[MAX_PATH + 64]{};
+                swprintf(path, std::size(path), L"%ls\\refresh%03d.bmp", m_captureFolder, m_captureTaken);
+                WriteBmp(path, static_cast<const uint8_t*>(mapped.pData), mapped.RowPitch, desc.Width, desc.Height, m_format == DXGI_FORMAT_B8G8R8A8_UNORM);
+                m_ctx->Unmap(staging, 0);
+                saved = m_captureTaken;
+            }
+            staging->Release();
         }
-        // refresh, step of the scan, new cycle, new game frame, held steady.
-        if (m_captureLog) { fprintf(m_captureLog, "%d %.3f %d %d %d\n", m_captureTaken, plan.windowStart, plan.newCycle ? 1 : 0, plan.latched ? 1 : 0, plan.hold ? 1 : 0); fflush(m_captureLog); }
+        ++m_captureTaken;
     }
-    staging->Release();
-    ++m_captureTaken;
+    if (m_captureLines >= kCaptureLines) return;
+    if (!m_captureLog) {
+        wchar_t path[MAX_PATH + 64]{};
+        swprintf(path, std::size(path), L"%ls\\refreshes.txt", m_captureFolder);
+        if (_wfopen_s(&m_captureLog, path, L"w") != 0) m_captureLog = nullptr;
+    }
+    if (!m_captureLog) return;
+    // Read by core::ParseCaptureLog: picture, step of the scan, new cycle, new game frame,
+    // held steady, refreshes the display repeated before it, saved picture's number.
+    fprintf(m_captureLog, "%llu %.3f %d %d %d %d %d\n", static_cast<unsigned long long>(m_picture), plan.windowStart, plan.newCycle ? 1 : 0,
+            plan.latched ? 1 : 0, plan.hold ? 1 : 0, missed, saved);
+    fflush(m_captureLog);
+    ++m_captureLines;
 }
 
 void Presenter::WriteBlock(const core::RefreshPlan& plan) {
@@ -709,7 +723,7 @@ void Presenter::Run() {
             if (g.ring.generation != m_generation) reconfigure = true;
             else if (g.ring.texture[0] && (g.logic.Queue().HasFrame() || g.logic.Queue().Waiting() > 0)) {
                 const uint64_t completed = m_copyFence ? m_copyFence->GetCompletedValue() : UINT64_MAX;
-                plan = g.logic.BeginRefresh(static_cast<double>(m_wake), m_clock.period, missed, completed);
+                plan = g.logic.BeginRefresh(static_cast<double>(m_wake), m_clock.period, m_noHold ? 0 : missed, completed);
                 ready = plan.show;
                 if (ready) {
                     ++m_picture;
@@ -763,7 +777,7 @@ void Presenter::Run() {
         Draw(params, views);
         for (auto*& v : views) SafeRelease(v);
         if (m_readFence && m_ctx4) m_ctx4->Signal(m_readFence, m_picture);
-        if (m_selfTest && m_picture > 30) Capture(plan);
+        if (m_selfTest) Capture(plan, missed);
         Show();
         // One picture per refresh: the call returns once the display has taken
         // the picture before this one.

@@ -43,6 +43,7 @@ add_library(spikebuster_core STATIC
     src/core/presentation.cpp
     src/core/reflex.cpp
     src/core/refresh_pacing.cpp
+    src/core/motion_capture_check.cpp
     src/core/hdr.cpp
     src/core/hdr_fix.cpp
     src/core/sdr_hdr.cpp

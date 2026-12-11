@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "../core/motion.h"
+#include "../core/motion_capture_check.h"
 #include "../core/pacer_protocol.h"
 #include "themed_dialog.h"
 
@@ -381,8 +382,8 @@ Keys g_keys;
 LRESULT CALLBACK TestProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_KEYDOWN:
-        if (wParam >= '1' && wParam <= '4') g_keys.mode = static_cast<int>(wParam - '1');
-        else if (wParam >= VK_NUMPAD1 && wParam <= VK_NUMPAD4) g_keys.mode = static_cast<int>(wParam - VK_NUMPAD1);
+        if (wParam >= '1' && wParam <= '3') g_keys.mode = static_cast<int>(wParam - '1');
+        else if (wParam >= VK_NUMPAD1 && wParam <= VK_NUMPAD3) g_keys.mode = static_cast<int>(wParam - VK_NUMPAD1);
         else if (wParam == 'C') g_keys.compare = true;
         else if (wParam == 'F') g_keys.rate = true;
         else if (wParam == 'G') g_keys.scan = true;
@@ -445,7 +446,7 @@ std::wstring StateText(const core::PacerBlock* b, core::MotionMode mode) {
     if (mode == core::MotionMode::Off) return L"motion clarity off";
     switch (static_cast<core::MotionState>(b->motionState)) {
     case core::MotionState::Running: return L"running";
-    case core::MotionState::Paused: return L"paused: frames came late";
+    case core::MotionState::Paused: return L"waiting for this window to be in front";
     case core::MotionState::Unsupported: return L"not supported here";
     case core::MotionState::Failed: return L"stopped after an error";
     default: return L"starting";
@@ -515,7 +516,7 @@ static const wchar_t* ScanName(int crtScan) {
 
 int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
     const auto args = ArgsAfter(commandLine, L"--motion-test");
-    int mode = std::clamp(IntArg(args, 0, 1), 0, 3);
+    int mode = std::clamp(IntArg(args, 0, 1), 0, 2);   // 1.58: Pulsar-style (3) isn't offered.
     const int gainBfi = IntArg(args, 1, 0);
     const int gammaMilli = IntArg(args, 2, 2200);
     const POINT at{IntArg(args, 3, 0), IntArg(args, 4, 0)};
@@ -576,9 +577,6 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
         apply();
     };
     double x = 0;
-    LARGE_INTEGER freq{}, last{};
-    QueryPerformanceFrequency(&freq);
-    QueryPerformanceCounter(&last);
     while (renderer && Pump()) {
         if (g_keys.mode >= 0) { mode = g_keys.mode; rateIndex = 0; apply(); }
         if (g_keys.compare) { compare = !compare; apply(); }
@@ -606,17 +604,13 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
         if (g_keys.slower) speedStep = std::max(0, speedStep - 1);
         const bool nextApi = g_keys.api;
         g_keys = Keys{};
-        if (nextApi) { notice.clear(); switchApi(); if (!renderer) break; QueryPerformanceCounter(&last); }
+        if (nextApi) { notice.clear(); switchApi(); if (!renderer) break; }
         const auto m = static_cast<core::MotionMode>(mode);
         // Each frame moves by exactly one game frame's time, so the motion is even.
         const bool running = m != core::MotionMode::Off && block->motionState == static_cast<int32_t>(core::MotionState::Running);
         const double refresh = block->motionRefreshMilliHz > 0 ? block->motionRefreshMilliHz / 1000.0 : hz;
         double frameSeconds = 2.0 / refresh;   // Off: every second refresh, the same frame rate as the modes.
-        if (running && m != core::MotionMode::Pulsar && block->motionRatioMilli > 0) frameSeconds = block->motionRatioMilli / 1000.0 / refresh;
-        LARGE_INTEGER now{};
-        QueryPerformanceCounter(&now);
-        if (m == core::MotionMode::Pulsar && running) frameSeconds = std::clamp(static_cast<double>(now.QuadPart - last.QuadPart) / static_cast<double>(freq.QuadPart), 1.0 / refresh, 0.05);
-        last = now;
+        if (running && block->motionRatioMilli > 0) frameSeconds = block->motionRatioMilli / 1000.0 / refresh;
         const double speed = w / 4.0 * std::pow(2.0, speedStep - 1);
         x += speed * frameSeconds;
         renderer->Draw(Pattern(w, h, x, mode, compare, true));
@@ -633,7 +627,7 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
             std::wstring split = compare ? std::wstring(L"  ·  Split: left off, right ") + ModeName(m) : std::wstring();
             if (m == core::MotionMode::CrtBeam) split = L"  ·  " + std::wstring(ScanName(crtScan)) + split;
             swprintf(line, std::size(line), L"Flatline motion test  ·  %ls  ·  %ls  ·  %ls  ·  %ls  ·  %d px/s%ls\n"
-                                             L"1 Off   2 Black frames   3 CRT beam   4 Pulsar-style   C split screen   F frame rate   G scan   A graphics API   Up/Down speed   Esc close%ls%ls",
+                                             L"1 Off   2 Black frames   3 CRT beam   C split screen   F frame rate   G scan   A graphics API   Up/Down speed   Esc close%ls%ls",
                      renderer->name, ModeName(m), rate.c_str(), StateText(block, m).c_str(), static_cast<int>(speed), split.c_str(), notice.empty() ? L"" : L"\nNote: ", notice.c_str());
             RECT r = textArea;
             DrawTextW(dc, line, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
@@ -653,19 +647,73 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
     return 0;
 }
 
+namespace {
+// A saved picture (refreshNNN.bmp: 24 bits, bottom row first, as FlatlinePacer.dll
+// writes it) as each row's mean light, top row first. Linear light (gamma 2.2).
+bool ReadBmpRows(const std::filesystem::path& file, std::vector<double>& rows) {
+    std::ifstream in(file, std::ios::binary);
+    BITMAPFILEHEADER head{};
+    BITMAPINFOHEADER info{};
+    in.read(reinterpret_cast<char*>(&head), sizeof(head));
+    in.read(reinterpret_cast<char*>(&info), sizeof(info));
+    if (!in || head.bfType != 0x4D42 || info.biBitCount != 24 || info.biWidth <= 0 || info.biHeight <= 0 || info.biWidth > 8192 || info.biHeight > 8192) return false;
+    const auto w = static_cast<size_t>(info.biWidth), h = static_cast<size_t>(info.biHeight);
+    const size_t rowBytes = (w * 3 + 3) & ~size_t{3};
+    std::vector<uint8_t> row(rowBytes);
+    double light[256];
+    for (int i = 0; i < 256; ++i) light[i] = std::pow(i / 255.0, 2.2);
+    rows.assign(h, 0.0);
+    in.seekg(head.bfOffBits);
+    for (size_t y = 0; y < h; ++y) {
+        in.read(reinterpret_cast<char*>(row.data()), static_cast<std::streamsize>(rowBytes));
+        if (!in) return false;
+        double sum = 0;
+        for (size_t i = 0; i < w * 3; ++i) sum += light[row[i]];
+        rows[h - 1 - y] = sum / static_cast<double>(w * 3);
+    }
+    return true;
+}
+
+std::string ReadText(const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+}
+
+// The self-test's runs (fourth argument of --motion-selftest-run).
+enum Variant {
+    kPlain = 0,
+    kSplit = 1,        // Split screen.
+    kHdr = 2,          // HDR (scRGB; 1.33).
+    kGlobal = 3,       // CRT beam, whole screen at once (1.49).
+    kSharp = 4,        // CRT beam, sharper rolling scan (1.52).
+    kStalls = 5,       // 1.58: a game that hitches and jitters.
+    kFlat = 6,         // 1.58: an even gray picture, for the light checks.
+    kFlatGlobal = 7,
+    kFlatSharp = 8,
+};
+} // namespace
+
+// 1.58: motion clarity is shown by Flatline's own presenter thread in the game
+// (FlatlinePacer.dll, motion_presenter.cpp). A run plays a small "game" and then
+// checks what the presenter really did, from the lines it wrote per picture
+// (core/motion_capture_check.h): every strobed cycle whole and in order, also
+// while the game hitches; pictures at the display's pace; the game's frame rate
+// kept; every row of the screen lit the same over a cycle; and off means off.
 int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const auto args = ArgsAfter(commandLine, L"--motion-selftest-run");
     if (args.size() < 4) return 2;
     const std::filesystem::path folder = args[0];
     const Api api = ApiFromArg(args[1]);
     const auto mode = static_cast<core::MotionMode>(std::clamp(IntArg(args, 2, 1), 0, 3));
-    // Fourth argument: 1 split screen, 2 HDR (scRGB, Direct3D 11 and 12 only; 1.33),
-    // 3 CRT beam with global refresh (1.49), 4 CRT beam with the sharper rolling scan (1.52).
     const int variant = IntArg(args, 3, 0);
-    const bool compare = variant == 1;
-    const int crtScan = variant == 3 ? static_cast<int>(core::CrtScan::Global)
-                      : variant == 4 ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
-    const bool hdr = variant == 2 && (api == Api::D3D11 || api == Api::D3D12);
+    const bool compare = variant == kSplit;
+    const bool flat = variant >= kFlat;
+    const bool stalls = variant == kStalls;
+    const int crtScan = variant == kGlobal || variant == kFlatGlobal ? static_cast<int>(core::CrtScan::Global)
+                      : variant == kSharp || variant == kFlatSharp ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
+    const bool hdr = variant == kHdr && (api == Api::D3D11 || api == Api::D3D12);
+    // 1.58: Direct3D 11 and 12 with black frames or CRT beam. Everything else must say so and leave the game alone.
+    const bool supported = (api == Api::D3D11 || api == Api::D3D12) && (mode == core::MotionMode::BlackFrames || mode == core::MotionMode::CrtBeam);
     std::wofstream out(folder / L"result.txt");
     std::wstring error;
     core::PacerBlock* block = LoadPacer(error);
@@ -683,81 +731,184 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n";
         return 10;
     }
-    if (!renderer->shaders && mode != core::MotionMode::BlackFrames) {
-        // OpenGL 1.1 (Windows' own software OpenGL on CI runners): no shaders, so only black frames.
-        out << L"api=" << ApiArg(api) << L"\nskipped=" << renderer->name << L" has no shaders here\n";
-        return 10;
-    }
     double x = 0;
     LARGE_INTEGER freq{}, start{}, end{};
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&start);
     long last = 0;
-    // Timing, to tell a slow renderer (WARP on CI) from late frames caused by the engine.
-    double drawMax = 0, drawSum = 0, presentMax = 0, presentSum = 0;
-    int slow = 0, firstSlow = -1, timed = 0;
-    const double frameMs = hz > 0 ? 2000.0 / hz : 33.3;
     auto ms = [&](const LARGE_INTEGER& a, const LARGE_INTEGER& b) { return static_cast<double>(b.QuadPart - a.QuadPart) * 1000.0 / static_cast<double>(freq.QuadPart); };
-    LARGE_INTEGER previous = start;
+    // Timing, to tell a slow renderer (WARP on CI) from the presenter's doing.
+    double drawMax = 0, drawSum = 0, presentMax = 0, presentSum = 0;
+    int timed = 0;
     long resetResult = 0;
-    for (int frame = 0; frame < 150 && Pump(); ++frame) {
+    // From the first frame after the presenter was seen running: the game's frames and the presenter's pictures.
+    bool running = false;
+    LARGE_INTEGER runStart{};
+    int runFrames = 0;
+    uint64_t picturesAtRun = 0, missedAtRun = 0, droppedAtRun = 0;
+    const std::vector<Layer> gray{Layer{Color{0.5f, 0.5f, 0.5f}, {RECT{0, 0, w, h}}}};
+    uint32_t random = 12345;
+    const int frames = stalls ? 220 : 160;
+    for (int frame = 0; frame < frames && Pump(); ++frame) {
         x += 6.0;
         // Halfway: what a game does on alt-tab (Direct3D 9 Reset, which fails if
         // Flatline still holds video memory on the device).
         if (frame == 75) resetResult = renderer->ResetDevice();
         LARGE_INTEGER t0{}, t1{}, t2{};
         QueryPerformanceCounter(&t0);
-        renderer->Draw(Pattern(w, h, x, static_cast<int>(mode), compare, false));
+        renderer->Draw(flat ? gray : Pattern(w, h, x, static_cast<int>(mode), compare, false));
+        if (stalls) {
+            // A game that misbehaves: every frame takes 0 to 5 ms longer, and every 25th hitches for 120 ms.
+            random = random * 1664525u + 1013904223u;
+            Sleep(frame % 25 == 24 ? 120 : (random >> 24) % 6);
+        }
         QueryPerformanceCounter(&t1);
         last = renderer->Present(1);
         QueryPerformanceCounter(&t2);
         if (frame > 0) {
-            const double draw = ms(t0, t1), present = ms(t1, t2), interval = ms(previous, t2);
+            const double draw = ms(t0, t1), present = ms(t1, t2);
             drawMax = std::max(drawMax, draw); drawSum += draw;
             presentMax = std::max(presentMax, present); presentSum += present;
             ++timed;
-            if (interval > frameMs * 1.5) { ++slow; if (firstSlow < 0) firstSlow = frame; }
         }
-        previous = t2;
+        if (running) ++runFrames;
+        else if (block->motionState == static_cast<int32_t>(core::MotionState::Running) && block->motionSubframes >= 8) {
+            running = true;
+            runStart = t2;
+            picturesAtRun = block->motionSubframes;
+            missedAtRun = block->motionMissed;
+            droppedAtRun = block->motionDropped;
+        }
     }
     QueryPerformanceCounter(&end);
-    const double seconds = static_cast<double>(end.QuadPart - start.QuadPart) / static_cast<double>(freq.QuadPart);
-    out << L"api=" << ApiArg(api) << L"\nrenderer=" << renderer->name << L"\nmode=" << static_cast<int>(mode) << L"\ncompare=" << (compare ? 1 : 0)
-        << L"\ndisplayHz=" << hz << L"\nstate=" << block->motionState << L"\nerror=0x" << std::hex << static_cast<unsigned>(block->motionError) << std::dec
-        << L"\nmotionApi=" << block->motionApi << L"\nformat=" << block->motionFormat << L"\nratio=" << block->motionRatioMilli / 1000.0
-        << L"\nrefreshHz=" << block->motionRefreshMilliHz / 1000.0 << L"\nframes=" << block->motionFrames << L"\nsubframes=" << block->motionSubframes
-        << L"\nlate=" << block->motionLate << L"\npauses=" << block->motionPauses << L"\nstarts=" << block->motionStartCount
-        << L"\nlastPresent=0x" << std::hex << static_cast<unsigned>(last) << std::dec << L"\nseconds=" << seconds
+    const double seconds = ms(start, end) / 1000.0;
+    const double runSeconds = running ? ms(runStart, end) / 1000.0 : 0;
+    const double refreshHz = block->motionRefreshMilliHz / 1000.0;
+    const double ratio = block->motionRatioMilli / 1000.0;
+    const double picturesPerSecond = runSeconds > 0 ? static_cast<double>(block->motionSubframes - picturesAtRun) / runSeconds : 0;
+    const double gameFps = runSeconds > 0 ? runFrames / runSeconds : 0;
+    const uint64_t missed = block->motionMissed - missedAtRun, dropped = block->motionDropped - droppedAtRun;
+    const int32_t endState = block->motionState;
+    const int32_t endError = block->motionError;
+    const uint64_t overlayChain = block->motionOverlayChain;
+    out << L"api=" << ApiArg(api) << L"\nrenderer=" << renderer->name << L"\nmode=" << static_cast<int>(mode) << L"\nvariant=" << variant
+        << L"\ndisplayHz=" << hz << L"\nstate=" << endState << L"\nerror=0x" << std::hex << static_cast<unsigned>(endError) << std::dec
+        << L"\nmotionApi=" << block->motionApi << L"\nformat=" << block->motionFormat << L"\nratio=" << ratio
+        << L"\nrefreshHz=" << refreshHz << L"\nframes=" << block->motionFrames << L"\npictures=" << block->motionSubframes
+        << L"\nshownAgain=" << block->motionLate << L"\nheldSteady=" << block->motionPauses << L"\nmissed=" << block->motionMissed << L"\ndropped=" << block->motionDropped
+        << L"\nhold=" << block->motionHold << L"\nselfPaced=" << block->motionSelfPaced << L"\ntimed=" << block->motionTimed << L"\ngateMicros=" << block->motionGateMicros
+        << L"\noverlay=" << (overlayChain ? 1 : 0)
+        << L"\nlastPresent=0x" << std::hex << static_cast<unsigned>(last) << std::dec << L"\nseconds=" << seconds << L"\nrunSeconds=" << runSeconds
+        << L"\npicturesPerSecond=" << picturesPerSecond << L"\ngameFps=" << gameFps << L"\nrunMissed=" << missed << L"\nrunDropped=" << dropped
         << L"\ndrawMs=" << (timed ? drawSum / timed : 0) << L" max " << drawMax << L"\npresentMs=" << (timed ? presentSum / timed : 0) << L" max " << presentMax
-        << L"\nslowFrames=" << slow << L" first " << firstSlow << L"\nreset=0x" << std::hex << static_cast<unsigned>(resetResult) << std::dec
+        << L"\nreset=0x" << std::hex << static_cast<unsigned>(resetResult) << std::dec
         << L"\npacerState=" << block->state << L"\npacerApis=0x" << std::hex << block->apis << L"\npacerError=0x" << static_cast<unsigned>(block->error) << std::dec
-        << L"\npresentsSeen=" << block->presents << L"\nmotionSetup=0x" << std::hex << block->motionSetup << std::dec
-        << L"\npresentApi=" << block->presentApi << L"\nhdr=" << (hdr ? 1 : 0) << L"\nmotionHdr=" << block->motionHdr
+        << L"\npresentsSeen=" << block->presents << L"\npresentApi=" << block->presentApi << L"\nhdr=" << (hdr ? 1 : 0) << L"\nmotionHdr=" << block->motionHdr
         << L"\nablBudgetNits=" << block->motionAblBudgetNits << L"\nablLimitNits=" << block->motionAblLimitNits << L"\nqueueKeep=" << block->motionQueueKeep << L"\nablReads=" << block->motionAblReads
         << L"\nshaderScan=" << block->motionShaderScan;
     if (const std::wstring details = renderer->Details(); !details.empty()) out << L"\n" << details;
-    bool ok = block->motionFrames > 0 && block->motionSubframes >= block->motionFrames * 2 - 2 && block->motionApi == renderer->motionApi && resetResult == 0;
+    int faults = 0;
+    auto need = [&](bool ok, const wchar_t* what) {
+        if (ok) return;
+        ++faults;
+        out << L"\nFAIL: " << what;
+    };
+    need(last >= 0, L"the game's own present call failed");
+    need(resetResult == 0, L"the game's device reset failed");
     // The overlay's Graphics API line reads presentApi (1.29): it must name the renderer's own API.
-    ok = ok && block->presentApi == renderer->motionApi;
-    // HDR black frames and Pulsar-style (1.33): the bright-scene guard measured the picture.
-    // Counted even when slow WARP frames paused it at the end.
-    if (hdr && (mode == core::MotionMode::BlackFrames || mode == core::MotionMode::Pulsar))
-        ok = ok && block->motionHdr == 1 && block->motionAblReads > 0;
-    // 1.49: the shader got CRT beam's scan (rolling or global refresh, colors kept
-    // together) and the other modes' unchanged value.
-    if (block->motionFrames > 0)
-        ok = ok && block->motionShaderScan == core::MotionShaderScan(mode, core::CrtScanFromInt(crtScan));
-    // The game closes with motion clarity on: nothing of Flatline's may keep its device alive.
+    need(block->presentApi == renderer->motionApi, L"the wrong graphics API is reported for the game");
+    const bool shaderScanOk = block->motionShaderScan == core::MotionShaderScan(mode, core::CrtScanFromInt(crtScan));
+    const bool hdrMeasured = block->motionHdr == 1 && block->motionAblReads > 0;
+
+    // Off again: the presenter must be gone at once, and the game goes on as before.
+    SetMotion(block, core::MotionMode::Off, 0, 0, 2200, false);
+    long afterOff = 0;
+    for (int i = 0; i < 6; ++i) {
+        renderer->Draw(Pattern(w, h, x, 0, false, false));
+        afterOff = renderer->Present(1);
+    }
+    out << L"\nstateAfterOff=" << block->motionState << L"\noverlayAfterOff=" << (block->motionOverlayChain ? 1 : 0) << L"\npresentAfterOff=0x" << std::hex << static_cast<unsigned>(afterOff) << std::dec;
+    need(afterOff >= 0, L"the game's present call failed after motion clarity was turned off");
+    need(block->motionOverlayChain == 0 && block->motionState == static_cast<int32_t>(core::MotionState::Off), L"motion clarity was still there after it was turned off");
+
+    if (!supported) {
+        // Not Direct3D 11 or 12 (or a mode that isn't offered): it must say so, and not touch the game.
+        need(endState == static_cast<int32_t>(core::MotionState::Unsupported), L"an unsupported game wasn't reported as unsupported");
+        need(overlayChain == 0, L"the presenter started in an unsupported game");
+        if (mode != core::MotionMode::Pulsar) need(endError == static_cast<int32_t>(core::kMotionErrorApi), L"the wrong reason was given for an unsupported game");
+    } else {
+        need(endState == static_cast<int32_t>(core::MotionState::Running), L"motion clarity wasn't running at the end");
+        need(running && overlayChain != 0, L"the presenter never started");
+        need(block->motionApi == renderer->motionApi, L"the wrong graphics API is reported for motion clarity");
+        need(shaderScanOk, L"the shader didn't get the chosen scan");
+        if (hdr && mode == core::MotionMode::BlackFrames) need(hdrMeasured, L"the HDR bright-scene guard measured nothing");
+
+        // What the presenter showed, picture by picture.
+        const auto lines = core::ParseCaptureLog(ReadText(folder / L"refreshes.txt"));
+        const int whole = static_cast<int>(std::lround(ratio));
+        const auto cadence = core::CheckCadence(lines, std::max(2, whole));
+        out << L"\nlogPictures=" << cadence.pictures << L"\ncycles=" << cadence.cycles << L"\nbrokenCycles=" << cadence.broken << L"\nfirstBroken=" << cadence.firstBroken
+            << L"\nlateCycles=" << cadence.lateCycles << L"\nheldPictures=" << cadence.held << L"\nlogMissed=" << cadence.missed;
+        need(std::fabs(ratio - whole) < 1e-3 && whole >= 2, L"the scan isn't a whole number of refreshes per frame");
+        need(cadence.Ok(), L"a strobed cycle was cut short or shown out of order (this is what flashes)");
+        need(cadence.cycles + cadence.held / std::max(2, whole) >= 20, L"too few pictures were shown");
+        // One picture per refresh: the presenter keeps the display's pace whatever the game does.
+        need(picturesPerSecond >= 0.7 * refreshHz, L"the presenter fell behind the display");
+        need(picturesPerSecond <= 1.3 * refreshHz, L"the presenter ran faster than the display");
+        const double contentFps = refreshHz / std::max(2, whole);
+        if (!stalls) {
+            // A game that keeps up loses no frame rate and has (almost) every frame shown.
+            need(gameFps >= 0.7 * contentFps, L"the game lost frame rate");
+            need(gameFps <= 1.2 * contentFps, L"the game wasn't timed to the scan");
+            need(static_cast<double>(dropped) <= 2.0 + 0.05 * runFrames, L"game frames were never shown");
+        } else {
+            // The hitches were there, and each cost whole repeated cycles only (checked above).
+            need(cadence.lateCycles + cadence.held >= 3, L"the hitches didn't show in the log (the run tested nothing)");
+        }
+
+        // Light per row over each saved cycle (even gray picture): the same for every row.
+        if (flat) {
+            std::vector<std::vector<double>> cycle;
+            int checked = 0, uneven = 0, wrongLevel = 0;
+            double worst = 0;
+            for (size_t i = 0; i < lines.size(); ++i) {
+                const auto& line = lines[i];
+                std::vector<double> rows;
+                const bool have = line.saved >= 0 && !line.hold && ReadBmpRows(folder / (L"refresh" + std::wstring(line.saved < 100 ? line.saved < 10 ? L"00" : L"0" : L"") + std::to_wstring(line.saved) + L".bmp"), rows);
+                if (line.newCycle) cycle.clear();
+                else if (cycle.empty()) continue;   // Its first picture wasn't saved.
+                if (!have) { cycle.clear(); continue; }
+                cycle.push_back(rows);
+                // Black frames: all the light in the first picture, none in the others.
+                if (mode == core::MotionMode::BlackFrames) {
+                    const auto [low, high] = std::minmax_element(rows.begin(), rows.end());
+                    if (cycle.size() == 1 ? *low < 0.02 : *high > 0.002) ++wrongLevel;
+                }
+                if (static_cast<int>(cycle.size()) == whole) {
+                    const double spread = core::RowLightSpread(cycle);
+                    ++checked;
+                    if (spread < 0 || spread > 0.10) ++uneven;
+                    worst = std::max(worst, spread < 0 ? 9.0 : spread);
+                    cycle.clear();
+                }
+            }
+            out << L"\nlightCycles=" << checked << L"\nunevenCycles=" << uneven << L"\nworstSpread=" << worst << L"\nwrongLevel=" << wrongLevel;
+            need(checked >= 2, L"no whole cycle was saved for the light check");
+            need(uneven == 0, L"rows of the screen got different amounts of light (beams on part of the screen)");
+            need(wrongLevel == 0, L"black frames: a lit picture was partly dark, or a dark one partly lit");
+        }
+    }
+    out << L"\nfaults=" << faults;
+    // The game closes: nothing of Flatline's may keep its device alive.
     const bool d3d9 = api == Api::D3D9 || api == Api::D3D9Ex;
     renderer.reset();
     if (d3d9) {
         out << L"\ndeviceRelease=" << LastDeviceRelease();
-        ok = ok && LastDeviceRelease() == 0;
+        if (LastDeviceRelease() != 0) { ++faults; out << L"\nFAIL: the game's Direct3D 9 device was kept alive"; }
     }
     out << L"\n";
-    SetMotion(block, core::MotionMode::Off, 0, 0, 2200, false);
     DestroyWindow(window);
-    return ok ? 0 : 5;
+    return faults ? 5 : 0;
 }
 
 // --latency-selftest-run <folder> <d3d11|d3d12> <cut 0|1> (1.39): Low latency pacing
@@ -914,23 +1065,27 @@ int RunSelfTest(const std::wstring& commandLine) {
     std::filesystem::create_directories(folder, ec);
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
-    struct Run { const wchar_t* api; int mode; int compare; };
-    // compare 2: HDR (scRGB) run; 3: CRT beam with global refresh (1.49); 4: sharper rolling scan (1.52).
-    const Run runs[]{{L"d3d11", 1, 0}, {L"d3d11", 2, 0}, {L"d3d11", 3, 0}, {L"d3d11", 1, 1}, {L"d3d11", 1, 2}, {L"d3d11", 2, 3}, {L"d3d11", 2, 4}, {L"d3d12", 1, 0}, {L"d3d12", 2, 0}, {L"d3d12", 3, 0}, {L"d3d12", 1, 2}, {L"d3d12", 2, 3}, {L"d3d12", 2, 4},
-                     {L"vulkan", 1, 0}, {L"vulkan", 2, 0}, {L"vulkan", 3, 0}, {L"vulkan", 1, 1}, {L"vulkan", 2, 3}, {L"vulkan", 2, 4},
-                     {L"d3d9", 1, 0}, {L"d3d9", 2, 0}, {L"d3d9", 3, 0}, {L"d3d9ex", 2, 0}, {L"d3d9", 2, 3}, {L"d3d9", 2, 4},
-                     {L"opengl", 1, 0}, {L"opengl", 2, 0}, {L"opengl", 3, 0}, {L"opengl", 2, 3}, {L"opengl", 2, 4}};
-    // Optional second argument: only these APIs ("opengl,vulkan").
+    struct Run { const wchar_t* api; int mode; int variant; };
+    // 1.58: Direct3D 11 and 12 run it (black frames 1, CRT beam 2). The other APIs and
+    // Pulsar-style (3, no longer offered) must report "not supported" and leave the game alone.
+    const Run runs[]{{L"d3d11", 1, kPlain}, {L"d3d11", 2, kPlain}, {L"d3d11", 1, kSplit}, {L"d3d11", 1, kHdr}, {L"d3d11", 2, kGlobal}, {L"d3d11", 2, kSharp},
+                     {L"d3d11", 1, kStalls}, {L"d3d11", 2, kStalls}, {L"d3d11", 1, kFlat}, {L"d3d11", 2, kFlat}, {L"d3d11", 2, kFlatGlobal}, {L"d3d11", 2, kFlatSharp},
+                     {L"d3d11", 3, kPlain},
+                     {L"d3d12", 1, kPlain}, {L"d3d12", 2, kPlain}, {L"d3d12", 1, kHdr}, {L"d3d12", 2, kGlobal}, {L"d3d12", 2, kStalls}, {L"d3d12", 1, kFlat}, {L"d3d12", 2, kFlat},
+                     {L"vulkan", 1, kPlain}, {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
+    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp"};
+    // Optional second argument: only these APIs ("d3d11,d3d12").
     const std::wstring only = args.size() > 1 ? L"," + args[1] + L"," : std::wstring();
     std::wofstream summary(folder / L"results.txt");
-    int failures = 0, skipped = 0;
+    int failures = 0, skipped = 0, passed = 0;
     for (const auto& run : runs) {
         if (!only.empty() && only.find(L"," + std::wstring(run.api) + L",") == std::wstring::npos) continue;
-        const std::wstring name = std::wstring(run.api) + L"-mode" + std::to_wstring(run.mode) + (run.compare == 1 ? L"-split" : run.compare == 2 ? L"-hdr" : run.compare == 3 ? L"-global" : run.compare == 4 ? L"-sharp" : L"");
+        const std::wstring name = std::wstring(run.api) + L"-mode" + std::to_wstring(run.mode) + kVariantNames[run.variant];
         const auto sub = folder / name;
         std::filesystem::create_directories(sub, ec);
-        SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", (sub.wstring() + L"|3").c_str());
-        std::wstring cmd = L"\"" + std::wstring(self) + L"\" --motion-selftest-run \"" + sub.wstring() + L"\" " + run.api + L" " + std::to_wstring(run.mode) + L" " + std::to_wstring(run.compare);
+        // The even gray runs save whole cycles for the light check, and keep strobing whatever the runner's timing.
+        SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", (sub.wstring() + (run.variant >= kFlat ? L"|12|nohold" : L"|4")).c_str());
+        std::wstring cmd = L"\"" + std::wstring(self) + L"\" --motion-selftest-run \"" + sub.wstring() + L"\" " + run.api + L" " + std::to_wstring(run.mode) + L" " + std::to_wstring(run.variant);
         STARTUPINFOW si{sizeof(si)};
         PROCESS_INFORMATION pi{};
         DWORD code = 99;
@@ -942,13 +1097,16 @@ int RunSelfTest(const std::wstring& commandLine) {
         }
         if (code == 10) ++skipped;   // The runner doesn't have this API.
         else if (code != 0) ++failures;
-        summary << L"[" << name << L"] exit " << code << L"\n";
+        else ++passed;
+        summary << L"[" << name << L"] " << (code == 0 ? L"PASS" : code == 10 ? L"SKIPPED" : L"FAIL") << L" (exit " << code << L")\n";
         std::wifstream in(sub / L"result.txt");
         std::wstring line;
         while (std::getline(in, line)) summary << L"  " << line << L"\n";
     }
     SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", nullptr);
-    summary << L"failures=" << failures << L"\nskipped=" << skipped << L"\n";
+    // Direct3D 11 and 12 on WARP are on every Windows: none of their runs may be skipped.
+    if (passed == 0) { ++failures; summary << L"FAIL: no run passed\n"; }
+    summary << L"passed=" << passed << L"\nfailures=" << failures << L"\nskipped=" << skipped << L"\n";
     return failures ? 1 : 0;
 }
 

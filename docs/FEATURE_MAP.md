@@ -15,7 +15,7 @@ Self-tests: `Flatline.exe --osd-preview`, `--motion-selftest`, `--latency-selfte
 | Game detection (built-in list, allow/block lists, anti-cheat) | Unit: game_filter_tests | Store games (Xbox app, Game Pass) |
 | G-SYNC tab, Apps that flicker, present method | Unit: gsync_tests | NVIDIA driver profile writes (no NVIDIA GPU on CI) |
 | HDR tab, HDR fixes, SDR to HDR, ReShade presets | Unit: hdr_tests, hdr_fix_tests, sdr_hdr_tests, reshade_preset_tests | Picture on an HDR display |
-| Motion clarity | Unit: motion_tests; self-test: --motion-selftest (never gates the build) | **Off in 1.56** while it's rebuilt; must pass a display-timing simulation before it returns |
+| Motion clarity (Experimental, off by default, 1.58) | Unit: refresh_sim_tests (display-timing simulation of the pacing logic: late frames, 120/144/165/240 Hz, jitter, even light per row, no frame rate lost), motion_tests; self-test: --motion-selftest (real presenter on WARP, Direct3D 11 and 12; **fails the build**); UI: the switch is off by default and only in the Experimental build | A real graphics card and display: frame sharing on NVIDIA/AMD/Intel drivers, timing under GPU load, G-SYNC displays, other overlays and limiters |
 | Dialogs (themed, details links, text fit) | UI tests drive them; --osd-preview dialog-check.txt fails on cut-off text (100-525%) | Look at 4K / 300% with each text size |
 | Window, tabs, text size, resize | UI tests (every tab fits, no embossed text), resize-check.txt | Dragging and multi-monitor DPI changes |
 | Updates and channels | Unit: update_tests; UI test switches channel | A real download from the builds branch |

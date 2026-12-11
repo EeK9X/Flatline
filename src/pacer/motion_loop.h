@@ -124,7 +124,7 @@ public:
 void FillHdrFix(Params& params, int encoding, double peakNits);
 // Self-test only: FLATLINE_MOTION_CAPTURE=<folder>|<count> is set (the presenter
 // then saves that many refreshes in a row as small BMPs).
-bool CaptureConfig(wchar_t* folder, size_t size, int& count);
+bool CaptureConfig(wchar_t* folder, size_t size, int& count, bool* noHold = nullptr);
 
 // Vulkan, Direct3D 9 and OpenGL: reports that motion clarity doesn't run on
 // this API yet (1.58). Always false: present the game's frame as usual.

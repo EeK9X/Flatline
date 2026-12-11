@@ -880,21 +880,34 @@ void ReadChainOutput(IDXGISwapChain* chain, DXGI_FORMAT format, int& encoding, d
 void NoteQueue(ID3D12CommandQueue* queue) { t_lastQueue = queue; }
 ID3D12CommandQueue* LastQueue() { return t_lastQueue; }
 
+namespace {
+bool g_presenterUsed = false;   // A frame went to the presenter since motion clarity was last off.
+}
+
+// Motion clarity was turned off (the game's next frame after it, on any API):
+// the presenter is gone before that frame shows, and the state says off again.
+void EndMotion() {
+    if (Enabled()) return;
+    auto* b = HostInfo().block;
+    if (g_presenterUsed) {
+        g_presenterUsed = false;
+        presenter::Stop();
+        Reset();
+    }
+    if (b && b->motionState != static_cast<int32_t>(core::MotionState::Off)) SetState(core::MotionState::Off);
+}
+
 bool Present(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters,
              PresentFn present, Present1Fn present1, HRESULT& result) {
     // Motion clarity: the frame goes to the presenter, which draws the fixes for
     // HDR games with it. While it isn't running (starting, the game's window not
     // in front, not supported here) the frame is presented as usual, below.
-    static bool s_presenter = false;
     if (Enabled()) {
-        s_presenter = true;
+        g_presenterUsed = true;
         // DO_NOT_WAIT may be refused and sent again: the frame would be handed over twice.
         if (!(flags & DXGI_PRESENT_DO_NOT_WAIT) && presenter::Submit(swapChain, syncInterval, flags, parameters, present, present1, result)) return true;
-    } else if (s_presenter) {
-        s_presenter = false;
-        presenter::Stop();
-        Reset();
-        if (HostInfo().block) SetState(core::MotionState::Off);
+    } else {
+        EndMotion();
     }
     if (HdrFixWanted()) {
         // 1.42: the fixes are drawn into the game's frame and it is presented as

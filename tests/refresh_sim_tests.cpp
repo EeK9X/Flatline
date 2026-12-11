@@ -4,6 +4,7 @@
 #include "check.h"
 
 #include "core/motion.h"
+#include "core/motion_capture_check.h"
 #include "core/refresh_pacing.h"
 #include "refresh_sim.h"
 
@@ -591,4 +592,84 @@ TEST(SimFractionalRatiosSwingBelowTheStrobeRate) {
                 CHECK(!rate.fractional);
                 CHECK(Near(rate.ratio, std::round(rate.ratio), 1e-9));
             }
+}
+
+// --- What the Windows self-test reads back from the real presenter ---
+
+namespace {
+std::vector<CaptureLine> Cycles(int count, int ratio, int first = 1) {
+    std::vector<CaptureLine> lines;
+    for (int c = 0; c < count; ++c)
+        for (int k = 0; k < ratio; ++k) lines.push_back({first + c * ratio + k, static_cast<double>(k), k == 0, k == 0, false, 0, -1});
+    return lines;
+}
+} // namespace
+
+TEST(CaptureLogParsesWhatThePresenterWrites) {
+    const auto lines = ParseCaptureLog("1 0.000 1 1 0 0 -1\n2 1.000 0 0 0 2 0\nnot a line\n3 0.000 1 0 1 0 1\n");
+    CHECK_EQ(lines.size(), size_t{3});
+    CHECK(lines[0].newCycle && lines[0].latched && !lines[0].hold && lines[0].saved == -1);
+    CHECK_EQ(lines[1].missed, 2);
+    CHECK_EQ(lines[1].saved, 0);
+    CHECK(lines[2].hold && !lines[2].latched);
+}
+
+TEST(CadenceCheckPassesWholeCyclesAndCountsLateOnes) {
+    for (int ratio : {2, 3, 4}) {
+        auto lines = Cycles(50, ratio);
+        lines[static_cast<size_t>(10 * ratio)].latched = false;   // The game was late once: the frame before, shown whole again.
+        const auto check = CheckCadence(lines, ratio);
+        CHECK(check.Ok());
+        CHECK_EQ(check.cycles, 50);
+        CHECK_EQ(check.lateCycles, 1);
+        CHECK_EQ(check.pictures, 50 * ratio);
+    }
+}
+
+// The 1.56 fault: a late game frame made the display show the lit half twice,
+// or start over before the dark half came.
+TEST(CadenceCheckCatchesACycleCutShortOrOutOfOrder) {
+    auto cut = Cycles(20, 2);
+    cut.erase(cut.begin() + 11);                 // A cycle's dark picture never came.
+    auto check = CheckCadence(cut, 2);
+    CHECK_EQ(check.broken, 1);
+    CHECK_EQ(check.firstBroken, cut[11].picture);
+
+    auto twice = Cycles(20, 3);
+    twice[7].windowStart = twice[6].windowStart; // The same step of the scan shown twice.
+    check = CheckCadence(twice, 3);
+    CHECK_EQ(check.broken, 1);
+    CHECK_EQ(check.firstBroken, twice[7].picture);
+
+    auto stray = Cycles(20, 2);
+    stray.insert(stray.begin() + 8, CaptureLine{99, 1.0, false, false, false, 0, -1});   // A lit picture outside any cycle.
+    CHECK_EQ(CheckCadence(stray, 2).broken, 1);
+}
+
+TEST(CadenceCheckAllowsHeldPicturesAndAnUnfinishedLastCycle) {
+    auto lines = Cycles(10, 2);
+    // After repeated misses the strobing is held steady: mid-cycle, then for a while, then cycles again.
+    lines[9].hold = true;
+    for (int i = 0; i < 6; ++i) lines.insert(lines.begin() + 10, CaptureLine{50 + i, static_cast<double>(i % 2), i % 2 == 0, false, true, 0, -1});
+    lines[9].missed = 3;
+    lines.pop_back();                            // The log ends mid-cycle.
+    const auto check = CheckCadence(lines, 2);
+    CHECK(check.Ok());
+    CHECK_EQ(check.held, 7);
+    CHECK_EQ(check.missed, 3);
+    CHECK_EQ(check.cycles, 8);
+}
+
+TEST(RowLightSpreadTellsEvenLightFromHalfAScreen) {
+    // Black frames: lit, then dark. Every row gets the same.
+    CHECK(RowLightSpread({std::vector<double>(180, 0.4), std::vector<double>(180, 0.0)}) < 1e-9);
+    // A rolling scan: each row's light is split between the two pictures.
+    std::vector<double> first(180), second(180);
+    for (size_t r = 0; r < 180; ++r) { first[r] = 0.4 * static_cast<double>(r) / 179.0; second[r] = 0.4 - first[r]; }
+    CHECK(RowLightSpread({first, second}) < 1e-9);
+    // The fault: the same half-lit picture twice. The top gets nothing, the bottom double.
+    CHECK(RowLightSpread({first, first}) > 1.5);
+    // Nothing lit, or pictures of different sizes.
+    CHECK(RowLightSpread({std::vector<double>(180, 0.0)}) < 0);
+    CHECK(RowLightSpread({std::vector<double>(180, 0.1), std::vector<double>(90, 0.1)}) < 0);
 }

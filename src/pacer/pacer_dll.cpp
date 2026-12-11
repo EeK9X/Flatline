@@ -519,6 +519,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterv
     HRESULT hr = S_OK;
     // 1.42: fixes for HDR games also run with motion clarity off (drawn into the frame, presented below).
     const bool grade = pace && !motion && flatline::motion::HdrFixWanted();
+    if (pace && !motion) flatline::motion::EndMotion();   // 1.58: off means off, with this frame.
     if (!((motion || grade) && flatline::motion::Present(swapChain, syncInterval, flags, nullptr, g_present[N], nullptr, hr)))
         hr = g_present[N](swapChain, syncInterval, flags);
     if (capWaits) Pace(L"DXGI Present", false);
@@ -539,6 +540,7 @@ HRESULT STDMETHODCALLTYPE HookPresent1(IDXGISwapChain1* swapChain, UINT syncInte
     if (capWaits) Pace(L"DXGI Present1", true, swapChain);
     HRESULT hr = S_OK;
     const bool grade = pace && !motion && flatline::motion::HdrFixWanted();
+    if (pace && !motion) flatline::motion::EndMotion();
     if (!((motion || grade) && flatline::motion::Present(swapChain, syncInterval, flags, parameters, nullptr, g_present1[N], hr)))
         hr = g_present1[N](swapChain, syncInterval, flags, parameters);
     if (capWaits) Pace(L"DXGI Present1", false);
@@ -582,6 +584,7 @@ BOOL WINAPI HookSwapBuffers(HDC dc) {
     if (capWaits) Pace(L"OpenGL SwapBuffers", true);
     // 1.58: motion clarity has no display-paced presenter on OpenGL yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiOpenGl, core::kMotionErrorApi);
+    else if (pace) flatline::motion::EndMotion();
     const BOOL ok = g_swapBuffers(dc);
     if (capWaits) Pace(L"OpenGL SwapBuffers", false);
     --t_depth;
@@ -603,6 +606,7 @@ HRESULT D3D9Paced(void* key, const wchar_t* api, const flatline::motion::d3d9::P
     if (capWaits) Pace(api, true);
     // 1.58: motion clarity has no display-paced presenter on Direct3D 9 yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiD3D9, core::kMotionErrorApi);
+    else if (pace) flatline::motion::EndMotion();
     HRESULT hr = S_OK;
     if (call.swapPresent) hr = call.swapPresent(call.swapChain, call.source, call.dest, call.window, call.dirty, call.flags);
     else if (call.presentEx) hr = call.presentEx(static_cast<IDirect3DDevice9Ex*>(call.device), call.source, call.dest, call.window, call.dirty, call.flags);
@@ -653,6 +657,7 @@ VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* in
     if (capWaits) Pace(L"Vulkan QueuePresent", true);
     VkResult result = VK_SUCCESS;
     const bool grade = pace && !motion && flatline::motion::HdrFixWanted();   // 1.42: fixes for HDR games.
+    if (pace && !motion) flatline::motion::EndMotion();
     if (!((motion || grade) && flatline::motion::vulkan::Present(queue, info, g_vkPresent[N], result)))
         result = g_vkPresent[N](queue, info);
     if (capWaits) Pace(L"Vulkan QueuePresent", false);

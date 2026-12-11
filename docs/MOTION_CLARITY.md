@@ -1,6 +1,43 @@
-# Motion clarity (Flatline 1.24, graphics APIs 1.25, even Pulsar-style timing 1.27, bright-scene guard and lower lag 1.33, LCD guard 1.34, CRT beam global refresh 1.49, sharper rolling scan 1.52)
+# Motion clarity (Flatline 1.24; rebuilt in 1.58: Experimental, off by default, DirectX 11 and 12)
 
 What the Motion tab does, why it is built this way, and where it stops. Written for the Samsung S90F (QD-OLED, 4K 144 Hz, G-SYNC compatible) on an RTX 4090, but it applies to any display of 110 Hz or more.
+
+## 0. Rebuilt in 1.58 (Experimental only, off by default)
+
+Motion clarity was turned off in 1.56 after it flickered at random, lit only half the screen at times and cost frame rate in a game locked to 60 fps. The cause was the design described in section 4: the game's own thread presented every refresh, so one late game frame made the display repeat a refresh that lit only part of the screen, and the present call held the game back while it waited for the added refreshes.
+
+1.58 replaces that design. Sections 1 to 3 still apply; in sections 4 to 6 the parts about how refreshes are presented, Pulsar-style, DirectX 9, Vulkan and OpenGL describe the old engine and are history.
+
+**How it works now**
+
+- **Flatline's own thread shows every refresh.** FlatlinePacer.dll opens a borderless, click-through window of its own over the game, with its own Direct3D 11 device and swap chain, and one thread presents exactly one picture per refresh, with V-SYNC, whatever the game does (`src/pacer/motion_presenter.cpp`).
+- **The game only hands its frames over.** Its Present copies the finished frame into a small ring of textures shared with that thread and returns. The game is no longer blocked for the added refreshes.
+- **A cycle is always shown whole.** A game frame is taken at the start of a cycle (2, 3 or 4 refreshes). If the next frame isn't there in time, the frame before is shown again as a whole cycle: one repeated picture, the same light, no flash and no half-lit screen.
+- **The game is timed to the scan, not the other way round.** A game that runs faster is let go just in time for its frame to be finished shortly before its cycle starts (little added lag). A game that is slower, or uses its own limiter, is never held.
+- **If the display itself skips refreshes** (Windows or the GPU was late 3 times within 2 seconds), the strobing stops: the game is shown evenly lit at the same average brightness, and strobing returns after 5, then 15, then 60 seconds without trouble. A flicker fault can only turn into "no strobing", never into random flashes.
+- **Whole refresh ratios only.** 60 fps on a 144 Hz or 165 Hz display would need 2.4 or 2.75 refreshes per frame; even with perfect timing the light then swings by 8 to 35% below the strobe rate, which is visible flicker. Those rates are no longer offered: use 60 fps at 120 Hz (Flatline switches the display), 72 fps at 144 Hz, and so on.
+
+**What it supports**
+
+- DirectX 11 and 12 games in borderless or windowed mode. Exclusive fullscreen can't be covered by another window; the Motion tab says so and the game runs as usual.
+- DirectX 9, Vulkan and OpenGL games report "not supported yet" and run as usual. Pulsar-style is not offered.
+- HDR, the bright-scene guard, split screen, the three CRT beam scans and the LCD guard work as before (same shader).
+
+**How it is checked (nobody has to watch a flickering screen)**
+
+- `tests/refresh_sim_tests.cpp` (Linux and Windows, every build): a simulated display, compositor and game drive the real timing logic (`src/core/refresh_pacing.cpp`) through 120, 144, 165 and 240 Hz, all scans, and eight kinds of game (steady, jittery, hitching, slower, faster, own limiter). It checks that every refresh gets a new picture, every row gets the same light in every cycle, the light has no component below the strobe rate, no frame rate is lost, and a late frame costs one repeated picture at most. The old engine's model fails the same checks.
+- `Flatline.exe --motion-selftest` (Windows CI, fails the build): the real presenter in a small test game on Direct3D 11 and 12. From the presenter's own log of every picture it showed: every strobed cycle whole and in order, also while the game hitches and jitters; one picture per refresh; the game's frame rate kept; saved pictures of an even gray frame add up to the same light on every row; turning it off removes it with the next frame; other APIs report "not supported".
+
+**What is not checked** (and why it is Experimental): a real graphics card and display. CI draws with the CPU (WARP) on a virtual display, so sharing frames between a game and the presenter on NVIDIA, AMD and Intel drivers, timing under real GPU load, G-SYNC displays, and other tools' overlays and limiters in the same game are untested until people run it.
+
+**Known limits**
+
+- Windows composes the overlay window with the desktop. If the GPU is so busy that Windows misses refreshes, the strobing is held steady (above) instead of flickering.
+- Frame rate caps from other tools (RTSS, the NVIDIA app) throttle every present in the game, Flatline's too. Turn them off for the game or set them above the refresh rate.
+- NVIDIA Reflex 2 Frame Warp shifts the game's own final frame inside the driver; Flatline copies the frame before that, so Frame Warp most likely has no effect while motion clarity runs (not verified). Frame Warp itself needs the game's camera and depth data and can't be added from outside a game.
+- Frame generation hasn't been tested with it.
+
+**Sources**: Blur Busters' CRT beam simulator and its notes on frame pacing (github.com/blurbusters/crt-beam-simulator); ShaderBeam's source, which presents from its own window and thread and documents why not to use a waitable swap chain there (github.com/mausimus/ShaderBeam); Microsoft Learn on the DXGI flip model, `IDXGISwapChain::GetFrameStatistics`, `ID3D11Device5::CreateFence`, `ID3D11Device1::OpenSharedResource1` and `ID3D12Device::OpenSharedHandle`; NVIDIA's Reflex 2 Frame Warp article (nvidia.com, December 2026).
 
 ## 1. Why moving pictures blur on an OLED
 
