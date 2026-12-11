@@ -6,6 +6,14 @@ A Windows frame-rate limiter and frame-time analyzer for flat frame times with V
 
 Get `Flatline-<version>-portable.zip` from the [`builds` branch](https://github.com/EeK9X/Flatline/tree/builds). `latest.json` there lists the current version and its SHA-256, if you want to check the download.
 
+## First run on Windows
+
+Flatline isn't code-signed yet, so Windows may warn you the first time you run it.
+
+- **"Windows protected your PC"** (Microsoft Defender SmartScreen): click **More info**, then **Run anyway**.
+- **Smart App Control** (Windows 11): when it's on, Windows blocks apps that aren't signed. There's no Run anyway button and no way to allow a single app, so Flatline can't run on a PC with Smart App Control on.
+- **Administrator prompt**: it shows "Publisher: Unknown". That's expected for an app that isn't signed.
+
 ## Requirements
 
 - Windows 10 or 11 (64-bit)
