@@ -127,6 +127,12 @@ struct Waiter {
     }
 };
 
+// ---------------------------------------------------------------------------
+// Pacing state, shared by every hook.
+// ---------------------------------------------------------------------------
+
+SRWLOCK g_lock = SRWLOCK_INIT;
+core::FramePacer* g_pacer{};
 Waiter g_waiter;
 
 // Limiter wait statistics (1.62 test; PacerBlock::waitSpinUs, waitLateUs, waitMisses).
