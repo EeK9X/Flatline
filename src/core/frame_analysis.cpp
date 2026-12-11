@@ -98,10 +98,6 @@ std::wstring PauseCount(const FrameStats& s) {
     return text;
 }
 
-std::wstring PauseText(const FrameStats& s) {
-    return L"Pauses " + PauseCount(s);
-}
-
 } // namespace
 
 const wchar_t* FlickerRiskName(FlickerRisk risk) {
@@ -404,7 +400,7 @@ std::wstring FrameStatsReport(const FrameStats& s, const wchar_t* title) {
         out += L"\nDisplay: " + Fixed(s.avgDisplayFps, 1) + L" Hz, jitter ±" + Fixed(s.stdDevDisplayMs, 2) + L" ms";
         out += L"\nFlatness: " + (s.rated > 0 ? Fixed(s.flatnessPct, 1) + L"% within ±0.5 ms" : std::wstring(L"not rated yet"));
         out += L"\nSpikes " + std::to_wstring(s.spikes) + L" · Swings " + std::to_wstring(s.swings) + L" · LFC " + std::to_wstring(s.lfcCrossings);
-        out += L"\nUneven pacing " + std::to_wstring(s.unevenEpisodes) + L" · " + PauseText(s);
+        out += L"\nUneven pacing " + std::to_wstring(s.unevenEpisodes) + L" · Pauses " + PauseCount(s);
         out += L"\nIn LFC " + Fixed(s.lfcTimePct, 1) + L"% · Below 80 Hz " + Fixed(s.lowRateTimePct, 1) + L"%";
         out += L"\nFlicker risk: ";
         out += FlickerRiskName(s.flickerRisk);
