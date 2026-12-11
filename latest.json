@@ -1,6 +1,6 @@
 {
-  "version": "1.58.23",
-  "zip": "Flatline-1.58.23-portable.zip",
-  "sha256": "56c30e64d3753b87b577caebd901b38176abd16812338aefafc556369fa76ff7",
-  "notes": "- HDR: Windows HDR turned on after a game starts (for example by Phosphor) is now seen, so Make this game HDR can start (change the game's resolution or window mode once, or restart it)\n- HDR: Phosphor's HDR output is shown as HDR made by Phosphor, and Flatline's own HDR never stacks on it\n- Fix this game's HDR works on any HDR made inside the game (its own, RenoDX, Luma) and explains why it can't change Windows Auto HDR or RTX HDR\n- Unavailable check boxes no longer look checked\n- Find HDR mods: no more wrong matches from Game Pass folders; Unity and Unreal games get RenoDX's engine mod"
+  "version": "1.59.28",
+  "zip": "Flatline-1.59.28-portable.zip",
+  "sha256": "11237c9a06988ec6c043d3e565c530a7c8a862ec488edffff3a3d639985b8123",
+  "notes": "- Check for updates works on every copy of Flatline, with nothing to set up first"
 }

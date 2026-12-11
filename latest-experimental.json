@@ -1,7 +1,7 @@
 {
-  "version": "1.58.23",
-  "zip": "Flatline-1.58.23-experimental-portable.zip",
-  "sha256": "c07c9cacceef0c434f646d1dac6e094238a01a7091351bbbb687d98d37ec0564",
+  "version": "1.59.28",
+  "zip": "Flatline-1.59.28-experimental-portable.zip",
+  "sha256": "6cbfd5289024cec8fe4d16a3ac2b8636a321bee878298c57324bf4ad486e400c",
   "channel": "experimental",
-  "notes": "- HDR: Windows HDR turned on after a game starts (for example by Phosphor) is now seen, so Make this game HDR can start (change the game's resolution or window mode once, or restart it)\n- HDR: Phosphor's HDR output is shown as HDR made by Phosphor, and Flatline's own HDR never stacks on it\n- Fix this game's HDR works on any HDR made inside the game (its own, RenoDX, Luma) and explains why it can't change Windows Auto HDR or RTX HDR\n- Unavailable check boxes no longer look checked\n- Find HDR mods: no more wrong matches from Game Pass folders; Unity and Unreal games get RenoDX's engine mod\n- Experimental only (off until you turn it on): Settings > Limiter > Let the NVIDIA driver pace Low latency. In Low latency with a cap, the NVIDIA driver caps the frame rate and starts each frame just in time (like RTSS's NVIDIA Reflex mode). NVIDIA cards, 64-bit DirectX 11 and 12 games; games with their own Reflex are left alone\n- Experimental features are now three: Game-time cleanup (overlays, RGB and sensor apps, before and after), Prefer layered on DXGI swapchain, and NVIDIA driver pacing"
+  "notes": "- Check for updates works on every copy of Flatline, with nothing to set up first\n- Experimental features are still three: Game-time cleanup (overlays, RGB and sensor apps, before and after), Prefer layered on DXGI swapchain, and NVIDIA driver pacing"
 }
