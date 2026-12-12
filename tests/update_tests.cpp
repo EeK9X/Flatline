@@ -85,3 +85,21 @@ TEST(SwitchToExperimentalSaysWhatItInstalls) {
           L"You have Flatline 1.54.3 (Stable). This installs the Experimental build of the same version, which adds features that are still being tested.");
     CHECK(ToExperimentalText(L"1.54.3", L"1.55.1").find(L"Experimental build 1.55.1,") != std::wstring::npos);
 }
+
+TEST(EmptyExperimentalChannelFallsBackToStable) {
+    UpdateInfo stable{"1.67.70", "", "Flatline-1.67.70-portable.zip", ""};
+    UpdateInfo same{"1.67.70", "", "Flatline-1.67.70-experimental-portable.zip", ""};
+    UpdateInfo old{"1.66.68", "", "Flatline-1.66.68-experimental-portable.zip", ""};
+    UpdateInfo newer{"1.68.1", "", "Flatline-1.68.1-experimental-portable.zip", ""};
+    // No Experimental file, or one left over from before the last Stable publish: nothing to test.
+    CHECK(ExperimentalChannelEmpty(std::nullopt, stable));
+    CHECK(ExperimentalChannelEmpty(old, stable));
+    // Experimental built from the same commit as Stable (features exist) is a real channel.
+    CHECK(!ExperimentalChannelEmpty(same, stable));
+    CHECK(!ExperimentalChannelEmpty(newer, stable));
+    // Empty channel: the Stable file decides, so a Stable copy stays put and an Experimental copy goes back.
+    CHECK(DecideUpdate("1.67.70", false, UpdateChannel::Stable, stable) == UpdateOffer::None);
+    CHECK(DecideUpdate("1.66.68", false, UpdateChannel::Stable, stable) == UpdateOffer::Newer);
+    CHECK(DecideUpdate("1.66.68", true, UpdateChannel::Stable, stable) == UpdateOffer::SwitchChannel);
+    CHECK(NoExperimentalText().find(L"No experimental features right now") == 0);
+}

@@ -8628,13 +8628,15 @@ void OnUpdateChecked(LPARAM lParam) {
         config.dwCommonButtons = TDCBF_OK_BUTTON;
         config.pszMainIcon = TD_INFORMATION_ICON;
         config.pszMainInstruction = L"Flatline is up to date";
-        const std::wstring content = L"You have version " SPIKEBUSTER_VERSION_W L", the newest.";
+        std::wstring content = L"You have version " SPIKEBUSTER_VERSION_W L", the newest.";
+        if (result->noExperimentalFeatures) content += L"\n\n" + core::NoExperimentalText();   // 1.70
         config.pszContent = content.c_str();
         spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
         return;
     }
     g_updateOffer = result->info;
-    const bool toExperimental = ChosenChannel() == core::UpdateChannel::Experimental;
+    // 1.70: an Experimental channel with no experimental features gives Stable, so it reads as Stable.
+    const bool toExperimental = ChosenChannel() == core::UpdateChannel::Experimental && !result->noExperimentalFeatures;
     const bool backToStable = result->state == updater::CheckResult::State::SwitchChannel && !toExperimental;
     const std::wstring version = Widen(result->info.version) + (toExperimental ? L" Experimental" : L"");
     std::wstring title, content = L"You have " FLATLINE_TITLE_W L".";
@@ -8642,7 +8644,8 @@ void OnUpdateChecked(LPARAM lParam) {
         // 1.48: offered even when Stable's version is the same or lower.
         SetAboutStatus(L"Stable " + version + L" is available.");
         title = L"Go back to Stable " + version + L"?";
-        content = L"You have " FLATLINE_TITLE_W L".\n\nGoing back turns off every experimental feature and undoes its changes on this PC first. "
+        content = L"You have " FLATLINE_TITLE_W L".\n\n" + (result->noExperimentalFeatures ? core::NoExperimentalText() + L"\n\n" : std::wstring()) +
+                  L"Going back turns off every experimental feature and undoes its changes on this PC first. "
                   L"Then Stable " + version + L" is installed in this folder and Flatline restarts. Your settings are backed up first.";
     } else {
         SetAboutStatus(L"Flatline " + version + L" is available.");
@@ -8651,6 +8654,7 @@ void OnUpdateChecked(LPARAM lParam) {
             title = L"Switch to Flatline " + version + L"?";
             content = core::ToExperimentalText(SPIKEBUSTER_VERSION_W, Widen(result->info.version));
         }
+        if (result->noExperimentalFeatures) content += L"\n\n" + core::NoExperimentalText();
         if (!result->info.notes.empty()) content += L"\n\nWhat's new:\n" + Widen(result->info.notes);
         content += L"\n\nInstalling restarts Flatline in this folder. Your settings are backed up first.";
     }
@@ -12372,7 +12376,9 @@ void CreateSettingsControls(HWND window) {
         c.powerHint = AddText(p, kIdPowerHint, PowerHintText().c_str(), true);
         section(kExperimentalSection);
         c.expHint = AddText(p, kIdExpHint, L"These features are still being tested. Each stays off until you turn it on. "
-                                            L"Turning it off, going back to Stable or uninstalling Flatline undoes what it changed.", true);
+                                            L"Turning it off, going back to Stable or uninstalling Flatline undoes what it changed.\n\n"
+                                            L"Where to turn them on: here (overlays, RGB and sensor apps), the G-SYNC tab (Vulkan/OpenGL present method), "
+                                            L"Settings > Limiter (NVIDIA driver pacing) and the Motion tab (motion clarity).", true);
         c.expOverlayBlock = AddButton(p, kIdExpOverlayBlock, L"Keep overlays out of games (experimental)");
         c.expOverlayChoose = AddButton(p, kIdExpOverlayChoose, L"Choose overlays…");
         c.expBgApps = AddButton(p, kIdExpBgApps, L"Stop RGB and sensor apps (experimental)");

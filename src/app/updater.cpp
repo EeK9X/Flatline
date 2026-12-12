@@ -208,15 +208,38 @@ void ForgetOldToken() {
 
 CheckResult Check(const std::string& currentVersion, bool runningExperimental, core::UpdateChannel channel) {
     CheckResult result;
-    const bool experimental = channel == core::UpdateChannel::Experimental;
-    const Response response = GetBuildsFile(Widen(core::LatestFileName(channel)));
-    if (experimental && response.status == 404) {
-        result.message = L"There's no Experimental build right now. Choose Stable to get the newest build.";
-        return result;
+    std::optional<core::UpdateInfo> info;
+    if (channel == core::UpdateChannel::Experimental) {
+        // 1.70: Experimental is only published while experimental features exist. With none, the
+        // channel gives Stable (core::ExperimentalChannelEmpty) and the result says so.
+        const Response exp = GetBuildsFile(Widen(core::LatestFileName(channel)));
+        std::optional<core::UpdateInfo> expInfo;
+        if (exp.status == 200) {
+            expInfo = core::ParseLatestJson(exp.body);
+            if (!expInfo) { result.message = L"The update information on GitHub couldn't be read."; return result; }
+        } else if (exp.status != 404) {
+            result.message = Problem(exp, L"update information");
+            return result;
+        }
+        const Response stable = GetBuildsFile(Widen(core::LatestFileName(core::UpdateChannel::Stable)));
+        const auto stableInfo = stable.status == 200 ? core::ParseLatestJson(stable.body) : std::nullopt;
+        if (!expInfo && !stableInfo) {
+            result.message = stable.status == 200 ? L"The update information on GitHub couldn't be read." : Problem(stable, L"update information");
+            return result;
+        }
+        if (stableInfo && core::ExperimentalChannelEmpty(expInfo, *stableInfo)) {
+            channel = core::UpdateChannel::Stable;
+            result.noExperimentalFeatures = true;
+            info = stableInfo;
+        } else {
+            info = expInfo;
+        }
+    } else {
+        const Response response = GetBuildsFile(Widen(core::LatestFileName(channel)));
+        if (response.status != 200) { result.message = Problem(response, L"update information"); return result; }
+        info = core::ParseLatestJson(response.body);
+        if (!info) { result.message = L"The update information on GitHub couldn't be read."; return result; }
     }
-    if (response.status != 200) { result.message = Problem(response, L"update information"); return result; }
-    const auto info = core::ParseLatestJson(response.body);
-    if (!info) { result.message = L"The update information on GitHub couldn't be read."; return result; }
     result.info = *info;
     switch (core::DecideUpdate(currentVersion, runningExperimental, channel, *info)) {
     case core::UpdateOffer::None: result.state = CheckResult::State::UpToDate; break;

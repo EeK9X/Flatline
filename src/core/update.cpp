@@ -143,6 +143,14 @@ std::string HexDigest(const unsigned char* bytes, size_t size) {
     return out;
 }
 
+bool ExperimentalChannelEmpty(const std::optional<UpdateInfo>& experimental, const UpdateInfo& stable) {
+    return !experimental || CompareVersions(experimental->version, stable.version) < 0;
+}
+
+std::wstring NoExperimentalText() {
+    return L"No experimental features right now, so the Experimental channel gives you the Stable build.";
+}
+
 std::wstring ToExperimentalText(const std::wstring& installed, const std::wstring& offered) {
     return L"You have Flatline " + installed + L" (Stable). This installs the Experimental build" +
            (installed == offered ? L" of the same version" : L" " + offered) + L", which adds features that are still being tested.";
