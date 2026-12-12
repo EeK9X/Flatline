@@ -189,8 +189,10 @@ std::wstring MotionReportText(const MotionReport& r) {
     if (reasons) {
         const auto wait = MotionWaitText(r.wait);
         const auto seen = MotionWaitsSeenText(r.waitSeen);
-        out += L"  Not showing now because: " + (wait.empty() ? std::wstring(L"nothing (it shows, or it is off)") : wait) +
-               L". Seen in this run: " + (seen.empty() ? std::wstring(L"nothing") : seen) + L"\n";
+        // The reason of the moment only while it is ready: after a failure the last one would mislead.
+        out += L"  ";
+        if (r.state == static_cast<int32_t>(MotionState::Paused) && !wait.empty()) out += L"Not showing now because: " + wait + L". ";
+        out += L"Reasons seen in this run: " + (seen.empty() ? std::wstring(L"none") : seen) + L"\n";
         const auto step = MotionStepText(r.step);
         out += L"  Setup: " + (step.empty() ? std::wstring(L"no step failed") : L"failed at " + step + L" (" + Hex(r.stepError) + L")") +
                L". For a first picture: " + MotionHaveText(r.have) + L"\n";

@@ -612,11 +612,17 @@ TEST(MotionReportSaysWhyItIsNotShowing) {
     r.wait = static_cast<int32_t>(MotionWait::OtherWindow);
     r.waitSeen = (1u << static_cast<uint32_t>(MotionWait::Starting)) | (1u << static_cast<uint32_t>(MotionWait::OtherWindow));
     auto text = MotionReportText(r);
-    CHECK(Has(text, L"Not showing now because: another window of the game is in front, not the one it draws in. "
-                    L"Seen in this run: Flatline's presenter is starting; another window of the game is in front, not the one it draws in\n"));
+    CHECK(Has(text, L"  Not showing now because: another window of the game is in front, not the one it draws in. "
+                    L"Reasons seen in this run: Flatline's presenter is starting; another window of the game is in front, not the one it draws in\n"));
+    // After a failure the reason of the moment is left out (it would be the last one before the failure): what was seen stays.
+    r.state = static_cast<int32_t>(MotionState::Failed);
+    text = MotionReportText(r);
+    CHECK(!Has(text, L"Not showing now because"));
+    CHECK(Has(text, L"  Reasons seen in this run: Flatline's presenter is starting; another window"));
+    r.state = static_cast<int32_t>(MotionState::Paused);
     r.wait = 0;
     r.waitSeen = 0;
-    CHECK(Has(MotionReportText(r), L"Not showing now because: nothing (it shows, or it is off). Seen in this run: nothing\n"));
+    CHECK(Has(MotionReportText(r), L"  Reasons seen in this run: none\n"));
     // Every reason and every step has words of its own (a new one must get them too).
     for (int32_t wait = 1; wait <= static_cast<int32_t>(MotionWait::FirstFrame); ++wait) {
         CHECK(!MotionWaitText(wait).empty());
@@ -654,7 +660,7 @@ TEST(MotionReportWithAnOlderLimiterInTheGame) {
     r.pictures = 240;
     r.frames = 120;
     const auto text = MotionReportText(r);
-    CHECK(!Has(text, L"Not showing now because"));
+    CHECK(!Has(text, L"Reasons seen in this run"));
     CHECK(Has(text, L"Window shown unknown, frames handed over unknown, pictures 240, game frames 120"));
 }
 

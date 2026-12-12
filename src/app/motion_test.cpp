@@ -812,7 +812,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L"\nstep=" << block->motionStep << L"\nstepError=0x" << std::hex << static_cast<unsigned>(block->motionStepError) << std::dec;
     const int32_t endWait = block->motionWait, endStep = block->motionStep;
     const uint32_t endWaitSeen = block->motionWaitSeen, endHave = block->motionHave, endShows = block->motionShows;
-    const uint64_t endSubmits = block->motionSubmits;
+    const uint64_t endSubmits = block->motionSubmits, endFrames = block->motionFrames;
     if (const std::wstring details = renderer->Details(); !details.empty()) out << L"\n" << details;
     int faults = 0;
     auto need = [&](bool ok, const wchar_t* what) {
@@ -851,9 +851,10 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         need(endWait == static_cast<int32_t>(core::MotionWait::None), L"a reason for not showing was given while it showed");
         need((endWaitSeen & (1u << static_cast<uint32_t>(core::MotionWait::Starting))) != 0, L"the start of the presenter wasn't noted");
         need(endShows >= 1, L"the presenter's window wasn't counted as shown");
-        need(endSubmits > 0 && endSubmits >= block->motionFrames, L"the game frames handed over weren't counted");
+        need(endSubmits > 0 && endSubmits >= endFrames, L"the game frames handed over weren't counted");
         need(endStep == 0, L"a setup step was reported as failed in a run that works");
-        need(endHave == core::kMotionHaveAll, L"the first picture's parts weren't all reported as there");
+        // With or without a shared fence (the graphics driver decides): everything else must be there.
+        need((endHave | core::kMotionHaveFence) == core::kMotionHaveAll, L"the first picture's parts weren't all reported as there");
         need(block->motionApi == renderer->motionApi, L"the wrong graphics API is reported for motion clarity");
         need(shaderScanOk, L"the shader didn't get the chosen scan");
         if (hdr && mode == core::MotionMode::BlackFrames) need(hdrMeasured, L"the HDR bright-scene guard measured nothing");

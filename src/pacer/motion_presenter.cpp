@@ -757,7 +757,7 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
                      : b->hdrMadeBy != static_cast<int32_t>(core::HdrMadeBy::Game) ? core::kHdrFixMadeHdr
                      : m_encoding ? core::kHdrFixRunning : core::kHdrFixWaitingForHdr);
     b->motionWait = static_cast<int32_t>(core::MotionWait::None);
-    b->motionHave = core::kMotionHaveAll;
+    b->motionHave = core::kMotionHaveAll & ~(m_copyFence ? 0u : static_cast<uint32_t>(core::kMotionHaveFence));
     SetState(core::MotionState::Running);
 }
 
