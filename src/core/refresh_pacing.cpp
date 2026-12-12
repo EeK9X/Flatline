@@ -39,13 +39,17 @@ ScanCadence::Step ScanCadence::Next() {
 
 void FrameQueue::Reset() { *this = FrameQueue{}; }
 
-int FrameQueue::AcquireWriteSlot() {
+int FrameQueue::AcquireWriteSlot(uint64_t completedFence) {
     if (m_waitingCount >= kMaxWaiting) {
+        ++dropped;
+        if (m_waiting[m_waitingCount - 1].fence > completedFence) {
+            // The newest one's copy isn't finished: the oldest stays (it is the first that can be shown), the newest goes.
+            return m_waiting[--m_waitingCount].slot;
+        }
         // The game ran ahead of the scan: the oldest waiting frame is never shown.
         const int slot = m_waiting[0].slot;
         for (int i = 1; i < m_waitingCount; ++i) m_waiting[i - 1] = m_waiting[i];
         --m_waitingCount;
-        ++dropped;
         return slot;
     }
     for (int s = 0; s < kSlots; ++s) {
@@ -309,14 +313,19 @@ double RefreshLock::ProofNeeded() const {
 bool RefreshLock::Update(double now, double busy, double refresh, int surplusPresents) {
     ++pictures;
     bool notHeld = true;   // Without the display's period there is nothing to prove.
-    if (refresh > 0) {
+    if (refresh > 0 && !selfPaced) {
         // How far the pictures have run ahead of the display, in refreshes. A turn
         // shorter than a refresh adds to it, a longer one takes away (down to the
         // two pictures the queue has room for after missed refreshes), and it
         // fades, so a period that is known a fraction of a percent off never adds up.
         m_ahead = std::max(-kCatchUp, m_ahead * kFade + (refresh - std::max(0.0, busy)) / refresh);
         notHeld = m_ahead > 0.5;
-        if (notHeld) m_ahead = 0;   // The caller waits for the refresh itself: in step again.
+        if (notHeld) {
+            // Twice within a second: this display does not hold pictures.
+            if (m_lastUnheld >= 0 && now - m_lastUnheld < m_second) selfPaced = true;
+            m_lastUnheld = now;
+            m_ahead = 0;   // The caller waits for the refresh itself: in step again (Waited).
+        }
     }
     if (notHeld) ++fast;
     if (surplusPresents > 0) surplus += static_cast<uint64_t>(surplusPresents);

@@ -74,6 +74,7 @@ struct Shared {   // Under g_lock.
     ID3D11Device* device = nullptr;   // The presenter's.
     HANDLE fenceHandle = nullptr;     // Its shared fence; null: none here (the game's thread waits for its copy instead).
     HWND gameWindow = nullptr;
+    uint64_t copiesDone = UINT64_MAX; // How far the GPU has come with the frame copies, as the presenter last saw it.
 };
 Shared g;
 
@@ -123,6 +124,15 @@ void ReleaseRing() {   // Lock held.
     g.ring.format = DXGI_FORMAT_UNKNOWN;
 }
 
+// The scan starts over (lock held). One place for it, so that every restart
+// keeps what the process runs as. 1.64 check only: the game is never held for a
+// scan that isn't shown, and every refresh shows the game's newest frame (no
+// cycle of several refreshes).
+void ResetLogic(double ratio) {
+    const bool check = CheckOnly();
+    g.logic.Reset(check ? 1.0 : std::max(2.0, ratio), static_cast<double>(HostInfo().qpcFrequency), !check);
+}
+
 // Makes the ring for the game's frames (lock held). The images are shared by
 // NT handle so that Direct3D 11 and Direct3D 12 games can both open them.
 HRESULT MakeRing(UINT width, UINT height, DXGI_FORMAT format, int encoding, double peakNits, double fullFrameNits) {
@@ -147,7 +157,7 @@ HRESULT MakeRing(UINT width, UINT height, DXGI_FORMAT format, int encoding, doub
     g.ring.encoding = encoding; g.ring.peakNits = peakNits; g.ring.fullFrameNits = fullFrameNits;
     ++g.ring.generation;
     // Frames still waiting were in the old images.
-    g.logic.Reset(g.logic.Ratio() >= 2.0 ? g.logic.Ratio() : 2.0, static_cast<double>(HostInfo().qpcFrequency));
+    ResetLogic(g.logic.Ratio());
     return S_OK;
 }
 
@@ -381,7 +391,7 @@ bool Presenter::Init() {
     m_clock.Reset(static_cast<double>(host.qpcFrequency) / 120.0);
     {
         Lock lock;
-        g.logic.Reset(2.0, static_cast<double>(host.qpcFrequency));
+        ResetLogic(2.0);
         g.device = m_dev;
         g.device->AddRef();
         g.fenceHandle = fenceHandle;
@@ -538,9 +548,7 @@ void Presenter::Replan() {
     m_outputRetryAt = 0;
     {
         Lock lock;
-        // Check only: the game is never held for a scan that isn't shown, and
-        // every refresh shows the game's newest frame (no cycle of several refreshes).
-        g.logic.Reset(m_checkOnly ? 1.0 : m_ratio, static_cast<double>(host.qpcFrequency), !m_checkOnly);
+        ResetLogic(m_ratio);
     }
     b->motionRatioMilli = static_cast<int32_t>(std::lround(m_ratio * 1000.0));
     b->motionRefreshMilliHz = static_cast<int32_t>(std::lround(refresh * 1000.0));
@@ -849,6 +857,7 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionHave = core::kMotionHaveAll & ~(m_copyFence ? 0u : static_cast<uint32_t>(core::kMotionHaveFence));
     b->motionCheckOnly = m_checkOnly ? 1 : 0;
     b->motionLocked = m_lock.locked ? 1 : 0;
+    b->motionOwnPace = m_lock.selfPaced ? 1 : 0;
     if (m_lock.fast > m_seenFast) b->motionFast = b->motionFast + (m_lock.fast - m_seenFast);
     m_seenFast = m_lock.fast;
     if (m_lock.losses > m_seenLosses) b->motionLockLosses = b->motionLockLosses + static_cast<uint32_t>(m_lock.losses - m_seenLosses);
@@ -887,6 +896,7 @@ void Presenter::Run() {
             if (g.ring.generation != m_generation) reconfigure = true;
             else if ((have & core::kMotionHaveImages) && (have & core::kMotionHaveFrame)) {
                 const uint64_t completed = m_copyFence ? m_copyFence->GetCompletedValue() : UINT64_MAX;
+                g.copiesDone = completed;
                 if (m_copyFence) have |= core::kMotionHaveFence;
                 if (completed > 0) have |= core::kMotionHaveCopy;
                 plan = g.logic.BeginRefresh(static_cast<double>(m_wake), m_clock.period, m_noHold ? 0 : missed, completed);
@@ -973,6 +983,7 @@ void Presenter::Run() {
         m_surplus = 0;
         if (notHeld) {
             WaitForRefresh(turnStart);
+            m_lock.Waited();
             m_wake = Qpc();
         }
         g_readsDone.store(m_readFence ? m_readFence->GetCompletedValue() : m_picture, std::memory_order_relaxed);
@@ -1470,7 +1481,7 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
     uint64_t lastRead = 0;
     {
         Lock lock;
-        slot = g.logic.AcquireWriteSlot();
+        slot = g.logic.AcquireWriteSlot(g.copiesDone);
         if (slot >= 0) lastRead = g.ring.lastRead[slot];
     }
     if (slot < 0) return false;

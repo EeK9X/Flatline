@@ -749,7 +749,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     bool running = false;
     LARGE_INTEGER runStart{};
     int runFrames = 0;
-    uint64_t picturesAtRun = 0, missedAtRun = 0, droppedAtRun = 0, fastAtRun = 0;
+    uint64_t picturesAtRun = 0, missedAtRun = 0, droppedAtRun = 0, fastAtRun = 0, framesAtRun = 0;
     const std::vector<Layer> gray{Layer{Color{0.5f, 0.5f, 0.5f}, {RECT{0, 0, w, h}}}};
     uint32_t random = 12345;
     // Check only: the game isn't held to half the display's rate, so more frames for the same few seconds.
@@ -779,6 +779,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         if (running) ++runFrames;
         else if (core::MotionPresenterShows(static_cast<core::MotionState>(block->motionState)) && block->motionSubframes >= 8) {
             fastAtRun = block->motionFast;
+            framesAtRun = block->motionFrames;
             running = true;
             runStart = t2;
             picturesAtRun = block->motionSubframes;
@@ -819,10 +820,13 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         // 1.64: the proof that the display takes one picture per refresh.
         << L"\ncheckOnly=" << block->motionCheckOnly << L"\nlocked=" << block->motionLocked << L"\nfast=" << block->motionFast
         << L"\nstatPresents=" << block->motionStatPresents << L"\nstatRefreshes=" << block->motionStatRefreshes
-        << L"\nownWaits=" << block->motionOwnWaits << L"\nvblankWaits=" << block->motionVblankWaits << L"\nlockLosses=" << block->motionLockLosses
+        << L"\nownWaits=" << block->motionOwnWaits << L"\nvblankWaits=" << block->motionVblankWaits << L"\nownPace=" << block->motionOwnPace << L"\nlockLosses=" << block->motionLockLosses
         << L"\nturnMicros=" << block->motionTurnMicros << L"\npresentStatusCount=" << block->motionPresentStatusCount
         << L"\npresentStatus=0x" << std::hex << static_cast<unsigned>(block->motionPresentStatus) << std::dec;
     const int32_t endCheckOnly = block->motionCheckOnly, endLocked = block->motionLocked, endGateMicros = block->motionGateMicros;
+    const uint32_t endOwnPace = block->motionOwnPace;
+    const uint64_t runShown = block->motionFrames - framesAtRun;
+    out << L"\nrunShown=" << runShown << L"\nrunFast=" << (block->motionFast - fastAtRun);
     const uint64_t runFast = block->motionFast - fastAtRun, runPictures = block->motionSubframes - picturesAtRun, endOwnWaits = block->motionOwnWaits;
     const int32_t endWait = block->motionWait, endStep = block->motionStep;
     const uint32_t endWaitSeen = block->motionWaitSeen, endHave = block->motionHave, endShows = block->motionShows;
@@ -864,6 +868,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(endState == static_cast<int32_t>(core::MotionState::Checking), L"a build that only measures wasn't in check mode at the end");
             need(endCheckOnly == 1, L"check mode wasn't reported");
             need(endGateMicros == 0, L"check mode held the game back");
+            // The game's frames keep coming through (not one frozen picture over a running game).
+            need(static_cast<double>(runShown) >= 0.2 * std::min<double>(static_cast<double>(runPictures), runFrames), L"check mode didn't keep showing the game's new frames");
         } else {
             need(endState == static_cast<int32_t>(core::MotionState::Running), L"motion clarity wasn't running at the end");
             need(endCheckOnly == 0, L"the test game ran in check mode without being asked to");
@@ -898,6 +904,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(endLocked == 0, L"the lock was reported as proven on a display that doesn't hold the presenter");
             need(runPictures > 0 && runFast * 2 > runPictures, L"pictures the display didn't hold weren't counted");
             need(endOwnWaits > 0, L"the presenter never waited for the refresh itself");
+            need(endOwnPace == 1, L"the presenter didn't take over the pace on a display that doesn't hold it");
         }
         need(std::fabs(ratio - whole) < 1e-3 && whole >= 2, L"the scan isn't a whole number of refreshes per frame");
         need(cadence.Ok(), L"a strobed cycle was cut short or shown out of order (this is what flashes)");

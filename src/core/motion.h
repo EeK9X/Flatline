@@ -157,7 +157,7 @@ struct MotionReport {
     double refreshHz = 0, ratio = 0;
     std::wstring display;          // The display switch ("switched to 120 Hz from 144 Hz", "couldn't switch: ..."); empty: none.
     // 1.64: the lock check (core::RefreshLock; DLL 1.64 and later).
-    bool checkOnly = false, locked = false;
+    bool checkOnly = false, locked = false, ownPace = false;
     uint64_t fast = 0, statPresents = 0, statRefreshes = 0, ownWaits = 0, vblankWaits = 0, presentStatusCount = 0;
     uint32_t lockLosses = 0, turnMicros = 0;
     int32_t presentStatus = 0;

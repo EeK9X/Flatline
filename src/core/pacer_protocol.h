@@ -223,7 +223,7 @@ struct PacerBlock {
     // real PC the display did not hold the presenter and it strobed anyway.
     int32_t motionCheckOnly;      // 1: this DLL measures only and shows the game's picture unchanged (core::kMotionStrobeReleased).
     int32_t motionLocked;         // 1: one picture per refresh is proven right now.
-    uint64_t motionFast;          // Pictures the display did not hold (the present came back in under half a refresh).
+    uint64_t motionFast;          // Pictures the display did not hold (core::RefreshLock).
     uint64_t motionStatPresents;  // Presents and the refreshes they took, by the display's own count
     uint64_t motionStatRefreshes; // (DXGI frame statistics); equal when each picture got one refresh.
     uint64_t motionOwnWaits;      // Pictures after which the presenter waited for the next refresh itself.
@@ -232,7 +232,7 @@ struct PacerBlock {
     int32_t motionPresentStatus;  // The last present result that wasn't plain success (0: none; for example "occluded").
     uint64_t motionPresentStatusCount;
     uint32_t motionTurnMicros;    // How long a picture's turn took on average over the last second, microseconds.
-    uint32_t motionLockReserved;
+    uint32_t motionOwnPace;       // 1: the display does not hold pictures; the presenter waits for every refresh itself.
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app

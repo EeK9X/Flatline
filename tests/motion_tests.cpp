@@ -771,13 +771,13 @@ TEST(MotionReportHasTheLockCheckLines) {
     r.dllVersion = kMotionLockDll;
     r.state = static_cast<int32_t>(MotionState::Checking);
     r.api = L"DirectX 11"; r.refreshHz = 120; r.ratio = 2;
-    r.checkOnly = true; r.pictures = 6000; r.fast = 5990; r.ownWaits = 5990; r.vblankWaits = 5990;
+    r.checkOnly = true; r.ownPace = true; r.pictures = 6000; r.fast = 5990; r.ownWaits = 5990; r.vblankWaits = 5990;
     r.statPresents = 6000; r.statRefreshes = 6000; r.turnMicros = 400; r.presentStatusCount = 3; r.presentStatus = 0x087A0001;
     const auto text = MotionReportText(r);
     CHECK(text.find(L"state: check only") != std::wstring::npos);
     CHECK(text.find(L"Lock check: NOT locked: the display did not hold 5990 of 6000 pictures. Strobing in this version: off (check only") != std::wstring::npos);
     CHECK(text.find(L"the display's own count: 6000 presents on 6000 refreshes") != std::wstring::npos);
-    CHECK(text.find(L"waited for the refresh itself 5990 times (5990 by the display's vblank signal)") != std::wstring::npos);
+    CHECK(text.find(L"waited for the refresh itself 5990 times (5990 by the display's vblank signal) and now does so for every picture") != std::wstring::npos);
     CHECK(text.find(L"A picture's turn takes 0.4 ms of the 8.3 ms refresh") != std::wstring::npos);
     CHECK(text.find(L"present results other than success: 3 (last 0x087A0001)") != std::wstring::npos);
     // An older limiter in the game has no such lines.

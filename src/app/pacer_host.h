@@ -82,6 +82,7 @@ struct HostStatus {
     // 1.64: the proof that the display takes one picture per refresh (DLL 1.64 and later; see PacerBlock).
     bool motionCheckOnly = false;    // The DLL only measures: nothing is strobed.
     bool motionLocked = false;       // Proven now.
+    bool motionOwnPace = false;      // The display does not hold pictures: the presenter waits for every refresh itself.
     uint64_t motionFast = 0;         // Pictures the display did not hold.
     uint64_t motionStatPresents = 0, motionStatRefreshes = 0;   // The display's own count.
     uint64_t motionOwnWaits = 0, motionVblankWaits = 0;         // Times the presenter waited for the refresh itself.

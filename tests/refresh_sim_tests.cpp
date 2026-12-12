@@ -740,24 +740,103 @@ TEST(LockIsProvenOnlyAfterTwoSecondsOfHeldPictures) {
     CHECK_EQ(lock.fast, 0ull);
 }
 
+// A display and its queue of one picture, as the presenter sees them: a present
+// comes back at once while the queue has room, else when the display takes the
+// queued picture at its next refresh. `holds` false: it always comes back at once.
+struct LockSim {
+    double refresh = 1000.0 / 120.0;
+    bool holds = true;
+    bool vblankSignal = true;   // The presenter's own wait ends at a refresh; else a refresh after its turn began.
+    double draw = 0.3;          // A picture's own work, ms.
+    RefreshLock lock;
+    double now = 0.37;
+    double queuedUntil = -1;    // When the display takes the queued picture; before now: the queue is empty.
+    int pictures = 0, waits = 0;
+    std::vector<double> shownAt;
+
+    double NextRefresh(double t) const { return (std::floor(t / refresh + 1e-6) + 1.0) * refresh; }
+    void Run(double until) {
+        lock.Reset(1000.0);
+        while (now < until) {
+            const double turnStart = now;
+            now += draw;
+            if (holds && queuedUntil > now) now = queuedUntil;   // Held until the display took the picture before.
+            queuedUntil = NextRefresh(now);
+            ++pictures;
+            shownAt.push_back(now);
+            if (lock.Update(now, now - turnStart, refresh, 0)) {
+                ++waits;
+                now = vblankSignal ? NextRefresh(now) : std::max(now, turnStart + refresh);
+                lock.Waited();
+            }
+        }
+    }
+};
+
 TEST(LockIsNeverProvenWhenTheDisplayDoesNotHoldThePresenter) {
     // The first real PC: every present came back at once, 6,300 a second at 120 Hz.
-    const double refresh = 1000.0 / 120.0;
-    RefreshLock lock;
-    lock.Reset(1000.0);
-    double now = 0;
-    for (int i = 0; i < 6300 * 5; ++i) {
-        now += 1000.0 / 6300.0;
-        CHECK(lock.Update(now, 1000.0 / 6300.0, refresh, 0));   // Not held: the caller waits itself.
-        CHECK(!lock.locked);
+    // After a few pictures the presenter waits for every refresh itself: one
+    // picture per refresh from then on, and the proof never stands.
+    for (bool signal : {true, false}) {
+        LockSim sim;
+        sim.holds = false;
+        sim.vblankSignal = signal;
+        sim.Run(30000.0);
+        CHECK(sim.lock.selfPaced);
+        CHECK(!sim.lock.locked);
+        CHECK_EQ(sim.lock.losses, 0ull);
+        // Never faster than the display, but for the first few pictures.
+        CHECK(sim.pictures <= static_cast<int>(30000.0 / sim.refresh) + 8);
+        CHECK(sim.pictures >= static_cast<int>(0.9 * 30000.0 / sim.refresh));
+        CHECK(sim.lock.fast + 8 >= static_cast<uint64_t>(sim.pictures));
+        for (size_t i = 10; i < sim.shownAt.size(); ++i) CHECK(sim.shownAt[i] - sim.shownAt[i - 1] > 0.9 * sim.refresh);
     }
-    CHECK_EQ(lock.fast, 6300ull * 5);
-    // Also not when the presenter then waits for each refresh itself: the turn
-    // (up to the present coming back) is still short.
-    for (int i = 0; i < 120 * 30; ++i) {
-        now += refresh;
-        CHECK(lock.Update(now, 0.4, refresh, 0));
+}
+
+TEST(LockIsProvenOnADisplayThatHoldsAndThePresenterNeverWaitsItself) {
+    // Also at the start (the queue is empty: the first present comes back at once),
+    // and whatever part of a refresh the presenter's own work takes.
+    for (double hz : {60.0, 120.0, 144.0, 240.0}) {
+        for (double draw : {0.2, 2.0}) {
+            LockSim sim;
+            sim.refresh = 1000.0 / hz;
+            sim.draw = draw;
+            sim.Run(10000.0);
+            CHECK(sim.lock.locked);
+            CHECK(!sim.lock.selfPaced);
+            CHECK_EQ(sim.waits, 0);
+            CHECK_EQ(sim.lock.fast, 0ull);
+        }
+    }
+}
+
+TEST(LockRecoversAfterTheQueueRanEmptyOnADisplayThatHolds) {
+    // The presenter waited itself once (a stray quick picture): the display's
+    // queue is empty after that, so the next present comes back at once again.
+    // That must not count against a display that holds, or it would never get
+    // out of waiting (seen on the build machine, which has no vblank signal).
+    for (bool signal : {true, false}) {
+        RefreshLock lock;
+        lock.Reset(1000.0);
+        const double refresh = 1000.0 / 120.0;
+        double now = 0;
+        for (int i = 0; i < 600; ++i) { now += refresh; lock.Update(now, refresh, refresh, 0); }
+        CHECK(lock.locked);
+        now += 0.2;
+        CHECK(lock.Update(now, 0.2, refresh, 0));   // One picture that wasn't held.
         CHECK(!lock.locked);
+        now += signal ? refresh : 0.63 * refresh;
+        lock.Waited();
+        // The queue is empty: one quick picture, then one that waits for the rest of its refresh, then whole refreshes.
+        now += 0.2;
+        CHECK(!lock.Update(now, 0.2, refresh, 0));
+        now += 0.4 * refresh;
+        CHECK(!lock.Update(now, 0.4 * refresh, refresh, 0));
+        for (int i = 0; i < 600; ++i) { now += refresh; CHECK(!lock.Update(now, refresh, refresh, 0)); }
+        CHECK(lock.locked);
+        CHECK(!lock.selfPaced);
+        CHECK_EQ(lock.fast, 1ull);
+        CHECK_EQ(lock.losses, 1ull);
     }
 }
 
@@ -795,22 +874,19 @@ TEST(LockCountsThePresentsTheDisplayItselfReports) {
 TEST(LockCatchesADisplayThatTakesPicturesFasterThanItsRefreshes) {
     // Not held, but each turn takes more than half a refresh (a slow draw, a 240 Hz
     // display): the pictures still run ahead of the display. Never proven, and
-    // the caller is told to wait often enough that it can't outrun the display.
-    const double refresh = 1000.0 / 240.0;
+    // the presenter ends up waiting for every refresh itself.
     for (double turn : {0.55, 0.7, 0.9}) {
-        RefreshLock lock;
-        lock.Reset(1000.0);
-        double now = 0;
-        int waits = 0, pictures = 0;
-        for (; now < 10000.0; ++pictures) {
-            now += turn * refresh;
-            if (lock.Update(now, turn * refresh, refresh, 0)) { ++waits; now = std::ceil(now / refresh) * refresh; }
-            CHECK(!lock.locked);
-        }
-        CHECK(waits > 0);
-        CHECK(pictures <= static_cast<int>(1.02 * now / refresh) + 2);
+        LockSim sim;
+        sim.refresh = 1000.0 / 240.0;
+        sim.holds = false;
+        sim.draw = turn * sim.refresh;
+        sim.Run(10000.0);
+        CHECK(!sim.lock.locked);
+        CHECK(sim.lock.selfPaced);
+        CHECK(sim.pictures <= static_cast<int>(10000.0 / sim.refresh) + 40);
     }
     // The same pace without any turn being told apart (a proof on turn times alone would pass it): the count gives it away.
+    const double refresh = 1000.0 / 240.0;
     RefreshLock lock;
     lock.Reset(1000.0);
     double now = 0;
@@ -860,4 +936,25 @@ TEST(LockKeepsThroughAMissedRefreshAndItsCatchUp) {
     now += 0.2;
     CHECK(lock.Update(now, 0.2, refresh, 0));
     CHECK(!lock.locked);
+}
+
+TEST(QueueShowsAFastGameWhoseCopiesFinishLate) {
+    // 1.64 check only: the game runs at the display's rate and its frame copies
+    // finish three frames late (a busy GPU; the build machine's software one
+    // behind the game's own V-SYNC). Dropping the oldest waiting frame every
+    // time left no frame that could ever be shown: a frozen picture.
+    for (int lag : {0, 1, 3, 5}) {
+        FrameQueue q;
+        q.Reset();
+        uint64_t fence = 0;
+        int latched = 0;
+        for (int i = 0; i < 300; ++i) {
+            const uint64_t completed = fence > static_cast<uint64_t>(lag) ? fence - lag : 0;
+            const int slot = q.AcquireWriteSlot(completed);
+            CHECK(slot >= 0);
+            q.Publish(slot, ++fence, i);
+            if (q.Latch(completed)) ++latched;
+        }
+        CHECK(latched >= 300 / (lag + 2));
+    }
 }

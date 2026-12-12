@@ -10116,7 +10116,7 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.late = live.motionLate; r.dropped = live.motionDropped; r.missed = live.motionMissed; r.holds = live.motionPauses;
     r.hold = live.motionHold; r.selfPaced = live.motionSelfPaced; r.timed = live.motionTimed;
     r.gateMicros = live.motionGateMicros; r.refreshHz = live.motionRefreshHz; r.ratio = live.motionRatio;
-    r.checkOnly = live.motionCheckOnly; r.locked = live.motionLocked; r.fast = live.motionFast;
+    r.checkOnly = live.motionCheckOnly; r.locked = live.motionLocked; r.ownPace = live.motionOwnPace; r.fast = live.motionFast;
     r.statPresents = live.motionStatPresents; r.statRefreshes = live.motionStatRefreshes;
     r.ownWaits = live.motionOwnWaits; r.vblankWaits = live.motionVblankWaits;
     r.presentStatusCount = live.motionPresentStatusCount; r.presentStatus = live.motionPresentStatus;

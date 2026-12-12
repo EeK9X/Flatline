@@ -242,7 +242,8 @@ std::wstring MotionReportText(const MotionReport& r) {
                L". Strobing in this version: " + (r.checkOnly ? L"off (check only, the picture is shown unchanged)" : L"only while the lock is proven") + L"\n";
         out += L"  Pictures the display did not hold: " + std::to_wstring(r.fast) + L" of " + std::to_wstring(r.pictures) +
                L"; the display's own count: " + (r.statRefreshes ? std::to_wstring(r.statPresents) + L" presents on " + std::to_wstring(r.statRefreshes) + L" refreshes" : std::wstring(L"none")) +
-               L"; Flatline waited for the refresh itself " + std::to_wstring(r.ownWaits) + L" times (" + std::to_wstring(r.vblankWaits) + L" by the display's vblank signal)\n";
+               L"; Flatline waited for the refresh itself " + std::to_wstring(r.ownWaits) + L" times (" + std::to_wstring(r.vblankWaits) + L" by the display's vblank signal)" +
+               (r.ownPace ? L" and now does so for every picture" : L"") + L"\n";
         out += L"  A picture's turn takes " + Number(r.turnMicros / 1000.0) + L" ms of the " + (r.refreshHz > 0 ? Number(1000.0 / r.refreshHz) : std::wstring(L"?")) +
                L" ms refresh; proof lost " + std::to_wstring(r.lockLosses) + L" times; present results other than success: " + std::to_wstring(r.presentStatusCount) +
                (r.presentStatusCount ? L" (last " + Hex(r.presentStatus) + L")" : std::wstring()) + L"\n";

@@ -473,6 +473,7 @@ HostStatus Status() {
         if (b->dllVersion >= core::kMotionLockDll) {
             copy.motionCheckOnly = b->motionCheckOnly != 0;
             copy.motionLocked = b->motionLocked != 0;
+            copy.motionOwnPace = b->motionOwnPace != 0;
             copy.motionFast = b->motionFast;
             copy.motionStatPresents = b->motionStatPresents;
             copy.motionStatRefreshes = b->motionStatRefreshes;
