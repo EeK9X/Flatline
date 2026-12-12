@@ -1,6 +1,6 @@
 {
-  "version": "1.65.64",
-  "zip": "Flatline-1.65.64-portable.zip",
-  "sha256": "b506ac4b0d025f8577c4e287d9e8715cd8686ccd8871c15826939bf7782e7d14",
-  "notes": "- G-SYNC tab > Apps that flicker: apps you checked now show as checked every time Flatline starts (the setting was always saved, only the check boxes showed it wrong), and a line under the list names the apps that are set\n- The overlay shortcut is now Alt+F (was Ctrl+Alt+R) and is held only while a game is in front, so other apps keep their own Alt+F. A shortcut you chose yourself is kept\n- The window's width now follows the text size exactly"
+  "version": "1.66.68",
+  "zip": "Flatline-1.66.68-portable.zip",
+  "sha256": "375cdb82fdb314a8309878e0fbb54e2b02dbe748b80afa5955e6f8c7a9d19793",
+  "notes": "- G-SYNC tab: the settings lists sit beside their names again (at some screen scales they had dropped under them, with big gaps)\n- Apps that flicker: new Remove an app… button takes an app you added off the list (and gives it G-SYNC back first if it was checked)\n- Apps that flicker: the line naming the apps that are on now always shows, with the latest result under it\n- G-SYNC tab > Apps that flicker: apps you checked now show as checked every time Flatline starts (the setting was always saved, only the check boxes showed it wrong), and a line under the list names the apps that are set\n- The overlay shortcut is now Alt+F (was Ctrl+Alt+R) and is held only while a game is in front, so other apps keep their own Alt+F. A shortcut you chose yourself is kept\n- The window's width now follows the text size exactly"
 }
