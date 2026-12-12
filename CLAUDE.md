@@ -18,7 +18,8 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 ## Budget (tokens and Actions minutes)
 - Run every test that works in the session before pushing; pipe output through `tail`. PRs stay drafts until done, then marked ready once.
 - At most one merge + builds publish per app per day; batch small changes.
-- Specialists are skills (research-first, design-pass, speed-pass, bug-hunt, simplify-pass). At most one helper agent at a time; code search uses Explore on Haiku. Medium effort by default.
+- Specialists are skills (research-first, design-pass, speed-pass, bug-hunt, simplify-pass). At most one helper agent at a time; code search uses Explore on Haiku.
+- Model and effort: EeK's explicit choice wins; otherwise the coordinator picks both for each thread it starts (and a session for its helpers) to fit the task, from Anthropic's current model and effort docs, checked once a day (dated summary in project memory), never a fixed table.
 - Every helper agent brief restates: no personal data or secrets; no outside tools; read and report only; nothing destructive.
 - Quick check after each batch of edits, full gate once before ready (commands in the project notes below).
 
