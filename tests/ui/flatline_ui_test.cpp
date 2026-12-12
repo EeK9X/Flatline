@@ -43,6 +43,7 @@ constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the 
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
+constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerAppFirst = 1880;   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
 
@@ -667,6 +668,9 @@ int wmain(int argc, wchar_t** argv) {
     // 1.59: a token file left by an older build is deleted on start.
     fs::create_directories(app / L"Data");
     std::ofstream(app / L"Data" / L"update.ini", std::ios::binary | std::ios::trunc) << "TokenEnc=00ff\n";
+    // 1.65: an app set to fixed refresh by an earlier run (its driver backup line) shows checked on the next start.
+    std::ofstream(app / L"Data" / L"fixed-refresh-backup.ini", std::ios::binary | std::ios::trunc)
+        << "chrome.exe|Google Chrome|0|0|0|0\nchrome.exe:request|Google Chrome|0|0|0|0\n";
 
     process = Start(exe, L"");
     main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
@@ -677,6 +681,19 @@ int wmain(int argc, wchar_t** argv) {
         Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 200), L"no question on the second start");
         Check(nearDefault(ClientSize(main).cx), L"a dragged size is not kept: opens at the default width (is " + std::to_wstring(ClientSize(main).cx) + L")");
         Shot(main, L"08-second-start");
+        Click(main, kIdTabFirst + kGsyncTab, 1200);
+        if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
+        HWND chrome = Control(main, kIdFlickerAppFirst + 2), xbox = Control(main, kIdFlickerAppFirst);
+        Check(chrome && Text(chrome) == L"Google Chrome" && SendMessageW(chrome, BM_GETCHECK, 0, 0) == BST_CHECKED,
+              L"Apps that flicker: an app saved by an earlier run shows checked after a restart");
+        Check(xbox && SendMessageW(xbox, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"Apps that flicker: an app that was never set stays unchecked");
+        HWND status = Control(main, kIdFlickerStatus);
+        const std::wstring statusText = status ? Text(status) : L"";
+        Log(L"  flicker status: " + statusText);
+        // No NVIDIA card on the test machine: the status says so instead of listing the apps.
+        Check(Contains(statusText, L"Fixed refresh is on for: Google Chrome") || Contains(statusText, L"NVIDIA"),
+              L"Apps that flicker: the status line lists the apps that are set");
+        Shot(main, L"08b-apps-that-flicker");
         PostMessageW(main, WM_CLOSE, 0, 0);
         if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
     }
@@ -684,6 +701,7 @@ int wmain(int argc, wchar_t** argv) {
     Kill(process);
     CloseHandle(process);
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=2"), L"CRT beam's sharper rolling scan is read and saved again");
+    fs::remove(app / L"Data" / L"fixed-refresh-backup.ini", ec);   // Made up for the check above: no driver change to undo.
 
     // --- Uninstall: Cancel -----------------------------------------------------------------------------------
     process = Start(exe, L"--uninstall");
