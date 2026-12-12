@@ -9464,7 +9464,7 @@ int LayoutGsyncPage(int w) {
         // the dropped list stays as wide as its longest item. Under their labels only on a tiny window.
         const bool stacked = gsyncLabelW + shownW > w;
         if (!stacked) comboW = std::min(comboW, w - gsyncLabelW);
-        { std::wofstream dbg(DataFolder() / L"gsync-diag.txt", std::ios::trunc); dbg << L"w=" << w << L" labelW=" << gsyncLabelW << L" comboW=" << comboW << L" shownW=" << shownW << L" zoom=" << g_uiZoom << L" dpi=" << g_uiDpi << L" min=" << MinimumClientWidth() << L" base=" << BaseClientWidth() << L" sbs=" << GsyncSideBySideWidth() << L"\n"; }
+        { std::wstring d = L"w=" + std::to_wstring(w) + L" labelW=" + std::to_wstring(gsyncLabelW) + L" comboW=" + std::to_wstring(comboW) + L" shownW=" + std::to_wstring(shownW) + L" zoom=" + std::to_wstring(g_uiZoom) + L" dpi=" + std::to_wstring(g_uiDpi) + L" min=" + std::to_wstring(MinimumClientWidth()) + L" base=" + std::to_wstring(BaseClientWidth()) + L" sbs=" + std::to_wstring(GsyncSideBySideWidth()) + L" stacked=" + std::to_wstring(stacked); SetWindowTextW(g_controls.gsyncStatus, d.c_str()); }
         const int indent = Ui(kGsyncIndentDip);   // Smoothing limit and strength belong to Frame smoothing, as Close countdown does under GPU power.
         for (size_t i = 0; i < c.gsyncCombos.size(); ++i) {
             const auto id = core::GsyncTweaks()[i].id;
