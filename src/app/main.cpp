@@ -4331,17 +4331,20 @@ bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyS
 
 int OverviewMinHeight();
 
-// Smallest client size: the tab row, the Overview stack (OverviewMinHeight) and the widest fixed row.
-SIZE MinimumClientSize() {
+// Smallest client width: the tab row and the widest fixed row of the Overview.
+int MinimumClientWidth() {
     const int limiterRow = std::max({UiTextWidth(L"Limiter"), UiTextWidth(L"Method"), UiTextWidth(L"Cap"), UiTextWidth(L"Pacing")}) + Ui(12) + 3 * std::max(Ui(56), UiTextWidth(L"NVIDIA") + Ui(20));
     const int bottomRow = Ui(26) + UiTextWidth((L"Show overlay (" + g_settings.hotkey + L")").c_str()) + Ui(4) + Ui(8) + ButtonW(L"Check other apps") + Ui(8) + ButtonW(L"Export report");
     // 1.41: every tab label (bold, as when selected) with a little room around it.
     int tabRow = 0;
     if (g_settingsWindow && g_boldFont)   // Measured once the window has its fonts.
         for (const wchar_t* label : kTabLabels) tabRow += TextWidth(label, g_boldFont) + Ui(8);
-    const int width = std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), tabRow + Ui(24)});
-    const int height = Ui(12) + RowH() + Ui(12) + OverviewMinHeight() + Ui(16);
-    return {width, height};
+    return std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), tabRow + Ui(24)});
+}
+
+// Smallest client size: that width and the Overview stack (OverviewMinHeight).
+SIZE MinimumClientSize() {
+    return {MinimumClientWidth(), Ui(12) + RowH() + Ui(12) + OverviewMinHeight() + Ui(16)};
 }
 
 using SetPreferredAppModeFn = int (WINAPI*)(int);
@@ -4427,10 +4430,40 @@ RECT WorkAreaOf(HWND window) {
     return info.rcWork;
 }
 
+// MinimumClientWidth at 100% text size, whatever the size now: measured with the
+// 100% fonts. Text doesn't grow by exactly the text size's percent (font hinting),
+// so the width measured at 125% and divided by 1.25 is not this number.
+int MinimumClientWidthAt100() {
+    if (g_uiZoom == 100 || !g_uiFont) return MinimumClientWidth();
+    static UINT cachedDpi = 0;
+    static std::wstring cachedKeys;
+    static bool cachedTabs = false;
+    static int cached = 0;
+    const bool tabs = g_settingsWindow && g_boldFont;
+    if (cached && cachedDpi == g_windowDpi && cachedKeys == g_settings.hotkey && cachedTabs == tabs) return cached;
+    const UINT dpi = g_uiDpi;
+    HFONT ui = g_uiFont, bold = g_boldFont;
+    g_uiDpi = g_windowDpi;
+    g_uiFont = MakeFont(kUiFontPt * 10, g_uiDpi, FW_NORMAL);
+    g_boldFont = bold ? MakeFont(kUiFontPt * 10, g_uiDpi, FW_SEMIBOLD) : nullptr;
+    const int width = MinimumClientWidth();
+    if (g_uiFont) DeleteObject(g_uiFont);
+    if (g_boldFont) DeleteObject(g_boldFont);
+    g_uiDpi = dpi; g_uiFont = ui; g_boldFont = bold;
+    cachedDpi = g_windowDpi; cachedKeys = g_settings.hotkey; cachedTabs = tabs; cached = width;
+    return width;
+}
+
 // Client width at 100%, in pixels at the window's DPI: 372 DIP, or wider when the
-// Overview's fixed rows need it (a long shortcut name).
+// tab row or the Overview's fixed rows need it (a long shortcut name). 1.63: the
+// width at 100% counts at every text size, so the window at 125% is at least 125%
+// as wide as at 100% (with the short Alt+F shortcut the tab row sets the width,
+// and its bold text grows by less than the text size); and wider still where the
+// text at this size needs more than that.
 int BaseClientWidth() {
-    return std::max(1, MulDiv(std::max(Ui(kBaseClientW), static_cast<int>(MinimumClientSize().cx)), 100, g_uiZoom));
+    const int at100 = std::max(MulDiv(kBaseClientW, static_cast<int>(g_windowDpi), 96), MinimumClientWidthAt100());
+    const int here = MulDiv(std::max(Ui(kBaseClientW), MinimumClientWidth()), 100, g_uiZoom);
+    return std::max({1, at100, here});
 }
 
 // Height that shows the whole Overview at the current zoom. Shorter windows scroll it.
