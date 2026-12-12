@@ -3480,12 +3480,20 @@ void RenderOverlayNow();
 // app, so outside games the keys stay the app's own. The report and Not a game
 // shortcuts stay held everywhere: they are needed outside games too.
 bool g_gameHotkeysHeld = false;
+bool g_motionHotkeyRegistered = false;
 
-void SyncGameHotkeys() {
-    if (!g_settingsWindow || g_gameForeground == g_gameHotkeysHeld) return;
-    g_gameHotkeysHeld = g_gameForeground;
-    RegisterConfiguredHotkey(false);
-    RegisterMotionHotkey(false);
+// `retry` (once a second): a shortcut that couldn't be taken when the game came
+// to the front (another program held the keys just then) is tried again.
+void SyncGameHotkeys(bool retry = false) {
+    if (!g_settingsWindow) return;
+    if (g_gameForeground != g_gameHotkeysHeld) {
+        g_gameHotkeysHeld = g_gameForeground;
+        RegisterConfiguredHotkey(false);
+        RegisterMotionHotkey(false);
+    } else if (retry && g_gameHotkeysHeld) {
+        if (!g_hotkeyRegistered && !Trim(g_settings.hotkey).empty()) RegisterConfiguredHotkey(false);
+        if (!g_motionHotkeyRegistered && MotionClarityAvailable() && !Trim(g_settings.motionHotkey).empty()) RegisterMotionHotkey(false);
+    }
 }
 
 void RenderOverlay() {
@@ -6399,7 +6407,7 @@ void OnGameStart(DWORD pid) {
 // profile on the cap the user chose, or hand the cap to the live limiter.
 void LimiterTick() {
     SyncGameStartWatch();
-    SyncGameHotkeys();   // Also where no overlay render follows a change (monitoring paused).
+    SyncGameHotkeys(true);   // Also where no overlay render follows a change (monitoring paused).
     SyncMotionDisplay();   // A game Flatline switched the display for may have closed.
     // The limiter works on the app picked on the Overview, or else the focused game.
     if (g_pinnedPid && !IsProcessAlive(g_pinnedPid)) { g_pinnedPid = 0; g_pinnedExe.clear(); UpdateHeader(); }
@@ -10065,8 +10073,11 @@ core::MotionOsdRow MotionOverlayRow() {
     if (mode == core::MotionMode::Off) return {};
     const int rate = CurrentMotionRate().contentMilliHz;
     const auto live = pc::Status();
-    const bool inGame = LimiterGameRunning() && live.state == pc::HostState::Running && live.processId == g_limiterPid && live.motionCapable;
-    return core::MotionOsdRowFor(mode, rate, inGame, static_cast<int32_t>(live.motionState));
+    const bool mine = LimiterGameRunning() && live.processId == g_limiterPid;
+    // Flatline can't load into the game, or the game still runs an older limiter (restart it): not "starting".
+    if (mine && (live.state == pc::HostState::Blocked || live.state == pc::HostState::Failed || (live.state == pc::HostState::Running && !live.motionCapable)))
+        return core::MotionOsdRowFor(mode, rate, true, static_cast<int32_t>(core::MotionState::Unsupported));
+    return core::MotionOsdRowFor(mode, rate, mine && live.state == pc::HostState::Running, static_cast<int32_t>(live.motionState));
 }
 
 std::wstring MotionStatusText() {
@@ -13148,6 +13159,7 @@ bool RegisterNotGameHotkey(bool showError) {
 // keys stay free everywhere else and in the Stable build.
 bool RegisterMotionHotkey(bool showError) {
     UnregisterHotKey(g_settingsWindow, kMotionHotkeyId);
+    g_motionHotkeyRegistered = false;
     if (Trim(g_settings.motionHotkey).empty()) return true;
     const auto key = Lower(Trim(g_settings.motionHotkey));
     if (key == Lower(Trim(g_settings.hotkey)) || key == Lower(Trim(g_settings.reportHotkey)) || key == Lower(Trim(g_settings.notGameHotkey))) {
@@ -13162,7 +13174,8 @@ bool RegisterMotionHotkey(bool showError) {
             L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
         return false;
     }
-    if (!g_gameHotkeysHeld || !MotionClarityAvailable()) UnregisterHotKey(g_settingsWindow, kMotionHotkeyId);
+    if (g_gameHotkeysHeld && MotionClarityAvailable()) g_motionHotkeyRegistered = true;
+    else UnregisterHotKey(g_settingsWindow, kMotionHotkeyId);
     return true;
 }
 
