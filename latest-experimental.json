@@ -1,7 +1,7 @@
 {
-  "version": "1.63.54",
-  "zip": "Flatline-1.63.54-experimental-portable.zip",
-  "sha256": "e5a4b1a739ceac2ba13828163339abcbed26f3a5294206d8fd4cf05059e76d11",
+  "version": "1.64.61",
+  "zip": "Flatline-1.64.61-experimental-portable.zip",
+  "sha256": "e54cb5459c863a431ae0125c24308262a1d7bbfafd7204e855974314b4c7c194",
   "channel": "experimental",
-  "notes": "- Motion clarity (experimental) now says why it isn't showing: the report always has its motion clarity lines (the reason, the setup step that failed, counters), the Motion tab's status is labeled Status: and sits under the game's name, and a one-time notice in the game says whether it is showing or can't run\n- New overlay row MOTION while a mode is picked for the game: the mode and frame rate, or \"not showing\" / \"can't run\" (Overlay > Show in overlay > Frames > Motion clarity)\n- Simpler shortcuts: the overlay is Alt+F (was Ctrl+Alt+R) and motion clarity is Alt+M (was Ctrl+Alt+M, which is also NVIDIA's microphone shortcut). Both work only while a game is in front, so the keys stay free in other apps. Shortcuts you chose yourself are kept\n- Experimental features are unchanged: Game-time cleanup, Prefer layered on DXGI swapchain, NVIDIA driver pacing, and Motion clarity"
+  "notes": "- Motion clarity (experimental) only measures in this version: nothing is darkened and nothing flickers. In the first real test it flickered violently because the display took pictures far faster than one per refresh. With the box checked, Flatline now shows the game's picture unchanged and checks whether the display takes one picture per refresh; the strobing comes back only after a report from a real PC proves that\n- The report (Ctrl+Alt+D in the game) has new Lock check lines with the verdict and the numbers behind it\n- Flatline's own picture can never be shown faster than the display refreshes, whatever the graphics driver does\n- Experimental features are unchanged: Game-time cleanup, Prefer layered on DXGI swapchain, NVIDIA driver pacing, and Motion clarity"
 }
