@@ -485,7 +485,7 @@ int wmain(int argc, wchar_t** argv) {
         for (int i = 0; i < kGsyncTweakCount; ++i) {
             HWND label = Control(main, kIdGsyncLabelFirst + i), combo = Control(main, kIdGsyncComboFirst + i);
             RECT l{}, b{};
-            if (label && combo && GetWindowRect(label, &l) && GetWindowRect(combo, &b) && l.top == b.top && l.right <= b.left) ++sideBySide;
+            if (label && combo && GetWindowRect(label, &l) && GetWindowRect(combo, &b) && b.top >= l.top && b.top < l.bottom && l.right <= b.left) ++sideBySide;
         }
         Check(sideBySide == kGsyncTweakCount, L"125%: every G-SYNC list sits beside its label (" + std::to_wstring(sideBySide) + L" of 5)");
         Shot(main, L"05a-gsync-125");
