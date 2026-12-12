@@ -44,6 +44,23 @@ std::wstring RemoveFromList(const std::wstring& list, const std::wstring& item) 
     return result;
 }
 
+std::vector<std::wstring> FlickerAppList(const std::vector<std::wstring>& common, const std::wstring& added,
+                                         const std::wstring& hidden, const std::set<std::wstring>& fixed, size_t max) {
+    std::vector<std::wstring> list;
+    const auto hiddenItems = SplitList(hidden);
+    const auto add = [&](const std::wstring& exe) {
+        const auto lower = Lower(Trim(exe));
+        if (lower.empty() || list.size() >= max) return;
+        for (const auto& item : list) if (item == lower) return;
+        list.push_back(lower);
+    };
+    for (const auto& exe : common)
+        if (std::find(hiddenItems.begin(), hiddenItems.end(), Lower(exe)) == hiddenItems.end() || fixed.count(Lower(exe))) add(exe);
+    for (const auto& exe : SplitList(added)) add(exe);
+    for (const auto& exe : fixed) add(exe);
+    return list;
+}
+
 bool ParseDimensions(const std::wstring& value, int& width, int& height) {
     const auto split = value.find_first_of(L"xX×");
     if (split == std::wstring::npos) return false;

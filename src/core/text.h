@@ -3,6 +3,7 @@
 #pragma once
 
 #include <functional>
+#include <set>
 #include <string>
 #include <vector>
 
@@ -15,6 +16,12 @@ std::wstring Trim(std::wstring value);
 std::vector<std::wstring> SplitList(const std::wstring& list);
 // 1.65: the list without `item` (any case), as SplitList items joined by ", ".
 std::wstring RemoveFromList(const std::wstring& list, const std::wstring& item);
+
+// 1.69: the Apps that flicker list, lower-case, no repeats, at most `max`: the common apps except those
+// the user hid, then the apps the user added, then any app the driver still has set (so a hidden or
+// removed app stays visible until its setting is undone).
+std::vector<std::wstring> FlickerAppList(const std::vector<std::wstring>& common, const std::wstring& added,
+                                         const std::wstring& hidden, const std::set<std::wstring>& fixed, size_t max);
 
 // Parses "WIDTHxHEIGHT" (x, X or ×). Accepts 1..32768 for each side.
 bool ParseDimensions(const std::wstring& value, int& width, int& height);

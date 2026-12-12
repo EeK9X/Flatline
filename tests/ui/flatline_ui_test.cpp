@@ -488,6 +488,20 @@ int wmain(int argc, wchar_t** argv) {
             if (label && combo && GetWindowRect(label, &l) && GetWindowRect(combo, &b) && b.top >= l.top && b.top < l.bottom && l.right <= b.left) ++sideBySide;
         }
         Check(sideBySide == kGsyncTweakCount, L"125%: every G-SYNC list sits beside its label (" + std::to_wstring(sideBySide) + L" of 5)");
+        // 1.69: and at the narrowest the window can get (80%): the lists get narrower instead of dropping under their names.
+        RECT outer{}; GetWindowRect(main, &outer);
+        SetWindowPos(main, nullptr, outer.left, outer.top, 100, outer.bottom - outer.top, SWP_NOZORDER | SWP_NOACTIVATE);   // Windows stops it at the smallest size.
+        Pause(800);
+        int narrowSide = 0;
+        for (int i = 0; i < kGsyncTweakCount; ++i) {
+            HWND label = Control(main, kIdGsyncLabelFirst + i), combo = Control(main, kIdGsyncComboFirst + i);
+            RECT l{}, b{};
+            if (label && combo && GetWindowRect(label, &l) && GetWindowRect(combo, &b) && b.top >= l.top && b.top < l.bottom && l.right <= b.left) ++narrowSide;
+        }
+        Shot(main, L"05b-gsync-narrowest");
+        Check(narrowSide == kGsyncTweakCount, L"narrowest window: every G-SYNC list sits beside its label (" + std::to_wstring(narrowSide) + L" of 5)");
+        SetWindowPos(main, nullptr, outer.left, outer.top, outer.right - outer.left, outer.bottom - outer.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        Pause(800);
         Shot(main, L"05a-gsync-125");
     }
     Click(main, kIdTabFirst + kSettingsTab, 800);
@@ -680,6 +694,9 @@ int wmain(int argc, wchar_t** argv) {
         // 1.65: an app added to Apps that flicker by hand, to check it can be removed.
         const auto apps = bytes.find("flickerApps=");
         if (apps != std::string::npos) bytes.insert(apps + 12, "snippingtool.exe");
+        // 1.69: a built-in app the user removed from the list stays off it.
+        const auto hidden = bytes.find("flickerHidden=");
+        if (hidden != std::string::npos) bytes.insert(hidden + 14, "discord.exe");
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
@@ -705,8 +722,9 @@ int wmain(int argc, wchar_t** argv) {
         Check(chrome && Text(chrome) == L"Google Chrome" && SendMessageW(chrome, BM_GETCHECK, 0, 0) == BST_CHECKED,
               L"Apps that flicker: an app saved by an earlier run shows checked after a restart");
         Check(xbox && SendMessageW(xbox, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"Apps that flicker: an app that was never set stays unchecked");
-        HWND added = Control(main, kIdFlickerAppFirst + 4), remove = Control(main, kIdFlickerRemove);
+        HWND added = Control(main, kIdFlickerAppFirst + 3), remove = Control(main, kIdFlickerRemove);
         Check(added && Text(added) == L"Snippingtool", L"Apps that flicker: an app added by hand is listed after the common ones");
+        Check(!Control(main, kIdFlickerAppFirst + 4) && !Contains(Text(Control(main, kIdFlickerStatus)), L"Discord"), L"Apps that flicker: a built-in app that was removed stays off the list");
         Check(remove && IsWindowVisible(remove) && Text(remove) == L"Remove an app\u2026", L"Apps that flicker: Remove an app… shows when an app was added by hand");
         HWND status = Control(main, kIdFlickerStatus);
         const std::wstring statusText = status ? Text(status) : L"";
