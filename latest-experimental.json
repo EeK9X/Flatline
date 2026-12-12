@@ -1,7 +1,7 @@
 {
-  "version": "1.60.34",
-  "zip": "Flatline-1.60.34-experimental-portable.zip",
-  "sha256": "ebdd99d1d108c94e495f3455ff2fbcc9c61fc8db52fabc1c6039ae0dac74b76a",
+  "version": "1.61.44",
+  "zip": "Flatline-1.61.44-experimental-portable.zip",
+  "sha256": "6a1c799cf0b238b33b516baae7e16c38d920656bc86f2524436d88384598ab8c",
   "channel": "experimental",
-  "notes": "- Motion clarity is back, rebuilt: Flatline now shows every refresh itself, in step with the display, so a late game frame can't cause flicker or cost frame rate. Off by default: Motion tab > Motion clarity (experimental)\n- It works in DirectX 11 and 12 games in borderless or windowed mode. It passed Flatline's own timing tests but hasn't been tried on real graphics cards and displays yet\n- It flickers on purpose, 55 to 72 times a second. Don't use it if you have photosensitive epilepsy or are sensitive to flicker\n- Experimental features are now four: Game-time cleanup (overlays, RGB and sensor apps, before and after), Prefer layered on DXGI swapchain, NVIDIA driver pacing, and Motion clarity"
+  "notes": "- Loading screens and Alt-Tab (frame gaps of 2 seconds or more) no longer count as stutters: they're left out of the frame stats and shown on their own as pauses\n- New: Uneven pacing counts stretches where frame times keep flipping short, long, short (a lower cap usually fixes it), in the Analyzer, the report and sessions.csv\n- G-SYNC tab: new 10 per second cursor refresh choice, and a clearer note when another tool turned on smart detection (it switches G-SYNC off during stutters)\n- Before and after (experimental) adds an uneven pacing line once every compared session has it\n- Experimental features are unchanged: Game-time cleanup, Prefer layered on DXGI swapchain, NVIDIA driver pacing, and Motion clarity"
 }
