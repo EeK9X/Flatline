@@ -80,6 +80,12 @@ std::wstring Number(double value) {
     else std::swprintf(text, 32, L"%.1f", value);
     return text;
 }
+// Milliseconds to the hundredth (refresh periods differ by less than a tenth).
+std::wstring Ms(double value) {
+    wchar_t text[32]{};
+    std::swprintf(text, 32, L"%.2f", value);
+    return text;
+}
 } // namespace
 
 std::wstring MotionStateName(int32_t state) {
@@ -248,6 +254,88 @@ std::wstring MotionReportText(const MotionReport& r) {
                L" ms refresh; proof lost " + std::to_wstring(r.lockLosses) + L" times; present results other than success: " + std::to_wstring(r.presentStatusCount) +
                (r.presentStatusCount ? L" (last " + Hex(r.presentStatus) + L")" : std::wstring()) + L"\n";
     }
+    if (r.dllVersion >= kMotionLandingDll) {
+        // 1.68: picture by picture, by the display's own count. Each slip would be a blink when strobing.
+        const double seconds = r.refreshHz > 0 ? static_cast<double>(r.landPictures) / r.refreshHz : 0;
+        out += L"  Landing, by the display's own count: " + std::to_wstring(r.landOnTime) + L" of " + std::to_wstring(r.landPictures) +
+               L" pictures on the refresh right after the one before; " + std::to_wstring(r.landShared) + L" shared a refresh with another; " +
+               std::to_wstring(r.landRepeats) + L" refreshes showed the picture before again; " + std::to_wstring(r.landSlips) +
+               L" slips in about " + Number(std::round(seconds)) + L" s (each would be a blink when strobing); longest clean stretch " +
+               std::to_wstring(r.landLongest) + L" pictures" + (r.refreshHz > 0 ? L" (" + Number(static_cast<double>(r.landLongest) / r.refreshHz) + L" s)" : std::wstring()) + L"\n";
+        out += L"  Refresh period by the display's vblank times: ";
+        if (r.periodSamples) {
+            out += Ms(r.periodMinNanos / 1e6) + L" to " + Ms(r.periodMaxNanos / 1e6) + L" ms over " + std::to_wstring(r.periodSamples) + L" refreshes, " +
+                   std::to_wstring(r.periodOff) + L" more than 2% off (" +
+                   (r.periodOff * 100 > r.periodSamples ? L"varies: G-SYNC or VRR sets the refresh)" : L"steady: fixed refresh)");
+        } else {
+            out += L"not reported";
+        }
+        out += L"; present call to screen: ";
+        if (r.screenSamples) {
+            out += Ms(r.screenMinMicros / 1000.0) + L" to " + Ms(r.screenMaxMicros / 1000.0) + L" ms, average " + Ms(r.screenAvgMicros / 1000.0) +
+                   L" ms (" + std::to_wstring(r.screenSamples) + L" pictures)";
+        } else {
+            out += L"not reported";
+        }
+        out += L"\n";
+    }
+    if (!r.driver.empty()) out += L"  " + r.driver + L"\n";
+    return out;
+}
+
+namespace {
+std::wstring FromText(int32_t from) {
+    switch (static_cast<DriverSettingFrom>(from)) {
+    case DriverSettingFrom::GameProfile: return L"this game's profile";
+    case DriverSettingFrom::Global: return L"global settings";
+    case DriverSettingFrom::Base: return L"base profile";
+    case DriverSettingFrom::NvidiaProfile: return L"NVIDIA's own value in this game's profile";
+    default: return L"driver default";
+    }
+}
+} // namespace
+
+std::wstring DriverSyncText(const DriverSync& d) {
+    if (d.vsync < 0 && d.gsyncApp < 0 && d.gsyncGlobal < 0) return L"";
+    std::wstring out = L"NVIDIA settings for this game (read when it started): ";
+    std::wstring meaning;
+    out += L"Vertical sync ";
+    switch (d.vsync) {
+    case -1: out += L"not read"; break;
+    case kNvVsyncApp: out += L"Use the 3D application setting"; break;
+    case kNvVsyncOff: out += L"Off"; meaning = L"Vertical sync Off lets every present through at once, without waiting for the refresh."; break;
+    case kNvVsyncOn: out += L"On"; break;
+    case kNvVsyncFast: out += L"Fast"; meaning = L"Vertical sync Fast lets every present through at once and shows the newest picture at each refresh."; break;
+    case kNvVsyncHalf: out += L"1/2 refresh rate"; break;
+    case kNvVsyncThird: out += L"1/3 refresh rate"; break;
+    case kNvVsyncQuarter: out += L"1/4 refresh rate"; break;
+    default: out += L"unknown value " + Hex(static_cast<int32_t>(d.vsync)); break;
+    }
+    if (d.vsync >= 0) out += L" (" + FromText(d.vsyncFrom) + L")";
+    out += L"; Monitor Technology ";
+    switch (d.gsyncApp) {
+    case -1: out += L"not read"; break;
+    case 0: out += L"G-SYNC allowed"; break;
+    case 1: out += L"G-SYNC off"; break;
+    case 2: out += L"G-SYNC not allowed"; break;
+    case 3: out += L"ULMB"; break;
+    case 4: out += L"Fixed Refresh"; break;
+    default: out += L"unknown value " + std::to_wstring(d.gsyncApp); break;
+    }
+    if (d.gsyncApp >= 0) out += L" (" + FromText(d.gsyncAppFrom) + L")";
+    out += L"; G-SYNC on for ";
+    switch (d.gsyncGlobal) {
+    case -1: out += L"(not read)"; break;
+    case 0: out += L"nothing (off)"; break;
+    case 1: out += L"full screen only"; break;
+    case 2: out += L"full screen and windowed"; break;
+    default: out += L"unknown value " + std::to_wstring(d.gsyncGlobal); break;
+    }
+    if (d.gsyncGlobal >= 0) out += L" (" + FromText(d.gsyncGlobalFrom) + L")";
+    out += L".";
+    // G-SYNC can run in a borderless or windowed game: refreshes then follow the presents.
+    if (d.gsyncGlobal == 2 && (d.gsyncApp == 0 || d.gsyncApp < 0)) meaning += std::wstring(meaning.empty() ? L"" : L" ") + L"G-SYNC can run in this game's window: the display may refresh when a picture comes instead of at a steady rate.";
+    if (!meaning.empty()) out += L" " + meaning;
     return out;
 }
 

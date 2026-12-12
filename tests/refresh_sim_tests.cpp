@@ -958,3 +958,49 @@ TEST(QueueShowsAFastGameWhoseCopiesFinishLate) {
         CHECK(latched >= 300 / (lag + 2));
     }
 }
+
+TEST(LandingCheckCountsEachPictureByTheDisplaysOwnCount) {
+    LandingCheck land;
+    for (int i = 0; i < 100; ++i) land.Observe(1, 1);
+    land.Observe(2, 1);   // Two pictures on one refresh: one was never shown in full.
+    for (int i = 0; i < 50; ++i) land.Observe(1, 1);
+    land.Observe(1, 3);   // Two refreshes showed the picture before again.
+    land.Observe(2, 2);   // Two pictures, two refreshes: the look was late, nothing slipped.
+    land.Observe(0, 1);   // Nothing new: not a look.
+    land.Observe(1, -1);  // A count that went back (a reset): ignored.
+    CHECK_EQ(land.pictures, 100ull + 2 + 50 + 1 + 2);
+    CHECK_EQ(land.shared, 1ull);
+    CHECK_EQ(land.repeats, 2ull);
+    CHECK_EQ(land.slips, 2ull);
+    CHECK_EQ(land.onTime, 100ull + 1 + 50 + 1 + 2);
+    CHECK_EQ(land.longest, 100ull);
+    CHECK(land.onTime + land.shared <= land.pictures);
+}
+
+TEST(LandingCheckTellsASteadyRefreshFromAVaryingOne) {
+    const double nominal = 1000.0 / 120.0;
+    LandingCheck fixed, vrr;
+    for (int i = 0; i < 1000; ++i) {
+        fixed.ObservePeriod(nominal * (1.0 + ((i % 7) - 3) * 0.001), nominal);   // Timestamp jitter only.
+        vrr.ObservePeriod(i % 3 ? nominal : 1000.0 / 60.0, nominal);           // Refreshes that wait for a picture.
+    }
+    CHECK_EQ(fixed.periodSamples, 1000ull);
+    CHECK_EQ(fixed.periodOff, 0ull);
+    CHECK(fixed.periodMin < nominal && fixed.periodMax > nominal);
+    CHECK(vrr.periodOff > 300);
+    CHECK(Near(vrr.periodMax, 1000.0 / 60.0, 1e-9));
+    fixed.ObservePeriod(0, nominal);   // No period: not a sample.
+    CHECK_EQ(fixed.periodSamples, 1000ull);
+}
+
+TEST(LandingCheckTimesThePresentCallToTheScreen) {
+    LandingCheck land;
+    CHECK_EQ(land.ScreenAverage(), 0.0);
+    land.ObserveScreen(7.9);
+    land.ObserveScreen(0.4);
+    land.ObserveScreen(8.1);
+    CHECK_EQ(land.screenSamples, 3ull);
+    CHECK(Near(land.screenMin, 0.4, 1e-12));
+    CHECK(Near(land.screenMax, 8.1, 1e-12));
+    CHECK(Near(land.ScreenAverage(), (7.9 + 0.4 + 8.1) / 3.0, 1e-12));
+}

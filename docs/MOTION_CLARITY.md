@@ -19,6 +19,14 @@ The second try on a real PC (2026-12-12, Flatline 1.63, a DirectX 11 game at 60 
 
 Strobing comes back to the Experimental build only after a check report from a real PC shows the lock, and with EeK's go.
 
+**1.68: still check only; where each picture lands.** The 1.66 check report from the same PC: the display held none of Flatline's pictures (17,501 of 17,510 came back at once), so the present call can never pace strobing there. Flatline's own wait for the vblank signal did: 17,509 presents on 17,506 refreshes in about 146 seconds, with a few slips. Strobing paced by that wait needs every picture on a refresh of its own, because each slip would be a blink. 1.68 measures exactly that and still strobes nothing:
+
+- **Landing, picture by picture** (`core::LandingCheck`, from DXGI frame statistics): pictures that went up on the refresh right after the one before, pictures that shared a refresh with another, refreshes that showed the picture before again, the number of slips and the longest clean stretch.
+- **The refresh period** from the display's own vblank times one refresh apart: steady with a fixed refresh, varying where G-SYNC or VRR sets the refresh. And the time from each present call to the refresh the picture went up on.
+- **The NVIDIA settings that apply to the game** (Flatline's presenter runs inside it, so the game's driver profile applies to it too): Vertical sync, Monitor Technology and G-SYNC globally, with where each value comes from (the game's profile, the global settings or the driver default). Vertical sync Off or Fast would explain why the display didn't hold the pictures.
+
+The next design step, strobing paced by the vblank wait with a proof built from the display's own per-picture count, waits for this report, and strobing still needs EeK's go.
+
 Motion clarity was turned off in 1.56 after it flickered at random, lit only half the screen at times and cost frame rate in a game locked to 60 fps. The cause was the design described in section 4: the game's own thread presented every refresh, so one late game frame made the display repeat a refresh that lit only part of the screen, and the present call held the game back while it waited for the added refreshes.
 
 1.60 replaces that design. Sections 1 to 3 still apply; in sections 4 to 6 the parts about how refreshes are presented, Pulsar-style, DirectX 9, Vulkan and OpenGL describe the old engine and are history.

@@ -784,3 +784,54 @@ TEST(MotionReportHasTheLockCheckLines) {
     r.dllVersion = kMotionReasonsDll;
     CHECK(MotionReportText(r).find(L"Lock check") == std::wstring::npos);
 }
+
+TEST(MotionReportHasTheLandingLines) {
+    // 1.68: the numbers of the 1.66 check run on the first real PC, picture by picture.
+    MotionReport r;
+    r.setting = true; r.game = true; r.choice = L"Black frames, 60 fps · display at 120 Hz"; r.loaded = true;
+    r.dllVersion = kMotionLandingDll;
+    r.state = static_cast<int32_t>(MotionState::Checking);
+    r.refreshHz = 120; r.ratio = 2; r.checkOnly = true; r.pictures = 17510;
+    r.landPictures = 17509; r.landOnTime = 17497; r.landShared = 9; r.landRepeats = 6; r.landSlips = 12; r.landLongest = 2400;
+    r.periodSamples = 17000; r.periodOff = 0; r.periodMinNanos = 8310000; r.periodMaxNanos = 8360000;
+    r.screenSamples = 17000; r.screenMinMicros = 400; r.screenMaxMicros = 8100; r.screenAvgMicros = 7900;
+    r.driver = L"NVIDIA settings for this game (read when it started): Vertical sync Off (this game's profile).";
+    const auto text = MotionReportText(r);
+    CHECK(text.find(L"Landing, by the display's own count: 17497 of 17509 pictures on the refresh right after the one before; 9 shared a refresh with another; "
+                    L"6 refreshes showed the picture before again; 12 slips in about 146 s (each would be a blink when strobing); longest clean stretch 2400 pictures (20 s)") != std::wstring::npos);
+    CHECK(text.find(L"Refresh period by the display's vblank times: 8.31 to 8.36 ms over 17000 refreshes, 0 more than 2% off (steady: fixed refresh)") != std::wstring::npos);
+    CHECK(text.find(L"present call to screen: 0.40 to 8.10 ms, average 7.90 ms (17000 pictures)") != std::wstring::npos);
+    CHECK(text.find(L"  NVIDIA settings for this game") != std::wstring::npos);
+    r.periodOff = 900;
+    CHECK(MotionReportText(r).find(L"900 more than 2% off (varies: G-SYNC or VRR sets the refresh)") != std::wstring::npos);
+    // Nothing timed by the display: said so, not zeros.
+    r.periodSamples = 0; r.screenSamples = 0;
+    CHECK(MotionReportText(r).find(L"vblank times: not reported; present call to screen: not reported") != std::wstring::npos);
+    // A 1.64 limiter in the game has no landing lines.
+    r.dllVersion = kMotionLockDll;
+    CHECK(MotionReportText(r).find(L"Landing") == std::wstring::npos);
+}
+
+TEST(DriverSyncTextNamesTheControlPanelSettings) {
+    CHECK(DriverSyncText(DriverSync{}).empty());   // No NVIDIA card: no line.
+    DriverSync d;
+    d.vsync = kNvVsyncOff; d.vsyncFrom = static_cast<int32_t>(DriverSettingFrom::GameProfile);
+    d.gsyncApp = 0; d.gsyncAppFrom = static_cast<int32_t>(DriverSettingFrom::DriverDefault);
+    d.gsyncGlobal = 2; d.gsyncGlobalFrom = static_cast<int32_t>(DriverSettingFrom::Global);
+    const auto text = DriverSyncText(d);
+    CHECK(text.find(L"Vertical sync Off (this game's profile); Monitor Technology G-SYNC allowed (driver default); G-SYNC on for full screen and windowed (global settings).") != std::wstring::npos);
+    CHECK(text.find(L"lets every present through at once") != std::wstring::npos);
+    CHECK(text.find(L"G-SYNC can run in this game's window") != std::wstring::npos);
+    d.vsync = kNvVsyncFast; d.vsyncFrom = static_cast<int32_t>(DriverSettingFrom::Global);
+    CHECK(DriverSyncText(d).find(L"Vertical sync Fast (global settings)") != std::wstring::npos);
+    CHECK(DriverSyncText(d).find(L"shows the newest picture at each refresh") != std::wstring::npos);
+    // The default and Fixed Refresh: nothing to explain.
+    d.vsync = kNvVsyncApp; d.vsyncFrom = static_cast<int32_t>(DriverSettingFrom::DriverDefault);
+    d.gsyncApp = 4; d.gsyncAppFrom = static_cast<int32_t>(DriverSettingFrom::GameProfile);
+    const auto plain = DriverSyncText(d);
+    CHECK(plain.find(L"Vertical sync Use the 3D application setting (driver default); Monitor Technology Fixed Refresh (this game's profile)") != std::wstring::npos);
+    CHECK(plain.find(L"at once") == std::wstring::npos);
+    CHECK(plain.find(L"can run in this game's window") == std::wstring::npos);
+    d.vsync = kNvVsyncOn; d.vsyncFrom = static_cast<int32_t>(DriverSettingFrom::NvidiaProfile);
+    CHECK(DriverSyncText(d).find(L"Vertical sync On (NVIDIA's own value in this game's profile)") != std::wstring::npos);
+}

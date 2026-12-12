@@ -186,6 +186,42 @@ private:
     double m_lastUnheld = -1;
 };
 
+// 1.68: where each picture landed, by the display's own count (DXGI frame
+// statistics: the number of the last picture that went up and the refresh it
+// went up on). On the first real PC (1.66 check) the display never held the
+// presenter; waiting for the vblank signal itself, Flatline got 17,509 presents
+// on 17,506 refreshes in 146 s. Strobing paced that way needs every picture on
+// a refresh of its own: a refresh without a new picture shows the lit or dark
+// picture twice, and two pictures on one refresh lose one. Either is a blink.
+// Measure only: this decides nothing.
+struct LandingCheck {
+    uint64_t pictures = 0;   // Pictures the display counted.
+    uint64_t onTime = 0;     // ... that went up on the refresh right after the picture before.
+    uint64_t shared = 0;     // Pictures that went up on the same refresh as another one.
+    uint64_t repeats = 0;    // Refreshes that showed the picture before again.
+    uint64_t slips = 0;      // Looks that found either (each would be a blink when strobing).
+    uint64_t longest = 0;    // Most pictures in a row on time.
+    // The refresh period, from the display's own vblank times one refresh apart:
+    // steady with a fixed refresh, varying where G-SYNC or VRR sets it.
+    uint64_t periodSamples = 0, periodOff = 0;   // periodOff: more than kPeriodTolerance from the nominal period.
+    double periodMin = 0, periodMax = 0;
+    // From the present call to the refresh the picture went up on, in the caller's time unit.
+    uint64_t screenSamples = 0;
+    double screenMin = 0, screenMax = 0, screenSum = 0;
+    static constexpr double kPeriodTolerance = 0.02;
+
+    // One look: `presents` new pictures went up on `refreshes` refreshes since the last one.
+    void Observe(int presents, int refreshes);
+    // Two vblanks one refresh apart, `period` apart in time; `nominal`: the display's period.
+    void ObservePeriod(double period, double nominal);
+    // A picture went up `delay` after its present call.
+    void ObserveScreen(double delay);
+    double ScreenAverage() const { return screenSamples ? screenSum / static_cast<double>(screenSamples) : 0.0; }
+
+private:
+    uint64_t m_run = 0;
+};
+
 // Whether the presenter may strobe now. `released`: core::kMotionStrobeReleased
 // (core/motion.h). `selfTest`: the build's own test game
 // (never a real game). `selfTestFree`: its runs that test the strobing itself

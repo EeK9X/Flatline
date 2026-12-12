@@ -822,7 +822,24 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L"\nstatPresents=" << block->motionStatPresents << L"\nstatRefreshes=" << block->motionStatRefreshes
         << L"\nownWaits=" << block->motionOwnWaits << L"\nvblankWaits=" << block->motionVblankWaits << L"\nownPace=" << block->motionOwnPace << L"\nlockLosses=" << block->motionLockLosses
         << L"\nturnMicros=" << block->motionTurnMicros << L"\npresentStatusCount=" << block->motionPresentStatusCount
-        << L"\npresentStatus=0x" << std::hex << static_cast<unsigned>(block->motionPresentStatus) << std::dec;
+        << L"\npresentStatus=0x" << std::hex << static_cast<unsigned>(block->motionPresentStatus) << std::dec
+        // 1.68: where each picture landed, by the display's own count.
+        << L"\nlandPictures=" << block->motionLandPictures << L"\nlandOnTime=" << block->motionLandOnTime << L"\nlandShared=" << block->motionLandShared
+        << L"\nlandRepeats=" << block->motionLandRepeats << L"\nlandSlips=" << block->motionLandSlips << L"\nlandLongest=" << block->motionLandLongest
+        << L"\nperiodSamples=" << block->motionPeriodSamples << L"\nperiodOff=" << block->motionPeriodOff
+        << L"\nperiodNanos=" << block->motionPeriodMinNanos << L" to " << block->motionPeriodMaxNanos
+        << L"\nscreenSamples=" << block->motionScreenSamples << L"\nscreenMicros=" << block->motionScreenMinMicros << L" to " << block->motionScreenMaxMicros
+        << L" average " << block->motionScreenAvgMicros;
+    struct Landing {
+        uint64_t pictures, onTime, shared, repeats, slips, longest, statPresents, periodSamples, screenSamples;
+        uint32_t periodMin, periodMax;
+        int32_t screenMin, screenMax, screenAvg;
+        bool timed;
+    };
+    const Landing land{block->motionLandPictures, block->motionLandOnTime, block->motionLandShared, block->motionLandRepeats, block->motionLandSlips,
+                       block->motionLandLongest, block->motionStatPresents, block->motionPeriodSamples, block->motionScreenSamples,
+                       block->motionPeriodMinNanos, block->motionPeriodMaxNanos, block->motionScreenMinMicros, block->motionScreenMaxMicros,
+                       block->motionScreenAvgMicros, block->motionTimed != 0};
     const int32_t endCheckOnly = block->motionCheckOnly, endLocked = block->motionLocked, endGateMicros = block->motionGateMicros;
     const uint32_t endOwnPace = block->motionOwnPace;
     const uint64_t runShown = block->motionFrames - framesAtRun;
@@ -886,6 +903,16 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         need(block->motionApi == renderer->motionApi, L"the wrong graphics API is reported for motion clarity");
         need(shaderScanOk, L"the shader didn't get the chosen scan");
         if (hdr && mode == core::MotionMode::BlackFrames) need(hdrMeasured, L"the HDR bright-scene guard measured nothing");
+        if (land.timed) {
+            // 1.68: the landing numbers the report reads must add up (the display's own count is the same one the lock check uses).
+            need(land.pictures > 0, L"no picture's landing was counted though the display reports its timing");
+            need(land.onTime + land.shared <= land.pictures && land.longest <= land.onTime, L"the landing counts don't add up");
+            need(land.slips <= land.shared + land.repeats, L"a landing slip was counted without a shared or repeated refresh");
+            need(land.pictures + 4 >= land.statPresents && land.statPresents + 4 >= land.pictures, L"the landing check and the display's own count disagree");
+            need(land.periodSamples > 0 && land.periodMin > 0 && land.periodMin <= land.periodMax, L"the refresh period wasn't measured from the display's vblank times");
+            need(land.periodMin < 100000000u, L"the measured refresh period is absurd");
+            need(land.screenSamples > 0 && land.screenMin <= land.screenAvg && land.screenAvg <= land.screenMax, L"the time from present call to screen wasn't measured");
+        }
 
         // What the presenter showed, picture by picture.
         const auto lines = core::ParseCaptureLog(ReadText(folder / L"refreshes.txt"));

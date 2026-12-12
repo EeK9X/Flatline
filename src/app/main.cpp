@@ -476,6 +476,7 @@ int g_dlssPresetOverride = -1;     // NVIDIA app DLSS preset for the limiter's g
 int g_dlssRrPresetOverride = -1;   // The same for Ray Reconstruction.
 int g_dlssFgPresetOverride = -1;   // The same for Frame Generation.
 int g_rtxHdr = -1;                 // 1.41: RTX HDR on for the game in its driver profile (1/0), -1 not read (no NVIDIA card).
+core::DriverSync g_driverSync;      // 1.68: the game's Vertical sync and G-SYNC settings (motion clarity's report); -1: not read.
 // The driver's DLSS override state for the measured game (nvidia_drs NgxState),
 // asked when the game's DLLs change and a few times after, until each part in use is created.
 struct NgxWatch {
@@ -5861,6 +5862,7 @@ void ResetLimiterState() {
     g_dlssRrPresetOverride = -1;
     g_dlssFgPresetOverride = -1;
     g_rtxHdr = -1;
+    g_driverSync = {};
     g_dlssDriverMask = 0;
     g_driverCapTick = 0;
     g_limiterProfile.clear();
@@ -6652,6 +6654,9 @@ void HandleDrsResults() {
                 g_dlssDriverMask = r.dlssDriverMask;
                 g_dlssFgPresetOverride = r.dlssFgPresetOverride;
                 g_rtxHdr = r.rtxHdr;
+                g_driverSync.vsync = r.vsync; g_driverSync.vsyncFrom = r.vsyncFrom;
+                g_driverSync.gsyncApp = r.gsyncApp; g_driverSync.gsyncAppFrom = r.gsyncAppFrom;
+                g_driverSync.gsyncGlobal = r.gsyncGlobal; g_driverSync.gsyncGlobalFrom = r.gsyncGlobalFrom;
                 if (!r.profileName.empty()) g_limiterProfile = r.profileName;
             } else {
                 g_driverCapFps = 0;
@@ -10148,6 +10153,13 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.ownWaits = live.motionOwnWaits; r.vblankWaits = live.motionVblankWaits;
     r.presentStatusCount = live.motionPresentStatusCount; r.presentStatus = live.motionPresentStatus;
     r.lockLosses = live.motionLockLosses; r.turnMicros = live.motionTurnMicros;
+    r.landPictures = live.motionLandPictures; r.landOnTime = live.motionLandOnTime; r.landShared = live.motionLandShared;
+    r.landRepeats = live.motionLandRepeats; r.landSlips = live.motionLandSlips; r.landLongest = live.motionLandLongest;
+    r.periodSamples = live.motionPeriodSamples; r.periodOff = live.motionPeriodOff;
+    r.periodMinNanos = live.motionPeriodMinNanos; r.periodMaxNanos = live.motionPeriodMaxNanos;
+    r.screenSamples = live.motionScreenSamples; r.screenMinMicros = live.motionScreenMinMicros;
+    r.screenMaxMicros = live.motionScreenMaxMicros; r.screenAvgMicros = live.motionScreenAvgMicros;
+    if (r.game) r.driver = core::DriverSyncText(g_driverSync);
     return core::MotionReportText(r);
 }
 

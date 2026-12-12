@@ -16,6 +16,7 @@
 #include <thread>
 
 #include "../core/limiter_store.h"
+#include "../core/motion.h"
 #include "../core/upscaler.h"
 
 namespace spikebuster::nvidia {
@@ -604,6 +605,37 @@ DrsResult ReadNow(const std::wstring& exe) {
     // RTX HDR (1.41): the NVIDIA app's per-game switch, or its global one.
     constexpr NvU32 kRtxHdrId = 0x00DD48FB;   // 1: RTX HDR on.
     r.rtxHdr = readSetting(kRtxHdrId) == 1 ? 1 : 0;
+    // 1.68: whether a present waits for the refresh (motion clarity's check report).
+    // The game's profile when it sets the value, else the global profile, else the
+    // base profile, else the driver's default; `from` says which (core::DriverSettingFrom).
+    auto effective = [&](NvU32 id, long long fallback, int& from) -> long long {
+        const NvDRSProfileHandle chain[3]{status == NVAPI_OK ? profile : nullptr, hasGlobal ? global : nullptr, hasBase ? base : nullptr};
+        for (int i = 0; i < 3; ++i) {
+            if (!chain[i]) continue;
+            NVDRS_SETTING value{};
+            value.version = NVDRS_SETTING_VER;
+            if (NvAPI_DRS_GetSetting(session.Handle(), chain[i], id, &value) != NVAPI_OK || value.settingType != NVDRS_DWORD_TYPE) continue;
+            if (value.settingLocation != NVDRS_CURRENT_PROFILE_LOCATION) {
+                // Inherited: the location says from where.
+                from = value.settingLocation == NVDRS_GLOBAL_PROFILE_LOCATION ? static_cast<int>(core::DriverSettingFrom::Global)
+                     : value.settingLocation == NVDRS_BASE_PROFILE_LOCATION ? static_cast<int>(core::DriverSettingFrom::Base)
+                     : static_cast<int>(core::DriverSettingFrom::DriverDefault);
+            } else if (i == 0) {
+                from = static_cast<int>(value.isCurrentPredefined ? core::DriverSettingFrom::NvidiaProfile : core::DriverSettingFrom::GameProfile);
+            } else {
+                from = static_cast<int>(i == 1 ? core::DriverSettingFrom::Global : core::DriverSettingFrom::Base);
+            }
+            return static_cast<long long>(value.u32CurrentValue);
+        }
+        from = static_cast<int>(core::DriverSettingFrom::DriverDefault);
+        return fallback;
+    };
+    static_assert(core::kNvVsyncApp == VSYNCMODE_PASSIVE && core::kNvVsyncOff == VSYNCMODE_FORCEOFF && core::kNvVsyncOn == VSYNCMODE_FORCEON &&
+                  core::kNvVsyncFast == VSYNCMODE_VIRTUAL && core::kNvVsyncHalf == VSYNCMODE_FLIPINTERVAL2 &&
+                  core::kNvVsyncThird == VSYNCMODE_FLIPINTERVAL3 && core::kNvVsyncQuarter == VSYNCMODE_FLIPINTERVAL4, "core::kNvVsync* must match NVAPI");
+    r.vsync = effective(VSYNCMODE_ID, VSYNCMODE_DEFAULT, r.vsyncFrom);
+    r.gsyncApp = effective(VRR_APP_OVERRIDE_ID, VRR_APP_OVERRIDE_DEFAULT, r.gsyncAppFrom);
+    r.gsyncGlobal = effective(VRR_MODE_ID, VRR_MODE_DEFAULT, r.gsyncGlobalFrom);
     if (status != NVAPI_OK) return r;   // No profile: no cap.
     r.profileName = ProfileName(session.Handle(), profile);
     NVDRS_SETTING setting{};
