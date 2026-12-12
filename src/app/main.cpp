@@ -4810,6 +4810,11 @@ LRESULT CALLBACK ButtonSubclassProc(HWND window, UINT message, WPARAM wParam, LP
         InvalidateRect(window, nullptr, TRUE);
     } else if (message == WM_ENABLE || message == WM_SETFOCUS || message == WM_KILLFOCUS) {
         InvalidateRect(window, nullptr, TRUE);
+    } else if (message == BM_GETCHECK) {
+        // Drawn check boxes keep their state in the settings, not the button: answer with what is drawn, so
+        // screen readers and the UI test see the same thing as the user.
+        const int id = GetDlgCtrlID(window);
+        if (IsCheckId(id)) return CheckState(id) ? BST_CHECKED : BST_UNCHECKED;
     }
     return DefSubclassProc(window, message, wParam, lParam);
 }
@@ -11359,7 +11364,10 @@ std::wstring FlickerStatusText() {
     if (!FlickerAvailable()) return L"Needs an NVIDIA graphics card and driver.";
     if (!g_flickerMessage.empty()) return g_flickerMessage;
     if (!g_flickerPending.empty()) return L"Saving to the NVIDIA driver…";
-    return {};
+    // 1.65: say plainly which apps are set, so the list can be checked at a glance.
+    std::wstring on;
+    for (const auto& app : g_flickerList) if (g_flickerFixed.count(app.exe)) on += (on.empty() ? L"" : L", ") + app.name;
+    return on.empty() ? L"No apps are set to fixed refresh." : L"Fixed refresh is on for: " + on + L".";
 }
 
 void SyncFlickerControls() {
@@ -15285,6 +15293,9 @@ HBRUSH ColorStatic(HDC dc, HWND control) {
 LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_CREATE:
+        // 1.65: the driver backup files must be known before the pages read them (Apps that flicker showed every
+        // saved app unchecked because its list was read before the driver worker set this path).
+        spikebuster::nvidia::SetBackupFile(DriverBackupPath());
         CreateSettingsControls(window);
         if (g_osdPreviewMode) return 0;   // Pictures only: no driver, tray, sensors or monitoring.
         spikebuster::nvidia::StartDrsWorker(window, kDrsResultMessage, DriverBackupPath());
