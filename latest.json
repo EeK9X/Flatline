@@ -2,5 +2,5 @@
   "version": "1.69.92",
   "zip": "Flatline-1.69.92-portable.zip",
   "sha256": "36cd95836512979920ee927cdf5b8d7109bcb8899f78c5e98c9a2296d27d41ea",
-  "notes": "- G-SYNC tab: the settings lists stay beside their names when the window is a few pixels narrow (large text, 300% scaling, a narrow saved size) instead of dropping under them\n- Apps that flicker: Remove an app… now lists every app, the built-in ones too (a checked app gets G-SYNC back first). Restore built-in apps in that menu brings them back\n- Apps that flicker: clicking Add an app… or Remove an app… a second time closes its menu instead of opening it again"
+  "notes": "- Larger, easier-to-read text: 14 px body text and 12 px captions at 100%, in Segoe UI Variable where installed; the window grows to match\n- G-SYNC tab: the settings lists stay beside their names when the window is a few pixels narrow (large text, 300% scaling, a narrow saved size) instead of dropping under them\n- Apps that flicker: Remove an app… now lists every app, the built-in ones too (a checked app gets G-SYNC back first). Restore built-in apps in that menu brings them back\n- Apps that flicker: clicking Add an app… or Remove an app… a second time closes its menu instead of opening it again"
 }
