@@ -63,4 +63,26 @@ private:
     uint64_t m_paced = 0;
 };
 
+// Which swap chain the limiter paces (1.71). Games sometimes present more than one
+// (a launcher view, a second window), and tools inside the game add their own: an
+// overlay's click-through window, or a frame-warp add-on's "extra frames" window
+// that presents between the game's frames. Only one is paced, so the cap is not
+// split. An overlay window never keeps the pacing from a real window.
+//
+// Overlay = a click-through window (layered + transparent to the mouse), or one
+// that never takes focus. Bits are Windows' extended window styles.
+constexpr uint32_t kExStyleTransparent = 0x00000020;   // WS_EX_TRANSPARENT
+constexpr uint32_t kExStyleLayered = 0x00080000;       // WS_EX_LAYERED
+constexpr uint32_t kExStyleNoActivate = 0x08000000;    // WS_EX_NOACTIVATE
+bool IsOverlayWindowStyle(uint32_t exStyle);
+
+struct PacedChain {
+    bool known = false;     // A swap chain is paced now.
+    bool stale = false;     // It has not presented for a while (closed, or the game made a new one).
+    bool overlay = false;   // Its window is an overlay.
+};
+// True: the swap chain presenting now takes over the pacing. `candidateOverlay` is
+// only read when it is not the paced one.
+bool TakesPacing(const PacedChain& paced, bool sameChain, bool candidateOverlay);
+
 } // namespace spikebuster::core

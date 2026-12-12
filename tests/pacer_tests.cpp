@@ -259,3 +259,41 @@ TEST(WindowedGamesNeedA3dRuntimeAndArentDesktopApps) {
     CHECK(!LooksLikeWindowedGame(L"chrome.exe", {L"d3d11.dll"}));
     CHECK(!LooksLikeWindowedGame(L"C:\\Windows\\System32\\Taskmgr.exe", {L"d3d11.dll"}));
 }
+
+// 1.71: which swap chain the limiter paces when more than one presents.
+TEST(OverlayWindowStylesAreRecognized) {
+    // A frame-warp add-on's extra-frames window and Flatline's own presenter:
+    // topmost, no focus, layered, click-through, tool window, no redirection bitmap.
+    CHECK(IsOverlayWindowStyle(0x00000008 | kExStyleNoActivate | kExStyleLayered | kExStyleTransparent | 0x00000080 | 0x00200000));
+    CHECK(IsOverlayWindowStyle(kExStyleLayered | kExStyleTransparent));   // Click-through.
+    CHECK(IsOverlayWindowStyle(kExStyleNoActivate));                      // Never takes focus.
+    CHECK(!IsOverlayWindowStyle(0));                                       // A borderless game window.
+    CHECK(!IsOverlayWindowStyle(0x00040000 | 0x00000100));                // WS_EX_APPWINDOW | WS_EX_WINDOWEDGE.
+    CHECK(!IsOverlayWindowStyle(kExStyleLayered));                         // A fading window still takes clicks.
+    CHECK(!IsOverlayWindowStyle(kExStyleTransparent));                     // Not layered: still a real window.
+}
+
+TEST(OnlyOneSwapChainIsPaced) {
+    PacedChain none;
+    CHECK(TakesPacing(none, false, false));   // The first one presenting is paced.
+    CHECK(TakesPacing(none, false, true));    // An overlay too, when it is all there is.
+
+    PacedChain game{true, false, false};
+    CHECK(TakesPacing(game, true, false));    // The paced one stays paced.
+    CHECK(!TakesPacing(game, false, false));  // A second real window doesn't split the cap.
+    CHECK(!TakesPacing(game, false, true));   // An overlay's frames pass straight through.
+
+    PacedChain gameGone{true, true, false};
+    CHECK(TakesPacing(gameGone, false, false));   // The game made a new swap chain.
+    CHECK(TakesPacing(gameGone, false, true));    // Only an overlay presents now (a loading pause).
+}
+
+TEST(RealWindowTakesPacingBackFromOverlay) {
+    // An overlay was paced while the game didn't present (or after it made a new
+    // swap chain). The game's chain takes over at once, though the overlay keeps
+    // presenting, so the cap never stays on the overlay's frames.
+    PacedChain overlay{true, false, true};
+    CHECK(TakesPacing(overlay, false, false));
+    CHECK(!TakesPacing(overlay, false, true));   // Another overlay doesn't.
+    CHECK(TakesPacing(overlay, true, true));     // The overlay itself while nothing else presents.
+}
