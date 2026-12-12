@@ -193,7 +193,7 @@ enum : int {
     // 1.37: Settings > General: back to the default window size for the text size.
     kIdResetWindowSize = 1860,
     // 1.38: G-SYNC tab: fixed refresh for apps that flicker on OLED VRR screens.
-    kIdFlickerHeader = 1870, kIdFlickerHint, kIdFlickerAdd, kIdFlickerStatus,
+    kIdFlickerHeader = 1870, kIdFlickerHint, kIdFlickerAdd, kIdFlickerStatus, kIdFlickerRemove,
     kIdFlickerAppFirst = 1880,           // One check box per app, up to kMaxFlickerApps.
     // HDR tab (1.41).
     kIdHdrHint = 1950, kIdHdrDisplayHeader, kIdHdrDisplay, kIdHdrCalibrate, kIdHdrWindowsSettings, kIdHdrGameHeader, kIdHdrGame,
@@ -439,7 +439,7 @@ struct Controls {
     HWND pacingLabel{};
     std::array<HWND, 2> pacings{};       // Smooth, Low latency
     HWND gsyncHint{}, gsyncStatus{}, gsyncRestart{}, gsyncApplyAgain{}, gsyncDefaults{};
-    HWND flickerHeader{}, flickerHint{}, flickerAdd{}, flickerStatus{};   // 1.38
+    HWND flickerHeader{}, flickerHint{}, flickerAdd{}, flickerStatus{}, flickerRemove{};   // 1.38; Remove 1.65
     HWND presentHeader{}, presentStatus{}, expPresent{};                  // 1.53
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
@@ -4331,7 +4331,11 @@ bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyS
 
 int OverviewMinHeight();
 
+int GsyncSideBySideWidth();
+
 // Smallest client width: the tab row and the widest fixed row of the Overview.
+// 1.65: and the G-SYNC tab's lists beside their labels (with the short Alt+F shortcut
+// in 1.63 the window got narrow enough to stack them at some sizes, which looked broken).
 int MinimumClientWidth() {
     const int limiterRow = std::max({UiTextWidth(L"Limiter"), UiTextWidth(L"Method"), UiTextWidth(L"Cap"), UiTextWidth(L"Pacing")}) + Ui(12) + 3 * std::max(Ui(56), UiTextWidth(L"NVIDIA") + Ui(20));
     const int bottomRow = Ui(26) + UiTextWidth((L"Show overlay (" + g_settings.hotkey + L")").c_str()) + Ui(4) + Ui(8) + ButtonW(L"Check other apps") + Ui(8) + ButtonW(L"Export report");
@@ -4339,7 +4343,9 @@ int MinimumClientWidth() {
     int tabRow = 0;
     if (g_settingsWindow && g_boldFont)   // Measured once the window has its fonts.
         for (const wchar_t* label : kTabLabels) tabRow += TextWidth(label, g_boldFont) + Ui(8);
-    return std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), tabRow + Ui(24)});
+    // The G-SYNC page: its content stops 16 DIP short of the scroll bar, which always keeps its place.
+    const int gsyncRow = g_settingsWindow && g_uiFont ? GsyncSideBySideWidth() + Ui(12) + Ui(16) + GetSystemMetricsForDpi(SM_CXVSCROLL, g_windowDpi) : 0;
+    return std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), tabRow + Ui(24), gsyncRow});
 }
 
 // Smallest client size: that width and the Overview stack (OverviewMinHeight).
@@ -4599,6 +4605,7 @@ int GroupAllState(int group) {
 
 bool FlickerChecked(const std::wstring& exe);
 std::wstring FlickerExeAt(int index);
+int FlickerAddedCount();
 
 bool LimiterHasGame();
 bool g_hdrFixCompare = false;   // 1.42: HDR fixes split screen (until Flatline closes).
@@ -7799,6 +7806,23 @@ int ComboWidthForText(int textW) {
     return textW + Ui(16) + GetSystemMetricsForDpi(SM_CXVSCROLL, g_windowDpi) + 2 * GetSystemMetricsForDpi(SM_CXFIXEDFRAME, g_windowDpi) + Ui(4);
 }
 
+// G-SYNC tab: labels (the smoothing ones indented) and their lists side by side.
+constexpr int kGsyncIndentDip = 26;
+int GsyncLabelColumnWidth() {
+    int labelW = 0;
+    for (const auto& tweak : core::GsyncTweaks()) {
+        const bool dependent = tweak.id == core::GsyncTweakId::SmoothingMax || tweak.id == core::GsyncTweakId::SmoothingStrength;
+        labelW = std::max(labelW, UiTextWidth(tweak.label) + (dependent ? Ui(kGsyncIndentDip) : 0));
+    }
+    return labelW + Ui(12);
+}
+int GsyncSideBySideWidth() {
+    int widest = 0;
+    for (const auto& tweak : core::GsyncTweaks())
+        for (const auto& choice : tweak.choices) widest = std::max(widest, UiTextWidth(choice.label));
+    return GsyncLabelColumnWidth() + ComboWidthForText(widest);
+}
+
 int ComboFitWidth(HWND combo) {
     int widest = 0;
     const int count = static_cast<int>(SendMessageW(combo, CB_GETCOUNT, 0, 0));
@@ -9419,16 +9443,13 @@ int LayoutGsyncPage(int w) {
         const int hintH = UiWrappedTextHeight(ControlText(c.gsyncHint), w);
         Place(c.gsyncHint, 0, y, w, hintH);
         y += hintH + Ui(10);
-        int gsyncLabelW = 0, comboW = 0;
-        for (const auto& tweak : core::GsyncTweaks()) {
-            const bool dependent = tweak.id == core::GsyncTweakId::SmoothingMax || tweak.id == core::GsyncTweakId::SmoothingStrength;
-            gsyncLabelW = std::max(gsyncLabelW, UiTextWidth(tweak.label) + (dependent ? Ui(26) : 0));
-        }
+        const int gsyncLabelW = GsyncLabelColumnWidth();
+        int comboW = 0;
         for (HWND combo : c.gsyncCombos) comboW = std::max(comboW, ComboFitWidth(combo));
-        gsyncLabelW += Ui(12);
-        // Label and list side by side when the whole list text fits, else the list under its label.
+        // Label and list side by side when the whole list text fits (the window is made wide enough for
+        // that, MinimumClientWidth), else the list under its label: only where the screen is too narrow.
         const bool stacked = gsyncLabelW + comboW > w;
-        const int indent = Ui(26);   // Smoothing limit and strength belong to Frame smoothing, as Close countdown does under GPU power.
+        const int indent = Ui(kGsyncIndentDip);   // Smoothing limit and strength belong to Frame smoothing, as Close countdown does under GPU power.
         for (size_t i = 0; i < c.gsyncCombos.size(); ++i) {
             const auto id = core::GsyncTweaks()[i].id;
             const int x = id == core::GsyncTweakId::SmoothingMax || id == core::GsyncTweakId::SmoothingStrength ? indent : 0;
@@ -9477,7 +9498,8 @@ int LayoutGsyncPage(int w) {
         y += hintH + Ui(8);
         const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));   // As the Overlay tab's check boxes.
         for (HWND check : c.flickerApps) { Place(check, 0, y, w, itemH); y += itemH; }
-        y = FlowButtons({c.flickerAdd}, y + Ui(6), w);
+        SetVisible(c.flickerRemove, FlickerAddedCount() > 0);
+        y = FlickerAddedCount() > 0 ? FlowButtons({c.flickerAdd, c.flickerRemove}, y + Ui(6), w) : FlowButtons({c.flickerAdd}, y + Ui(6), w);
         const auto status = ControlText(c.flickerStatus);
         SetVisible(c.flickerStatus, !status.empty());
         if (!status.empty()) {
@@ -11362,12 +11384,25 @@ std::wstring FlickerExeAt(int index) {
 
 std::wstring FlickerStatusText() {
     if (!FlickerAvailable()) return L"Needs an NVIDIA graphics card and driver.";
-    if (!g_flickerMessage.empty()) return g_flickerMessage;
-    if (!g_flickerPending.empty()) return L"Saving to the NVIDIA driver…";
-    // 1.65: say plainly which apps are set, so the list can be checked at a glance.
+    // 1.65: always say plainly which apps are set, so the list can be checked at a glance; news goes under it.
     std::wstring on;
     for (const auto& app : g_flickerList) if (g_flickerFixed.count(app.exe)) on += (on.empty() ? L"" : L", ") + app.name;
-    return on.empty() ? L"No apps are set to fixed refresh." : L"Fixed refresh is on for: " + on + L".";
+    std::wstring text = on.empty() ? L"No apps are set to fixed refresh." : L"Fixed refresh is on for: " + on + L".";
+    if (!g_flickerPending.empty()) text += L"\nSaving to the NVIDIA driver…";
+    else if (!g_flickerMessage.empty()) text += L"\n" + g_flickerMessage;
+    return text;
+}
+
+bool FlickerIsCommon(const std::wstring& exe) {
+    for (const auto& [file, name] : kCommonFlickerApps) if (exe == file) return true;
+    return false;
+}
+
+// Apps the user added (not one of the common ones): only these can be removed.
+int FlickerAddedCount() {
+    int count = 0;
+    for (const auto& app : g_flickerList) if (!FlickerIsCommon(app.exe)) ++count;
+    return count;
 }
 
 void SyncFlickerControls() {
@@ -11379,6 +11414,7 @@ void SyncFlickerControls() {
         InvalidateRect(check, nullptr, FALSE);
     }
     if ((IsWindowEnabled(c.flickerAdd) != FALSE) != on) EnableWindow(c.flickerAdd, on);
+    if (c.flickerRemove && (IsWindowEnabled(c.flickerRemove) != FALSE) != on) EnableWindow(c.flickerRemove, on);
     SetTextIfChanged(c.flickerStatus, FlickerStatusText());
 }
 
@@ -11405,6 +11441,7 @@ void RebuildFlickerChecks() {
     HWND after = c.flickerHint;
     for (HWND check : c.flickerApps) { SetWindowPos(check, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); after = check; }
     SetWindowPos(c.flickerAdd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    if (c.flickerRemove) SetWindowPos(c.flickerRemove, c.flickerAdd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     SyncFlickerControls();
 }
 
@@ -11496,8 +11533,7 @@ void AddFlickerApp() {
         if (GetOpenFileNameW(&dialog)) exe = core::LowerName(std::filesystem::path(path.data()).filename().wstring());
     }
     if (exe.empty()) return;
-    bool common = false;
-    for (const auto& [file, name] : kCommonFlickerApps) if (exe == file) common = true;
+    const bool common = FlickerIsCommon(exe);
     const auto items = SplitList(g_settings.flickerApps);
     if (!common && std::find(items.begin(), items.end(), exe) == items.end()) {
         g_settings.flickerApps += (g_settings.flickerApps.empty() ? L"" : L", ") + exe;
@@ -11509,6 +11545,36 @@ void AddFlickerApp() {
     if (core::IsBuiltInBlocked(exe) || !g_gameRules.All().count(exe)) SetFlickerFix(exe, true);
     else g_flickerMessage = FlickerAppName(exe) + L" looks like a game: G-SYNC off can cause tearing or stutter in it, so it was added unchecked.";
     SyncFlickerControls();
+}
+
+// 1.65: "Remove an app…": takes an app the user added off the list, and gives it G-SYNC back first if it was on.
+void RemoveFlickerApp(const std::wstring& exe) {
+    const auto lower = core::LowerName(exe);
+    if (lower.empty() || FlickerIsCommon(lower)) return;
+    const auto name = FlickerAppName(lower);
+    g_settings.flickerApps = core::RemoveFromList(g_settings.flickerApps, lower);
+    SaveSettings();
+    if (FlickerChecked(lower)) SetFlickerFix(lower, false);   // Leaves the list once the driver has undone it.
+    g_flickerMessage = name + L" was removed from the list.";
+    RebuildFlickerChecks();
+    if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
+}
+
+void PickFlickerAppToRemove() {
+    std::vector<FlickerApp> added;
+    for (const auto& app : g_flickerList) if (!FlickerIsCommon(app.exe)) added.push_back(app);
+    if (added.empty()) return;
+    HMENU menu = CreatePopupMenu();
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Remove from the list:");
+    for (size_t i = 0; i < added.size(); ++i) {
+        std::wstring text = added[i].name + L"\t" + added[i].exe;
+        for (size_t at = text.find(L'&'); at != std::wstring::npos; at = text.find(L'&', at + 2)) text.insert(at, 1, L'&');   // No mnemonics.
+        AppendMenuW(menu, MF_STRING, 100 + i, text.c_str());
+    }
+    RECT r{}; GetWindowRect(g_controls.flickerRemove, &r);
+    const int chosen = static_cast<int>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY, r.left, r.bottom, 0, g_settingsWindow, nullptr));
+    DestroyMenu(menu);
+    if (chosen >= 100 && chosen - 100 < static_cast<int>(added.size())) RemoveFlickerApp(added[static_cast<size_t>(chosen - 100)].exe);
 }
 
 
@@ -12339,6 +12405,7 @@ void CreateSettingsControls(HWND window) {
         c.flickerHeader = AddLabel(p, kIdFlickerHeader, L"Apps that flicker");
         c.flickerHint = AddText(p, kIdFlickerHint, L"Checked apps run at a fixed refresh rate with G-SYNC off, which stops the constant flicker some apps cause on OLED VRR screens. Games aren't affected. Applies the next time each app starts.", true);
         c.flickerAdd = AddButton(p, kIdFlickerAdd, L"Add an app…");
+        c.flickerRemove = AddButton(p, kIdFlickerRemove, L"Remove an app…");
         c.flickerStatus = AddText(p, kIdFlickerStatus, L"", false);
         ReadFlickerApps();
         RebuildFlickerChecks();
@@ -12567,6 +12634,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.gsyncApplyAgain, L"Write your G-SYNC choices to the driver again.");
     AddTooltip(c.gsyncDefaults, L"Remove Flatline's G-SYNC changes so the driver uses NVIDIA's own values.\nDoesn't change Apps that flicker: uncheck an app there.");
     AddTooltip(c.flickerAdd, L"Pick an open app or a program on disk to add to the list and fix.");
+    AddTooltip(c.flickerRemove, L"Take an app you added off the list. If it was checked, it gets G-SYNC back.\nThe four common apps always stay: uncheck them instead.");
     for (HWND check : c.flickerApps) AddTooltip(check, kFlickerTip);
     RecreateUiFont();
     SendMessageW(c.presentationGrade, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
@@ -14783,6 +14851,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     }
     if (IsFlickerAppId(id) && click) { ToggleFlickerApp(id - kIdFlickerAppFirst); return true; }
     if (id == kIdFlickerAdd && click) { AddFlickerApp(); return true; }
+    if (id == kIdFlickerRemove && click) { PickFlickerAppToRemove(); return true; }
     if (IsLatencyShowId(id) && click) {
         if (IsSoftDisabled(id)) return true;   // No Reflex in this game: the tooltip says so.
         // Automatic, or any number of readings; clearing the last one goes back to Automatic.

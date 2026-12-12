@@ -13,6 +13,8 @@ std::wstring Trim(std::wstring value);
 
 // Splits a comma-separated list, trims and lower-cases each item, drops empty items.
 std::vector<std::wstring> SplitList(const std::wstring& list);
+// 1.65: the list without `item` (any case), as SplitList items joined by ", ".
+std::wstring RemoveFromList(const std::wstring& list, const std::wstring& item);
 
 // Parses "WIDTHxHEIGHT" (x, X or ×). Accepts 1..32768 for each side.
 bool ParseDimensions(const std::wstring& value, int& width, int& height);

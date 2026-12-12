@@ -36,6 +36,14 @@ std::vector<std::wstring> SplitList(const std::wstring& list) {
     return result;
 }
 
+std::wstring RemoveFromList(const std::wstring& list, const std::wstring& item) {
+    const auto remove = Lower(Trim(item));
+    std::wstring result;
+    for (const auto& entry : SplitList(list))
+        if (entry != remove) result += (result.empty() ? L"" : L", ") + entry;
+    return result;
+}
+
 bool ParseDimensions(const std::wstring& value, int& width, int& height) {
     const auto split = value.find_first_of(L"xX×");
     if (split == std::wstring::npos) return false;
