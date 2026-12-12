@@ -1,7 +1,7 @@
 {
-  "version": "1.61.44",
-  "zip": "Flatline-1.61.44-experimental-portable.zip",
-  "sha256": "6a1c799cf0b238b33b516baae7e16c38d920656bc86f2524436d88384598ab8c",
+  "version": "1.63.54",
+  "zip": "Flatline-1.63.54-experimental-portable.zip",
+  "sha256": "e5a4b1a739ceac2ba13828163339abcbed26f3a5294206d8fd4cf05059e76d11",
   "channel": "experimental",
-  "notes": "- Loading screens and Alt-Tab (frame gaps of 2 seconds or more) no longer count as stutters: they're left out of the frame stats and shown on their own as pauses\n- New: Uneven pacing counts stretches where frame times keep flipping short, long, short (a lower cap usually fixes it), in the Analyzer, the report and sessions.csv\n- G-SYNC tab: new 10 per second cursor refresh choice, and a clearer note when another tool turned on smart detection (it switches G-SYNC off during stutters)\n- Before and after (experimental) adds an uneven pacing line once every compared session has it\n- Experimental features are unchanged: Game-time cleanup, Prefer layered on DXGI swapchain, NVIDIA driver pacing, and Motion clarity"
+  "notes": "- Motion clarity (experimental) now says why it isn't showing: the report always has its motion clarity lines (the reason, the setup step that failed, counters), the Motion tab's status is labeled Status: and sits under the game's name, and a one-time notice in the game says whether it is showing or can't run\n- New overlay row MOTION while a mode is picked for the game: the mode and frame rate, or \"not showing\" / \"can't run\" (Overlay > Show in overlay > Frames > Motion clarity)\n- Simpler shortcuts: the overlay is Alt+F (was Ctrl+Alt+R) and motion clarity is Alt+M (was Ctrl+Alt+M, which is also NVIDIA's microphone shortcut). Both work only while a game is in front, so the keys stay free in other apps. Shortcuts you chose yourself are kept\n- Experimental features are unchanged: Game-time cleanup, Prefer layered on DXGI swapchain, NVIDIA driver pacing, and Motion clarity"
 }
