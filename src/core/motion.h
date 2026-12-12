@@ -161,8 +161,35 @@ struct MotionReport {
     uint64_t fast = 0, statPresents = 0, statRefreshes = 0, ownWaits = 0, vblankWaits = 0, presentStatusCount = 0;
     uint32_t lockLosses = 0, turnMicros = 0;
     int32_t presentStatus = 0;
+    // 1.68: where each picture landed (core::LandingCheck; DLL 1.68 and later).
+    uint64_t landPictures = 0, landOnTime = 0, landShared = 0, landRepeats = 0, landSlips = 0, landLongest = 0;
+    uint64_t periodSamples = 0, periodOff = 0, screenSamples = 0;
+    uint32_t periodMinNanos = 0, periodMaxNanos = 0;
+    int32_t screenMinMicros = 0, screenMaxMicros = 0, screenAvgMicros = 0;
+    // 1.68: the NVIDIA settings for the game (DriverSyncText); empty: none read.
+    std::wstring driver;
 };
 std::wstring MotionReportText(const MotionReport& r);
+
+// 1.68: the NVIDIA driver settings that decide whether a present waits for the
+// refresh, as they apply to the game: Flatline's presenter runs inside the game,
+// so the game's driver profile applies to it too. Values are NVAPI's (the
+// Control Panel's "Vertical sync", "Monitor Technology" and "Set up G-SYNC");
+// -1: not read. `from`: where the value comes from (DriverSettingFrom).
+enum class DriverSettingFrom : int32_t { GameProfile = 0, Global = 1, Base = 2, DriverDefault = 3, NvidiaProfile = 4 };
+constexpr int64_t kNvVsyncApp = 0x60925292;      // VSYNCMODE_PASSIVE: "Use the 3D application setting" (the driver default).
+constexpr int64_t kNvVsyncOff = 0x08416747;      // VSYNCMODE_FORCEOFF
+constexpr int64_t kNvVsyncOn = 0x47814940;       // VSYNCMODE_FORCEON
+constexpr int64_t kNvVsyncHalf = 0x32610244;     // VSYNCMODE_FLIPINTERVAL2
+constexpr int64_t kNvVsyncThird = 0x71271021;    // VSYNCMODE_FLIPINTERVAL3
+constexpr int64_t kNvVsyncQuarter = 0x13245256;  // VSYNCMODE_FLIPINTERVAL4
+constexpr int64_t kNvVsyncFast = 0x18888888;     // VSYNCMODE_VIRTUAL: "Fast"
+struct DriverSync {
+    int64_t vsync = -1, gsyncApp = -1, gsyncGlobal = -1;   // VSYNCMODE, VRR_APP_OVERRIDE, VRR_MODE.
+    int32_t vsyncFrom = 0, gsyncAppFrom = 0, gsyncGlobalFrom = 0;
+};
+// "Vertical sync Off (this game's profile): ...". Empty when nothing was read.
+std::wstring DriverSyncText(const DriverSync& d);
 
 // 1.64: what the lock check found, in a few words: "proven: one picture per
 // refresh", "NOT locked: the display did not hold 5980 of 6000 pictures",
