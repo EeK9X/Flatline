@@ -355,6 +355,38 @@ bool RefreshLock::Update(double now, double busy, double refresh, int surplusPre
     return notHeld;
 }
 
+void LandingCheck::Observe(int presents, int refreshes) {
+    if (presents <= 0 || refreshes < 0) return;
+    pictures += static_cast<uint64_t>(presents);
+    if (presents == refreshes) {
+        onTime += static_cast<uint64_t>(presents);
+        m_run += static_cast<uint64_t>(presents);
+        longest = std::max(longest, m_run);
+        return;
+    }
+    // Where in the look it slipped is unknown: the pictures that fit count as on time, the run starts over.
+    onTime += static_cast<uint64_t>(std::min(presents, refreshes));
+    if (presents > refreshes) shared += static_cast<uint64_t>(presents - refreshes);
+    else repeats += static_cast<uint64_t>(refreshes - presents);
+    ++slips;
+    m_run = 0;
+}
+
+void LandingCheck::ObservePeriod(double period, double nominal) {
+    if (!(period > 0)) return;
+    periodMin = periodSamples ? std::min(periodMin, period) : period;
+    periodMax = periodSamples ? std::max(periodMax, period) : period;
+    ++periodSamples;
+    if (nominal > 0 && std::fabs(period - nominal) > kPeriodTolerance * nominal) ++periodOff;
+}
+
+void LandingCheck::ObserveScreen(double delay) {
+    screenMin = screenSamples ? std::min(screenMin, delay) : delay;
+    screenMax = screenSamples ? std::max(screenMax, delay) : delay;
+    screenSum += delay;
+    ++screenSamples;
+}
+
 RefreshPlan DisplayPacedMotion::BeginRefresh(double wake, double refreshTicks, int missedBefore, uint64_t completedFence) {
     ++refreshes;
     if (refreshTicks > 0) m_refresh = refreshTicks;

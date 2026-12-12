@@ -33,7 +33,7 @@ struct CheckResult {
     enum class State { UpToDate, Newer, SwitchChannel, Error } state = State::Error;
     core::UpdateInfo info;
     std::wstring message;   // Error: one plain sentence.
-    // 1.67: the Experimental channel was chosen but has no build (no experimental features right
+    // 1.70: the Experimental channel was chosen but has no build (no experimental features right
     // now), so `info` and `state` are Stable's. SwitchChannel then means "Go back to Stable".
     bool noExperimentalFeatures = false;
 };

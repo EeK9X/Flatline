@@ -210,7 +210,7 @@ CheckResult Check(const std::string& currentVersion, bool runningExperimental, c
     CheckResult result;
     std::optional<core::UpdateInfo> info;
     if (channel == core::UpdateChannel::Experimental) {
-        // 1.67: Experimental is only published while experimental features exist. With none, the
+        // 1.70: Experimental is only published while experimental features exist. With none, the
         // channel gives Stable (core::ExperimentalChannelEmpty) and the result says so.
         const Response exp = GetBuildsFile(Widen(core::LatestFileName(channel)));
         std::optional<core::UpdateInfo> expInfo;

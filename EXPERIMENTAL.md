@@ -27,7 +27,7 @@ an Experimental build (Stable plus the test features, same version), and its not
 with where to turn each on; a release with only fixes says "Same as Stable x.y, no new experimental
 changes" and still lists them. When the table is empty, publish no Experimental build and delete
 `latest-experimental.json` and the old Experimental zip from `builds`: the app then gives the
-Experimental channel Stable and says "No experimental features right now" (1.67).
+Experimental channel Stable and says "No experimental features right now" (1.70).
 
 ## How each one is undone
 

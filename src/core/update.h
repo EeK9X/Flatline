@@ -49,7 +49,7 @@ UpdateOffer DecideUpdate(const std::string& current, bool runningExperimental, U
 // says it installs the Experimental build, and "of the same version" when the versions match.
 std::wstring ToExperimentalText(const std::wstring& installed, const std::wstring& offered);
 
-// 1.67: the Experimental channel has nothing to test when its file is missing, or when its newest
+// 1.70: the Experimental channel has nothing to test when its file is missing, or when its newest
 // build is older than Stable's (a leftover from before the last Stable publish). Experimental is
 // only published while experimental features exist, and then each publish matches Stable's version.
 // `experimental`: the Experimental file, if it exists and could be read; `stable`: latest.json.

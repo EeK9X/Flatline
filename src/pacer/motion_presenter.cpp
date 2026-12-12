@@ -96,6 +96,7 @@ bool g_threadUnsupported = false;
 // A failure on this swap chain: not tried again until the settings change.
 bool g_failed = false;
 uint32_t g_failedSequence = 0;
+core::LandingCheck g_landing;               // 1.68: where each picture landed; presenter thread only, kept for the whole game (as the block's counters are).
 
 // 1.63: why it is not showing, and which setup step failed, for the Motion tab
 // and the report. Neither is cleared when motion clarity stops.
@@ -274,6 +275,11 @@ private:
     bool m_noSync = false;      // Self-test: present without waiting, as a display that doesn't hold does.
     bool m_needLock = false;    // Self-test: strobe only with the proof, as a game would.
     int m_surplus = 0;          // Presents beyond one per refresh since the last look, by the display's own count.
+    // 1.68: where each picture landed (measure only). The vblank before, and when each present was called, by its present count.
+    uint64_t m_lastSyncCount = 0;
+    int64_t m_lastSyncTime = 0;
+    struct PresentCall { UINT count = 0; int64_t at = 0; };
+    PresentCall m_calls[64]{};
     double m_turn = 0;          // A picture's turn (plan, draw, present), smoothed.
     IDXGIOutput* m_output = nullptr;
     int64_t m_outputRetryAt = 0, m_lastOwnWait = 0;
@@ -616,6 +622,11 @@ int Presenter::Missed(int64_t wake) {
     if (hr == S_OK && st.SyncQPCTime.QuadPart > 0 && st.PresentCount > 0) {
         m_timed = true;
         m_clock.Observe(st.SyncRefreshCount, static_cast<double>(st.SyncQPCTime.QuadPart));
+        // 1.68: the refresh period from two vblanks one refresh apart.
+        if (m_lastSyncTime && st.SyncRefreshCount == m_lastSyncCount + 1 && st.SyncQPCTime.QuadPart > m_lastSyncTime)
+            g_landing.ObservePeriod(static_cast<double>(st.SyncQPCTime.QuadPart - m_lastSyncTime), m_clock.period);
+        m_lastSyncCount = st.SyncRefreshCount;
+        m_lastSyncTime = st.SyncQPCTime.QuadPart;
         if (m_haveStats && st.PresentCount != m_seenPresent) {
             const auto presents = static_cast<int32_t>(st.PresentCount - m_seenPresent);
             const auto refreshes = static_cast<int32_t>(st.PresentRefreshCount - m_seenPresentRefresh);
@@ -623,6 +634,7 @@ int Presenter::Missed(int64_t wake) {
             // 1.64: more presents than refreshes is a display that doesn't hold them.
             if (presents > 0 && refreshes >= 0 && presents < 100000 && refreshes < 100000) {
                 if (presents > refreshes) m_surplus += presents - refreshes;
+                g_landing.Observe(presents, refreshes);   // 1.68
                 if (auto* b = HostInfo().block) {
                     b->motionStatPresents = b->motionStatPresents + static_cast<uint64_t>(presents);
                     b->motionStatRefreshes = b->motionStatRefreshes + static_cast<uint64_t>(refreshes);
@@ -630,12 +642,20 @@ int Presenter::Missed(int64_t wake) {
             }
         }
         if (!m_haveStats || st.PresentCount != m_seenPresent) {
+            // 1.68: from the present call to the refresh this picture went up on.
+            const PresentCall& call = m_calls[st.PresentCount % std::size(m_calls)];
+            if (call.at && call.count == st.PresentCount && m_clock.period > 0 && st.SyncRefreshCount >= st.PresentRefreshCount &&
+                st.SyncRefreshCount - st.PresentRefreshCount < 64) {
+                const double upAt = static_cast<double>(st.SyncQPCTime.QuadPart) - static_cast<double>(st.SyncRefreshCount - st.PresentRefreshCount) * m_clock.period;
+                const double delay = upAt - static_cast<double>(call.at);
+                if (std::fabs(delay) < 16.0 * m_clock.period) g_landing.ObserveScreen(delay);
+            }
             m_haveStats = true;
             m_seenPresent = st.PresentCount;
             m_seenPresentRefresh = st.PresentRefreshCount;
         }
     } else {
-        if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) m_haveStats = false;
+        if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) { m_haveStats = false; m_lastSyncTime = 0; }
         if (!m_timed && m_lastWake && m_clock.period > 0) {
             const double gap = static_cast<double>(wake - m_lastWake) / m_clock.period;
             if (gap > 1.6 && gap < 1000.0) missed = static_cast<int>(std::lround(gap)) - 1;
@@ -863,6 +883,24 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     if (m_lock.losses > m_seenLosses) b->motionLockLosses = b->motionLockLosses + static_cast<uint32_t>(m_lock.losses - m_seenLosses);
     m_seenLosses = m_lock.losses;
     b->motionTurnMicros = static_cast<uint32_t>(std::lround(std::clamp(m_turn * 1e6 / static_cast<double>(HostInfo().qpcFrequency), 0.0, 4e9)));
+    // 1.68: where each picture landed (g_landing lasts as long as the game, as the block does).
+    const double qpcMicros = 1e6 / static_cast<double>(HostInfo().qpcFrequency);
+    const auto micros = [&](double ticks) { return static_cast<int32_t>(std::lround(std::clamp(ticks * qpcMicros, -2e9, 2e9))); };
+    const auto nanos = [&](double ticks) { return static_cast<uint32_t>(std::lround(std::clamp(ticks * qpcMicros * 1000.0, 0.0, 4e9))); };
+    b->motionLandPictures = g_landing.pictures;
+    b->motionLandOnTime = g_landing.onTime;
+    b->motionLandShared = g_landing.shared;
+    b->motionLandRepeats = g_landing.repeats;
+    b->motionLandSlips = g_landing.slips;
+    b->motionLandLongest = g_landing.longest;
+    b->motionPeriodSamples = g_landing.periodSamples;
+    b->motionPeriodOff = g_landing.periodOff;
+    b->motionPeriodMinNanos = nanos(g_landing.periodMin);
+    b->motionPeriodMaxNanos = nanos(g_landing.periodMax);
+    b->motionScreenSamples = g_landing.screenSamples;
+    b->motionScreenMinMicros = micros(g_landing.screenMin);
+    b->motionScreenMaxMicros = micros(g_landing.screenMax);
+    b->motionScreenAvgMicros = micros(g_landing.ScreenAverage());
     // Check only: the regular limiter keeps pacing the game (GamePacing).
     SetState(m_checkOnly ? core::MotionState::Checking : core::MotionState::Running);
 }
@@ -968,8 +1006,10 @@ void Presenter::Run() {
         // the picture before this one. Where it doesn't (1.64), this thread
         // waits for the refresh itself and the proof is gone.
         const int64_t turnStart = m_wake;
+        const int64_t presentAt = Qpc();
         const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, 0);
         const int64_t done = Qpc();
+        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt};
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         if (hr != S_OK) {
