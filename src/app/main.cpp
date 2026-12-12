@@ -11489,6 +11489,20 @@ void HandleFlickerResult(const nv::DrsResult& r) {
 }
 
 // "Add an app…": open windowed apps (browsers too), or any program on disk.
+// 1.69: a pop-up menu from a button closes when the same button is clicked again. The click that
+// closes the menu would otherwise land on the button and open it again; it is swallowed here.
+bool g_swallowFlickerClick = false;
+bool FlickerMenuClickSwallowed() {
+    if (!g_swallowFlickerClick) return false;
+    g_swallowFlickerClick = false;
+    return true;
+}
+void NoteFlickerMenuClosed(HWND button) {
+    POINT cursor{}; GetCursorPos(&cursor);
+    RECT r{}; GetWindowRect(button, &r);
+    g_swallowFlickerClick = PtInRect(&r, cursor) && (GetAsyncKeyState(VK_LBUTTON) & 0x8000);
+}
+
 void AddFlickerApp() {
     struct Open { std::wstring exe, title; };
     std::vector<Open> open;
@@ -11582,20 +11596,6 @@ void RestoreFlickerBuiltIns() {
     g_flickerMessage = L"The built-in apps are back on the list.";
     RebuildFlickerChecks();
     if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
-}
-
-// 1.69: a pop-up menu from a button closes when the same button is clicked again. The click that
-// closes the menu would otherwise land on the button and open it again; it is swallowed here.
-bool g_swallowFlickerClick = false;
-bool FlickerMenuClickSwallowed() {
-    if (!g_swallowFlickerClick) return false;
-    g_swallowFlickerClick = false;
-    return true;
-}
-void NoteFlickerMenuClosed(HWND button) {
-    POINT cursor{}; GetCursorPos(&cursor);
-    RECT r{}; GetWindowRect(button, &r);
-    g_swallowFlickerClick = PtInRect(&r, cursor) && (GetAsyncKeyState(VK_LBUTTON) & 0x8000);
 }
 
 void PickFlickerAppToRemove() {
