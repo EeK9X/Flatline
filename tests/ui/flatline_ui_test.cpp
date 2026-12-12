@@ -38,7 +38,8 @@ constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 166
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeFirst = 1851;   // 100, 125, 150, 175 %
 constexpr int kIdResetWindowSize = 1860;
-constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734;   // 1.56: motion clarity off while rebuilt
+constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
+constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
@@ -157,6 +158,19 @@ std::wstring DialogText(HWND dialog) {
     EmptyClipboard();
     CloseClipboard();
     SendMessageW(dialog, WM_COPY, 0, 0);
+    std::wstring out;
+    for (int i = 0; i < 20 && !OpenClipboard(nullptr); ++i) Sleep(50);
+    if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
+        if (const auto* p = static_cast<const wchar_t*>(GlobalLock(h))) { out = p; GlobalUnlock(h); }
+    CloseClipboard();
+    return out;
+}
+
+// The report, as the report shortcut copies it (1.62).
+std::wstring ReportText(HWND main) {
+    if (OpenClipboard(nullptr)) { EmptyClipboard(); CloseClipboard(); }
+    DWORD_PTR result = 0;
+    SendMessageTimeoutW(main, WM_HOTKEY, kReportHotkeyId, 0, SMTO_ABORTIFHUNG, 30000, &result);
     std::wstring out;
     for (int i = 0; i < 20 && !OpenClipboard(nullptr); ++i) Sleep(50);
     if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
@@ -527,6 +541,8 @@ int wmain(int argc, wchar_t** argv) {
     HWND expHeader = Control(main, kIdSectionFirst + kExperimentalSection);
     if (!experimental) {
         Check(!expHeader || !IsWindowVisible(expHeader), L"Stable shows no Experimental section");
+        const std::wstring report = ReportText(main);
+        Check(Contains(report, L"Flatline report") && !Contains(report, L"Motion clarity (experimental)"), L"Stable: the report has no motion clarity line");
     } else {
         Check(expHeader && IsWindowVisible(expHeader), L"the Experimental build shows the Experimental section");
         Click(main, kIdSectionFirst + kAboutSection, 600);   // Close About, open Experimental.
@@ -553,6 +569,14 @@ int wmain(int argc, wchar_t** argv) {
         Click(main, kIdExpMotion, 1000);
         if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
         Check(motionMode && IsWindowVisible(motionMode), L"Motion: its switch shows the mode list");
+        // 1.62: the status has a label and sits above the settings (it was an unlabeled
+        // paragraph below all of them, out of sight without scrolling).
+        HWND motionStatus = Control(main, kIdMotionStatus);
+        RECT statusRect{}, modeRect{};
+        if (motionStatus) GetWindowRect(motionStatus, &statusRect);
+        if (motionMode) GetWindowRect(motionMode, &modeRect);
+        Check(motionStatus && IsWindowVisible(motionStatus) && Text(motionStatus).rfind(L"Status: ", 0) == 0, L"Motion: the status line is labeled \"Status:\"");
+        Check(motionStatus && motionMode && statusRect.bottom <= modeRect.top, L"Motion: the status line is above the settings");
         Check(motionHint && Contains(Text(motionHint), L"DirectX 11 or 12") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
         FitCheck on{main, ClientSize(main).cx, 0, 0, {}};
         if (motionPage) EnumChildWindows(motionPage, CheckFit, reinterpret_cast<LPARAM>(&on));
@@ -571,6 +595,10 @@ int wmain(int argc, wchar_t** argv) {
         }
         Click(main, kIdSectionFirst + kExperimentalSection, 600);
         Click(main, kIdSectionFirst + kAboutSection, 600);
+        // 1.62: the report always has its motion clarity line (1.60 wrote it only with Low
+        // latency pacing, so the first report from a real PC said nothing about it).
+        const std::wstring report = ReportText(main);
+        Check(Contains(report, L"Flatline report") && Contains(report, L"Motion clarity (experimental): setting off"), L"Experimental: the report has its motion clarity line, with no game too");
     }
 
     // --- Close, drag-size not kept ----------------------------------------------------------------------------

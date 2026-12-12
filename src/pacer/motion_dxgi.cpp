@@ -894,7 +894,10 @@ void EndMotion() {
         presenter::Stop();
         Reset();
     }
-    if (b && b->motionState != static_cast<int32_t>(core::MotionState::Off)) SetState(core::MotionState::Off);
+    if (b && b->motionState != static_cast<int32_t>(core::MotionState::Off)) {
+        SetState(core::MotionState::Off);
+        b->motionWait = static_cast<int32_t>(core::MotionWait::None);   // Off is no reason to wait (1.62); what was seen stays.
+    }
 }
 
 bool Present(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters,

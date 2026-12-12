@@ -5796,6 +5796,7 @@ void RestoreMotionDisplay();
 bool SwitchMotionDisplay(DWORD pid, const std::wstring& exe);
 void SwitchMotionDisplayAtStart(DWORD pid, const std::wstring& exe);
 void MotionAutoTick(const pc::HostStatus& live);
+void MotionNoticeTick(const pc::HostStatus& live);
 void MotionTick();
 bool MotionRunning(const pc::HostStatus& live);
 double MotionDisplayHz();
@@ -6424,6 +6425,7 @@ void LimiterTick() {
     const bool useLive = liveChosen && LiveFallbackReason(live, nullptr).empty();
     ApplyLiveCap();
     MotionTick();
+    MotionNoticeTick(live);   // Also when it can't run: that is when it matters most.
     if (motionWanted && MotionRunning(live)) {
         MotionAutoTick(live);
         // Motion clarity sets the game's pace (each refresh is a present): a driver cap
@@ -6905,6 +6907,8 @@ void RestoreDriverSettings() {
     UpdateLimiterUi();
 }
 
+std::wstring MotionReportLines(const pc::HostStatus& live);
+
 std::wstring LimiterReport() {
     std::wstringstream out;
     const auto driver = nv::Driver();
@@ -6943,15 +6947,14 @@ std::wstring LimiterReport() {
                 << (live.gpuQueuedMilli < 0 ? std::wstring(L"unknown") : FormatNumber(live.gpuQueuedMilli / 1000.0, 2))
                 << L", extra wait " << FormatNumber(live.gpuCutWaitUs / 1000.0, 2) << L" ms, frames cut " << live.gpuCutFrames << L"\n";
             if (kExperimentalBuild) {
-                out << L"Motion clarity (experimental): setting " << (ExpOn(kExpMotionOn) ? L"on" : L"off") << L", state " << static_cast<int>(live.motionState)
-                    << L", error " << live.motionError << L", pictures " << live.motionSubframes << L", game frames " << live.motionFrames
-                    << L", shown again " << live.motionLate << L", never shown " << live.motionDropped << L", display skipped " << live.motionMissed
-                    << L", held steady " << live.motionPauses << (live.motionHold ? L" (now)" : L"") << (live.motionSelfPaced ? L", game sets its own pace" : L"") << L"\n";
                 const wchar_t* driver = core::DriverPacingText(live.driverPacingState);
                 out << L"NVIDIA driver pacing (experimental): setting " << (ExpOn(kExpDriverPacingOn) ? L"on" : L"off") << L", "
                     << (driver ? driver : L"off.") << L" Driver interval " << FormatNumber(live.driverIntervalUs / 1000.0, 3) << L" ms\n";
             }
         }
+        // 1.62: with any pacing, and without a game. (1.60 wrote it only with Low
+        // latency pacing, so the first report from a real PC had no motion line.)
+        if (kExperimentalBuild) out << MotionReportLines(live);
     }
     std::wstring line, tip;
     LimiterStatusText(line, tip);
@@ -9736,6 +9739,27 @@ uint64_t g_motionAutoLate = 0, g_motionAutoFrames = 0;
 DWORD g_motionAutoPid = 0;
 ULONGLONG g_motionAutoSlowSince = 0;
 
+// 1.62: says in the game, once, that motion clarity is showing or that it
+// can't run here. On the first real PC it never started and nothing on screen
+// said so: the game just ran as usual.
+DWORD g_motionToldPid = 0;
+int32_t g_motionToldState = 0;
+
+void MotionNoticeTick(const pc::HostStatus& live) {
+    const auto mode = CurrentMotionMode();
+    if (!LimiterGameRunning() || mode == core::MotionMode::Off || live.state != pc::HostState::Running || live.processId != g_limiterPid) return;
+    if (g_motionToldPid != g_limiterPid) { g_motionToldPid = g_limiterPid; g_motionToldState = 0; }
+    const auto state = static_cast<int32_t>(live.motionState);
+    const auto notice = core::MotionNoticeFor(state, g_motionToldState);
+    if (notice == core::MotionNotice::None) return;
+    g_motionToldState = state;
+    HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
+    if (notice == core::MotionNotice::Showing)
+        ShowToast(std::wstring(L"Motion clarity is showing: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, CurrentMotionRate()), monitor);
+    else
+        ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
+}
+
 void MotionAutoTick(const pc::HostStatus& live) {
     const auto mode = CurrentMotionMode();
     const double hz = MotionDisplayHz();
@@ -9959,6 +9983,36 @@ bool PowerModeIsBestPerformance() {
     return IsEqualGUID(mode, kBestPerformance);
 }
 
+// The report's motion clarity lines (core::MotionReportText): Experimental build only.
+std::wstring MotionReportLines(const pc::HostStatus& live) {
+    core::MotionReport r;
+    r.setting = ExpOn(kExpMotionOn);
+    r.game = LimiterHasGame();
+    if (r.game) {
+        const auto mode = CurrentMotionMode();
+        if (mode != core::MotionMode::Off) {
+            const auto rate = CurrentMotionRate();
+            r.choice = std::wstring(MotionModeLabel(mode)) + L", " +
+                       (rate.contentMilliHz > 0 ? core::MotionRateLabel(mode, rate) : L"no frame rate fits this display (" + core::FormatFps(MotionDisplayHz()) + L" Hz)");
+        }
+        if (g_motionSwitch.active) r.display = L"switched to 120 Hz from " + core::FormatFps(g_motionSwitch.originalHz) + L" Hz";
+        else if (!g_motionSwitchError.empty()) r.display = L"couldn't switch to 120 Hz: " + g_motionSwitchError;
+    }
+    r.loaded = LimiterGameRunning() && live.state == pc::HostState::Running && live.processId == g_limiterPid;
+    r.dllVersion = live.dllVersion;
+    r.state = static_cast<int32_t>(live.motionState);
+    r.error = live.motionError;
+    if (live.motionApi) r.api = MotionApiName(live.motionApi);
+    r.wait = live.motionWait; r.waitSeen = live.motionWaitSeen; r.shows = live.motionShows;
+    r.step = live.motionStep; r.stepError = live.motionStepError;
+    r.have = live.motionHave;
+    r.submits = live.motionSubmits; r.pictures = live.motionSubframes; r.frames = live.motionFrames;
+    r.late = live.motionLate; r.dropped = live.motionDropped; r.missed = live.motionMissed; r.holds = live.motionPauses;
+    r.hold = live.motionHold; r.selfPaced = live.motionSelfPaced; r.timed = live.motionTimed;
+    r.gateMicros = live.motionGateMicros; r.refreshHz = live.motionRefreshHz; r.ratio = live.motionRatio;
+    return core::MotionReportText(r);
+}
+
 std::wstring MotionStatusText() {
     if (g_osdPreviewMode && LimiterGameRunning() && CurrentMotionMode() != core::MotionMode::Off)   // --osd-preview: a sample of the running state.
         return CurrentMotionRate().displayHz == core::kMotion120Hz ? L"On · DirectX 12 · 60 fps, 2 refreshes each at 120 Hz (display switched from 144 Hz) · SDR"
@@ -9985,7 +10039,7 @@ std::wstring MotionStatusText() {
         return L"Motion clarity stopped (" + HexError(live.motionError) + L"). The game runs as usual. Restart the game to try again.";
     case core::MotionState::Paused:
         // 1.60: the presenter only shows over the game while its window is in front.
-        return L"Ready: it shows while the game's window is in front and the game is drawing.";
+        return core::MotionReadyText(live.motionReasons, live.motionFrames, live.motionWaitSeen);
     case core::MotionState::Running: {
         if (g_motionDriverCapped && g_motionCheckedPid == g_limiterPid)
             return L"Restart the game once.\n\nIt started with an NVIDIA driver cap below your refresh rate, which holds motion clarity back. Flatline has removed its cap for this game.";
@@ -10095,7 +10149,7 @@ void SyncMotionControls() {
     enable(c.motionGamma, !hdr);   // HDR games carry their own brightness curve.
     enable(c.motionGammaLabel, !hdr);
     InvalidateRect(c.motionCompare, nullptr, FALSE);
-    SetTextIfChanged(c.motionStatus, MotionStatusText());
+    SetTextIfChanged(c.motionStatus, L"Status: " + MotionStatusText());
     SetTextIfChanged(c.motionTips, MotionTipsText());
     SetTextIfChanged(c.motionTipsHeader, mode == core::MotionMode::Off ? std::wstring(L"For the sharpest picture") : L"Tips for " + std::wstring(MotionModeLabel(mode)));
     SetTextIfChanged(c.motionWarning, MotionWarningText());
@@ -10175,7 +10229,10 @@ int LayoutMotionPage(int w) {
     text(c.motionHint, Ui(8));
     text(c.motionWarning, Ui(12));
     Place(c.motionGame, 0, y, w, line + Ui(4));
-    y += line + Ui(10);
+    y += line + Ui(6);
+    // 1.62: the status right under the game, with its label. It sat unlabeled below
+    // every setting, out of sight without scrolling once a mode was on.
+    text(c.motionStatus, Ui(12));
     // Label and control side by side when they fit, else the control under its label.
     // The frame rate list changes with the mode (and is empty when off), so its width
     // comes from every mode's rates on this display: the combos keep one width.
@@ -10244,7 +10301,6 @@ int LayoutMotionPage(int w) {
         Place(c.motionCompare, 0, y, w, row);
         y += row + Ui(8);
     }
-    text(c.motionStatus, Ui(10));
     y = FlowButtons({c.motionTest}, y, w) + Ui(14);
     Place(c.motionTipsHeader, 0, y, w, line + Ui(4));
     y += line + Ui(6);
@@ -14137,7 +14193,7 @@ int RunOsdPreview(const std::wstring& folder) {
         capture300(L"app-motion-120hz-300pct.bmp", [&] { motionSample(3, 120)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
         capture300(L"app-motion-brightness-300pct.bmp", [&] { motionSample(1)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
         capture300(L"app-motion-brightness-crt-300pct.bmp", [&] { motionSample(2)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
-        capture300(L"app-motion-tips-300pct.bmp", [&] { motionSample(3)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionStatus); });
+        capture300(L"app-motion-tips-300pct.bmp", [&] { motionSample(3)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionTest); });
         // 1.41: the HDR tab, with a RenoDX game, RTX HDR on and no calibration, then a mod found.
         auto hdrSample = [](bool found) {
             return [found] {
