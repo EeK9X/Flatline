@@ -9462,9 +9462,10 @@ int LayoutGsyncPage(int w) {
         // that, MinimumClientWidth). 1.69: when it is a little short (text widths differ by a few pixels
         // at large sizes and at 300%), the lists get narrower, as the choice each shows still fits, and
         // the dropped list stays as wide as its longest item. Under their labels only on a tiny window.
-        const bool stacked = gsyncLabelW + shownW > w;
+        // The scroll bar and the arrow of a list keep their pixel size when the text size shrinks (the window at
+        // 80%, or a saved narrow width), so up to 16 DIP of a list's own padding may go before they stack.
+        const bool stacked = gsyncLabelW + shownW - Ui(16) > w;
         if (!stacked) comboW = std::min(comboW, w - gsyncLabelW);
-        { std::wstring d = L"w=" + std::to_wstring(w) + L" labelW=" + std::to_wstring(gsyncLabelW) + L" comboW=" + std::to_wstring(comboW) + L" shownW=" + std::to_wstring(shownW) + L" zoom=" + std::to_wstring(g_uiZoom) + L" dpi=" + std::to_wstring(g_uiDpi) + L" min=" + std::to_wstring(MinimumClientWidth()) + L" base=" + std::to_wstring(BaseClientWidth()) + L" sbs=" + std::to_wstring(GsyncSideBySideWidth()) + L" stacked=" + std::to_wstring(stacked); SetWindowTextW(g_controls.gsyncStatus, d.c_str()); }
         const int indent = Ui(kGsyncIndentDip);   // Smoothing limit and strength belong to Frame smoothing, as Close countdown does under GPU power.
         for (size_t i = 0; i < c.gsyncCombos.size(); ++i) {
             const auto id = core::GsyncTweaks()[i].id;
