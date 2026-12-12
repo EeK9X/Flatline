@@ -83,16 +83,30 @@ void FillHdrFix(Params& params, int encoding, double peakNits) {
 // front. "|nohold" after the count: repeated refreshes don't stop the strobing
 // (the pixel checks need strobed pictures whatever the test machine's timing).
 // Never set in games.
-bool CaptureConfig(wchar_t* folder, size_t size, int& count, bool* noHold) {
-    wchar_t value[MAX_PATH + 16]{};
+bool CaptureConfig(wchar_t* folder, size_t size, int& count, uint32_t* flags) {
+    wchar_t value[MAX_PATH + 48]{};
     if (!GetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", value, static_cast<DWORD>(std::size(value)))) return false;
     wchar_t* bar = wcschr(value, L'|');
     if (!bar) return false;
     *bar = 0;
     count = _wtoi(bar + 1);
-    if (noHold) *noHold = wcsstr(bar + 1, L"|nohold") != nullptr;
+    if (flags) {
+        *flags = (wcsstr(bar + 1, L"|nohold") ? kCaptureNoHold : 0u) | (wcsstr(bar + 1, L"|check") ? kCaptureCheck : 0u) |
+                 (wcsstr(bar + 1, L"|nosync") ? kCaptureNoSync : 0u) | (wcsstr(bar + 1, L"|lock") ? kCaptureLock : 0u);
+    }
     wcsncpy_s(folder, size, value, _TRUNCATE);
     return count > 0;
+}
+
+bool CheckOnly() {
+    static const bool value = [] {
+        wchar_t folder[MAX_PATH]{};
+        int count = 0;
+        uint32_t flags = 0;
+        const bool selfTest = CaptureConfig(folder, std::size(folder), count, &flags);
+        return (selfTest && (flags & kCaptureCheck)) || !(core::kMotionStrobeReleased || selfTest);
+    }();
+    return value;
 }
 
 void Init(const Host& host) { g_host = host; }

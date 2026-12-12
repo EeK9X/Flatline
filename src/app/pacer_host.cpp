@@ -470,6 +470,19 @@ HostStatus Status() {
             copy.motionHave = b->motionHave;
             copy.motionSubmits = b->motionSubmits;
         }
+        if (b->dllVersion >= core::kMotionLockDll) {
+            copy.motionCheckOnly = b->motionCheckOnly != 0;
+            copy.motionLocked = b->motionLocked != 0;
+            copy.motionFast = b->motionFast;
+            copy.motionStatPresents = b->motionStatPresents;
+            copy.motionStatRefreshes = b->motionStatRefreshes;
+            copy.motionOwnWaits = b->motionOwnWaits;
+            copy.motionVblankWaits = b->motionVblankWaits;
+            copy.motionPresentStatusCount = b->motionPresentStatusCount;
+            copy.motionLockLosses = b->motionLockLosses;
+            copy.motionTurnMicros = b->motionTurnMicros;
+            copy.motionPresentStatus = b->motionPresentStatus;
+        }
         if (b->dllVersion >= 13900) {
             copy.gpuCutState = static_cast<core::GpuCutState>(b->gpuCutState);
             copy.leadUs = b->leadUs;

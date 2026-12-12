@@ -673,3 +673,141 @@ TEST(RowLightSpreadTellsEvenLightFromHalfAScreen) {
     CHECK(RowLightSpread({std::vector<double>(180, 0.0)}) < 0);
     CHECK(RowLightSpread({std::vector<double>(180, 0.1), std::vector<double>(90, 0.1)}) < 0);
 }
+
+// ---------------------------------------------------------------------------
+// 1.64: the lock (the display holds the presenter to one picture per refresh)
+// ---------------------------------------------------------------------------
+
+TEST(ThisBuildCannotStrobeInAGame) {
+    // After the flicker on the first real PC: measure only, until a report from a
+    // real graphics card proves the lock. Not to be changed without the user's go.
+    CHECK(!kMotionStrobeReleased);
+    for (bool locked : {false, true}) CHECK(!MotionMayStrobe(kMotionStrobeReleased, false, false, locked));
+    // A released build strobes only with the proof.
+    CHECK(!MotionMayStrobe(true, false, false, false));
+    CHECK(MotionMayStrobe(true, false, false, true));
+    // The build's own test game: with the proof, or in the runs that test the strobing itself.
+    CHECK(!MotionMayStrobe(false, true, false, false));
+    CHECK(MotionMayStrobe(false, true, false, true));
+    CHECK(MotionMayStrobe(false, true, true, false));
+    // That freedom is the test game's alone.
+    for (bool locked : {false, true}) CHECK(!MotionMayStrobe(false, false, true, locked));
+}
+
+TEST(CheckModeShowsEveryGameFrameAndNeverHoldsTheGame) {
+    // 1.64 check only: one refresh per cycle, the game not paced. A game at the
+    // display's rate has every frame shown; one at half of it has each shown twice.
+    const double second = 1000.0, refresh = second / 120.0;
+    for (int every : {1, 2}) {
+        DisplayPacedMotion logic;
+        logic.Reset(1.0, second, false);
+        uint64_t fence = 0;
+        int shownNew = 0, pictures = 0;
+        for (int i = 0; i < 240; ++i) {
+            const double now = i * refresh;
+            if (i % every == 0) {
+                const int slot = logic.AcquireWriteSlot();
+                CHECK(slot >= 0);
+                const double arrival = now - 1.0;
+                CHECK(logic.Publish(slot, ++fence, arrival) <= arrival);   // Never held.
+            }
+            const RefreshPlan plan = logic.BeginRefresh(now, refresh, 0, fence);
+            CHECK(plan.show && plan.newCycle);
+            ++pictures;
+            if (plan.latched) ++shownNew;
+        }
+        CHECK_EQ(shownNew, 240 / every);
+        CHECK_EQ(logic.Queue().dropped, 0ull);
+        CHECK_EQ(logic.gatedFrames, 0ull);
+    }
+}
+
+TEST(LockIsProvenOnlyAfterTwoSecondsOfHeldPictures) {
+    const double hz = 120.0, refresh = 1000.0 / hz;   // Milliseconds.
+    RefreshLock lock;
+    lock.Reset(1000.0);
+    CHECK(!lock.locked);   // Unproven from the start.
+    double now = 0;
+    int pictures = 0;
+    while (!lock.locked && pictures < 2000) {
+        now += refresh;
+        CHECK(!lock.Update(now, refresh, refresh, 0));
+        ++pictures;
+    }
+    CHECK(lock.locked);
+    CHECK(pictures >= static_cast<int>(RefreshLock::kProofSeconds * hz));
+    CHECK(pictures <= static_cast<int>(RefreshLock::kProofSeconds * hz) + 2);
+    CHECK_EQ(lock.fast, 0ull);
+}
+
+TEST(LockIsNeverProvenWhenTheDisplayDoesNotHoldThePresenter) {
+    // The first real PC: every present came back at once, 6,300 a second at 120 Hz.
+    const double refresh = 1000.0 / 120.0;
+    RefreshLock lock;
+    lock.Reset(1000.0);
+    double now = 0;
+    for (int i = 0; i < 6300 * 5; ++i) {
+        now += 1000.0 / 6300.0;
+        CHECK(lock.Update(now, 1000.0 / 6300.0, refresh, 0));   // Not held: the caller waits itself.
+        CHECK(!lock.locked);
+    }
+    CHECK_EQ(lock.fast, 6300ull * 5);
+    // Also not when the presenter then waits for each refresh itself: the turn
+    // (up to the present coming back) is still short.
+    for (int i = 0; i < 120 * 30; ++i) {
+        now += refresh;
+        CHECK(lock.Update(now, 0.4, refresh, 0));
+        CHECK(!lock.locked);
+    }
+}
+
+TEST(LockIsLostAtTheFirstPictureThatIsNotHeldAndTakesLongerToProveAgain) {
+    const double refresh = 1000.0 / 120.0;
+    RefreshLock lock;
+    lock.Reset(1000.0);
+    double now = 0;
+    auto held = [&](int n) { for (int i = 0; i < n; ++i) { now += refresh; lock.Update(now, refresh, refresh, 0); } };
+    held(300);
+    CHECK(lock.locked);
+    now += 0.3;
+    CHECK(lock.Update(now, 0.3, refresh, 0));
+    CHECK(!lock.locked);
+    CHECK_EQ(lock.losses, 1ull);
+    CHECK_EQ(lock.ProofNeeded(), 2.0 * RefreshLock::kProofSeconds);
+    held(static_cast<int>(RefreshLock::kProofSeconds * 120.0) + 5);
+    CHECK(!lock.locked);   // Two seconds are no longer enough.
+    held(static_cast<int>(RefreshLock::kProofSeconds * 120.0));
+    CHECK(lock.locked);
+}
+
+TEST(LockCountsThePresentsTheDisplayItselfReports) {
+    // Each turn takes a refresh (the presenter waits itself), but the display's
+    // own count shows two presents on one refresh: not one picture per refresh.
+    const double refresh = 1000.0 / 120.0;
+    RefreshLock lock;
+    lock.Reset(1000.0);
+    double now = 0;
+    for (int i = 0; i < 600; ++i) { now += refresh; lock.Update(now, refresh, refresh, i % 50 == 49 ? 1 : 0); CHECK(!lock.locked); }
+    CHECK_EQ(lock.surplus, 12ull);
+    CHECK_EQ(lock.fast, 0ull);
+}
+
+TEST(LockKeepsThroughAMissedRefreshAndItsCatchUp) {
+    const double refresh = 1000.0 / 120.0;
+    RefreshLock lock;
+    lock.Reset(1000.0);
+    double now = 0;
+    auto held = [&](int n) { for (int i = 0; i < n; ++i) { now += refresh; lock.Update(now, refresh, refresh, 0); } };
+    held(300);
+    CHECK(lock.locked);
+    // The thread was late by two refreshes: the queue ran dry, so the next two pictures come back at once.
+    now += 3 * refresh;
+    CHECK(!lock.Update(now, 3 * refresh, refresh, 0));
+    for (int i = 0; i < 2; ++i) { now += 0.2; CHECK(!lock.Update(now, 0.2, refresh, 0)); }
+    CHECK(lock.locked);
+    CHECK_EQ(lock.fast, 0ull);
+    // A third one at once is not catch-up.
+    now += 0.2;
+    CHECK(lock.Update(now, 0.2, refresh, 0));
+    CHECK(!lock.locked);
+}

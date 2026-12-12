@@ -89,6 +89,7 @@ std::wstring MotionStateName(int32_t state) {
     case MotionState::Paused: return L"ready, not showing";
     case MotionState::Unsupported: return L"not supported";
     case MotionState::Failed: return L"failed";
+    case MotionState::Checking: return L"check only (the game's picture unchanged, nothing strobed)";
     }
     return L"unknown (" + std::to_wstring(state) + L")";
 }
@@ -160,6 +161,7 @@ MotionNotice MotionNoticeFor(int32_t state, int32_t told) {
     if (state == told) return MotionNotice::None;
     switch (static_cast<MotionState>(state)) {
     case MotionState::Running: return MotionNotice::Showing;
+    case MotionState::Checking: return MotionNotice::Checking;
     case MotionState::Unsupported:
     case MotionState::Failed: return MotionNotice::CantRun;
     default: return MotionNotice::None;
@@ -173,6 +175,7 @@ MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, i
     if (!inGame) return {name + L" · starting", MotionOsdTone::Waiting};
     switch (static_cast<MotionState>(state)) {
     case MotionState::Running: return {name + L" · " + Number(contentMilliHz / 1000.0) + L" fps", MotionOsdTone::Showing};
+    case MotionState::Checking: return {name + L" · check only", MotionOsdTone::Showing};   // 1.64: measuring, the picture unchanged.
     case MotionState::Unsupported:
     case MotionState::Failed: return {name + L" · can't run", MotionOsdTone::CantRun};
     default: return {name + L" · not showing", MotionOsdTone::Waiting};
@@ -186,6 +189,21 @@ std::wstring Hex(int32_t code) {
     return text;
 }
 } // namespace
+
+std::wstring MotionLockVerdict(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes) {
+    if (!pictures) return L"nothing measured yet";
+    // More than one picture in a hundred not held is no stray catch-up after a missed refresh.
+    if (fast * 100 > pictures) return L"NOT locked: the display did not hold " + std::to_wstring(fast) + L" of " + std::to_wstring(pictures) + L" pictures";
+    if (statRefreshes > 0 && statPresents * 100 > statRefreshes * 101)
+        return L"NOT locked: the display counted " + std::to_wstring(statPresents) + L" presents on " + std::to_wstring(statRefreshes) + L" refreshes";
+    return locked ? L"proven: one picture per refresh" : L"not proven yet";
+}
+
+std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes) {
+    return L"Check only. Flatline shows the game's picture unchanged and measures whether the display takes one picture per refresh. "
+           L"Nothing is darkened or strobed in this version. Lock: " + MotionLockVerdict(locked, pictures, fast, statPresents, statRefreshes) +
+           L". Press the report shortcut in the game to save what it measured.";
+}
 
 std::wstring MotionReportText(const MotionReport& r) {
     std::wstring out = L"Motion clarity (experimental): setting ";
@@ -218,6 +236,17 @@ std::wstring MotionReportText(const MotionReport& r) {
     out += L"  " + (r.api.empty() ? std::wstring(L"No graphics type seen") : r.api) + L", refresh " + Number(r.refreshHz) + L" Hz, " + Number(r.ratio) + L" refreshes each, display timing " +
            (r.timed ? L"reported" : L"not reported") + L", last hold-back " + Number(r.gateMicros / 1000.0) + L" ms" +
            (r.selfPaced ? L", the game sets its own pace" : L"") + L"\n";
+    if (r.dllVersion >= kMotionLockDll) {
+        // 1.64: the proof that nothing may strobe without.
+        out += L"  Lock check: " + MotionLockVerdict(r.locked, r.pictures, r.fast, r.statPresents, r.statRefreshes) +
+               L". Strobing in this version: " + (r.checkOnly ? L"off (check only, the picture is shown unchanged)" : L"only while the lock is proven") + L"\n";
+        out += L"  Pictures the display did not hold: " + std::to_wstring(r.fast) + L" of " + std::to_wstring(r.pictures) +
+               L"; the display's own count: " + (r.statRefreshes ? std::to_wstring(r.statPresents) + L" presents on " + std::to_wstring(r.statRefreshes) + L" refreshes" : std::wstring(L"none")) +
+               L"; Flatline waited for the refresh itself " + std::to_wstring(r.ownWaits) + L" times (" + std::to_wstring(r.vblankWaits) + L" by the display's vblank signal)\n";
+        out += L"  A picture's turn takes " + Number(r.turnMicros / 1000.0) + L" ms of the " + (r.refreshHz > 0 ? Number(1000.0 / r.refreshHz) : std::wstring(L"?")) +
+               L" ms refresh; proof lost " + std::to_wstring(r.lockLosses) + L" times; present results other than success: " + std::to_wstring(r.presentStatusCount) +
+               (r.presentStatusCount ? L" (last " + Hex(r.presentStatus) + L")" : std::wstring()) + L"\n";
+    }
     return out;
 }
 

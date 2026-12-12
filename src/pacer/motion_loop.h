@@ -124,9 +124,17 @@ public:
 // 1.42 fixes for HDR games: fills their part of the shader's parameters from the
 // block (`encoding` as in Target, 0 = SDR: nothing to fix).
 void FillHdrFix(Params& params, int encoding, double peakNits);
-// Self-test only: FLATLINE_MOTION_CAPTURE=<folder>|<count> is set (the presenter
-// then saves that many refreshes in a row as small BMPs).
-bool CaptureConfig(wchar_t* folder, size_t size, int& count, bool* noHold = nullptr);
+// Self-test only: FLATLINE_MOTION_CAPTURE=<folder>|<count>[|nohold][|check][|nosync][|lock]
+// is set (the presenter then saves that many refreshes in a row as small BMPs).
+constexpr uint32_t kCaptureNoHold = 1;   // Pixel runs: repeated refreshes and an unproven lock don't stop the strobing.
+constexpr uint32_t kCaptureCheck = 2;    // 1.64: run as a released build does (check only, see CheckOnly).
+constexpr uint32_t kCaptureNoSync = 4;   // 1.64: the display doesn't hold the presenter (it presents without waiting), as on the first real PC.
+constexpr uint32_t kCaptureLock = 8;     // 1.64: strobe only with the proof (core::RefreshLock), as a game would; the other runs test the strobing itself.
+bool CaptureConfig(wchar_t* folder, size_t size, int& count, uint32_t* flags = nullptr);
+// 1.64: this process only measures (core::kMotionStrobeReleased): the game's
+// picture is shown unchanged, the game isn't timed to the scan and its own
+// present keeps its V-SYNC setting. False only in the build's own test game.
+bool CheckOnly();
 
 // Vulkan, Direct3D 9 and OpenGL: reports that motion clarity doesn't run on
 // this API yet (1.60). Always false: present the game's frame as usual.

@@ -138,6 +138,49 @@ private:
     bool m_have = false;
 };
 
+// 1.64: the proof that the display holds the presenter to one picture per
+// refresh. Everything above assumes it: the presenter hands a picture over and
+// the call comes back a refresh later. On the first real PC it came back at
+// once (6,300 pictures a second on a 120 Hz display), so lit and dark pictures
+// reached the screen in no order at all: violent flicker. Nothing may strobe
+// unless this proof stands, and it starts unproven:
+//   - a picture is held when its turn (plan, draw, present) took at least half
+//     a refresh, and the display's own count shows no present beyond one per refresh;
+//   - after a missed refresh the queue has room again, so that many pictures may
+//     come back at once (catch-up) without counting against the proof;
+//   - proven after 2 s of held pictures only; lost at the first picture that
+//     isn't, and each loss doubles the proof needed (up to 64 s).
+struct RefreshLock {
+    static constexpr double kProofSeconds = 2.0;
+    bool locked = false;     // Proven now: strobing may run.
+    uint64_t pictures = 0;   // Pictures looked at.
+    uint64_t fast = 0;       // Pictures the display did not hold.
+    uint64_t surplus = 0;    // Presents beyond one per refresh, by the display's own count.
+    uint64_t losses = 0;     // Times the proof was lost after it stood.
+    void Reset(double oneSecond);
+    // One presented picture at `now`. `busy`: how long its turn took. `refresh`:
+    // the display's refresh period. `surplusPresents`: presents beyond one per
+    // refresh since the picture before, from the display's own count (0: none, or
+    // it keeps no count). Returns true when the display did not hold this
+    // picture: the caller then waits for the next refresh itself.
+    bool Update(double now, double busy, double refresh, int surplusPresents);
+    double ProofNeeded() const;   // Seconds of held pictures the proof takes now.
+private:
+    double m_second = 1;
+    double m_cleanSince = -1;
+    uint64_t m_cleanPictures = 0;
+    int m_credit = 0;        // Pictures that may still come back at once after missed refreshes.
+};
+
+// Whether the presenter may strobe now. `released`: core::kMotionStrobeReleased
+// (core/motion.h). `selfTest`: the build's own test game
+// (never a real game). `selfTestFree`: its runs that test the strobing itself
+// (cycles, light per row), not the proof: the build machine's display misses
+// refreshes, so the proof can't be counted on there.
+constexpr bool MotionMayStrobe(bool released, bool selfTest, bool selfTestFree, bool locked) {
+    return selfTest ? (selfTestFree || locked) : (released && locked);
+}
+
 // What one refresh shows.
 struct RefreshPlan {
     bool show = false;         // False: no frame came yet, nothing to draw.

@@ -297,6 +297,48 @@ double DisplayPacedMotion::Publish(int slot, uint64_t fence, double arrival) {
     return release;
 }
 
+void RefreshLock::Reset(double oneSecond) {
+    *this = RefreshLock{};
+    m_second = oneSecond > 0 ? oneSecond : 1;
+}
+
+double RefreshLock::ProofNeeded() const {
+    return kProofSeconds * static_cast<double>(1u << std::min<uint64_t>(losses, 5));
+}
+
+bool RefreshLock::Update(double now, double busy, double refresh, int surplusPresents) {
+    ++pictures;
+    if (!(refresh > 0)) return false;
+    bool notHeld = false;
+    if (busy > 1.5 * refresh) {
+        // Refreshes went by without a picture: the queue has room for that many again.
+        m_credit = std::min(2, m_credit + static_cast<int>(std::floor(busy / refresh + 0.5)) - 1);
+    } else if (busy < 0.5 * refresh) {
+        if (m_credit > 0) --m_credit;
+        else notHeld = true;
+    } else {
+        m_credit = 0;
+    }
+    if (notHeld) ++fast;
+    if (surplusPresents > 0) surplus += static_cast<uint64_t>(surplusPresents);
+    const bool bad = notHeld || surplusPresents > 0;
+    if (bad) {
+        if (locked) ++losses;
+        locked = false;
+        m_cleanSince = now;
+        m_cleanPictures = 0;
+    } else if (m_cleanSince < 0) {
+        m_cleanSince = now;
+        m_cleanPictures = 0;
+    } else {
+        ++m_cleanPictures;
+        const double need = ProofNeeded() * m_second;
+        // Held for the whole stretch, and by enough pictures that it was the display that set the pace.
+        if (!locked && now - m_cleanSince >= need && static_cast<double>(m_cleanPictures) * refresh >= 0.5 * need) locked = true;
+    }
+    return notHeld;
+}
+
 RefreshPlan DisplayPacedMotion::BeginRefresh(double wake, double refreshTicks, int missedBefore, uint64_t completedFence) {
     ++refreshes;
     if (refreshTicks > 0) m_refresh = refreshTicks;

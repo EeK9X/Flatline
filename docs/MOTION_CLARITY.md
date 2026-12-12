@@ -4,6 +4,20 @@ What the Motion tab does, why it is built this way, and where it stops. Written 
 
 ## 0. Rebuilt in 1.60 (Experimental only, off by default)
 
+**1.64: check only. Nothing is strobed in any released build.**
+
+The second try on a real PC (2026-12-12, Flatline 1.63, a DirectX 11 game at 60 fps, display at 120 Hz, RTX 4090) did show, and flickered violently in both modes. The report gave the cause: the presenter showed about 6,300 pictures a second on a 120 Hz display. The design below rests on one assumption, that handing a picture to the display with V-SYNC holds the presenter until the next refresh. On that PC the call came back at once (a driver setting can do that; which one is not known yet), so lit and dark pictures reached the screen in no order. The build machine never showed it, because its display always holds.
+
+1.64 does not try a second fix on trust. It removes the possibility and measures:
+
+- **No released build can show a dark refresh** (`core::kMotionStrobeReleased` is false; a unit test guards it). With the Motion clarity box checked and a mode picked, Flatline's window shows the game's picture unchanged, the game keeps its own pace and its own V-SYNC setting, and the regular limiter keeps working. The status, the notice in the game and the overlay say "check only".
+- **The proof** (`core::RefreshLock`): a picture counts as held when its turn (plan, draw, hand over) took at least half a refresh and the display's own count shows no more than one present per refresh. Two seconds of held pictures prove the lock; one picture that isn't held loses it, and every loss doubles the time needed (up to 64 seconds). Strobing, when it returns, runs only while the proof stands, stops at once when it is lost, and starts again only at the start of a cycle.
+- **Never faster than the display**: when the display does not hold a picture, the presenter waits for the next refresh itself, by the display's vblank signal, or by the clock where that fails. The 6,300 pictures a second cannot happen again whatever the driver does.
+- **The report** has three more lines: the verdict ("proven: one picture per refresh" or "NOT locked: the display did not hold 5980 of 6000 pictures"), the display's own count of presents and refreshes, how often Flatline waited itself and by which signal, how long a picture's turn takes, and any present result other than success. That is what decides how the lock is built for real graphics cards.
+- **The build's own test** now has a display that does not hold the presenter (the test game's presenter hands pictures over without V-SYNC): the proof must fail, no picture may be strobed, and the pictures may not come faster than the display. It also runs the check mode as released builds do and compares the saved pictures with the game's own.
+
+Strobing comes back to the Experimental build only after a check report from a real PC shows the lock, and with EeK's go.
+
 Motion clarity was turned off in 1.56 after it flickered at random, lit only half the screen at times and cost frame rate in a game locked to 60 fps. The cause was the design described in section 4: the game's own thread presented every refresh, so one late game frame made the display repeat a refresh that lit only part of the screen, and the present call held the game back while it waited for the added refreshes.
 
 1.60 replaces that design. Sections 1 to 3 still apply; in sections 4 to 6 the parts about how refreshes are presented, Pulsar-style, DirectX 9, Vulkan and OpenGL describe the old engine and are history.

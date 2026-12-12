@@ -732,3 +732,55 @@ TEST(MotionOverlayRowSaysTheModeTheRateAndWhetherItShows) {
     CHECK_EQ(row.text, std::wstring(L"Black frames · display too slow"));
     CHECK(row.tone == MotionOsdTone::CantRun);
 }
+
+TEST(MotionCheckOnlyReadsAsCheckOnlyEverywhere) {
+    const auto checking = static_cast<int32_t>(MotionState::Checking);
+    // 1.64: the state has its own words, so nothing reads as "showing" while only measuring.
+    CHECK(MotionStateName(checking).find(L"check only") != std::wstring::npos);
+    const auto row = MotionOsdRowFor(MotionMode::BlackFrames, 60000, true, checking);
+    CHECK_EQ(row.text, std::wstring(L"Black frames · check only"));
+    CHECK(MotionNoticeFor(checking, 0) == MotionNotice::Checking);
+    CHECK(MotionNoticeFor(checking, checking) == MotionNotice::None);
+    const auto status = MotionCheckStatusText(false, 0, 0, 0, 0);
+    CHECK(status.find(L"Nothing is darkened or strobed") != std::wstring::npos);
+    CHECK(status.find(L"nothing measured yet") != std::wstring::npos);
+}
+
+TEST(MotionPresenterShowsWhileItStrobesOrChecks) {
+    // Its presents are dropped from the game's frame times in both states.
+    CHECK(MotionPresenterShows(MotionState::Running));
+    CHECK(MotionPresenterShows(MotionState::Checking));
+    for (MotionState s : {MotionState::Off, MotionState::Paused, MotionState::Unsupported, MotionState::Failed}) CHECK(!MotionPresenterShows(s));
+}
+
+TEST(MotionLockVerdictNamesWhatTheFirstRealPcDid) {
+    // 600,967 pictures in 95 s on a 120 Hz display: the display held next to none of them.
+    CHECK_EQ(MotionLockVerdict(false, 600967, 589500, 0, 0), std::wstring(L"NOT locked: the display did not hold 589500 of 600967 pictures"));
+    // The presenter waited itself, but the display still counted several presents per refresh.
+    CHECK_EQ(MotionLockVerdict(false, 12000, 0, 12000, 6000), std::wstring(L"NOT locked: the display counted 12000 presents on 6000 refreshes"));
+    CHECK_EQ(MotionLockVerdict(true, 12000, 2, 11990, 11990), std::wstring(L"proven: one picture per refresh"));
+    CHECK_EQ(MotionLockVerdict(false, 100, 0, 99, 99), std::wstring(L"not proven yet"));
+    CHECK_EQ(MotionLockVerdict(false, 0, 0, 0, 0), std::wstring(L"nothing measured yet"));
+    // A stray catch-up picture after a missed refresh is not "NOT locked".
+    CHECK_EQ(MotionLockVerdict(true, 12000, 3, 0, 0), std::wstring(L"proven: one picture per refresh"));
+}
+
+TEST(MotionReportHasTheLockCheckLines) {
+    MotionReport r;
+    r.setting = true; r.game = true; r.choice = L"Black frames, 60 fps · display at 120 Hz"; r.loaded = true;
+    r.dllVersion = kMotionLockDll;
+    r.state = static_cast<int32_t>(MotionState::Checking);
+    r.api = L"DirectX 11"; r.refreshHz = 120; r.ratio = 2;
+    r.checkOnly = true; r.pictures = 6000; r.fast = 5990; r.ownWaits = 5990; r.vblankWaits = 5990;
+    r.statPresents = 6000; r.statRefreshes = 6000; r.turnMicros = 400; r.presentStatusCount = 3; r.presentStatus = 0x087A0001;
+    const auto text = MotionReportText(r);
+    CHECK(text.find(L"state: check only") != std::wstring::npos);
+    CHECK(text.find(L"Lock check: NOT locked: the display did not hold 5990 of 6000 pictures. Strobing in this version: off (check only") != std::wstring::npos);
+    CHECK(text.find(L"the display's own count: 6000 presents on 6000 refreshes") != std::wstring::npos);
+    CHECK(text.find(L"waited for the refresh itself 5990 times (5990 by the display's vblank signal)") != std::wstring::npos);
+    CHECK(text.find(L"A picture's turn takes 0.4 ms of the 8.3 ms refresh") != std::wstring::npos);
+    CHECK(text.find(L"present results other than success: 3 (last 0x087A0001)") != std::wstring::npos);
+    // An older limiter in the game has no such lines.
+    r.dllVersion = kMotionReasonsDll;
+    CHECK(MotionReportText(r).find(L"Lock check") == std::wstring::npos);
+}
