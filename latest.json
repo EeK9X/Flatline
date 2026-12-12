@@ -1,6 +1,6 @@
 {
-  "version": "1.61.44",
-  "zip": "Flatline-1.61.44-portable.zip",
-  "sha256": "7ce89b18e7a3fd0b86229d8ef4947113744fa77f5c243a7c57212d9caf605ccf",
-  "notes": "- Loading screens and Alt-Tab (frame gaps of 2 seconds or more) no longer count as stutters: they're left out of the frame stats and shown on their own as pauses\n- New: Uneven pacing counts stretches where frame times keep flipping short, long, short (a lower cap usually fixes it), in the Analyzer, the report and sessions.csv\n- G-SYNC tab: new 10 per second cursor refresh choice, and a clearer note when another tool turned on smart detection (it switches G-SYNC off during stutters)"
+  "version": "1.65.64",
+  "zip": "Flatline-1.65.64-portable.zip",
+  "sha256": "b506ac4b0d025f8577c4e287d9e8715cd8686ccd8871c15826939bf7782e7d14",
+  "notes": "- G-SYNC tab > Apps that flicker: apps you checked now show as checked every time Flatline starts (the setting was always saved, only the check boxes showed it wrong), and a line under the list names the apps that are set\n- The overlay shortcut is now Alt+F (was Ctrl+Alt+R) and is held only while a game is in front, so other apps keep their own Alt+F. A shortcut you chose yourself is kept\n- The window's width now follows the text size exactly"
 }
