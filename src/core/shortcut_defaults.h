@@ -1,9 +1,9 @@
 #pragma once
 
-// Default keyboard shortcuts (1.62), and how saved ones move to them.
+// Default keyboard shortcuts (1.63), and how saved ones move to them.
 //
 // Up to 1.61 the overlay was Ctrl+Alt+R and motion clarity Ctrl+Alt+M: three
-// keys each, and Ctrl+Alt+M is the NVIDIA app's microphone shortcut. From 1.62
+// keys each, and Ctrl+Alt+M is the NVIDIA app's microphone shortcut. From 1.63
 // they are Alt+F and Alt+M. Alt and a letter opens a menu in most Windows
 // apps (Alt+F: File), so Flatline takes these two only while a game is in
 // front; everywhere else the keys stay the app's own. None of the common game
@@ -22,7 +22,7 @@ constexpr const wchar_t* kOverlayShortcut = L"Alt+F";
 constexpr const wchar_t* kMotionShortcut = L"Alt+M";
 constexpr const wchar_t* kOverlayShortcut161 = L"Ctrl+Alt+R";
 constexpr const wchar_t* kMotionShortcut161 = L"Ctrl+Alt+M";
-// Saved as shortcutDefaults: 2 once the 1.62 defaults were applied.
+// Saved as shortcutDefaults: 2 once the 1.63 defaults were applied.
 constexpr int kShortcutDefaultsVersion = 2;
 
 // The same keys, whatever the spacing and case ("ctrl + alt + r"). The order of the keys is the app's own.

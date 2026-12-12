@@ -1,4 +1,4 @@
-// Default shortcuts (1.62) and how saved ones move to them (core/shortcut_defaults.h).
+// Default shortcuts (1.63) and how saved ones move to them (core/shortcut_defaults.h).
 #include "check.h"
 
 #include "core/shortcut_defaults.h"
@@ -26,7 +26,7 @@ TEST(ChosenShortcutsStay) {
     // The user's own keys, also a blank (shortcut off).
     CHECK_EQ(UpgradeShortcut(L"Ctrl+Shift+F11", 0, kOverlayShortcut161, kOverlayShortcut, {}), std::wstring(L"Ctrl+Shift+F11"));
     CHECK_EQ(UpgradeShortcut(L"", 0, kOverlayShortcut161, kOverlayShortcut, {}), std::wstring());
-    // Picked again after 1.62: the old keys are then a choice.
+    // Picked again after 1.63: the old keys are then a choice.
     CHECK_EQ(UpgradeShortcut(L"Ctrl+Alt+R", kShortcutDefaultsVersion, kOverlayShortcut161, kOverlayShortcut, {}), std::wstring(L"Ctrl+Alt+R"));
 }
 

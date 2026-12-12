@@ -90,7 +90,7 @@ bool MotionGameBehind(uint64_t late, uint64_t shown);
 // the rate or by its own limiter.
 std::wstring MotionHealthText(bool hold, uint64_t holds, uint64_t missed, bool selfPaced);
 
-// 1.62: why motion clarity is not showing, in words. On the first real PC it
+// 1.63: why motion clarity is not showing, in words. On the first real PC it
 // never started and neither the Motion tab nor the report said why.
 // "off", "showing", "ready, not showing", "not supported", "failed".
 std::wstring MotionStateName(int32_t state);
@@ -115,7 +115,7 @@ std::wstring MotionReadyText(bool reasons, uint64_t gameFrames, uint32_t waitSee
 enum class MotionNotice { None, Showing, CantRun };
 MotionNotice MotionNoticeFor(int32_t state, int32_t told);
 
-// The overlay's MOTION row (1.62): there while a mode is picked for the game,
+// The overlay's MOTION row (1.63): there while a mode is picked for the game,
 // so the overlay itself says which mode and frame rate run and whether motion
 // clarity is showing: "CRT beam · 60 fps", "Black frames · not showing",
 // "CRT beam · can't run". `contentMilliHz` 0: no frame rate fits the display.

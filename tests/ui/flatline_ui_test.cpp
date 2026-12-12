@@ -40,7 +40,7 @@ constexpr int kIdTextSizeFirst = 1851;   // 100, 125, 150, 175 %
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
-constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.62)
+constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
@@ -168,7 +168,7 @@ std::wstring DialogText(HWND dialog) {
     return out;
 }
 
-// The report, as the report shortcut copies it (1.62).
+// The report, as the report shortcut copies it (1.63).
 std::wstring ReportText(HWND main) {
     if (OpenClipboard(nullptr)) { EmptyClipboard(); CloseClipboard(); }
     DWORD_PTR result = 0;
@@ -430,7 +430,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(disabled.count == 0, L"tab " + std::wstring(kTabNames[tab]) + L": no text drawn embossed (disabled label)"
                                    + (disabled.count ? L" (" + std::to_wstring(disabled.count) + L", first " + disabled.first + L")" : L""));
         if (tab == kOverlayTab) {
-            // 1.62: the overlay can show motion clarity's mode, frame rate and state. The box
+            // 1.63: the overlay can show motion clarity's mode, frame rate and state. The box
             // is offered where the feature is: the Experimental build only.
             HWND item = Control(main, kIdOsdItemMotion);
             if (Contains(version, L"Experimental"))
@@ -549,7 +549,7 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     // --- Experimental section (1.48): only in the Experimental build ------------------------------------------
-    // 1.62: the overlay shortcut is Alt+F (it was Ctrl+Alt+R), and Flatline holds it only while a
+    // 1.63: the overlay shortcut is Alt+F (it was Ctrl+Alt+R), and Flatline holds it only while a
     // game is in front, because Alt+F opens the File menu in most apps. No game runs here, so
     // another program (this test) can take the keys. The report shortcut is held everywhere,
     // which shows that this way of asking tells the two apart.
@@ -597,7 +597,7 @@ int wmain(int argc, wchar_t** argv) {
         Click(main, kIdExpMotion, 1000);
         if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
         Check(motionMode && IsWindowVisible(motionMode), L"Motion: its switch shows the mode list");
-        // 1.62: the status has a label and sits above the settings (it was an unlabeled
+        // 1.63: the status has a label and sits above the settings (it was an unlabeled
         // paragraph below all of them, out of sight without scrolling).
         HWND motionStatus = Control(main, kIdMotionStatus);
         RECT statusRect{}, modeRect{};
@@ -631,7 +631,7 @@ int wmain(int argc, wchar_t** argv) {
         }
         Click(main, kIdSectionFirst + kExperimentalSection, 600);
         Click(main, kIdSectionFirst + kAboutSection, 600);
-        // 1.62: the report always has its motion clarity line (1.60 wrote it only with Low
+        // 1.63: the report always has its motion clarity line (1.60 wrote it only with Low
         // latency pacing, so the first report from a real PC said nothing about it).
         const std::wstring report = ReportText(main);
         Check(Contains(report, L"Flatline report") && Contains(report, L"Motion clarity (experimental): setting off"), L"Experimental: the report has its motion clarity line, with no game too");

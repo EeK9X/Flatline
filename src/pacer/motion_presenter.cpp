@@ -96,7 +96,7 @@ bool g_threadUnsupported = false;
 bool g_failed = false;
 uint32_t g_failedSequence = 0;
 
-// 1.62: why it is not showing, and which setup step failed, for the Motion tab
+// 1.63: why it is not showing, and which setup step failed, for the Motion tab
 // and the report. Neither is cleared when motion clarity stops.
 void NoteWait(core::MotionWait wait) {
     auto* b = HostInfo().block;
@@ -172,7 +172,7 @@ public:
 
     int32_t error = 0;
     bool unsupported = false;
-    core::MotionStep m_step = core::MotionStep::OwnDevice;   // What is being set up now: Fail() reports it (1.62).
+    core::MotionStep m_step = core::MotionStep::OwnDevice;   // What is being set up now: Fail() reports it (1.63).
 
 private:
     bool Fail(HRESULT hr, bool notSupported = false) {
@@ -420,7 +420,7 @@ void Presenter::Track(int64_t now) {
         Lock lock;
         game = g.gameWindow;
     }
-    // 1.62: the first reason it can't show is kept for the Motion tab and the report.
+    // 1.63: the first reason it can't show is kept for the Motion tab and the report.
     auto wait = core::MotionWait::None;
     bool want = game && IsWindow(game) && IsWindowVisible(game) && !IsIconic(game);
     if (!want) wait = core::MotionWait::Hidden;
@@ -777,7 +777,7 @@ void Presenter::Run() {
         core::RefreshPlan plan;
         ID3D11ShaderResourceView* views[3]{};
         bool ready = false, reconfigure = false;
-        uint32_t have = m_rtv ? core::kMotionHaveSwapChain : 0;   // 1.62: what is there, for the report when nothing shows.
+        uint32_t have = m_rtv ? core::kMotionHaveSwapChain : 0;   // 1.63: what is there, for the report when nothing shows.
         const int missed = m_swap && m_shown ? Missed(m_wake) : 0;
         if (missed > 0) b->motionMissed = b->motionMissed + static_cast<uint64_t>(missed);
         {

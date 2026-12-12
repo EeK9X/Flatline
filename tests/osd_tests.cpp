@@ -183,7 +183,7 @@ TEST(MotionClarityItemJoinsSavedSetsButNotFpsOnly) {
     CHECK_EQ(MigrateOsdMask(0, 3), OsdMask{0});
     const OsdMask custom = OsdBit(OsdItem::Fps) | OsdBit(OsdItem::Cap);
     CHECK_EQ(MigrateOsdMask(custom, 3), custom | motion);
-    // A set saved by 1.62: the user's choice stays, also without the item.
+    // A set saved by 1.63: the user's choice stays, also without the item.
     CHECK_EQ(MigrateOsdMask(kOsdPresetStandard & ~motion, kOsdMaskVersion), kOsdPresetStandard & ~motion);
     CHECK_EQ(MigrateOsdMask(custom, kOsdMaskVersion), custom);
     // The oldest sets land on today's presets too.

@@ -896,7 +896,7 @@ void EndMotion() {
     }
     if (b && b->motionState != static_cast<int32_t>(core::MotionState::Off)) {
         SetState(core::MotionState::Off);
-        b->motionWait = static_cast<int32_t>(core::MotionWait::None);   // Off is no reason to wait (1.62); what was seen stays.
+        b->motionWait = static_cast<int32_t>(core::MotionWait::None);   // Off is no reason to wait (1.63); what was seen stays.
     }
 }
 

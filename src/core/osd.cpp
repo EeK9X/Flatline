@@ -183,7 +183,7 @@ OsdMask MigrateOsdMask(OsdMask mask, int version) {
     }
     // 1.22: Detailed gained latency; a saved Detailed stays on the preset.
     if (version < 3 && mask == detailed121) return kOsdPresetDetailed;
-    // 1.62: the Motion clarity row joins every saved set but FPS only (the number alone stays alone).
+    // 1.63: the Motion clarity row joins every saved set but FPS only (the number alone stays alone).
     if (version < 4) return OsdTieMotion(mask);
     return mask & kOsdAllItems;
 }

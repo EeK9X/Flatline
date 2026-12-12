@@ -806,7 +806,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L"\npresentsSeen=" << block->presents << L"\npresentApi=" << block->presentApi << L"\nhdr=" << (hdr ? 1 : 0) << L"\nmotionHdr=" << block->motionHdr
         << L"\nablBudgetNits=" << block->motionAblBudgetNits << L"\nablLimitNits=" << block->motionAblLimitNits << L"\nqueueKeep=" << block->motionQueueKeep << L"\nablReads=" << block->motionAblReads
         << L"\nshaderScan=" << block->motionShaderScan
-        // 1.62: why it isn't showing, and the setup step that failed (the report's own words).
+        // 1.63: why it isn't showing, and the setup step that failed (the report's own words).
         << L"\nwait=" << block->motionWait << L"\nwaitSeen=0x" << std::hex << block->motionWaitSeen << L"\nhave=0x" << block->motionHave << std::dec
         << L"\nshows=" << block->motionShows << L"\nsubmits=" << block->motionSubmits
         << L"\nstep=" << block->motionStep << L"\nstepError=0x" << std::hex << static_cast<unsigned>(block->motionStepError) << std::dec;
@@ -847,7 +847,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     } else {
         need(endState == static_cast<int32_t>(core::MotionState::Running), L"motion clarity wasn't running at the end");
         need(running && overlayChain != 0, L"the presenter never started");
-        // 1.62: what the Motion tab and the report tell from must be true while it runs.
+        // 1.63: what the Motion tab and the report tell from must be true while it runs.
         need(endWait == static_cast<int32_t>(core::MotionWait::None), L"a reason for not showing was given while it showed");
         need((endWaitSeen & (1u << static_cast<uint32_t>(core::MotionWait::Starting))) != 0, L"the start of the presenter wasn't noted");
         need(endShows >= 1, L"the presenter's window wasn't counted as shown");

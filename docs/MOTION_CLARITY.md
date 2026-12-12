@@ -30,9 +30,9 @@ Motion clarity was turned off in 1.56 after it flickered at random, lit only hal
 
 **What is not checked** (and why it is Experimental): a real graphics card and display. CI draws with the CPU (WARP) on a virtual display, so sharing frames between a game and the presenter on NVIDIA, AMD and Intel drivers, timing under real GPU load, G-SYNC displays, and other tools' overlays and limiters in the same game are untested until people run it.
 
-**When it doesn't show (1.62)**
+**When it doesn't show (1.63)**
 
-The first try on a real PC (2026-12-11, a DirectX 11 game at 60 fps on a 120 Hz display) never showed it: every frame went through the regular limiter and the game ran as usual. Nothing said so. The status was an unlabeled paragraph below every setting, and the report wrote its motion clarity line only with Low latency pacing. 1.62 changes what is said, not how it is shown:
+The first try on a real PC (2026-12-11, a DirectX 11 game at 60 fps on a 120 Hz display) never showed it: every frame went through the regular limiter and the game ran as usual. Nothing said so. The status was an unlabeled paragraph below every setting, and the report wrote its motion clarity line only with Low latency pacing. 1.63 changes what is said, not how it is shown:
 
 - **The Motion tab's status** is labeled "Status:" and sits right under the game's name. While Flatline's own window is in front it reads "Ready", and says whether it has shown in this game at all ("It has not shown in this game yet" or "it has shown 7200 frames so far").
 - **A notice in the game**, once: "Motion clarity is showing: ..." or "Motion clarity can't run in this game. Flatline's Motion tab says why."

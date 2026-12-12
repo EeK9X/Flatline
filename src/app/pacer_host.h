@@ -68,7 +68,7 @@ struct HostStatus {
     uint64_t motionOverlayChain = 0; // Flatline's own swap chain in the game: its presents aren't game frames.
     bool motionHold = false;         // Held steady (no strobing) after repeated misses.
     bool motionSelfPaced = false;    // The game sets its own pace (slower than the scan, or its own limiter).
-    // 1.62: why it is not showing (DLL 1.62 and later; see PacerBlock).
+    // 1.63: why it is not showing (DLL 1.63 and later; see PacerBlock).
     bool motionReasons = false;      // The DLL in the game reports the fields below.
     bool motionTimed = false;        // The display reports when each picture went up.
     int32_t motionGateMicros = 0;    // How long the game's last frame was held back.

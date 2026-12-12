@@ -571,7 +571,7 @@ TEST(MotionGameBehindNeedsASteadyShareOfLateCycles) {
     CHECK(MotionGameBehind(36, 36));     // Half the rate.
 }
 
-// 1.62: on the first real PC motion clarity never started, and neither the
+// 1.63: on the first real PC motion clarity never started, and neither the
 // Motion tab nor the report said why. The report now always has its lines.
 namespace {
 bool Has(const std::wstring& text, const wchar_t* part) { return text.find(part) != std::wstring::npos; }

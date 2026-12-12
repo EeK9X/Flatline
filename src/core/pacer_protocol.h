@@ -207,7 +207,7 @@ struct PacerBlock {
     int32_t motionTimed;          // 1: the display reports when each picture was shown (misses are counted exactly).
     int32_t motionGateMicros;     // How long the game's last frame was held back, microseconds.
 
-    // 1.62 (DLL 1.62 and later, 0 from older ones): why motion clarity is not
+    // 1.63 (DLL 1.63 and later, 0 from older ones): why motion clarity is not
     // showing, for the Motion tab and the report. On the first real PC it never
     // started and nothing said why. All written by the DLL; none is reset when
     // motion clarity stops, so a report taken afterwards still tells.
@@ -272,8 +272,8 @@ constexpr uint32_t kMotionStartRing = 128;
 // 1.60: FlatlinePacer.dll versions from here on show motion clarity from Flatline's
 // own thread, paced by the display. Older ones are never asked for it.
 constexpr uint32_t kMotionPresenterDll = 16000;
-// 1.62: from here on the DLL also says why motion clarity is not showing (motionWait, motionStep).
-constexpr uint32_t kMotionReasonsDll = 16200;
+// 1.63: from here on the DLL also says why motion clarity is not showing (motionWait, motionStep).
+constexpr uint32_t kMotionReasonsDll = 16300;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar
@@ -293,7 +293,7 @@ enum class MotionState : int32_t {
     Failed = 4,       // Setup failed; `motionError` says why.
 };
 
-// 1.62: why motion clarity is ready but not showing (PacerBlock::motionWait).
+// 1.63: why motion clarity is ready but not showing (PacerBlock::motionWait).
 enum class MotionWait : int32_t {
     None = 0,          // It shows (or the mode is off).
     Starting = 1,      // Flatline's presenter is starting.
@@ -305,7 +305,7 @@ enum class MotionWait : int32_t {
     FirstFrame = 7,    // In front and drawing: waiting for the first copied frame to show.
 };
 
-// 1.62: what the presenter had the last time it could show no picture
+// 1.63: what the presenter had the last time it could show no picture
 // (PacerBlock::motionHave), in the order a first frame needs them.
 enum MotionHave : uint32_t {
     kMotionHaveImages = 1,      // The images shared with the game exist.
@@ -316,7 +316,7 @@ enum MotionHave : uint32_t {
     kMotionHaveAll = 31,
 };
 
-// 1.62: the setup steps of the display-paced presenter (PacerBlock::motionStep
+// 1.63: the setup steps of the display-paced presenter (PacerBlock::motionStep
 // names the one that failed). In the order they happen.
 enum class MotionStep : int32_t {
     None = 0,

@@ -27,7 +27,7 @@ enum class OsdItem : int {
     Latency,
     // 1.22: the mask is 64 bits. The game's graphics API (DX12, Vulkan, ...) and its own RAM.
     Api, GameRam,
-    // 1.62: the game's motion clarity mode, its frame rate and whether it shows. Only there while a mode is picked for the game.
+    // 1.63: the game's motion clarity mode, its frame rate and whether it shows. Only there while a mode is picked for the game.
     Motion,
     Count
 };
