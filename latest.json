@@ -1,6 +1,6 @@
 {
-  "version": "1.66.68",
-  "zip": "Flatline-1.66.68-portable.zip",
-  "sha256": "375cdb82fdb314a8309878e0fbb54e2b02dbe748b80afa5955e6f8c7a9d19793",
-  "notes": "- G-SYNC tab: the settings lists sit beside their names again (at some screen scales they had dropped under them, with big gaps)\n- Apps that flicker: new Remove an app… button takes an app you added off the list (and gives it G-SYNC back first if it was checked)\n- Apps that flicker: the line naming the apps that are on now always shows, with the latest result under it\n- G-SYNC tab > Apps that flicker: apps you checked now show as checked every time Flatline starts (the setting was always saved, only the check boxes showed it wrong), and a line under the list names the apps that are set\n- The overlay shortcut is now Alt+F (was Ctrl+Alt+R) and is held only while a game is in front, so other apps keep their own Alt+F. A shortcut you chose yourself is kept\n- The window's width now follows the text size exactly"
+  "version": "1.69.92",
+  "zip": "Flatline-1.69.92-portable.zip",
+  "sha256": "36cd95836512979920ee927cdf5b8d7109bcb8899f78c5e98c9a2296d27d41ea",
+  "notes": "- G-SYNC tab: the settings lists stay beside their names when the window is a few pixels narrow (large text, 300% scaling, a narrow saved size) instead of dropping under them\n- Apps that flicker: Remove an app… now lists every app, the built-in ones too (a checked app gets G-SYNC back first). Restore built-in apps in that menu brings them back\n- Apps that flicker: clicking Add an app… or Remove an app… a second time closes its menu instead of opening it again"
 }

@@ -1,7 +1,7 @@
 {
-  "version": "1.68.82",
-  "zip": "Flatline-1.68.82-experimental-portable.zip",
-  "sha256": "f9b217d6719d0db67bc3ade645fb35c48b2c638eb075c8f53519080cb4ed5f0b",
+  "version": "1.69.92",
+  "zip": "Flatline-1.69.92-experimental-portable.zip",
+  "sha256": "1557ae8e57bc170ecbaecf6ee378e89bd671f25bdd0f36aa949c06772df0706a",
   "channel": "experimental",
-  "notes": "- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- The report (Ctrl+Alt+D in the game) now says where each of Flatline's pictures landed, by the display's own count: on a refresh of its own, sharing a refresh with another, or leaving a refresh that showed the picture before again (each of those would be a blink once strobing returns)\n- The report also gives the display's refresh period, the time from each picture to the screen, and the NVIDIA Vertical sync and G-SYNC settings that apply to the game\n- Experimental features are unchanged: Game-time cleanup, Prefer layered on DXGI swapchain, NVIDIA driver pacing, and Motion clarity"
+  "notes": "- G-SYNC tab: the settings lists stay beside their names when the window is a few pixels narrow (large text, 300% scaling, a narrow saved size) instead of dropping under them\n- Apps that flicker: Remove an app… now lists every app, the built-in ones too (a checked app gets G-SYNC back first). Restore built-in apps in that menu brings them back\n- Apps that flicker: clicking Add an app… or Remove an app… a second time closes its menu instead of opening it again\n- Experimental: Motion clarity still only measures (1.68); features unchanged"
 }
