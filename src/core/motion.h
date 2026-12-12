@@ -115,6 +115,18 @@ std::wstring MotionReadyText(bool reasons, uint64_t gameFrames, uint32_t waitSee
 enum class MotionNotice { None, Showing, CantRun };
 MotionNotice MotionNoticeFor(int32_t state, int32_t told);
 
+// The overlay's MOTION row (1.62): there while a mode is picked for the game,
+// so the overlay itself says which mode and frame rate run and whether motion
+// clarity is showing: "CRT beam · 60 fps", "Black frames · not showing",
+// "CRT beam · can't run". `contentMilliHz` 0: no frame rate fits the display.
+// `inGame`: Flatline's limiter in the game reports (else it is still starting).
+enum class MotionOsdTone { Showing, Waiting, CantRun };
+struct MotionOsdRow {
+    std::wstring text;
+    MotionOsdTone tone = MotionOsdTone::Waiting;
+};
+MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state);
+
 // What the report says about motion clarity (Experimental build), always, with
 // any pacing and also without a game: the setting, this game's choice, the
 // state, why it is not showing, the setup step that failed, and the counters.

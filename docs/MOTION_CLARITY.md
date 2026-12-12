@@ -37,6 +37,7 @@ The first try on a real PC (2026-12-11, a DirectX 11 game at 60 fps on a 120 Hz 
 - **The Motion tab's status** is labeled "Status:" and sits right under the game's name. While Flatline's own window is in front it reads "Ready", and says whether it has shown in this game at all ("It has not shown in this game yet" or "it has shown 7200 frames so far").
 - **A notice in the game**, once: "Motion clarity is showing: ..." or "Motion clarity can't run in this game. Flatline's Motion tab says why."
 - **The report** (Experimental build) always has its motion clarity lines, with any pacing and without a game: the setting, the game's mode and rate, the state in words, why it isn't showing now and every reason seen in this run (another app in front, another window of the game in front, the game drew nothing, the first copied frame never showed), the setup step that failed with its error code, what was there for a first picture (shared images, own swap chain, a game frame, a finished copy), and the counters (window shown, frames handed over, pictures, game frames). None of these is cleared when motion clarity stops, so a report taken after playing still tells. The self-test checks the same fields in every run.
+- **The overlay** has a MOTION row while a mode is picked for the game: the mode and frame rate while it shows ("CRT beam · 60 fps"), "not showing" in amber while it is ready but no picture is up, "can't run" in red when the game isn't supported or a setup step failed (`core::MotionOsdRowFor`).
 
 **Known limits**
 

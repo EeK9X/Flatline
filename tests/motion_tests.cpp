@@ -701,3 +701,34 @@ TEST(MotionHealthTextSaysOnlyWhatHappened) {
     CHECK(MotionHealthText(true, 2, 1, true).find(L"show twice") == std::wstring::npos);   // Not while held: nothing strobes.
     CHECK(MotionHealthText(false, 0, 0, true) == L" \u00B7 the game runs below this rate, so some frames show twice");
 }
+
+TEST(MotionOverlayRowSaysTheModeTheRateAndWhetherItShows) {
+    const auto running = static_cast<int32_t>(MotionState::Running), paused = static_cast<int32_t>(MotionState::Paused),
+               unsupported = static_cast<int32_t>(MotionState::Unsupported), failed = static_cast<int32_t>(MotionState::Failed),
+               off = static_cast<int32_t>(MotionState::Off);
+    // No mode picked for the game: no row.
+    CHECK(MotionOsdRowFor(MotionMode::Off, 60000, true, running).text.empty());
+    auto row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, true, running);
+    CHECK_EQ(row.text, std::wstring(L"CRT beam · 60 fps"));
+    CHECK(row.tone == MotionOsdTone::Showing);
+    row = MotionOsdRowFor(MotionMode::BlackFrames, 71995, true, running);
+    CHECK_EQ(row.text, std::wstring(L"Black frames · 72 fps"));
+    // Picked, but not showing: the row says so instead of looking like it works.
+    row = MotionOsdRowFor(MotionMode::BlackFrames, 60000, true, paused);
+    CHECK_EQ(row.text, std::wstring(L"Black frames · not showing"));
+    CHECK(row.tone == MotionOsdTone::Waiting);
+    row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, true, off);
+    CHECK_EQ(row.text, std::wstring(L"CRT beam · not showing"));
+    CHECK(row.tone == MotionOsdTone::Waiting);
+    row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, false, running);   // Another game's status: not this game's.
+    CHECK_EQ(row.text, std::wstring(L"CRT beam · starting"));
+    CHECK(row.tone == MotionOsdTone::Waiting);
+    for (const auto state : {unsupported, failed}) {
+        row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, true, state);
+        CHECK_EQ(row.text, std::wstring(L"CRT beam · can't run"));
+        CHECK(row.tone == MotionOsdTone::CantRun);
+    }
+    row = MotionOsdRowFor(MotionMode::BlackFrames, 0, true, running);   // A 60 Hz display.
+    CHECK_EQ(row.text, std::wstring(L"Black frames · display too slow"));
+    CHECK(row.tone == MotionOsdTone::CantRun);
+}

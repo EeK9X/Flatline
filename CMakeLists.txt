@@ -274,6 +274,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/update_tests.cpp
         tests/limiter_tests.cpp
         tests/osd_tests.cpp
+        tests/shortcut_tests.cpp
         tests/latency_tests.cpp
         tests/overlay_tests.cpp
         tests/overlay_block_tests.cpp

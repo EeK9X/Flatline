@@ -166,6 +166,19 @@ MotionNotice MotionNoticeFor(int32_t state, int32_t told) {
     }
 }
 
+MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state) {
+    if (mode == MotionMode::Off) return {};
+    const std::wstring name = mode == MotionMode::CrtBeam ? L"CRT beam" : mode == MotionMode::Pulsar ? L"Pulsar-style" : L"Black frames";
+    if (contentMilliHz <= 0) return {name + L" · display too slow", MotionOsdTone::CantRun};
+    if (!inGame) return {name + L" · starting", MotionOsdTone::Waiting};
+    switch (static_cast<MotionState>(state)) {
+    case MotionState::Running: return {name + L" · " + Number(contentMilliHz / 1000.0) + L" fps", MotionOsdTone::Showing};
+    case MotionState::Unsupported:
+    case MotionState::Failed: return {name + L" · can't run", MotionOsdTone::CantRun};
+    default: return {name + L" · not showing", MotionOsdTone::Waiting};
+    }
+}
+
 namespace {
 std::wstring Hex(int32_t code) {
     wchar_t text[16]{};

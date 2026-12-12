@@ -27,6 +27,8 @@ enum class OsdItem : int {
     Latency,
     // 1.22: the mask is 64 bits. The game's graphics API (DX12, Vulkan, ...) and its own RAM.
     Api, GameRam,
+    // 1.62: the game's motion clarity mode, its frame rate and whether it shows. Only there while a mode is picked for the game.
+    Motion,
     Count
 };
 
@@ -50,7 +52,7 @@ const wchar_t* OsdPresetName(OsdPreset preset);
 constexpr OsdMask kOsdPresetFpsOnly = OsdBit(OsdItem::Fps);
 // Standard (the default): FPS, 1% low, frame time, graph, warnings and report notices. Never the cap.
 constexpr OsdMask kOsdPresetStandard = OsdBit(OsdItem::Fps) | OsdBit(OsdItem::Low1) | OsdBit(OsdItem::FrameTime) |
-    OsdBit(OsdItem::Graph) | OsdBit(OsdItem::Warnings) | OsdBit(OsdItem::Notices);
+    OsdBit(OsdItem::Graph) | OsdBit(OsdItem::Warnings) | OsdBit(OsdItem::Notices) | OsdBit(OsdItem::Motion);
 // Detailed: Standard plus latency, GPU, CPU, RAM and the clock (never the power and voltage readings).
 constexpr OsdMask kOsdPresetDetailed = kOsdPresetStandard | OsdBit(OsdItem::GpuUsage) | OsdBit(OsdItem::GpuTemp) |
     OsdBit(OsdItem::GpuClock) | OsdBit(OsdItem::Vram) | OsdBit(OsdItem::CpuUsage) | OsdBit(OsdItem::CpuClock) |
@@ -75,8 +77,15 @@ constexpr OsdMask kOsdCpuItems = OsdBit(OsdItem::CpuUsage) | OsdBit(OsdItem::Cpu
 // settings.ini stores the mask with a version. 1 (1.7 and older): CPU usage also
 // showed the busiest core, so a version-1 mask with CPU usage gains Busiest core.
 // 2 (1.21 and older): Detailed had no latency, so the old Detailed set stays Detailed.
-constexpr int kOsdMaskVersion = 3;
+// 3 (1.61 and older): no Motion clarity row. Every saved set but FPS only gains it
+// (the row is only there while a mode is picked for the game), so Standard and
+// Detailed stay on their preset and the row shows without a visit to the Overlay tab.
+constexpr int kOsdMaskVersion = 4;
 OsdMask MigrateOsdMask(OsdMask mask, int version);
+// The Motion clarity item follows the rest of the set: on with anything but FPS
+// only or nothing. For sets saved before the item existed, and for a build whose
+// Overlay tab doesn't offer the item (Stable), so the presets match in both builds.
+OsdMask OsdTieMotion(OsdMask mask);
 
 // Groups on the Overlay tab, each in display order. The overlay draws the same
 // groups (GAME, GPU, CPU, FRAMES with titles; time and notices without).
@@ -89,9 +98,10 @@ inline constexpr std::array<OsdGroup, kOsdGroupCount> kOsdDefaultGroupOrder{OsdG
 std::array<OsdGroup, kOsdGroupCount> ParseOsdGroupOrder(const std::wstring& text);
 std::wstring FormatOsdGroupOrder(const std::array<OsdGroup, kOsdGroupCount>& order);
 const wchar_t* OsdGroupName(OsdGroup group);
-std::vector<OsdItem> OsdGroupItems(OsdGroup group);
+// `motion` false: without the Motion clarity item (a build that doesn't offer it).
+std::vector<OsdItem> OsdGroupItems(OsdGroup group, bool motion = true);
 // The items a group's "All" check box turns on (GPU: all but power and voltage).
-OsdMask OsdGroupAllMask(OsdGroup group);
+OsdMask OsdGroupAllMask(OsdGroup group, bool motion = true);
 
 // One graph column: the longest frame time that fell into it (so a spike is never
 // averaged away), or a negative value when no frame did.

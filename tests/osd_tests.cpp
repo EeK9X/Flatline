@@ -2,6 +2,7 @@
 
 #include "core/osd.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <set>
@@ -167,4 +168,41 @@ TEST(VendorsAndOledTheme) {
     CHECK(OsdThemeIsBlack(OsdTheme::OledBlack));
     CHECK(!OsdThemeIsBlack(static_cast<OsdTheme>(0)));
     CHECK(static_cast<int>(OsdTheme::OledBlack) < kOsdThemeCount);
+}
+
+TEST(MotionClarityItemJoinsSavedSetsButNotFpsOnly) {
+    const OsdMask motion = OsdBit(OsdItem::Motion);
+    CHECK(OsdShows(kOsdPresetStandard, OsdItem::Motion));
+    CHECK(OsdShows(kOsdPresetDetailed, OsdItem::Motion));
+    CHECK(!OsdShows(kOsdPresetFpsOnly, OsdItem::Motion));
+    CHECK(OsdShows(OsdGroupAllMask(OsdGroup::Frames), OsdItem::Motion));
+    // Sets saved by 1.61 and older (version 3) had no such item.
+    CHECK_EQ(MigrateOsdMask(kOsdPresetStandard & ~motion, 3), kOsdPresetStandard);
+    CHECK_EQ(MigrateOsdMask(kOsdPresetDetailed & ~motion, 3), kOsdPresetDetailed);
+    CHECK_EQ(MigrateOsdMask(kOsdPresetFpsOnly, 3), kOsdPresetFpsOnly);
+    CHECK_EQ(MigrateOsdMask(0, 3), OsdMask{0});
+    const OsdMask custom = OsdBit(OsdItem::Fps) | OsdBit(OsdItem::Cap);
+    CHECK_EQ(MigrateOsdMask(custom, 3), custom | motion);
+    // A set saved by 1.62: the user's choice stays, also without the item.
+    CHECK_EQ(MigrateOsdMask(kOsdPresetStandard & ~motion, kOsdMaskVersion), kOsdPresetStandard & ~motion);
+    CHECK_EQ(MigrateOsdMask(custom, kOsdMaskVersion), custom);
+    // The oldest sets land on today's presets too.
+    CHECK_EQ(MigrateOsdMask((kOsdPresetStandard & ~motion) | OsdBit(OsdItem::Cap), 1), kOsdPresetStandard);
+    CHECK_EQ(MigrateOsdMask(kOsdPresetDetailed & ~OsdBit(OsdItem::Latency) & ~motion, 2), kOsdPresetDetailed);
+}
+
+TEST(BuildWithoutTheMotionItemKeepsItInStepWithTheSet) {
+    const OsdMask motion = OsdBit(OsdItem::Motion);
+    // The Stable build's Overlay tab has no Motion clarity box.
+    const auto items = OsdGroupItems(OsdGroup::Frames, false);
+    CHECK(std::find(items.begin(), items.end(), OsdItem::Motion) == items.end());
+    CHECK_EQ(items.size() + 1, OsdGroupItems(OsdGroup::Frames).size());
+    CHECK(!OsdShows(OsdGroupAllMask(OsdGroup::Frames, false), OsdItem::Motion));
+    CHECK_EQ(OsdGroupAllMask(OsdGroup::Frames, false) | motion, OsdGroupAllMask(OsdGroup::Frames));
+    CHECK_EQ(OsdGroupAllMask(OsdGroup::Gpu, false), OsdGroupAllMask(OsdGroup::Gpu));
+    // Ticking Standard's items one by one from FPS only lands on the Standard preset.
+    CHECK_EQ(OsdTieMotion(kOsdPresetStandard & ~motion), kOsdPresetStandard);
+    CHECK_EQ(OsdTieMotion(kOsdPresetFpsOnly | motion), kOsdPresetFpsOnly);
+    CHECK_EQ(OsdTieMotion(motion), OsdMask{0});
+    CHECK_EQ(OsdTieMotion(0), OsdMask{0});
 }
