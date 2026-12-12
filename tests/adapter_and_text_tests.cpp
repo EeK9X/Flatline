@@ -23,6 +23,13 @@ TEST(SplitListTrimsLowersAndDropsEmpty) {
     }
 }
 
+TEST(RemoveFromListDropsOnlyThatItem) {
+    CHECK_EQ(RemoveFromList(L"firefox.exe, SnippingTool.exe; spotify.exe", L"snippingtool.EXE"), std::wstring(L"firefox.exe, spotify.exe"));
+    CHECK_EQ(RemoveFromList(L"snippingtool.exe", L"SnippingTool.exe"), std::wstring());
+    CHECK_EQ(RemoveFromList(L"firefox.exe", L"chrome.exe"), std::wstring(L"firefox.exe"));
+    CHECK_EQ(RemoveFromList(L"", L"chrome.exe"), std::wstring());
+}
+
 TEST(ParseDimensionsAcceptsSeparators) {
     int w = 0, h = 0;
     CHECK(ParseDimensions(L"3840x2160", w, h));

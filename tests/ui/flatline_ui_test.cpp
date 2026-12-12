@@ -43,7 +43,8 @@ constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the 
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
-constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerAppFirst = 1880;   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
+constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
+constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
 
@@ -476,6 +477,20 @@ int wmain(int argc, wchar_t** argv) {
     Shot(main, L"05-text-size-125");
     Check(at125.cx >= wide125 - 2 && at125.cx <= wide125 + MulDiv(10, static_cast<int>(dpi), 96),
           L"125%: the window is 125% as wide (" + std::to_wstring(wide125) + L" px, is " + std::to_wstring(at125.cx) + L")");
+    // 1.65: the G-SYNC lists sit beside their labels (1.63's narrower window stacked them, with big gaps).
+    Click(main, kIdTabFirst + kGsyncTab, 1200);
+    if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
+    {
+        int sideBySide = 0;
+        for (int i = 0; i < kGsyncTweakCount; ++i) {
+            HWND label = Control(main, kIdGsyncLabelFirst + i), combo = Control(main, kIdGsyncComboFirst + i);
+            RECT l{}, b{};
+            if (label && combo && GetWindowRect(label, &l) && GetWindowRect(combo, &b) && l.top == b.top && l.right <= b.left) ++sideBySide;
+        }
+        Check(sideBySide == kGsyncTweakCount, L"125%: every G-SYNC list sits beside its label (" + std::to_wstring(sideBySide) + L" of 5)");
+        Shot(main, L"05a-gsync-125");
+    }
+    Click(main, kIdTabFirst + kSettingsTab, 800);
     Click(main, kIdTextSizeFirst, 1500);
     // Drag smaller (a resize as the grip would), then Reset window size.
     GetWindowRect(main, &frame);
@@ -662,6 +677,9 @@ int wmain(int argc, wchar_t** argv) {
         { std::ifstream in(ini, std::ios::binary); std::stringstream s; s << in.rdbuf(); bytes = s.str(); }
         const auto at = bytes.find("motionCrtScan=0");
         if (at != std::string::npos) bytes[at + 14] = '2';
+        // 1.65: an app added to Apps that flicker by hand, to check it can be removed.
+        const auto apps = bytes.find("flickerApps=");
+        if (apps != std::string::npos) bytes.insert(apps + 12, "snippingtool.exe");
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
@@ -687,6 +705,9 @@ int wmain(int argc, wchar_t** argv) {
         Check(chrome && Text(chrome) == L"Google Chrome" && SendMessageW(chrome, BM_GETCHECK, 0, 0) == BST_CHECKED,
               L"Apps that flicker: an app saved by an earlier run shows checked after a restart");
         Check(xbox && SendMessageW(xbox, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"Apps that flicker: an app that was never set stays unchecked");
+        HWND added = Control(main, kIdFlickerAppFirst + 4), remove = Control(main, kIdFlickerRemove);
+        Check(added && Text(added) == L"Snippingtool", L"Apps that flicker: an app added by hand is listed after the common ones");
+        Check(remove && IsWindowVisible(remove) && Text(remove) == L"Remove an app\u2026", L"Apps that flicker: Remove an app… shows when an app was added by hand");
         HWND status = Control(main, kIdFlickerStatus);
         const std::wstring statusText = status ? Text(status) : L"";
         Log(L"  flicker status: " + statusText);
