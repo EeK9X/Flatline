@@ -2217,6 +2217,7 @@ std::wstring GameApiLabel(const Snapshot& s) {
 // (Experimental). Without the box, its bit follows the rest of the set (core::OsdTieMotion).
 constexpr bool kOsdMotionOffered = kExperimentalBuild;
 core::MotionOsdRow MotionOverlayRow();
+core::MotionOsdRow g_previewMotionRow;   // --osd-preview: the MOTION row to draw (pictures in any build).
 
 // The overlay's blocks with the rows the user shows; empty blocks are left out.
 // Top to bottom: notices and warnings, time, GAME, GPU, CPU, FRAMES (FPS and the graph last).
@@ -10059,10 +10060,10 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
 
 // The overlay's MOTION row (core::MotionOsdRowFor); no text without a mode for the game.
 core::MotionOsdRow MotionOverlayRow() {
+    if (g_osdPreviewMode) return g_previewMotionRow;
     const auto mode = CurrentMotionMode();
     if (mode == core::MotionMode::Off) return {};
     const int rate = CurrentMotionRate().contentMilliHz;
-    if (g_osdPreviewMode) return core::MotionOsdRowFor(mode, rate, true, static_cast<int32_t>(core::MotionState::Running));   // --osd-preview: a sample of the running state.
     const auto live = pc::Status();
     const bool inGame = LimiterGameRunning() && live.state == pc::HostState::Running && live.processId == g_limiterPid && live.motionCapable;
     return core::MotionOsdRowFor(mode, rate, inGame, static_cast<int32_t>(live.motionState));
@@ -13892,7 +13893,8 @@ int RunOsdPreview(const std::wstring& folder) {
     std::filesystem::create_directories(folder, ec);
     FillPreviewData();
     // 1.22 extras: Classic colors, cards only, vendor colors, the FRAMES group's size.
-    struct Shot { const wchar_t* name; int design, theme, layout, opacity; core::OsdMask items; int classicTheme = 0; bool cardsOnly = false; bool brand = false; int framesScale = 100; int hwTitle = 0; };
+    // 1.62: `motion` draws the MOTION row: 1 showing, 2 picked but not showing, 3 can't run.
+    struct Shot { const wchar_t* name; int design, theme, layout, opacity; core::OsdMask items; int classicTheme = 0; bool cardsOnly = false; bool brand = false; int framesScale = 100; int hwTitle = 0; int motion = 0; };
     const core::OsdMask everything = core::kOsdAllItems & ~(core::OsdBit(OsdItem::GpuPower) | core::OsdBit(OsdItem::GpuVoltage));
     const Shot shots[] = {
         {L"classic-standard", 0, 0, 0, 0, core::kOsdPresetStandard},
@@ -13913,6 +13915,9 @@ int RunOsdPreview(const std::wstring& folder) {
         {L"tiles-detailed-ice", 1, 3, 0, 70, core::kOsdPresetDetailed},
         {L"tiles-detailed-mono-no-background", 1, 4, 0, 0, core::kOsdPresetDetailed},
         {L"tiles-everything", 1, 0, 0, 70, core::kOsdAllItems},
+        {L"classic-standard-motion-showing", 0, 0, 0, 70, core::kOsdPresetStandard, 0, false, false, 100, 0, 1},
+        {L"classic-detailed-motion-not-showing", 0, 0, 0, 70, core::kOsdPresetDetailed, 0, false, false, 100, 0, 2},
+        {L"tiles-standard-motion-cant-run", 1, 0, 0, 70, core::kOsdPresetStandard, 0, false, false, 100, 0, 3},
     };
     for (UINT dpi : {96u, 288u}) {
         g_previewDpi = dpi;
@@ -13922,6 +13927,11 @@ int RunOsdPreview(const std::wstring& folder) {
             g_settings.classicTheme = shot.classicTheme; g_settings.cardsOnly = shot.cardsOnly; g_settings.brandColors = shot.brand; g_settings.hwTitle = shot.hwTitle;
             g_settings.groupScale = {100, 100, 100, 100, 100};
             g_settings.groupScale[static_cast<size_t>(core::OsdGroup::Frames)] = shot.framesScale;
+            const auto running = static_cast<int32_t>(core::MotionState::Running);
+            g_previewMotionRow = shot.motion == 1 ? core::MotionOsdRowFor(core::MotionMode::CrtBeam, 60000, true, running)
+                               : shot.motion == 2 ? core::MotionOsdRowFor(core::MotionMode::BlackFrames, 60000, true, static_cast<int32_t>(core::MotionState::Paused))
+                               : shot.motion == 3 ? core::MotionOsdRowFor(core::MotionMode::CrtBeam, 60000, true, static_cast<int32_t>(core::MotionState::Unsupported))
+                               : core::MotionOsdRow{};
             g_settings.corner = Corner::TopLeft;
             ReleaseOsdCanvas();
             RenderOverlayNow();
@@ -13929,6 +13939,7 @@ int RunOsdPreview(const std::wstring& folder) {
         }
     }
     g_previewDpi = 0;
+    g_previewMotionRow = {};
     g_settings.classicTheme = 0; g_settings.cardsOnly = false; g_settings.brandColors = false; g_settings.hwTitle = 0; g_settings.groupScale = {100, 100, 100, 100, 100};
     // The Overlay tab at the default width, tall enough for the appearance controls,
     // with Tiles and with Classic selected.
