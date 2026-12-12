@@ -484,6 +484,23 @@ HostStatus Status() {
             copy.motionTurnMicros = b->motionTurnMicros;
             copy.motionPresentStatus = b->motionPresentStatus;
         }
+        if (b->dllVersion >= core::kMotionLandingDll) {
+            copy.motionLanding = true;
+            copy.motionLandPictures = b->motionLandPictures;
+            copy.motionLandOnTime = b->motionLandOnTime;
+            copy.motionLandShared = b->motionLandShared;
+            copy.motionLandRepeats = b->motionLandRepeats;
+            copy.motionLandSlips = b->motionLandSlips;
+            copy.motionLandLongest = b->motionLandLongest;
+            copy.motionPeriodSamples = b->motionPeriodSamples;
+            copy.motionPeriodOff = b->motionPeriodOff;
+            copy.motionPeriodMinNanos = b->motionPeriodMinNanos;
+            copy.motionPeriodMaxNanos = b->motionPeriodMaxNanos;
+            copy.motionScreenSamples = b->motionScreenSamples;
+            copy.motionScreenMinMicros = b->motionScreenMinMicros;
+            copy.motionScreenMaxMicros = b->motionScreenMaxMicros;
+            copy.motionScreenAvgMicros = b->motionScreenAvgMicros;
+        }
         if (b->dllVersion >= 13900) {
             copy.gpuCutState = static_cast<core::GpuCutState>(b->gpuCutState);
             copy.leadUs = b->leadUs;

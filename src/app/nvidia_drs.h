@@ -48,6 +48,12 @@ struct DrsResult {
     int dlssFgPresetOverride = -1;
     // Read only (1.41): RTX HDR on for this game (1), off (0), -1 not read.
     int rtxHdr = -1;
+    // Read only (1.68): the settings that decide whether a present waits for the
+    // refresh, as they apply to this game (core::DriverSync): Vertical sync
+    // (VSYNCMODE), Monitor Technology (VRR_APP_OVERRIDE), G-SYNC globally
+    // (VRR_MODE); -1 not read. *From: core::DriverSettingFrom.
+    long long vsync = -1, gsyncApp = -1, gsyncGlobal = -1;
+    int vsyncFrom = 0, gsyncAppFrom = 0, gsyncGlobalFrom = 0;
 
     // NgxState only: what the driver says it did in the running game (NVAPI
     // NGX override state, driver 570 and newer). Works in anti-cheat games too.

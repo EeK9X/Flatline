@@ -90,6 +90,13 @@ struct HostStatus {
     uint32_t motionLockLosses = 0;
     uint32_t motionTurnMicros = 0;   // A picture's turn (plan, draw, present).
     int32_t motionPresentStatus = 0;
+    // 1.68: where each picture landed, by the display's own count (DLL 1.68 and later; see PacerBlock).
+    bool motionLanding = false;      // The DLL in the game reports the fields below.
+    uint64_t motionLandPictures = 0, motionLandOnTime = 0, motionLandShared = 0, motionLandRepeats = 0, motionLandSlips = 0, motionLandLongest = 0;
+    uint64_t motionPeriodSamples = 0, motionPeriodOff = 0;
+    uint32_t motionPeriodMinNanos = 0, motionPeriodMaxNanos = 0;
+    uint64_t motionScreenSamples = 0;
+    int32_t motionScreenMinMicros = 0, motionScreenMaxMicros = 0, motionScreenAvgMicros = 0;
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
     // Low latency pacing (DLL 1.39 and later; core/low_latency.h).
     core::GpuCutState gpuCutState = core::GpuCutState::Off;

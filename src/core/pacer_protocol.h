@@ -233,6 +233,21 @@ struct PacerBlock {
     uint64_t motionPresentStatusCount;
     uint32_t motionTurnMicros;    // How long a picture's turn took on average over the last second, microseconds.
     uint32_t motionOwnPace;       // 1: the display does not hold pictures; the presenter waits for every refresh itself.
+
+    // 1.68 (DLL 1.68 and later): where each picture landed, by the display's own
+    // count (core::LandingCheck). Measure only. All written by the DLL.
+    uint64_t motionLandPictures;  // Pictures the display counted.
+    uint64_t motionLandOnTime;    // ... on the refresh right after the picture before.
+    uint64_t motionLandShared;    // Pictures that went up on the same refresh as another.
+    uint64_t motionLandRepeats;   // Refreshes that showed the picture before again.
+    uint64_t motionLandSlips;     // Looks that found either.
+    uint64_t motionLandLongest;   // Most pictures in a row on time.
+    uint64_t motionPeriodSamples; // Vblanks one refresh apart, timed by the display.
+    uint64_t motionPeriodOff;     // ... more than 2% off the display's period.
+    uint32_t motionPeriodMinNanos, motionPeriodMaxNanos;
+    uint64_t motionScreenSamples; // Pictures timed from the present call to the refresh they went up on.
+    int32_t motionScreenMinMicros, motionScreenMaxMicros, motionScreenAvgMicros;
+    int32_t motionLandReserved;
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
@@ -291,6 +306,8 @@ constexpr uint32_t kMotionPresenterDll = 16000;
 constexpr uint32_t kMotionReasonsDll = 16300;
 // 1.64: from here on the DLL proves that the display holds each picture for one refresh before anything may strobe (motionLocked ...).
 constexpr uint32_t kMotionLockDll = 16400;
+// 1.68: from here on the DLL also says where each picture landed (motionLand*, motionPeriod*, motionScreen*).
+constexpr uint32_t kMotionLandingDll = 16800;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar
