@@ -1,3 +1,4 @@
+#include "ui_face.h"
 #include "themed_dialog.h"
 
 #include <dwmapi.h>
@@ -84,7 +85,7 @@ int Dip(const State& s, int value) { return MulDiv(value, static_cast<int>(s.dpi
 
 HFONT MakeFont(const State& s, int tenthsPt, int weight) {
     return CreateFontW(-MulDiv(tenthsPt, static_cast<int>(s.dpi), 720), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
 }
 
 void FreeFonts(State& s) {
@@ -94,11 +95,11 @@ void FreeFonts(State& s) {
 
 void MakeFonts(State& s) {
     FreeFonts(s);
-    s.bodyFont = MakeFont(s, 100, FW_NORMAL);
-    s.boldFont = MakeFont(s, 100, FW_BOLD);
-    s.headingFont = MakeFont(s, 130, FW_SEMIBOLD);
+    s.bodyFont = MakeFont(s, 105, FW_NORMAL);
+    s.boldFont = MakeFont(s, 105, FW_SEMIBOLD);
+    s.headingFont = MakeFont(s, 135, FW_SEMIBOLD);
     s.noteFont = MakeFont(s, 90, FW_NORMAL);
-    s.iconFont = MakeFont(s, 110, FW_BOLD);
+    s.iconFont = MakeFont(s, 120, FW_SEMIBOLD);
 }
 
 std::wstring Trimmed(std::wstring text) {

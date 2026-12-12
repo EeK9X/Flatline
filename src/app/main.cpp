@@ -31,6 +31,7 @@
 #include <thread>
 #include <tuple>
 #include <vector>
+#include "ui_face.h"
 #include "integrations.h"
 #include "version.h"
 #include "presentation_etw.h"
@@ -99,7 +100,7 @@ constexpr double kFastWindowSeconds = 0.5;
 constexpr UINT kActiveSampleMs = 500;
 constexpr UINT kIdleSampleMs = 2000;
 constexpr double kLiveWindowSeconds = 10.0;
-constexpr int kUiFontPt = 9;               // App text: Segoe UI 9 pt, the Windows default.
+constexpr int kUiFontTenths = 105;         // App text: 10.5 pt = 14 px at 100% (Windows 11 body text); captions 12 px, headings 16-20 px.
 constexpr int kOverviewTab = 0, kOverlayTab = 1, kAnalyzerTab = 2, kGsyncTab = 3, kMotionTab = 4, kHdrTab = 5, kSettingsTab = 6, kTabCount = 7;
 constexpr int kHotkeyId = 0x5249;            // Alt+F (1.63; before: Ctrl+Alt+R): the overlay, held only while a game is in front.
 constexpr int kDiagnosticsHotkeyId = 0x5250; // Ctrl+Alt+D
@@ -515,7 +516,7 @@ int g_uiZoom = 100;                               // 1.36: size of everything in
 bool g_zoomFollowsWidth = true;                   // --osd-preview turns it off for pictures at fixed sizes.
 int g_sizingStartZoom = 100, g_sizingStartH = 0;  // Window drag: zoom and client height when it began.
 constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;
-constexpr int kBaseClientW = 372, kBaseClientH = 428;   // Default client size at 100%, in DIPs (1.41: 372, was 344, room for the HDR tab).
+constexpr int kBaseClientW = 434, kBaseClientH = 500;   // Default client size at 100%, in DIPs (1.41: 372 x 428 for 12 px text; scaled by 14/12 for 14 px text).
 constexpr std::array<int, 4> kTextSizes{100, 125, 150, 175};
 HWND g_tooltip{};
 int g_activeTab = 0;
@@ -661,7 +662,7 @@ std::wstring LimiterCapLine();
 COLORREF LimiterStateColor(bool onPage);
 bool SaveSettings();
 int Ui(int value);
-constexpr int kTooltipWidth = 250;   // DIP: long tooltips wrap at about 40 characters a line, well inside the window.
+constexpr int kTooltipWidth = 292;   // DIP: long tooltips wrap at about 40 characters a line, well inside the window.
 int ComboFieldItemHeight();
 int ComboListItemHeight();
 bool RegisterReportHotkey(bool showError);
@@ -2435,9 +2436,9 @@ UINT MonitorDpi(HMONITOR monitor) {
     return dpiX;
 }
 
-HFONT MakeFont(int pointsTimes10, UINT dpi, int weight, DWORD quality = DEFAULT_QUALITY) {
+HFONT MakeFont(int pointsTimes10, UINT dpi, int weight, DWORD quality = DEFAULT_QUALITY, const wchar_t* face = L"Segoe UI") {
     return CreateFontW(-MulDiv(pointsTimes10, static_cast<int>(dpi), 720), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, quality, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, quality, DEFAULT_PITCH | FF_DONTCARE, face);
 }
 
 int OsdRowGap(int em) { return std::max(1, em * 12 / 100); }   // Space between overlay rows.
@@ -4385,13 +4386,13 @@ bool ThemeIsDark() { return g_settings.themeMode == 2 ? WindowsAppsUseDark() : g
 
 void RecreateUiFont() {
     for (HFONT* font : {&g_uiFont, &g_boldFont, &g_tileFont, &g_captionFont, &g_linkFont}) if (*font) { DeleteObject(*font); *font = nullptr; }
-    g_uiFont = MakeFont(kUiFontPt * 10, g_uiDpi, FW_NORMAL);
-    g_boldFont = MakeFont(kUiFontPt * 10, g_uiDpi, FW_SEMIBOLD);
-    g_tileFont = MakeFont(150, g_uiDpi, FW_SEMIBOLD);
-    g_captionFont = MakeFont(80, g_uiDpi, FW_SEMIBOLD);
+    g_uiFont = MakeFont(kUiFontTenths, g_uiDpi, FW_NORMAL, DEFAULT_QUALITY, UiFace());
+    g_boldFont = MakeFont(kUiFontTenths, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace());
+    g_tileFont = MakeFont(135, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace());
+    g_captionFont = MakeFont(90, g_uiDpi, FW_NORMAL, DEFAULT_QUALITY, UiFace());
     // Links (Not a game): underlined, so they read as something to click.
-    g_linkFont = CreateFontW(-MulDiv(kUiFontPt * 10, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_NORMAL, FALSE, TRUE, FALSE, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    g_linkFont = CreateFontW(-MulDiv(kUiFontTenths, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_NORMAL, FALSE, TRUE, FALSE, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM font) -> BOOL {
         SendMessageW(child, WM_SETFONT, font, TRUE); return TRUE;
     }, reinterpret_cast<LPARAM>(g_uiFont));
@@ -4454,8 +4455,8 @@ int MinimumClientWidthAt100() {
     const UINT dpi = g_uiDpi;
     HFONT ui = g_uiFont, bold = g_boldFont;
     g_uiDpi = g_windowDpi;
-    g_uiFont = MakeFont(kUiFontPt * 10, g_uiDpi, FW_NORMAL);
-    g_boldFont = bold ? MakeFont(kUiFontPt * 10, g_uiDpi, FW_SEMIBOLD) : nullptr;
+    g_uiFont = MakeFont(kUiFontTenths, g_uiDpi, FW_NORMAL, DEFAULT_QUALITY, UiFace());
+    g_boldFont = bold ? MakeFont(kUiFontTenths, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace()) : nullptr;
     const int width = MinimumClientWidth();
     if (g_uiFont) DeleteObject(g_uiFont);
     if (g_boldFont) DeleteObject(g_boldFont);
@@ -7251,8 +7252,8 @@ void PaintStatsTable(HWND window, HDC target) {
     const int valueW = (width - labelW) / 2;
     const int headerH = StatsTableHeaderHeight(), rowH = StatsTableRowHeight(), cell = Ui(8);
 
-    HFONT headerFont = CreateFontW(-MulDiv(kUiFontPt * 85, static_cast<int>(g_uiDpi), 7200), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    HFONT headerFont = CreateFontW(-MulDiv(kUiFontTenths, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
     HGDIOBJ previous = SelectObject(dc, headerFont);
     SetTextColor(dc, muted);
     RECT h0{cell, 0, labelW, headerH - Ui(3)};
@@ -7372,8 +7373,8 @@ void PaintLatencyTable(HWND window, HDC target) {
     };
     const int headerH = StatsTableHeaderHeight(), rowH = StatsTableRowHeight();
 
-    HFONT headerFont = CreateFontW(-MulDiv(kUiFontPt * 85, static_cast<int>(g_uiDpi), 7200), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    HFONT headerFont = CreateFontW(-MulDiv(kUiFontTenths, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
     HGDIOBJ previous = SelectObject(dc, headerFont);
     SetTextColor(dc, muted);
     RECT h0{cell, 0, labelW, headerH - Ui(3)};
