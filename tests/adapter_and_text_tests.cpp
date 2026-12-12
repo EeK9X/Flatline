@@ -190,3 +190,18 @@ TEST(DisabledCheckBoxesLookOff) {
     look = CheckBoxLook(false, false, false);
     CHECK(!look.filled && !look.grayed);
 }
+
+TEST(FlickerAppListHidesAndRestoresCommonApps) {
+    const std::vector<std::wstring> common{L"xboxpcapp.exe", L"msedge.exe", L"chrome.exe", L"discord.exe"};
+    auto all = FlickerAppList(common, L"", L"", {}, 24);
+    CHECK_EQ(all.size(), static_cast<size_t>(4));
+    // A hidden common app leaves the list; an added one stays; a repeat is dropped.
+    auto list = FlickerAppList(common, L"Spotify.exe, chrome.exe", L"msedge.exe, discord.exe", {}, 24);
+    CHECK_EQ(list.size(), static_cast<size_t>(3));
+    if (list.size() == 3) { CHECK_EQ(list[0], std::wstring(L"xboxpcapp.exe")); CHECK_EQ(list[1], std::wstring(L"chrome.exe")); CHECK_EQ(list[2], std::wstring(L"spotify.exe")); }
+    // Still set in the driver: stays listed until it is undone.
+    CHECK_EQ(FlickerAppList(common, L"", L"msedge.exe", {L"msedge.exe"}, 24).size(), static_cast<size_t>(4));
+    // Hiding everything leaves an empty list; the limit holds.
+    CHECK_EQ(FlickerAppList(common, L"", L"xboxpcapp.exe, msedge.exe, chrome.exe, discord.exe", {}, 24).size(), static_cast<size_t>(0));
+    CHECK_EQ(FlickerAppList(common, L"a.exe, b.exe", L"", {}, 5).size(), static_cast<size_t>(5));
+}
