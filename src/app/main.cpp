@@ -9464,6 +9464,7 @@ int LayoutGsyncPage(int w) {
         // the dropped list stays as wide as its longest item. Under their labels only on a tiny window.
         const bool stacked = gsyncLabelW + shownW > w;
         if (!stacked) comboW = std::min(comboW, w - gsyncLabelW);
+        { std::wofstream dbg(DataFolder() / L"gsync-diag.txt", std::ios::trunc); dbg << L"w=" << w << L" labelW=" << gsyncLabelW << L" comboW=" << comboW << L" shownW=" << shownW << L" zoom=" << g_uiZoom << L" dpi=" << g_uiDpi << L" min=" << MinimumClientWidth() << L" base=" << BaseClientWidth() << L" sbs=" << GsyncSideBySideWidth() << L"\n"; }
         const int indent = Ui(kGsyncIndentDip);   // Smoothing limit and strength belong to Frame smoothing, as Close countdown does under GPU power.
         for (size_t i = 0; i < c.gsyncCombos.size(); ++i) {
             const auto id = core::GsyncTweaks()[i].id;

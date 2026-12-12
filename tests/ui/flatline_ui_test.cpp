@@ -500,6 +500,7 @@ int wmain(int argc, wchar_t** argv) {
             if (label && combo) { GetWindowRect(label, &l); GetWindowRect(combo, &b); Log(L"  narrow list " + std::to_wstring(i) + L": label " + std::to_wstring(l.left) + L".." + std::to_wstring(l.right) + L" y " + std::to_wstring(l.top) + L", combo " + std::to_wstring(b.left) + L".." + std::to_wstring(b.right) + L" y " + std::to_wstring(b.top) + L", client " + std::to_wstring(ClientSize(main).cx)); }
         }
         Shot(main, L"05b-gsync-narrowest");
+        Log(L"  diag: " + ReadFileText(app / L"Data" / L"gsync-diag.txt"));
         Check(narrowSide == kGsyncTweakCount, L"narrowest window: every G-SYNC list sits beside its label (" + std::to_wstring(narrowSide) + L" of 5)");
         SetWindowPos(main, nullptr, outer.left, outer.top, outer.right - outer.left, outer.bottom - outer.top, SWP_NOZORDER | SWP_NOACTIVATE);
         Pause(800);
