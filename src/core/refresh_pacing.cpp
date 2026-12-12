@@ -39,13 +39,17 @@ ScanCadence::Step ScanCadence::Next() {
 
 void FrameQueue::Reset() { *this = FrameQueue{}; }
 
-int FrameQueue::AcquireWriteSlot() {
+int FrameQueue::AcquireWriteSlot(uint64_t completedFence) {
     if (m_waitingCount >= kMaxWaiting) {
+        ++dropped;
+        if (m_waiting[m_waitingCount - 1].fence > completedFence) {
+            // The newest one's copy isn't finished: the oldest stays (it is the first that can be shown), the newest goes.
+            return m_waiting[--m_waitingCount].slot;
+        }
         // The game ran ahead of the scan: the oldest waiting frame is never shown.
         const int slot = m_waiting[0].slot;
         for (int i = 1; i < m_waitingCount; ++i) m_waiting[i - 1] = m_waiting[i];
         --m_waitingCount;
-        ++dropped;
         return slot;
     }
     for (int s = 0; s < kSlots; ++s) {
@@ -295,6 +299,60 @@ double DisplayPacedMotion::Publish(int slot, uint64_t fence, double arrival) {
     }
     m_lastRelease = release;
     return release;
+}
+
+void RefreshLock::Reset(double oneSecond) {
+    *this = RefreshLock{};
+    m_second = oneSecond > 0 ? oneSecond : 1;
+}
+
+double RefreshLock::ProofNeeded() const {
+    return kProofSeconds * static_cast<double>(1u << std::min<uint64_t>(losses, 5));
+}
+
+bool RefreshLock::Update(double now, double busy, double refresh, int surplusPresents) {
+    ++pictures;
+    bool notHeld = true;   // Without the display's period there is nothing to prove.
+    if (refresh > 0 && !selfPaced) {
+        // How far the pictures have run ahead of the display, in refreshes. A turn
+        // shorter than a refresh adds to it, a longer one takes away (down to the
+        // two pictures the queue has room for after missed refreshes), and it
+        // fades, so a period that is known a fraction of a percent off never adds up.
+        m_ahead = std::max(-kCatchUp, m_ahead * kFade + (refresh - std::max(0.0, busy)) / refresh);
+        notHeld = m_ahead > 0.5;
+        if (notHeld) {
+            // Twice within a second: this display does not hold pictures.
+            if (m_lastUnheld >= 0 && now - m_lastUnheld < m_second) selfPaced = true;
+            m_lastUnheld = now;
+            m_ahead = 0;   // The caller waits for the refresh itself: in step again (Waited).
+        }
+    }
+    if (notHeld) ++fast;
+    if (surplusPresents > 0) surplus += static_cast<uint64_t>(surplusPresents);
+    const bool bad = notHeld || surplusPresents > 0;
+    if (bad) {
+        if (locked) ++losses;
+        locked = false;
+        m_cleanSince = now;
+        m_cleanPictures = 0;
+    } else if (m_cleanSince < 0) {
+        m_cleanSince = now;
+        m_cleanPictures = 0;
+    } else {
+        ++m_cleanPictures;
+        const double need = ProofNeeded() * m_second;
+        const double span = now - m_cleanSince, shown = static_cast<double>(m_cleanPictures) * refresh;
+        // More pictures than the stretch has refreshes: not one per refresh, however each turn looked.
+        if (shown > 1.05 * span + 2.0 * refresh) {
+            if (locked) ++losses;
+            locked = false;
+            m_cleanSince = now;
+            m_cleanPictures = 0;
+        }
+        // Held for the whole stretch, and by enough pictures that it was the display that set the pace.
+        else if (!locked && span >= need && shown >= 0.5 * need) locked = true;
+    }
+    return notHeld;
 }
 
 RefreshPlan DisplayPacedMotion::BeginRefresh(double wake, double refreshTicks, int missedBefore, uint64_t completedFence) {

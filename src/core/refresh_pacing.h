@@ -64,7 +64,11 @@ public:
     void Reset();
     // Game thread: the slot to copy the next frame into. Never one the shader
     // reads. When two frames already wait, the older is dropped and its slot reused.
-    int AcquireWriteSlot();
+    // `completedFence`: how far the GPU has come with the frame copies (1.64).
+    // While the newest waiting frame's copy isn't finished, it makes room
+    // instead of the oldest: the oldest is the first that can be shown, and
+    // dropping it each time would leave a fast game with slow copies never shown at all.
+    int AcquireWriteSlot(uint64_t completedFence = UINT64_MAX);
     // Game thread: the copy into `slot` was submitted; the GPU has finished it
     // once its progress reaches `fence`. `arrival` is when the game presented it.
     void Publish(int slot, uint64_t fence, double arrival);
@@ -138,6 +142,59 @@ private:
     bool m_have = false;
 };
 
+// 1.64: the proof that the display holds the presenter to one picture per
+// refresh. Everything above assumes it: the presenter hands a picture over and
+// the call comes back a refresh later. On the first real PC it came back at
+// once (6,300 pictures a second on a 120 Hz display), so lit and dark pictures
+// reached the screen in no order at all: violent flicker. Nothing may strobe
+// unless this proof stands, and it starts unproven:
+//   - the pictures may never run more than half a refresh ahead of the display
+//     (each turn of plan, draw and present is measured against the refresh
+//     period), and the display's own count shows no present beyond one per refresh;
+//   - the display's queue has room at the start, after missed refreshes and
+//     after the presenter waited itself, so up to two pictures may come back at
+//     once then (catch-up) without counting against the proof;
+//   - a second picture that isn't held within a second: this display does not
+//     hold pictures. From then on the presenter waits for every refresh itself
+//     (`selfPaced`), which is right on any display, and the proof stays lost;
+//   - proven after 2 s of held pictures only; lost at the first picture that
+//     isn't, and each loss doubles the proof needed (up to 64 s).
+struct RefreshLock {
+    static constexpr double kProofSeconds = 2.0;
+    bool locked = false;     // Proven now: strobing may run.
+    bool selfPaced = false;  // The display does not hold pictures: the caller waits for every refresh itself.
+    uint64_t pictures = 0;   // Pictures looked at.
+    uint64_t fast = 0;       // Pictures the display did not hold.
+    uint64_t surplus = 0;    // Presents beyond one per refresh, by the display's own count.
+    uint64_t losses = 0;     // Times the proof was lost after it stood.
+    void Reset(double oneSecond);
+    // One presented picture at `now`. `busy`: how long its turn took. `refresh`:
+    // the display's refresh period. `surplusPresents`: presents beyond one per
+    // refresh since the picture before, from the display's own count (0: none, or
+    // it keeps no count). Returns true when the display did not hold this
+    // picture: the caller then waits for the next refresh itself and says so (Waited).
+    bool Update(double now, double busy, double refresh, int surplusPresents);
+    void Waited() { m_ahead = -kCatchUp; }   // The display's queue ran empty meanwhile.
+    double ProofNeeded() const;   // Seconds of held pictures the proof takes now.
+private:
+    double m_second = 1;
+    double m_cleanSince = -1;
+    uint64_t m_cleanPictures = 0;
+    static constexpr double kCatchUp = 2.0;   // Pictures that may come back at once after missed refreshes.
+    static constexpr double kFade = 0.98;
+    double m_ahead = -kCatchUp;   // How far the pictures are ahead of the display, in refreshes.
+    double m_lastUnheld = -1;
+};
+
+// Whether the presenter may strobe now. `released`: core::kMotionStrobeReleased
+// (core/motion.h). `selfTest`: the build's own test game
+// (never a real game). `selfTestFree`: its runs that test the strobing itself
+// (cycles, light per row), not the proof: the build machine's display misses
+// refreshes, so the proof can't be counted on there.
+constexpr bool MotionMayStrobe(bool released, bool selfTest, bool selfTestFree, bool locked) {
+    return selfTest ? (selfTestFree || locked) : (released && locked);
+}
+
 // What one refresh shows.
 struct RefreshPlan {
     bool show = false;         // False: no frame came yet, nothing to draw.
@@ -155,7 +212,7 @@ public:
     void Reset(double ratio, double oneSecond, bool paceGame = true);
 
     // --- Game thread, once per game frame ---
-    int AcquireWriteSlot() { return m_queue.AcquireWriteSlot(); }
+    int AcquireWriteSlot(uint64_t completedFence = UINT64_MAX) { return m_queue.AcquireWriteSlot(completedFence); }
     // Returns when the game may go on (at or before `arrival`: at once).
     double Publish(int slot, uint64_t fence, double arrival);
 

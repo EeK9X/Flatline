@@ -79,6 +79,17 @@ struct HostStatus {
     int32_t motionStepError = 0;
     uint32_t motionHave = 0;         // core::kMotionHave* bits: what the presenter had when it could show nothing.
     uint64_t motionSubmits = 0;      // Game frames handed to the presenter.
+    // 1.64: the proof that the display takes one picture per refresh (DLL 1.64 and later; see PacerBlock).
+    bool motionCheckOnly = false;    // The DLL only measures: nothing is strobed.
+    bool motionLocked = false;       // Proven now.
+    bool motionOwnPace = false;      // The display does not hold pictures: the presenter waits for every refresh itself.
+    uint64_t motionFast = 0;         // Pictures the display did not hold.
+    uint64_t motionStatPresents = 0, motionStatRefreshes = 0;   // The display's own count.
+    uint64_t motionOwnWaits = 0, motionVblankWaits = 0;         // Times the presenter waited for the refresh itself.
+    uint64_t motionPresentStatusCount = 0;
+    uint32_t motionLockLosses = 0;
+    uint32_t motionTurnMicros = 0;   // A picture's turn (plan, draw, present).
+    int32_t motionPresentStatus = 0;
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
     // Low latency pacing (DLL 1.39 and later; core/low_latency.h).
     core::GpuCutState gpuCutState = core::GpuCutState::Off;

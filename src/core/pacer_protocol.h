@@ -218,6 +218,21 @@ struct PacerBlock {
     int32_t motionStepError;      // That step's error code (HRESULT or kMotionError*).
     uint32_t motionHave;          // kMotionHave* bits: what was there the last time no picture could be shown.
     uint64_t motionSubmits;       // Game frames handed to the presenter (copied for it).
+
+    // 1.64 (DLL 1.64 and later): the lock check (core::RefreshLock). On the first
+    // real PC the display did not hold the presenter and it strobed anyway.
+    int32_t motionCheckOnly;      // 1: this DLL measures only and shows the game's picture unchanged (core::kMotionStrobeReleased).
+    int32_t motionLocked;         // 1: one picture per refresh is proven right now.
+    uint64_t motionFast;          // Pictures the display did not hold (core::RefreshLock).
+    uint64_t motionStatPresents;  // Presents and the refreshes they took, by the display's own count
+    uint64_t motionStatRefreshes; // (DXGI frame statistics); equal when each picture got one refresh.
+    uint64_t motionOwnWaits;      // Pictures after which the presenter waited for the next refresh itself.
+    uint64_t motionVblankWaits;   // ... of those, by the display's own vblank signal (the rest by timer).
+    uint32_t motionLockLosses;    // Times the proof was lost after it stood.
+    int32_t motionPresentStatus;  // The last present result that wasn't plain success (0: none; for example "occluded").
+    uint64_t motionPresentStatusCount;
+    uint32_t motionTurnMicros;    // How long a picture's turn took on average over the last second, microseconds.
+    uint32_t motionOwnPace;       // 1: the display does not hold pictures; the presenter waits for every refresh itself.
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
@@ -274,6 +289,8 @@ constexpr uint32_t kMotionStartRing = 128;
 constexpr uint32_t kMotionPresenterDll = 16000;
 // 1.63: from here on the DLL also says why motion clarity is not showing (motionWait, motionStep).
 constexpr uint32_t kMotionReasonsDll = 16300;
+// 1.64: from here on the DLL proves that the display holds each picture for one refresh before anything may strobe (motionLocked ...).
+constexpr uint32_t kMotionLockDll = 16400;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar
@@ -291,6 +308,7 @@ enum class MotionState : int32_t {
     Paused = 2,       // 1.60: ready, but not showing (the game's window isn't in front, or it draws nothing); frames pass through unchanged.
     Unsupported = 3,  // The game's API or setup isn't supported; `motionError` may say why (kMotionError*).
     Failed = 4,       // Setup failed; `motionError` says why.
+    Checking = 5,     // 1.64: shows the game's picture unchanged over the game and measures the lock; nothing is strobed. The regular limiter paces the game.
 };
 
 // 1.63: why motion clarity is ready but not showing (PacerBlock::motionWait).

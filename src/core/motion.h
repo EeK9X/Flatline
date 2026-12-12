@@ -112,7 +112,17 @@ std::wstring MotionReadyText(bool reasons, uint64_t gameFrames, uint32_t waitSee
 // What to say in the game, once per game run and state: `told` is the state
 // last spoken of (0: nothing yet). Ready-but-not-showing says nothing, so going
 // to Flatline's window and back doesn't repeat it.
-enum class MotionNotice { None, Showing, CantRun };
+// 1.64: this build measures only. After the flicker on the first real PC, no
+// released build shows a dark refresh until a check run's report from a real
+// graphics card proves the lock (RefreshLock) there. Changing this to true is
+// the user's decision, not a cleanup.
+constexpr bool kMotionStrobeReleased = false;
+
+enum class MotionNotice { None, Showing, CantRun, Checking };
+
+// The presenter's window is up over the game and it presents there, strobed
+// (Running) or unchanged (Checking, 1.64): those presents aren't game frames.
+constexpr bool MotionPresenterShows(MotionState state) { return state == MotionState::Running || state == MotionState::Checking; }
 MotionNotice MotionNoticeFor(int32_t state, int32_t told);
 
 // The overlay's MOTION row (1.63): there while a mode is picked for the game,
@@ -146,8 +156,21 @@ struct MotionReport {
     int32_t gateMicros = 0;
     double refreshHz = 0, ratio = 0;
     std::wstring display;          // The display switch ("switched to 120 Hz from 144 Hz", "couldn't switch: ..."); empty: none.
+    // 1.64: the lock check (core::RefreshLock; DLL 1.64 and later).
+    bool checkOnly = false, locked = false, ownPace = false;
+    uint64_t fast = 0, statPresents = 0, statRefreshes = 0, ownWaits = 0, vblankWaits = 0, presentStatusCount = 0;
+    uint32_t lockLosses = 0, turnMicros = 0;
+    int32_t presentStatus = 0;
 };
 std::wstring MotionReportText(const MotionReport& r);
+
+// 1.64: what the lock check found, in a few words: "proven: one picture per
+// refresh", "NOT locked: the display did not hold 5980 of 6000 pictures",
+// "NOT locked: the display counted 6000 presents on 120 refreshes", "not proven
+// yet", "nothing measured yet".
+std::wstring MotionLockVerdict(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes);
+// The Motion tab's status in check mode.
+std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes);
 
 // "72 fps · 2 refreshes each", "60 fps · 2.4 refreshes each", "Up to 72 fps",
 // "60 fps · display at 120 Hz", "Up to 60 fps · display at 120 Hz".

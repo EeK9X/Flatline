@@ -5647,7 +5647,7 @@ void ReadGameRam() {
 void AddMeasuredFrames(DWORD processId, std::vector<core::FrameRecord> frames) {
     const auto live = spikebuster::pacer::Status();
     const bool motion = processId && processId == live.processId && live.state == spikebuster::pacer::HostState::Running &&
-                        live.motionState == core::MotionState::Running && live.motionOverlayChain != 0;
+                        core::MotionPresenterShows(live.motionState) && live.motionOverlayChain != 0;
     if (motion) core::DropOverlayPresents(frames, live.motionOverlayChain);
     for (const auto& frame : frames) g_analyzer.Add(frame);
     g_analyzer.SetLowRateHz(motion ? 0.0 : core::AnalyzerConfig{}.lowRateHz);
@@ -9641,7 +9641,8 @@ pc::MotionRequest MotionWanted() {
 bool MotionWantedNow() { return MotionWanted().mode != core::MotionMode::Off; }
 
 // Motion clarity runs in the game (or waits there for the game's window to be in front):
-// while it shows, its presenter times the game's frames to the display.
+// while it shows, its presenter times the game's frames to the display. Not
+// while it only measures (1.64, MotionState::Checking): the limiter paces as usual then.
 bool MotionRunning(const pc::HostStatus& live) {
     return live.state == pc::HostState::Running && live.processId == g_limiterPid && live.motionCapable &&
            (live.motionState == core::MotionState::Running || live.motionState == core::MotionState::Paused);
@@ -9842,6 +9843,9 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     if (notice == core::MotionNotice::Showing)
         ShowToast(std::wstring(L"Motion clarity is showing: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, CurrentMotionRate()), monitor);
+    else if (notice == core::MotionNotice::Checking)
+        ShowToast(L"Motion clarity: check only. The picture is unchanged and nothing flickers." +
+                  (Trim(g_settings.reportHotkey).empty() ? std::wstring() : L" " + Trim(g_settings.reportHotkey) + L" saves the report."), monitor);
     else
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
 }
@@ -9880,6 +9884,20 @@ std::wstring MotionHintText() {
                L"It was rebuilt after it could flicker, light only part of the screen, or slow games down. It comes to this build "
                L"once it has proven itself there. Until then games run without it, and your choices for each game are kept.\n\n"
                L"To try it: Settings > About > Update channel > Experimental.";
+    if (!core::kMotionStrobeReleased) {
+        // 1.64: this version only measures (core::kMotionStrobeReleased).
+        const std::wstring why = L"On the first real PC the display did not take one picture per refresh, and the strobing flickered violently. "
+                                 L"So this version only checks the timing: Flatline shows the game's picture unchanged, with nothing darkened and no flicker, "
+                                 L"and measures whether the display takes one picture per refresh. The strobing comes back only after a report from a real PC proves that.";
+        if (!MotionClarityAvailable())
+            return L"Motion clarity is off. It is an experimental feature: check the box above to try it.\n\n" + why + L" Your choices for each game are kept.";
+        const auto keys = Trim(g_settings.reportHotkey);
+        return L"Check only in this version: nothing is darkened and nothing flickers.\n\n" + why + L"\n\n"
+               L"\u2022 To run the check: pick a mode, play for a minute, then " + (keys.empty() ? std::wstring(L"export the report (Settings tab)") : L"press " + keys + L" in the game") + L" and send the report.\n"
+               L"\u2022 For single-player games on DirectX 11 or 12, in borderless or windowed mode (not exclusive fullscreen).\n"
+               L"\u2022 Not in games with anti-cheat: it runs inside the game, like Flatline's limiter.\n"
+               L"\u2022 It measures while the game's window is in front. Unchecking the box above ends it at once.";
+    }
     if (!MotionClarityAvailable())
         return L"Motion clarity is off. It is an experimental feature: check the box above to try it.\n\n"
                L"It was rebuilt in 1.60: Flatline now shows every refresh itself, in step with the display, instead of from the game. "
@@ -9894,7 +9912,9 @@ std::wstring MotionHintText() {
 }
 
 std::wstring MotionWarningText() {
-    std::wstring text = L"Flicker warning: these modes flicker 55 to 72 times a second. Don't use them if you have photosensitive epilepsy or are sensitive to flicker. Off by default.";
+    std::wstring text = core::kMotionStrobeReleased
+        ? L"Flicker warning: these modes flicker 55 to 72 times a second. Don't use them if you have photosensitive epilepsy or are sensitive to flicker. Off by default."
+        : L"No flicker in this version: both modes only measure, and the picture stays as the game draws it. Off by default.";
     const auto keys = Trim(g_settings.motionHotkey);
     if (!keys.empty()) text += L" " + keys + L" turns it off at once.";
     return text;
@@ -10096,6 +10116,11 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.late = live.motionLate; r.dropped = live.motionDropped; r.missed = live.motionMissed; r.holds = live.motionPauses;
     r.hold = live.motionHold; r.selfPaced = live.motionSelfPaced; r.timed = live.motionTimed;
     r.gateMicros = live.motionGateMicros; r.refreshHz = live.motionRefreshHz; r.ratio = live.motionRatio;
+    r.checkOnly = live.motionCheckOnly; r.locked = live.motionLocked; r.ownPace = live.motionOwnPace; r.fast = live.motionFast;
+    r.statPresents = live.motionStatPresents; r.statRefreshes = live.motionStatRefreshes;
+    r.ownWaits = live.motionOwnWaits; r.vblankWaits = live.motionVblankWaits;
+    r.presentStatusCount = live.motionPresentStatusCount; r.presentStatus = live.motionPresentStatus;
+    r.lockLosses = live.motionLockLosses; r.turnMicros = live.motionTurnMicros;
     return core::MotionReportText(r);
 }
 
@@ -10140,6 +10165,9 @@ std::wstring MotionStatusText() {
     case core::MotionState::Paused:
         // 1.60: the presenter only shows over the game while its window is in front.
         return core::MotionReadyText(live.motionReasons, live.motionFrames, live.motionWaitSeen);
+    case core::MotionState::Checking:
+        // 1.64: this version only measures.
+        return core::MotionCheckStatusText(live.motionLocked, live.motionSubframes, live.motionFast, live.motionStatPresents, live.motionStatRefreshes);
     case core::MotionState::Running: {
         if (g_motionDriverCapped && g_motionCheckedPid == g_limiterPid)
             return L"Restart the game once.\n\nIt started with an NVIDIA driver cap below your refresh rate, which holds motion clarity back. Flatline has removed its cap for this game.";
@@ -12477,7 +12505,9 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.marginSlider, L"Distance from the screen edge.");
     AddTooltip(c.gameName, L"Choose the app the limiter controls.");
     AddTooltip(c.capNewGames, L"Games without their own setting start at NVIDIA recommended.");
-    if (c.expMotion) AddTooltip(c.expMotion, L"Black frames and CRT beam, rebuilt in 1.60: Flatline shows every refresh itself, in step with the display.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n\u2022 It flickers on purpose. Don't use it if you are sensitive to flicker.\n\u2022 Nothing is changed outside the game: unchecking it, closing the game or going back to Stable ends it.");
+    if (c.expMotion) AddTooltip(c.expMotion, core::kMotionStrobeReleased
+        ? L"Black frames and CRT beam, rebuilt in 1.60: Flatline shows every refresh itself, in step with the display.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n\u2022 It flickers on purpose. Don't use it if you are sensitive to flicker.\n\u2022 Nothing is changed outside the game: unchecking it, closing the game or going back to Stable ends it."
+        : L"Black frames and CRT beam. This version only checks the timing: the picture is unchanged and nothing flickers.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n\u2022 Nothing is changed outside the game: unchecking it, closing the game or going back to Stable ends it.");
     if (c.expDriverPacing) AddTooltip(c.expDriverPacing, L"Low latency pacing only, NVIDIA graphics cards, 64-bit DirectX 11 and 12 games.\nThe NVIDIA driver caps the frame rate and starts each frame just in time, as RTSS's NVIDIA Reflex mode does.\n\u2022 Games with NVIDIA Reflex of their own are left alone: turn it on in the game instead.\n\u2022 Nothing is saved in the driver: unchecking it, closing the game or going back to Stable ends it.");
     AddTooltip(c.gpuCut, L"Low latency pacing only.\nFrames no longer wait in line for the GPU, so your input shows up sooner.\n\u2022 Costs a few % fps.\n\u2022 Can rarely cause small stutters.");
     AddTooltip(c.powerYellow, L"Overlay POWER value turns yellow at or above this. Color only, no alert.");

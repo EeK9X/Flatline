@@ -446,6 +446,7 @@ std::wstring StateText(const core::PacerBlock* b, core::MotionMode mode) {
     if (mode == core::MotionMode::Off) return L"motion clarity off";
     switch (static_cast<core::MotionState>(b->motionState)) {
     case core::MotionState::Running: return L"running";
+    case core::MotionState::Checking: return L"check only (nothing strobed)";
     case core::MotionState::Paused: return L"waiting for this window to be in front";
     case core::MotionState::Unsupported: return L"not supported here";
     case core::MotionState::Failed: return L"stopped after an error";
@@ -690,6 +691,8 @@ enum Variant {
     kFlat = 6,         // 1.60: an even gray picture, for the light checks.
     kFlatGlobal = 7,
     kFlatSharp = 8,
+    kCheck = 9,        // 1.64: as a released build runs it: check only, the picture unchanged.
+    kNoSync = 10,      // 1.64: a display that doesn't hold the presenter, as the first real PC's.
 };
 } // namespace
 
@@ -707,7 +710,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const auto mode = static_cast<core::MotionMode>(std::clamp(IntArg(args, 2, 1), 0, 3));
     const int variant = IntArg(args, 3, 0);
     const bool compare = variant == kSplit;
-    const bool flat = variant >= kFlat;
+    const bool check = variant == kCheck, noSync = variant == kNoSync;
+    const bool flat = variant >= kFlat && !noSync;   // The check run too: an even gray picture, to see it unchanged.
     const bool stalls = variant == kStalls;
     const int crtScan = variant == kGlobal || variant == kFlatGlobal ? static_cast<int>(core::CrtScan::Global)
                       : variant == kSharp || variant == kFlatSharp ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
@@ -745,10 +749,11 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     bool running = false;
     LARGE_INTEGER runStart{};
     int runFrames = 0;
-    uint64_t picturesAtRun = 0, missedAtRun = 0, droppedAtRun = 0;
+    uint64_t picturesAtRun = 0, missedAtRun = 0, droppedAtRun = 0, fastAtRun = 0, framesAtRun = 0;
     const std::vector<Layer> gray{Layer{Color{0.5f, 0.5f, 0.5f}, {RECT{0, 0, w, h}}}};
     uint32_t random = 12345;
-    const int frames = stalls ? 220 : 160;
+    // Check only: the game isn't held to half the display's rate, so more frames for the same few seconds.
+    const int frames = stalls ? 220 : check ? 320 : 160;
     for (int frame = 0; frame < frames && Pump(); ++frame) {
         x += 6.0;
         // Halfway: what a game does on alt-tab (Direct3D 9 Reset, which fails if
@@ -772,7 +777,9 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             ++timed;
         }
         if (running) ++runFrames;
-        else if (block->motionState == static_cast<int32_t>(core::MotionState::Running) && block->motionSubframes >= 8) {
+        else if (core::MotionPresenterShows(static_cast<core::MotionState>(block->motionState)) && block->motionSubframes >= 8) {
+            fastAtRun = block->motionFast;
+            framesAtRun = block->motionFrames;
             running = true;
             runStart = t2;
             picturesAtRun = block->motionSubframes;
@@ -809,7 +816,18 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         // 1.63: why it isn't showing, and the setup step that failed (the report's own words).
         << L"\nwait=" << block->motionWait << L"\nwaitSeen=0x" << std::hex << block->motionWaitSeen << L"\nhave=0x" << block->motionHave << std::dec
         << L"\nshows=" << block->motionShows << L"\nsubmits=" << block->motionSubmits
-        << L"\nstep=" << block->motionStep << L"\nstepError=0x" << std::hex << static_cast<unsigned>(block->motionStepError) << std::dec;
+        << L"\nstep=" << block->motionStep << L"\nstepError=0x" << std::hex << static_cast<unsigned>(block->motionStepError) << std::dec
+        // 1.64: the proof that the display takes one picture per refresh.
+        << L"\ncheckOnly=" << block->motionCheckOnly << L"\nlocked=" << block->motionLocked << L"\nfast=" << block->motionFast
+        << L"\nstatPresents=" << block->motionStatPresents << L"\nstatRefreshes=" << block->motionStatRefreshes
+        << L"\nownWaits=" << block->motionOwnWaits << L"\nvblankWaits=" << block->motionVblankWaits << L"\nownPace=" << block->motionOwnPace << L"\nlockLosses=" << block->motionLockLosses
+        << L"\nturnMicros=" << block->motionTurnMicros << L"\npresentStatusCount=" << block->motionPresentStatusCount
+        << L"\npresentStatus=0x" << std::hex << static_cast<unsigned>(block->motionPresentStatus) << std::dec;
+    const int32_t endCheckOnly = block->motionCheckOnly, endLocked = block->motionLocked, endGateMicros = block->motionGateMicros;
+    const uint32_t endOwnPace = block->motionOwnPace;
+    const uint64_t runShown = block->motionFrames - framesAtRun;
+    out << L"\nrunShown=" << runShown << L"\nrunFast=" << (block->motionFast - fastAtRun);
+    const uint64_t runFast = block->motionFast - fastAtRun, runPictures = block->motionSubframes - picturesAtRun, endOwnWaits = block->motionOwnWaits;
     const int32_t endWait = block->motionWait, endStep = block->motionStep;
     const uint32_t endWaitSeen = block->motionWaitSeen, endHave = block->motionHave, endShows = block->motionShows;
     const uint64_t endSubmits = block->motionSubmits, endFrames = block->motionFrames;
@@ -845,7 +863,17 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         need(endShows == 0 && endSubmits == 0, L"frames were counted as shown in an unsupported game");
         if (mode != core::MotionMode::Pulsar) need(endError == static_cast<int32_t>(core::kMotionErrorApi), L"the wrong reason was given for an unsupported game");
     } else {
-        need(endState == static_cast<int32_t>(core::MotionState::Running), L"motion clarity wasn't running at the end");
+        if (check) {
+            // 1.64: what every released build does until the lock is proven on a real PC.
+            need(endState == static_cast<int32_t>(core::MotionState::Checking), L"a build that only measures wasn't in check mode at the end");
+            need(endCheckOnly == 1, L"check mode wasn't reported");
+            need(endGateMicros == 0, L"check mode held the game back");
+            // The game's frames keep coming through (not one frozen picture over a running game).
+            need(static_cast<double>(runShown) >= 0.2 * std::min<double>(static_cast<double>(runPictures), runFrames), L"check mode didn't keep showing the game's new frames");
+        } else {
+            need(endState == static_cast<int32_t>(core::MotionState::Running), L"motion clarity wasn't running at the end");
+            need(endCheckOnly == 0, L"the test game ran in check mode without being asked to");
+        }
         need(running && overlayChain != 0, L"the presenter never started");
         // 1.63: what the Motion tab and the report tell from must be true while it runs.
         need(endWait == static_cast<int32_t>(core::MotionWait::None), L"a reason for not showing was given while it showed");
@@ -865,25 +893,57 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         const auto cadence = core::CheckCadence(lines, std::max(2, whole));
         out << L"\nlogPictures=" << cadence.pictures << L"\ncycles=" << cadence.cycles << L"\nbrokenCycles=" << cadence.broken << L"\nfirstBroken=" << cadence.firstBroken
             << L"\nlateCycles=" << cadence.lateCycles << L"\nheldPictures=" << cadence.held << L"\nlogMissed=" << cadence.missed;
+        if (check || noSync) {
+            // Nothing may strobe: not in a build that only measures, and not without the proof.
+            need(cadence.pictures > 0 && cadence.held == cadence.pictures, L"a picture was strobed without the proof that the display takes one per refresh (this is what flickered)");
+        }
+        if (noSync) {
+            // The display takes pictures as fast as they come (the first real PC:
+            // 6,300 a second at 120 Hz). The proof must fail, and the presenter must
+            // wait for each refresh itself (checked below: not faster than the display).
+            need(endLocked == 0, L"the lock was reported as proven on a display that doesn't hold the presenter");
+            need(runPictures > 0 && runFast * 2 > runPictures, L"pictures the display didn't hold weren't counted");
+            need(endOwnWaits > 0, L"the presenter never waited for the refresh itself");
+            need(endOwnPace == 1, L"the presenter didn't take over the pace on a display that doesn't hold it");
+        }
         need(std::fabs(ratio - whole) < 1e-3 && whole >= 2, L"the scan isn't a whole number of refreshes per frame");
         need(cadence.Ok(), L"a strobed cycle was cut short or shown out of order (this is what flashes)");
         need(cadence.cycles + cadence.held / std::max(2, whole) >= 20, L"too few pictures were shown");
         // One picture per refresh: the presenter keeps the display's pace whatever the game does.
-        need(picturesPerSecond >= 0.7 * refreshHz, L"the presenter fell behind the display");
+        need(picturesPerSecond >= (noSync ? 0.5 : 0.7) * refreshHz, L"the presenter fell behind the display");
         need(picturesPerSecond <= 1.3 * refreshHz, L"the presenter ran faster than the display");
         const double contentFps = refreshHz / std::max(2, whole);
         if (!stalls) {
             // A game that keeps up loses no frame rate and has (almost) every frame shown.
             need(gameFps >= 0.7 * contentFps, L"the game lost frame rate");
-            need(gameFps <= 1.2 * contentFps, L"the game wasn't timed to the scan");
-            need(static_cast<double>(dropped) <= 2.0 + 0.05 * runFrames, L"game frames were never shown");
+            // Check only: the game keeps its own pace. No proof: this thread's own wait sets the scan's.
+            if (!check && !noSync) need(gameFps <= 1.2 * contentFps, L"the game wasn't timed to the scan");
+            // (Check only shows the newest frames at the display's pace: a game faster than the build machine's presenter has some skipped.)
+            if (!check && !noSync) need(static_cast<double>(dropped) <= 2.0 + 0.05 * runFrames, L"game frames were never shown");
         } else {
             // The hitches were there, and each cost whole repeated cycles only (checked above).
             need(cadence.lateCycles + cadence.held >= 3, L"the hitches didn't show in the log (the run tested nothing)");
         }
 
+        if (check) {
+            // The saved pictures are the game's own even gray, every one of them: nothing darkened, nothing brightened.
+            const double gray = std::pow(128.0 / 255.0, 2.2);
+            int saved = 0, changed = 0;
+            double low = 9, high = 0;
+            for (const auto& line : lines) {
+                std::vector<double> rows;
+                if (line.saved < 0 || !ReadBmpRows(folder / (L"refresh" + std::wstring(line.saved < 100 ? line.saved < 10 ? L"00" : L"0" : L"") + std::to_wstring(line.saved) + L".bmp"), rows) || rows.empty()) continue;
+                ++saved;
+                const auto [min, max] = std::minmax_element(rows.begin(), rows.end());
+                low = std::min(low, *min); high = std::max(high, *max);
+                if (std::fabs(*min - gray) > 0.02 * gray + 0.004 || std::fabs(*max - gray) > 0.02 * gray + 0.004) ++changed;
+            }
+            out << L"\ncheckPictures=" << saved << L"\ncheckChanged=" << changed << L"\ncheckLow=" << low << L"\ncheckHigh=" << high << L"\ncheckGray=" << gray;
+            need(saved >= 8, L"too few pictures were saved to see that the picture is unchanged");
+            need(changed == 0, L"check mode changed the game's picture");
+        }
         // Light per row over each saved cycle (even gray picture): the same for every row.
-        if (flat) {
+        if (flat && !check) {
             std::vector<std::vector<double>> cycle;
             int checked = 0, uneven = 0, wrongLevel = 0;
             double worst = 0;
@@ -1088,8 +1148,10 @@ int RunSelfTest(const std::wstring& commandLine) {
                      {L"d3d11", 1, kStalls}, {L"d3d11", 2, kStalls}, {L"d3d11", 1, kFlat}, {L"d3d11", 2, kFlat}, {L"d3d11", 2, kFlatGlobal}, {L"d3d11", 2, kFlatSharp},
                      {L"d3d11", 3, kPlain},
                      {L"d3d12", 1, kPlain}, {L"d3d12", 2, kPlain}, {L"d3d12", 1, kHdr}, {L"d3d12", 2, kGlobal}, {L"d3d12", 2, kStalls}, {L"d3d12", 1, kFlat}, {L"d3d12", 2, kFlat},
+                     // 1.64: check only as released builds run it, and a display that doesn't hold the presenter.
+                     {L"d3d11", 1, kCheck}, {L"d3d11", 2, kCheck}, {L"d3d12", 2, kCheck}, {L"d3d11", 1, kNoSync}, {L"d3d11", 2, kNoSync}, {L"d3d12", 1, kNoSync},
                      {L"vulkan", 1, kPlain}, {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
-    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp"};
+    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync"};
     // Optional second argument: only these APIs ("d3d11,d3d12").
     const std::wstring only = args.size() > 1 ? L"," + args[1] + L"," : std::wstring();
     std::wofstream summary(folder / L"results.txt");
@@ -1100,7 +1162,8 @@ int RunSelfTest(const std::wstring& commandLine) {
         const auto sub = folder / name;
         std::filesystem::create_directories(sub, ec);
         // The even gray runs save whole cycles for the light check, and keep strobing whatever the runner's timing.
-        SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", (sub.wstring() + (run.variant >= kFlat ? L"|12|nohold" : L"|4")).c_str());
+        SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", (sub.wstring() + (run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
+                                                                               : run.variant >= kFlat ? L"|12|nohold" : L"|4")).c_str());
         std::wstring cmd = L"\"" + std::wstring(self) + L"\" --motion-selftest-run \"" + sub.wstring() + L"\" " + run.api + L" " + std::to_wstring(run.mode) + L" " + std::to_wstring(run.variant);
         STARTUPINFOW si{sizeof(si)};
         PROCESS_INFORMATION pi{};
