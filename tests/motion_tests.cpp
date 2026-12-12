@@ -571,6 +571,128 @@ TEST(MotionGameBehindNeedsASteadyShareOfLateCycles) {
     CHECK(MotionGameBehind(36, 36));     // Half the rate.
 }
 
+// 1.63: on the first real PC motion clarity never started, and neither the
+// Motion tab nor the report said why. The report now always has its lines.
+namespace {
+bool Has(const std::wstring& text, const wchar_t* part) { return text.find(part) != std::wstring::npos; }
+
+MotionReport ReadyReport() {
+    MotionReport r;
+    r.setting = true;
+    r.game = true;
+    r.choice = L"CRT beam, 60 fps \u00B7 display at 120 Hz";
+    r.display = L"switched to 120 Hz from 144 Hz";
+    r.loaded = true;
+    r.dllVersion = kMotionReasonsDll;
+    r.state = static_cast<int32_t>(MotionState::Paused);
+    r.api = L"DirectX 11";
+    r.refreshHz = 120;
+    r.ratio = 2;
+    return r;
+}
+} // namespace
+
+TEST(MotionReportAlwaysSaysTheSettingAndTheGame) {
+    MotionReport none;
+    CHECK(MotionReportText(none) == L"Motion clarity (experimental): setting off, no game\n");
+    none.setting = true;
+    none.game = true;
+    CHECK(MotionReportText(none) == L"Motion clarity (experimental): setting on, this game: off, Flatline's limiter is not in the game\n");
+    auto r = ReadyReport();
+    const auto text = MotionReportText(r);
+    CHECK(Has(text, L"setting on, this game: CRT beam, 60 fps \u00B7 display at 120 Hz, display switched to 120 Hz from 144 Hz, state: ready, not showing\n"));
+    CHECK(Has(text, L"Setup: no step failed. For a first picture: shared images no, own swap chain no, game frame no, copy finished no (no shared fence)\n"));
+    CHECK(Has(text, L"Window shown 0 times, frames handed over 0, pictures 0, game frames 0"));
+    CHECK(Has(text, L"DirectX 11, refresh 120 Hz, 2 refreshes each, display timing not reported"));
+    CHECK(text.back() == L'\n');
+}
+
+TEST(MotionReportSaysWhyItIsNotShowing) {
+    auto r = ReadyReport();
+    r.wait = static_cast<int32_t>(MotionWait::OtherWindow);
+    r.waitSeen = (1u << static_cast<uint32_t>(MotionWait::Starting)) | (1u << static_cast<uint32_t>(MotionWait::OtherWindow));
+    auto text = MotionReportText(r);
+    CHECK(Has(text, L"  Not showing now because: another window of the game is in front, not the one it draws in. "
+                    L"Reasons seen in this run: Flatline's presenter is starting; another window of the game is in front, not the one it draws in\n"));
+    // After a failure the reason of the moment is left out (it would be the last one before the failure): what was seen stays.
+    r.state = static_cast<int32_t>(MotionState::Failed);
+    text = MotionReportText(r);
+    CHECK(!Has(text, L"Not showing now because"));
+    CHECK(Has(text, L"  Reasons seen in this run: Flatline's presenter is starting; another window"));
+    r.state = static_cast<int32_t>(MotionState::Paused);
+    r.wait = 0;
+    r.waitSeen = 0;
+    CHECK(Has(MotionReportText(r), L"  Reasons seen in this run: none\n"));
+    // Every reason and every step has words of its own (a new one must get them too).
+    for (int32_t wait = 1; wait <= static_cast<int32_t>(MotionWait::FirstFrame); ++wait) {
+        CHECK(!MotionWaitText(wait).empty());
+        CHECK(!Has(MotionWaitText(wait), L"reason "));
+    }
+    for (int32_t step = 1; step <= static_cast<int32_t>(MotionStep::PresentPicture); ++step) {
+        CHECK(!MotionStepText(step).empty());
+        CHECK(!Has(MotionStepText(step), L"step "));
+    }
+    CHECK(MotionWaitText(0).empty());
+    CHECK(MotionStepText(0).empty());
+}
+
+TEST(MotionReportNamesTheSetupStepThatFailed) {
+    auto r = ReadyReport();
+    r.state = static_cast<int32_t>(MotionState::Unsupported);
+    r.error = kMotionErrorSharing;
+    r.step = static_cast<int32_t>(MotionStep::OpenImages);
+    r.stepError = static_cast<int32_t>(0x80070057);
+    const auto text = MotionReportText(r);
+    CHECK(Has(text, L"state: not supported (0x464C0008)\n"));
+    CHECK(Has(text, L"Setup: failed at opening the shared images on the game's device (0x80070057). For a first picture: "));
+    // A copy that never finishes shows as: everything there but the finished copy.
+    CHECK(MotionHaveText(kMotionHaveImages | kMotionHaveSwapChain | kMotionHaveFrame | kMotionHaveFence) ==
+          L"shared images yes, own swap chain yes, game frame yes, copy finished no (shared fence)");
+    CHECK(MotionHaveText(kMotionHaveAll) == L"shared images yes, own swap chain yes, game frame yes, copy finished yes (shared fence)");
+}
+
+TEST(MotionReportWithAnOlderLimiterInTheGame) {
+    auto r = ReadyReport();
+    r.dllVersion = 15900;
+    CHECK(Has(MotionReportText(r), L"The game runs an older Flatline limiter (15900): restart the game.\n"));
+    // 1.60 and 1.61 have the presenter but not the reasons: counters only, the rest says unknown.
+    r.dllVersion = kMotionPresenterDll;
+    r.pictures = 240;
+    r.frames = 120;
+    const auto text = MotionReportText(r);
+    CHECK(!Has(text, L"Reasons seen in this run"));
+    CHECK(Has(text, L"Window shown unknown, frames handed over unknown, pictures 240, game frames 120"));
+}
+
+TEST(MotionReadyTextSaysWhetherItHasShownAtAll) {
+    const std::wstring ready = L"Ready: it shows while the game's window is in front and the game is drawing.";
+    CHECK(MotionReadyText(false, 0, 0) == ready);   // An older limiter in the game: nothing more is known.
+    CHECK(MotionReadyText(true, 0, 0) == ready + L" It has not shown in this game yet.");
+    CHECK(MotionReadyText(true, 1, 0) == ready + L" In this game it has shown 1 frame so far.");
+    CHECK(MotionReadyText(true, 7200, 0) == ready + L" In this game it has shown 7200 frames so far.");
+    // Flatline's own window in front is no news; a window of the game that isn't the one it draws in is.
+    const uint32_t usual = (1u << static_cast<uint32_t>(MotionWait::Starting)) | (1u << static_cast<uint32_t>(MotionWait::OtherApp)) |
+                           (1u << static_cast<uint32_t>(MotionWait::FirstFrame));
+    CHECK(MotionReadyText(true, 0, usual) == ready + L" It has not shown in this game yet.");
+    CHECK(MotionReadyText(true, 0, usual | (1u << static_cast<uint32_t>(MotionWait::OtherWindow))) ==
+          ready + L" It has not shown in this game yet. Seen so far: another window of the game is in front, not the one it draws in.");
+}
+
+TEST(MotionNoticeIsSaidOncePerState) {
+    const auto off = static_cast<int32_t>(MotionState::Off), running = static_cast<int32_t>(MotionState::Running),
+               paused = static_cast<int32_t>(MotionState::Paused), unsupported = static_cast<int32_t>(MotionState::Unsupported),
+               failed = static_cast<int32_t>(MotionState::Failed);
+    CHECK(MotionNoticeFor(off, 0) == MotionNotice::None);
+    CHECK(MotionNoticeFor(paused, 0) == MotionNotice::None);
+    CHECK(MotionNoticeFor(running, 0) == MotionNotice::Showing);
+    CHECK(MotionNoticeFor(running, running) == MotionNotice::None);
+    CHECK(MotionNoticeFor(paused, running) == MotionNotice::None);   // To Flatline's window and back: not again.
+    CHECK(MotionNoticeFor(unsupported, 0) == MotionNotice::CantRun);
+    CHECK(MotionNoticeFor(unsupported, unsupported) == MotionNotice::None);
+    CHECK(MotionNoticeFor(failed, running) == MotionNotice::CantRun);
+    CHECK(MotionNoticeFor(running, failed) == MotionNotice::Showing);
+}
+
 TEST(MotionHealthTextSaysOnlyWhatHappened) {
     CHECK(MotionHealthText(false, 0, 0, false).empty());
     CHECK(MotionHealthText(false, 1, 0, false) == L" \u00B7 held steady 1 time");
@@ -578,4 +700,35 @@ TEST(MotionHealthTextSaysOnlyWhatHappened) {
     CHECK(MotionHealthText(true, 2, 1, true).find(L"no strobing") != std::wstring::npos);
     CHECK(MotionHealthText(true, 2, 1, true).find(L"show twice") == std::wstring::npos);   // Not while held: nothing strobes.
     CHECK(MotionHealthText(false, 0, 0, true) == L" \u00B7 the game runs below this rate, so some frames show twice");
+}
+
+TEST(MotionOverlayRowSaysTheModeTheRateAndWhetherItShows) {
+    const auto running = static_cast<int32_t>(MotionState::Running), paused = static_cast<int32_t>(MotionState::Paused),
+               unsupported = static_cast<int32_t>(MotionState::Unsupported), failed = static_cast<int32_t>(MotionState::Failed),
+               off = static_cast<int32_t>(MotionState::Off);
+    // No mode picked for the game: no row.
+    CHECK(MotionOsdRowFor(MotionMode::Off, 60000, true, running).text.empty());
+    auto row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, true, running);
+    CHECK_EQ(row.text, std::wstring(L"CRT beam · 60 fps"));
+    CHECK(row.tone == MotionOsdTone::Showing);
+    row = MotionOsdRowFor(MotionMode::BlackFrames, 71995, true, running);
+    CHECK_EQ(row.text, std::wstring(L"Black frames · 72 fps"));
+    // Picked, but not showing: the row says so instead of looking like it works.
+    row = MotionOsdRowFor(MotionMode::BlackFrames, 60000, true, paused);
+    CHECK_EQ(row.text, std::wstring(L"Black frames · not showing"));
+    CHECK(row.tone == MotionOsdTone::Waiting);
+    row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, true, off);
+    CHECK_EQ(row.text, std::wstring(L"CRT beam · not showing"));
+    CHECK(row.tone == MotionOsdTone::Waiting);
+    row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, false, running);   // Another game's status: not this game's.
+    CHECK_EQ(row.text, std::wstring(L"CRT beam · starting"));
+    CHECK(row.tone == MotionOsdTone::Waiting);
+    for (const auto state : {unsupported, failed}) {
+        row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, true, state);
+        CHECK_EQ(row.text, std::wstring(L"CRT beam · can't run"));
+        CHECK(row.tone == MotionOsdTone::CantRun);
+    }
+    row = MotionOsdRowFor(MotionMode::BlackFrames, 0, true, running);   // A 60 Hz display.
+    CHECK_EQ(row.text, std::wstring(L"Black frames · display too slow"));
+    CHECK(row.tone == MotionOsdTone::CantRun);
 }

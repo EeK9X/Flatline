@@ -90,6 +90,65 @@ bool MotionGameBehind(uint64_t late, uint64_t shown);
 // the rate or by its own limiter.
 std::wstring MotionHealthText(bool hold, uint64_t holds, uint64_t missed, bool selfPaced);
 
+// 1.63: why motion clarity is not showing, in words. On the first real PC it
+// never started and neither the Motion tab nor the report said why.
+// "off", "showing", "ready, not showing", "not supported", "failed".
+std::wstring MotionStateName(int32_t state);
+// One reason (core::MotionWait), as the end of "Not showing because ...". Empty for None.
+std::wstring MotionWaitText(int32_t wait);
+// The reasons in `seen` (one bit per MotionWait), separated by "; ". Empty for none.
+std::wstring MotionWaitsSeenText(uint32_t seen);
+// One setup step (core::MotionStep), as the end of "Setup failed at: ...". Empty for None.
+std::wstring MotionStepText(int32_t step);
+// What the presenter had the last time it could show no picture (kMotionHave*
+// bits): "shared images yes, own swap chain yes, game frame yes, copy finished no (shared fence)".
+std::wstring MotionHaveText(uint32_t have);
+// The Motion tab's status while motion clarity is ready but not showing (the
+// game's window isn't in front, which is always so while the tab is read on a
+// PC with one display). It says whether it has shown in this game at all.
+// `reasons`: the DLL in the game reports them (kMotionReasonsDll).
+std::wstring MotionReadyText(bool reasons, uint64_t gameFrames, uint32_t waitSeen);
+
+// What to say in the game, once per game run and state: `told` is the state
+// last spoken of (0: nothing yet). Ready-but-not-showing says nothing, so going
+// to Flatline's window and back doesn't repeat it.
+enum class MotionNotice { None, Showing, CantRun };
+MotionNotice MotionNoticeFor(int32_t state, int32_t told);
+
+// The overlay's MOTION row (1.63): there while a mode is picked for the game,
+// so the overlay itself says which mode and frame rate run and whether motion
+// clarity is showing: "CRT beam · 60 fps", "Black frames · not showing",
+// "CRT beam · can't run". `contentMilliHz` 0: no frame rate fits the display.
+// `inGame`: Flatline's limiter in the game reports (else it is still starting).
+enum class MotionOsdTone { Showing, Waiting, CantRun };
+struct MotionOsdRow {
+    std::wstring text;
+    MotionOsdTone tone = MotionOsdTone::Waiting;
+};
+MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state);
+
+// What the report says about motion clarity (Experimental build), always, with
+// any pacing and also without a game: the setting, this game's choice, the
+// state, why it is not showing, the setup step that failed, and the counters.
+struct MotionReport {
+    bool setting = false;          // Motion clarity (experimental) is checked.
+    bool game = false;             // The limiter follows a game.
+    std::wstring choice;           // This game's mode and frame rate ("CRT beam, 60 fps · display at 120 Hz"); empty: off.
+    bool loaded = false;           // FlatlinePacer.dll runs in the game.
+    uint32_t dllVersion = 0;
+    int32_t state = 0, error = 0;
+    std::wstring api;              // "DirectX 11"; empty: none seen.
+    int32_t wait = 0, step = 0, stepError = 0;
+    uint32_t waitSeen = 0, shows = 0;
+    uint32_t have = 0;             // kMotionHave* bits.
+    uint64_t submits = 0, pictures = 0, frames = 0, late = 0, dropped = 0, missed = 0, holds = 0;
+    bool hold = false, selfPaced = false, timed = false;
+    int32_t gateMicros = 0;
+    double refreshHz = 0, ratio = 0;
+    std::wstring display;          // The display switch ("switched to 120 Hz from 144 Hz", "couldn't switch: ..."); empty: none.
+};
+std::wstring MotionReportText(const MotionReport& r);
+
 // "72 fps · 2 refreshes each", "60 fps · 2.4 refreshes each", "Up to 72 fps",
 // "60 fps · display at 120 Hz", "Up to 60 fps · display at 120 Hz".
 std::wstring MotionRateLabel(MotionMode mode, const MotionRate& rate);

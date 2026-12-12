@@ -457,6 +457,18 @@ HostStatus Status() {
             copy.motionOverlayChain = b->motionOverlayChain;
             copy.motionHold = b->motionHold != 0;
             copy.motionSelfPaced = b->motionSelfPaced != 0;
+            copy.motionTimed = b->motionTimed != 0;
+            copy.motionGateMicros = b->motionGateMicros;
+        }
+        if (b->dllVersion >= core::kMotionReasonsDll) {
+            copy.motionReasons = true;
+            copy.motionWait = b->motionWait;
+            copy.motionWaitSeen = b->motionWaitSeen;
+            copy.motionShows = b->motionShows;
+            copy.motionStep = b->motionStep;
+            copy.motionStepError = b->motionStepError;
+            copy.motionHave = b->motionHave;
+            copy.motionSubmits = b->motionSubmits;
         }
         if (b->dllVersion >= 13900) {
             copy.gpuCutState = static_cast<core::GpuCutState>(b->gpuCutState);

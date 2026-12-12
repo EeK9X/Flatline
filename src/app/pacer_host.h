@@ -68,6 +68,17 @@ struct HostStatus {
     uint64_t motionOverlayChain = 0; // Flatline's own swap chain in the game: its presents aren't game frames.
     bool motionHold = false;         // Held steady (no strobing) after repeated misses.
     bool motionSelfPaced = false;    // The game sets its own pace (slower than the scan, or its own limiter).
+    // 1.63: why it is not showing (DLL 1.63 and later; see PacerBlock).
+    bool motionReasons = false;      // The DLL in the game reports the fields below.
+    bool motionTimed = false;        // The display reports when each picture went up.
+    int32_t motionGateMicros = 0;    // How long the game's last frame was held back.
+    int32_t motionWait = 0;          // core::MotionWait: why it is not showing now.
+    uint32_t motionWaitSeen = 0;     // One bit per MotionWait seen in this run.
+    uint32_t motionShows = 0;        // Times Flatline's window went up over the game.
+    int32_t motionStep = 0;          // core::MotionStep that failed last.
+    int32_t motionStepError = 0;
+    uint32_t motionHave = 0;         // core::kMotionHave* bits: what the presenter had when it could show nothing.
+    uint64_t motionSubmits = 0;      // Game frames handed to the presenter.
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
     // Low latency pacing (DLL 1.39 and later; core/low_latency.h).
     core::GpuCutState gpuCutState = core::GpuCutState::Off;

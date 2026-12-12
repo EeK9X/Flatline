@@ -40,6 +40,7 @@ const wchar_t* OsdItemName(OsdItem item) {
     case OsdItem::CpuTemp: return L"System temp (ACPI)";
     case OsdItem::Latency: return L"Latency";
     case OsdItem::Api: return L"Graphics API";
+    case OsdItem::Motion: return L"Motion clarity";
     case OsdItem::GameRam: return L"Game RAM";
     default: return L"";
     }
@@ -67,9 +68,9 @@ OsdMask OsdPresetMask(OsdPreset preset) {
     }
 }
 
-OsdMask OsdGroupAllMask(OsdGroup group) {
+OsdMask OsdGroupAllMask(OsdGroup group, bool motion) {
     OsdMask mask = 0;
-    for (const auto item : OsdGroupItems(group)) mask |= OsdBit(item);
+    for (const auto item : OsdGroupItems(group, motion)) mask |= OsdBit(item);
     return group == OsdGroup::Gpu ? mask & ~kOsdRiskyItems : mask;
 }
 
@@ -84,10 +85,11 @@ const wchar_t* OsdGroupName(OsdGroup group) {
 }
 
 // Items in the order the overlay shows them.
-std::vector<OsdItem> OsdGroupItems(OsdGroup group) {
+std::vector<OsdItem> OsdGroupItems(OsdGroup group, bool motion) {
     switch (group) {
     case OsdGroup::Frames:
-        return {OsdItem::Fps, OsdItem::Low1, OsdItem::FrameTime, OsdItem::Latency, OsdItem::Api, OsdItem::Path, OsdItem::Cap, OsdItem::Flatness, OsdItem::Flicker, OsdItem::Graph};
+        if (!motion) return {OsdItem::Fps, OsdItem::Low1, OsdItem::FrameTime, OsdItem::Latency, OsdItem::Api, OsdItem::Path, OsdItem::Cap, OsdItem::Flatness, OsdItem::Flicker, OsdItem::Graph};
+        return {OsdItem::Fps, OsdItem::Low1, OsdItem::FrameTime, OsdItem::Latency, OsdItem::Api, OsdItem::Path, OsdItem::Cap, OsdItem::Motion, OsdItem::Flatness, OsdItem::Flicker, OsdItem::Graph};
     case OsdGroup::Gpu:
         return {OsdItem::GpuUsage, OsdItem::GpuTemp, OsdItem::GpuClock, OsdItem::GpuFan, OsdItem::Vram, OsdItem::MemClock,
                 OsdItem::GpuPower, OsdItem::GpuVoltage};
@@ -133,6 +135,7 @@ const wchar_t* OsdItemLabel(OsdItem item) {
     case OsdItem::Ram: return L"RAM";
     case OsdItem::GameRam: return L"GAME RAM";
     case OsdItem::Api: return L"API";
+    case OsdItem::Motion: return L"MOTION";
     default: return L"";
     }
 }
@@ -160,17 +163,28 @@ double GraphTopMs(int capFps, double medianMs) {
 
 namespace spikebuster::core {
 
+OsdMask OsdTieMotion(OsdMask mask) {
+    constexpr OsdMask motion = OsdBit(OsdItem::Motion);
+    const OsdMask rest = mask & kOsdAllItems & ~motion;
+    return rest != 0 && rest != kOsdPresetFpsOnly ? rest | motion : rest;
+}
+
 OsdMask MigrateOsdMask(OsdMask mask, int version) {
-    constexpr OsdMask detailed121 = kOsdPresetDetailed & ~OsdBit(OsdItem::Latency);   // Detailed up to 1.21.
+    constexpr OsdMask motion = OsdBit(OsdItem::Motion);
+    constexpr OsdMask standard161 = kOsdPresetStandard & ~motion;                        // Standard up to 1.61.
+    constexpr OsdMask detailed121 = kOsdPresetDetailed & ~OsdBit(OsdItem::Latency) & ~motion;   // Detailed up to 1.21.
+    if (version < 4) mask &= ~motion;   // No such item then.
     if (version < 2) {
         // 1.7's Standard and Detailed included the cap: keep them on their preset.
         const OsdMask cap = OsdBit(OsdItem::Cap);
-        if (mask == (kOsdPresetStandard | cap)) return kOsdPresetStandard;
+        if (mask == (standard161 | cap)) return kOsdPresetStandard;
         if (mask == ((detailed121 & ~OsdBit(OsdItem::CpuMaxCore)) | cap)) return kOsdPresetDetailed;
         if (OsdShows(mask, OsdItem::CpuUsage)) mask |= OsdBit(OsdItem::CpuMaxCore);
     }
     // 1.22: Detailed gained latency; a saved Detailed stays on the preset.
     if (version < 3 && mask == detailed121) return kOsdPresetDetailed;
+    // 1.63: the Motion clarity row joins every saved set but FPS only (the number alone stays alone).
+    if (version < 4) return OsdTieMotion(mask);
     return mask & kOsdAllItems;
 }
 

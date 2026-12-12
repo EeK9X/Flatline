@@ -60,6 +60,7 @@
 #include "../core/limiter_store.h"
 #include "../core/motion.h"
 #include "../core/osd.h"
+#include "../core/shortcut_defaults.h"
 #include "../core/overlays.h"
 #include "../core/presentation.h"
 #include "../core/reflex.h"
@@ -100,10 +101,10 @@ constexpr UINT kIdleSampleMs = 2000;
 constexpr double kLiveWindowSeconds = 10.0;
 constexpr int kUiFontPt = 9;               // App text: Segoe UI 9 pt, the Windows default.
 constexpr int kOverviewTab = 0, kOverlayTab = 1, kAnalyzerTab = 2, kGsyncTab = 3, kMotionTab = 4, kHdrTab = 5, kSettingsTab = 6, kTabCount = 7;
-constexpr int kHotkeyId = 0x5249;
+constexpr int kHotkeyId = 0x5249;            // Alt+F (1.63; before: Ctrl+Alt+R): the overlay, held only while a game is in front.
 constexpr int kDiagnosticsHotkeyId = 0x5250; // Ctrl+Alt+D
 constexpr int kNotGameHotkeyId = 0x5251;     // Ctrl+Alt+N (1.21)
-constexpr int kMotionHotkeyId = 0x5252;      // Ctrl+Alt+M (1.24): motion clarity on and off in the game.
+constexpr int kMotionHotkeyId = 0x5252;      // Alt+M (1.63; before: Ctrl+Alt+M): motion clarity on and off in the game, held only while a game is in front.
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kForegroundChangedMessage = WM_APP + 2;
 constexpr UINT kDrsResultMessage = WM_APP + 4;  // NVIDIA driver worker finished a request.
@@ -136,7 +137,7 @@ enum : int {
     kIdRateLabel = 1605, kIdRateFirst = 1606,       // 10/s, 5/s, 2/s, 1/s
     kIdRateHint = 1610, kIdOledShift = 1611,
     kIdStorageInfo = 1612, kIdRestoreSettings = 1613, kIdUninstall = 1614, kIdSettingsCopyLabel = 1615, kIdSettingsCopy = 1616,
-    kIdItemFirst = 1240,                 // One per OsdItem (29)
+    kIdItemFirst = 1240,                 // One per OsdItem (up to 40: 1240-1279)
     kIdGroupFirst = 1280,                // Frames, GPU, CPU, Game and display, Notices and time
     kIdPresetFirst = 1285,               // FPS only, Standard, Detailed
     kIdGroupAllFirst = 1290,             // "All" per group
@@ -304,7 +305,7 @@ struct Settings {
     // Last window position (physical pixels) and size (DIPs, so it survives scaling changes).
     bool windowSaved = false;
     int windowX = 0, windowY = 0, windowW = 0, windowH = 0;
-    std::wstring hotkey = L"Ctrl+Alt+R";
+    std::wstring hotkey = core::kOverlayShortcut;
     std::wstring reportHotkey = L"Ctrl+Alt+D";
     std::wstring notGameHotkey = L"Ctrl+Alt+N";   // 1.21: "Not a game" for the app in front (a toggle).
     std::wstring hintedGames;     // 1.21: apps that got the one-time "New game" hint, so it shows once.
@@ -317,7 +318,7 @@ struct Settings {
     std::wstring alwaysGames;
     std::wstring flickerApps;     // 1.38: apps added to the G-SYNC tab's flicker list (exe names), beyond the common ones.
     // Motion clarity (1.24). The mode and frame rate are per game (GameRule); these apply to all.
-    std::wstring motionHotkey = L"Ctrl+Alt+M";
+    std::wstring motionHotkey = core::kMotionShortcut;
     int motionGainBfi = 0;        // Brightness in percent for black frames; 0 = pure black frames.
     int motionGainCrt = 0;        // Brightness in percent for CRT beam; 0 = Blur Busters' default for the ratio.
     int motionGamma = 220;        // Display gamma x100 (SDR).
@@ -662,6 +663,9 @@ constexpr int kTooltipWidth = 250;   // DIP: long tooltips wrap at about 40 char
 int ComboFieldItemHeight();
 int ComboListItemHeight();
 bool RegisterReportHotkey(bool showError);
+bool RegisterConfiguredHotkey(bool showError);
+bool RegisterMotionHotkey(bool showError);
+bool MotionClarityAvailable();
 void PromptExportReport();
 void BrowseReportFolder();
 void OpenReportFolder();
@@ -794,6 +798,7 @@ void LoadSettings() {
     bool haveOpacityPct = false;
     bool haveTheme = false;
     int itemsVersion = 1;   // No version key: a 1.7 or older file.
+    int shortcutDefaults = 0;   // No key: saved by 1.61 or older (core/shortcut_defaults.h).
     int gsyncList = 1;      // No gsyncList key: G-SYNC choice lists from before 1.61.
     int limiterDefaults = 0;
     bool stylesLoaded = false;
@@ -891,6 +896,7 @@ void LoadSettings() {
             else if (key == L"limiterdefaults") limiterDefaults = std::stoi(value);
             else if (key == L"pacingpoint") g_settings.pacingPoint = std::clamp(std::stoi(value), 0, 1);
             else if (key == L"hotkey") g_settings.hotkey = value;
+            else if (key == L"shortcutdefaults") shortcutDefaults = std::stoi(value);
             else if (key == L"reporthotkey") g_settings.reportHotkey = value;
             else if (key == L"reportfolder") g_settings.reportFolder = value;
             else if (key == L"reportgameaction") g_settings.reportGameAction = std::clamp(std::stoi(value), 0, 2);
@@ -903,6 +909,11 @@ void LoadSettings() {
         } catch (...) {}
     }
     g_settings.overlayItems = core::MigrateOsdMask(g_settings.overlayItems, itemsVersion);
+    // 1.63: shortcuts still on the old three-key defaults move to Alt+F and Alt+M; chosen ones stay.
+    g_settings.hotkey = core::UpgradeShortcut(g_settings.hotkey, shortcutDefaults, core::kOverlayShortcut161, core::kOverlayShortcut,
+                                              {g_settings.reportHotkey, g_settings.notGameHotkey, g_settings.motionHotkey});
+    g_settings.motionHotkey = core::UpgradeShortcut(g_settings.motionHotkey, shortcutDefaults, core::kMotionShortcut161, core::kMotionShortcut,
+                                                    {g_settings.reportHotkey, g_settings.notGameHotkey, g_settings.hotkey});
     for (size_t i = 0; i < g_settings.gsyncChoice.size(); ++i) {
         const auto& tweak = core::GsyncTweaks()[i];
         g_settings.gsyncChoice[i] = std::min(core::GsyncUpgradeSavedChoice(tweak.id, g_settings.gsyncChoice[i], gsyncList),
@@ -1003,6 +1014,7 @@ bool SaveSettings() {
         file << L"appX=" << g_settings.windowX << L"\n" << L"appY=" << g_settings.windowY << L"\n"
              << L"appW=" << g_settings.windowW << L"\n" << L"appH=" << g_settings.windowH << L"\n";
     file << L"hotkey=" << g_settings.hotkey << L"\n"
+         << L"shortcutDefaults=" << core::kShortcutDefaultsVersion << L"\n"
          << L"reportHotkey=" << g_settings.reportHotkey << L"\n"
          << L"notGameHotkey=" << g_settings.notGameHotkey << L"\n"
          << L"motionHotkey=" << g_settings.motionHotkey << L"\n"
@@ -2201,6 +2213,12 @@ std::wstring GameApiLabel(const Snapshot& s) {
     return label;
 }
 
+// The Overlay tab offers the Motion clarity item where the build has the feature
+// (Experimental). Without the box, its bit follows the rest of the set (core::OsdTieMotion).
+constexpr bool kOsdMotionOffered = kExperimentalBuild;
+core::MotionOsdRow MotionOverlayRow();
+core::MotionOsdRow g_previewMotionRow;   // --osd-preview: the MOTION row to draw (pictures in any build).
+
 // The overlay's blocks with the rows the user shows; empty blocks are left out.
 // Top to bottom: notices and warnings, time, GAME, GPU, CPU, FRAMES (FPS and the graph last).
 std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, bool twoColumns, bool tiles = false) {
@@ -2326,6 +2344,14 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
     {
         const auto cap = LimiterCapLine();
         add(block, OsdItem::Cap, cap.empty() ? L"Off" : cap, cap.empty() ? kOsdLabel : LimiterStateColor(false));
+    }
+    if (core::OsdShows(mask, OsdItem::Motion)) {
+        // 1.63: only while a motion clarity mode is picked for the game. It names the mode and
+        // frame rate, and says so when motion clarity isn't showing instead of looking like it works.
+        const auto motion = MotionOverlayRow();
+        if (!motion.text.empty())
+            add(block, OsdItem::Motion, motion.text,
+                motion.tone == core::MotionOsdTone::Showing ? kOsdText : motion.tone == core::MotionOsdTone::CantRun ? kOsdDanger : kOsdWarning);
     }
     add(block, OsdItem::Flatness, frames && st.rated ? FormatNumber(st.flatnessPct, 0) + L"%" : none);
     add(block, OsdItem::Flicker, frames && st.displayIntervals ? SentenceCase(core::FlickerRiskName(st.flickerRisk)) : none,
@@ -3448,7 +3474,30 @@ std::wstring CpuUseReport() {
 
 void RenderOverlayNow();
 
+// 1.63: the overlay and motion clarity shortcuts (Alt+F and Alt+M by default) are
+// Flatline's only while a game is in front. Alt and a letter opens a menu in most
+// apps (Alt+F: File), and a shortcut taken with RegisterHotKey is taken from every
+// app, so outside games the keys stay the app's own. The report and Not a game
+// shortcuts stay held everywhere: they are needed outside games too.
+bool g_gameHotkeysHeld = false;
+bool g_motionHotkeyRegistered = false;
+
+// `retry` (once a second): a shortcut that couldn't be taken when the game came
+// to the front (another program held the keys just then) is tried again.
+void SyncGameHotkeys(bool retry = false) {
+    if (!g_settingsWindow) return;
+    if (g_gameForeground != g_gameHotkeysHeld) {
+        g_gameHotkeysHeld = g_gameForeground;
+        RegisterConfiguredHotkey(false);
+        RegisterMotionHotkey(false);
+    } else if (retry && g_gameHotkeysHeld) {
+        if (!g_hotkeyRegistered && !Trim(g_settings.hotkey).empty()) RegisterConfiguredHotkey(false);
+        if (!g_motionHotkeyRegistered && MotionClarityAvailable() && !Trim(g_settings.motionHotkey).empty()) RegisterMotionHotkey(false);
+    }
+}
+
 void RenderOverlay() {
+    SyncGameHotkeys();   // Every change of g_gameForeground is followed by a render.
     LARGE_INTEGER start{}, end{};
     QueryPerformanceCounter(&start);
     RenderOverlayNow();
@@ -4018,7 +4067,9 @@ bool ParseHotkey(const std::wstring& text, UINT& modifiers, UINT& virtualKey) {
     return virtualKey != 0;
 }
 
-// Blank turns the overlay shortcut off.
+// Blank turns the overlay shortcut off. Held only while a game is in front
+// (SyncGameHotkeys); without one it is tried and let go, so a shortcut another
+// application holds is still refused when it is picked.
 bool RegisterConfiguredHotkey(bool showError) {
     if (g_hotkeyRegistered) { UnregisterHotKey(g_settingsWindow, kHotkeyId); g_hotkeyRegistered = false; }
     if (Trim(g_settings.hotkey).empty()) return true;
@@ -4030,7 +4081,8 @@ bool RegisterConfiguredHotkey(bool showError) {
             L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
         return false;
     }
-    g_hotkeyRegistered = true;
+    if (g_gameHotkeysHeld) g_hotkeyRegistered = true;
+    else UnregisterHotKey(g_settingsWindow, kHotkeyId);
     return true;
 }
 
@@ -4279,17 +4331,20 @@ bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyS
 
 int OverviewMinHeight();
 
-// Smallest client size: the tab row, the Overview stack (OverviewMinHeight) and the widest fixed row.
-SIZE MinimumClientSize() {
+// Smallest client width: the tab row and the widest fixed row of the Overview.
+int MinimumClientWidth() {
     const int limiterRow = std::max({UiTextWidth(L"Limiter"), UiTextWidth(L"Method"), UiTextWidth(L"Cap"), UiTextWidth(L"Pacing")}) + Ui(12) + 3 * std::max(Ui(56), UiTextWidth(L"NVIDIA") + Ui(20));
     const int bottomRow = Ui(26) + UiTextWidth((L"Show overlay (" + g_settings.hotkey + L")").c_str()) + Ui(4) + Ui(8) + ButtonW(L"Check other apps") + Ui(8) + ButtonW(L"Export report");
     // 1.41: every tab label (bold, as when selected) with a little room around it.
     int tabRow = 0;
     if (g_settingsWindow && g_boldFont)   // Measured once the window has its fonts.
         for (const wchar_t* label : kTabLabels) tabRow += TextWidth(label, g_boldFont) + Ui(8);
-    const int width = std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), tabRow + Ui(24)});
-    const int height = Ui(12) + RowH() + Ui(12) + OverviewMinHeight() + Ui(16);
-    return {width, height};
+    return std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), tabRow + Ui(24)});
+}
+
+// Smallest client size: that width and the Overview stack (OverviewMinHeight).
+SIZE MinimumClientSize() {
+    return {MinimumClientWidth(), Ui(12) + RowH() + Ui(12) + OverviewMinHeight() + Ui(16)};
 }
 
 using SetPreferredAppModeFn = int (WINAPI*)(int);
@@ -4375,10 +4430,40 @@ RECT WorkAreaOf(HWND window) {
     return info.rcWork;
 }
 
+// MinimumClientWidth at 100% text size, whatever the size now: measured with the
+// 100% fonts. Text doesn't grow by exactly the text size's percent (font hinting),
+// so the width measured at 125% and divided by 1.25 is not this number.
+int MinimumClientWidthAt100() {
+    if (g_uiZoom == 100 || !g_uiFont) return MinimumClientWidth();
+    static UINT cachedDpi = 0;
+    static std::wstring cachedKeys;
+    static bool cachedTabs = false;
+    static int cached = 0;
+    const bool tabs = g_settingsWindow && g_boldFont;
+    if (cached && cachedDpi == g_windowDpi && cachedKeys == g_settings.hotkey && cachedTabs == tabs) return cached;
+    const UINT dpi = g_uiDpi;
+    HFONT ui = g_uiFont, bold = g_boldFont;
+    g_uiDpi = g_windowDpi;
+    g_uiFont = MakeFont(kUiFontPt * 10, g_uiDpi, FW_NORMAL);
+    g_boldFont = bold ? MakeFont(kUiFontPt * 10, g_uiDpi, FW_SEMIBOLD) : nullptr;
+    const int width = MinimumClientWidth();
+    if (g_uiFont) DeleteObject(g_uiFont);
+    if (g_boldFont) DeleteObject(g_boldFont);
+    g_uiDpi = dpi; g_uiFont = ui; g_boldFont = bold;
+    cachedDpi = g_windowDpi; cachedKeys = g_settings.hotkey; cachedTabs = tabs; cached = width;
+    return width;
+}
+
 // Client width at 100%, in pixels at the window's DPI: 372 DIP, or wider when the
-// Overview's fixed rows need it (a long shortcut name).
+// tab row or the Overview's fixed rows need it (a long shortcut name). 1.63: the
+// width at 100% counts at every text size, so the window at 125% is at least 125%
+// as wide as at 100% (with the short Alt+F shortcut the tab row sets the width,
+// and its bold text grows by less than the text size); and wider still where the
+// text at this size needs more than that.
 int BaseClientWidth() {
-    return std::max(1, MulDiv(std::max(Ui(kBaseClientW), static_cast<int>(MinimumClientSize().cx)), 100, g_uiZoom));
+    const int at100 = std::max(MulDiv(kBaseClientW, static_cast<int>(g_windowDpi), 96), MinimumClientWidthAt100());
+    const int here = MulDiv(std::max(Ui(kBaseClientW), MinimumClientWidth()), 100, g_uiZoom);
+    return std::max({1, at100, here});
 }
 
 // Height that shows the whole Overview at the current zoom. Shorter windows scroll it.
@@ -4507,7 +4592,7 @@ void PaintSegment(const DRAWITEMSTRUCT* draw, bool selected) {
 
 // A group's "All" box: 1 when every item is on, 2 (a dash) when some are, 0 when none.
 int GroupAllState(int group) {
-    const core::OsdMask all = core::OsdGroupAllMask(static_cast<core::OsdGroup>(group));
+    const core::OsdMask all = core::OsdGroupAllMask(static_cast<core::OsdGroup>(group), kOsdMotionOffered);
     const core::OsdMask on = g_settings.overlayItems & all;
     return on == all ? 1 : on ? 2 : 0;
 }
@@ -5796,6 +5881,7 @@ void RestoreMotionDisplay();
 bool SwitchMotionDisplay(DWORD pid, const std::wstring& exe);
 void SwitchMotionDisplayAtStart(DWORD pid, const std::wstring& exe);
 void MotionAutoTick(const pc::HostStatus& live);
+void MotionNoticeTick(const pc::HostStatus& live);
 void MotionTick();
 bool MotionRunning(const pc::HostStatus& live);
 double MotionDisplayHz();
@@ -6354,6 +6440,7 @@ void OnGameStart(DWORD pid) {
 // profile on the cap the user chose, or hand the cap to the live limiter.
 void LimiterTick() {
     SyncGameStartWatch();
+    SyncGameHotkeys(true);   // Also where no overlay render follows a change (monitoring paused).
     SyncMotionDisplay();   // A game Flatline switched the display for may have closed.
     // The limiter works on the app picked on the Overview, or else the focused game.
     if (g_pinnedPid && !IsProcessAlive(g_pinnedPid)) { g_pinnedPid = 0; g_pinnedExe.clear(); UpdateHeader(); }
@@ -6424,6 +6511,7 @@ void LimiterTick() {
     const bool useLive = liveChosen && LiveFallbackReason(live, nullptr).empty();
     ApplyLiveCap();
     MotionTick();
+    MotionNoticeTick(live);   // Also when it can't run: that is when it matters most.
     if (motionWanted && MotionRunning(live)) {
         MotionAutoTick(live);
         // Motion clarity sets the game's pace (each refresh is a present): a driver cap
@@ -6905,6 +6993,8 @@ void RestoreDriverSettings() {
     UpdateLimiterUi();
 }
 
+std::wstring MotionReportLines(const pc::HostStatus& live);
+
 std::wstring LimiterReport() {
     std::wstringstream out;
     const auto driver = nv::Driver();
@@ -6943,15 +7033,14 @@ std::wstring LimiterReport() {
                 << (live.gpuQueuedMilli < 0 ? std::wstring(L"unknown") : FormatNumber(live.gpuQueuedMilli / 1000.0, 2))
                 << L", extra wait " << FormatNumber(live.gpuCutWaitUs / 1000.0, 2) << L" ms, frames cut " << live.gpuCutFrames << L"\n";
             if (kExperimentalBuild) {
-                out << L"Motion clarity (experimental): setting " << (ExpOn(kExpMotionOn) ? L"on" : L"off") << L", state " << static_cast<int>(live.motionState)
-                    << L", error " << live.motionError << L", pictures " << live.motionSubframes << L", game frames " << live.motionFrames
-                    << L", shown again " << live.motionLate << L", never shown " << live.motionDropped << L", display skipped " << live.motionMissed
-                    << L", held steady " << live.motionPauses << (live.motionHold ? L" (now)" : L"") << (live.motionSelfPaced ? L", game sets its own pace" : L"") << L"\n";
                 const wchar_t* driver = core::DriverPacingText(live.driverPacingState);
                 out << L"NVIDIA driver pacing (experimental): setting " << (ExpOn(kExpDriverPacingOn) ? L"on" : L"off") << L", "
                     << (driver ? driver : L"off.") << L" Driver interval " << FormatNumber(live.driverIntervalUs / 1000.0, 3) << L" ms\n";
             }
         }
+        // 1.63: with any pacing, and without a game. (1.60 wrote it only with Low
+        // latency pacing, so the first report from a real PC had no motion line.)
+        if (kExperimentalBuild) out << MotionReportLines(live);
     }
     std::wstring line, tip;
     LimiterStatusText(line, tip);
@@ -7980,7 +8069,7 @@ int LayoutOverlayPage(int w) {
             Place(c.groupScaleReadouts[g], labelW + ctrlW - readW, y + slide, readW, rowH);
             y += rowH + Ui(2);
         }
-        const auto items = core::OsdGroupItems(group);
+        const auto items = core::OsdGroupItems(group, kOsdMotionOffered);
         const int perColumn = (static_cast<int>(items.size()) + columns - 1) / columns;
         const int itemColW = columns == 2 ? (w - indent - Ui(8)) / 2 : w - indent;
         for (size_t i = 0; i < items.size(); ++i) {
@@ -9696,7 +9785,7 @@ void SetMotionRate(int index) {
     if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
 }
 
-// The shortcut (Ctrl+Alt+M): on and off for the game being limited, with a toast.
+// The shortcut (Alt+M): on and off for the game being limited, with a toast.
 void ToggleMotionInGame() {
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     if (!MotionClarityAvailable()) {   // 1.60: its Experimental switch is off (or this is the Stable build).
@@ -9735,6 +9824,27 @@ void ToggleMotionInGame() {
 uint64_t g_motionAutoLate = 0, g_motionAutoFrames = 0;
 DWORD g_motionAutoPid = 0;
 ULONGLONG g_motionAutoSlowSince = 0;
+
+// 1.63: says in the game, once, that motion clarity is showing or that it
+// can't run here. On the first real PC it never started and nothing on screen
+// said so: the game just ran as usual.
+DWORD g_motionToldPid = 0;
+int32_t g_motionToldState = 0;
+
+void MotionNoticeTick(const pc::HostStatus& live) {
+    const auto mode = CurrentMotionMode();
+    if (!LimiterGameRunning() || mode == core::MotionMode::Off || live.state != pc::HostState::Running || live.processId != g_limiterPid) return;
+    if (g_motionToldPid != g_limiterPid) { g_motionToldPid = g_limiterPid; g_motionToldState = 0; }
+    const auto state = static_cast<int32_t>(live.motionState);
+    const auto notice = core::MotionNoticeFor(state, g_motionToldState);
+    if (notice == core::MotionNotice::None) return;
+    g_motionToldState = state;
+    HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
+    if (notice == core::MotionNotice::Showing)
+        ShowToast(std::wstring(L"Motion clarity is showing: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, CurrentMotionRate()), monitor);
+    else
+        ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
+}
 
 void MotionAutoTick(const pc::HostStatus& live) {
     const auto mode = CurrentMotionMode();
@@ -9959,6 +10069,50 @@ bool PowerModeIsBestPerformance() {
     return IsEqualGUID(mode, kBestPerformance);
 }
 
+// The report's motion clarity lines (core::MotionReportText): Experimental build only.
+std::wstring MotionReportLines(const pc::HostStatus& live) {
+    core::MotionReport r;
+    r.setting = ExpOn(kExpMotionOn);
+    r.game = LimiterHasGame();
+    if (r.game) {
+        const auto mode = CurrentMotionMode();
+        if (mode != core::MotionMode::Off) {
+            const auto rate = CurrentMotionRate();
+            r.choice = std::wstring(MotionModeLabel(mode)) + L", " +
+                       (rate.contentMilliHz > 0 ? core::MotionRateLabel(mode, rate) : L"no frame rate fits this display (" + core::FormatFps(MotionDisplayHz()) + L" Hz)");
+        }
+        if (g_motionSwitch.active) r.display = L"switched to 120 Hz from " + core::FormatFps(g_motionSwitch.originalHz) + L" Hz";
+        else if (!g_motionSwitchError.empty()) r.display = L"couldn't switch to 120 Hz: " + g_motionSwitchError;
+    }
+    r.loaded = LimiterGameRunning() && live.state == pc::HostState::Running && live.processId == g_limiterPid;
+    r.dllVersion = live.dllVersion;
+    r.state = static_cast<int32_t>(live.motionState);
+    r.error = live.motionError;
+    if (live.motionApi) r.api = MotionApiName(live.motionApi);
+    r.wait = live.motionWait; r.waitSeen = live.motionWaitSeen; r.shows = live.motionShows;
+    r.step = live.motionStep; r.stepError = live.motionStepError;
+    r.have = live.motionHave;
+    r.submits = live.motionSubmits; r.pictures = live.motionSubframes; r.frames = live.motionFrames;
+    r.late = live.motionLate; r.dropped = live.motionDropped; r.missed = live.motionMissed; r.holds = live.motionPauses;
+    r.hold = live.motionHold; r.selfPaced = live.motionSelfPaced; r.timed = live.motionTimed;
+    r.gateMicros = live.motionGateMicros; r.refreshHz = live.motionRefreshHz; r.ratio = live.motionRatio;
+    return core::MotionReportText(r);
+}
+
+// The overlay's MOTION row (core::MotionOsdRowFor); no text without a mode for the game.
+core::MotionOsdRow MotionOverlayRow() {
+    if (g_osdPreviewMode) return g_previewMotionRow;
+    const auto mode = CurrentMotionMode();
+    if (mode == core::MotionMode::Off) return {};
+    const int rate = CurrentMotionRate().contentMilliHz;
+    const auto live = pc::Status();
+    const bool mine = LimiterGameRunning() && live.processId == g_limiterPid;
+    // Flatline can't load into the game, or the game still runs an older limiter (restart it): not "starting".
+    if (mine && (live.state == pc::HostState::Blocked || live.state == pc::HostState::Failed || (live.state == pc::HostState::Running && !live.motionCapable)))
+        return core::MotionOsdRowFor(mode, rate, true, static_cast<int32_t>(core::MotionState::Unsupported));
+    return core::MotionOsdRowFor(mode, rate, mine && live.state == pc::HostState::Running, static_cast<int32_t>(live.motionState));
+}
+
 std::wstring MotionStatusText() {
     if (g_osdPreviewMode && LimiterGameRunning() && CurrentMotionMode() != core::MotionMode::Off)   // --osd-preview: a sample of the running state.
         return CurrentMotionRate().displayHz == core::kMotion120Hz ? L"On · DirectX 12 · 60 fps, 2 refreshes each at 120 Hz (display switched from 144 Hz) · SDR"
@@ -9985,7 +10139,7 @@ std::wstring MotionStatusText() {
         return L"Motion clarity stopped (" + HexError(live.motionError) + L"). The game runs as usual. Restart the game to try again.";
     case core::MotionState::Paused:
         // 1.60: the presenter only shows over the game while its window is in front.
-        return L"Ready: it shows while the game's window is in front and the game is drawing.";
+        return core::MotionReadyText(live.motionReasons, live.motionFrames, live.motionWaitSeen);
     case core::MotionState::Running: {
         if (g_motionDriverCapped && g_motionCheckedPid == g_limiterPid)
             return L"Restart the game once.\n\nIt started with an NVIDIA driver cap below your refresh rate, which holds motion clarity back. Flatline has removed its cap for this game.";
@@ -10095,7 +10249,7 @@ void SyncMotionControls() {
     enable(c.motionGamma, !hdr);   // HDR games carry their own brightness curve.
     enable(c.motionGammaLabel, !hdr);
     InvalidateRect(c.motionCompare, nullptr, FALSE);
-    SetTextIfChanged(c.motionStatus, MotionStatusText());
+    SetTextIfChanged(c.motionStatus, L"Status: " + MotionStatusText());
     SetTextIfChanged(c.motionTips, MotionTipsText());
     SetTextIfChanged(c.motionTipsHeader, mode == core::MotionMode::Off ? std::wstring(L"For the sharpest picture") : L"Tips for " + std::wstring(MotionModeLabel(mode)));
     SetTextIfChanged(c.motionWarning, MotionWarningText());
@@ -10137,6 +10291,7 @@ void ToggleExpMotion() {
     if (!kExperimentalBuild) return;
     SetExpValue(kExpMotionOn, ExpOn(kExpMotionOn) ? L"" : L"1");
     SaveSettings();
+    RegisterMotionHotkey(false);   // Its shortcut is held only while the setting is on.
     MarkExperimentalChange();
     if (g_controls.expMotion) InvalidateRect(g_controls.expMotion, nullptr, FALSE);
     SetTextIfChanged(g_controls.motionHint, MotionHintText());
@@ -10175,7 +10330,10 @@ int LayoutMotionPage(int w) {
     text(c.motionHint, Ui(8));
     text(c.motionWarning, Ui(12));
     Place(c.motionGame, 0, y, w, line + Ui(4));
-    y += line + Ui(10);
+    y += line + Ui(6);
+    // 1.63: the status right under the game, with its label. It sat unlabeled below
+    // every setting, out of sight without scrolling once a mode was on.
+    text(c.motionStatus, Ui(12));
     // Label and control side by side when they fit, else the control under its label.
     // The frame rate list changes with the mode (and is empty when off), so its width
     // comes from every mode's rates on this display: the combos keep one width.
@@ -10244,7 +10402,6 @@ int LayoutMotionPage(int w) {
         Place(c.motionCompare, 0, y, w, row);
         y += row + Ui(8);
     }
-    text(c.motionStatus, Ui(10));
     y = FlowButtons({c.motionTest}, y, w) + Ui(14);
     Place(c.motionTipsHeader, 0, y, w, line + Ui(4));
     y += line + Ui(6);
@@ -11920,8 +12077,10 @@ void CreateSettingsControls(HWND window) {
         c.tooTall = AddText(p, kIdTooTall, L"The overlay is taller than the screen. Turn on Compact rows or hide items.", true);
         c.itemsHeader = AddLabel(p, kIdItemsHeader, L"Show in overlay");
         c.resetItems = AddButton(p, kIdResetItems, L"Reset to defaults");
-        for (int i = 0; i < core::kOsdItemCount; ++i)
+        for (int i = 0; i < core::kOsdItemCount; ++i) {
+            if (static_cast<OsdItem>(i) == OsdItem::Motion && !kOsdMotionOffered) continue;   // No such box in the Stable build.
             c.items[static_cast<size_t>(i)] = AddButton(p, kIdItemFirst + i, core::OsdItemName(static_cast<OsdItem>(i)));
+        }
         for (int g = 0; g < core::kOsdGroupCount; ++g) {
             c.groups[static_cast<size_t>(g)] = AddLabel(p, kIdGroupFirst + g, core::OsdGroupName(static_cast<core::OsdGroup>(g)), SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
             g_mutedText.push_back(c.groups[static_cast<size_t>(g)]);
@@ -12281,7 +12440,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.motionPanel, L"LCD: Flatline now and then shifts which refresh is lit, so long sessions don't leave a ghost image.\nOLED, plasma and CRT don't need this.");
     AddTooltip(c.motionTest, L"Moving lines in a full-screen window. Keys:\n\u2022 1 to 4: mode.\n\u2022 C: split screen.\n\u2022 F: frame rate (CRT beam).\n\u2022 G: scan (CRT beam).\n\u2022 Up and Down: speed.\n\u2022 Esc: close.");
     AddTooltip(c.motionCompare, L"Left half: the game without motion clarity, dimmed to the same average brightness, so only the sharpness differs.");
-    AddTooltip(c.motionHotkey, L"Turns motion clarity on and off in the game.\nBlank turns the shortcut off.");
+    AddTooltip(c.motionHotkey, L"Turns motion clarity on and off in the game.\nWorks while a game is in front; in other apps the keys stay theirs.\nBlank turns the shortcut off.");
     AddTooltip(c.checkOverlays, L"Look for other frame limiters and overlays around the game, and how to fix any that get in the way.");
     AddTooltip(c.resetItems, L"Restore the default items and appearance.\nThe corner stays.");
     for (int i = 0; i < core::kOsdPresetCount; ++i) {
@@ -12314,6 +12473,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.groupAll[static_cast<size_t>(core::OsdGroup::Cpu)], L"All CPU items.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::Warnings)], L"Lower display mode, window size mismatch, anti-cheat, RTSS and similar tools.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::Notices)], L"Shows briefly after a report is saved.");
+    if (kOsdMotionOffered) AddTooltip(c.items[static_cast<size_t>(OsdItem::Motion)], L"The mode and frame rate, and whether it is showing. Only in games with a mode picked on the Motion tab.");
     AddTooltip(c.marginSlider, L"Distance from the screen edge.");
     AddTooltip(c.gameName, L"Choose the app the limiter controls.");
     AddTooltip(c.capNewGames, L"Games without their own setting start at NVIDIA recommended.");
@@ -12347,7 +12507,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.analyzerExport, L"Save every frame to a CSV file.");
     AddTooltip(c.analyzerOpenLog, L"Open the session log folder.");
     AddTooltip(c.analyzerReset, L"Log this session and start a new one.");
-    AddTooltip(c.hotkey, L"Click, then press keys. Backspace clears.");
+    AddTooltip(c.hotkey, L"Works while a game is in front; in other apps the keys stay theirs.\nClick, then press keys. Backspace clears.");
     AddTooltip(c.reportHotkey, L"Click, then press keys. Backspace clears.");
     AddTooltip(c.reportAction, L"What the report shortcut does.");
     AddTooltip(c.notGameHotkey, L"Stops treating the app in front as a game, or undoes it.\nClick, then press keys. Backspace clears.");
@@ -13027,9 +13187,12 @@ bool RegisterNotGameHotkey(bool showError) {
     return true;
 }
 
-// Motion clarity on and off (1.24) works anywhere; blank turns it off.
+// Motion clarity on and off (1.24); blank turns it off. 1.63: held only while a
+// game is in front and motion clarity's setting is on (SyncGameHotkeys), so the
+// keys stay free everywhere else and in the Stable build.
 bool RegisterMotionHotkey(bool showError) {
     UnregisterHotKey(g_settingsWindow, kMotionHotkeyId);
+    g_motionHotkeyRegistered = false;
     if (Trim(g_settings.motionHotkey).empty()) return true;
     const auto key = Lower(Trim(g_settings.motionHotkey));
     if (key == Lower(Trim(g_settings.hotkey)) || key == Lower(Trim(g_settings.reportHotkey)) || key == Lower(Trim(g_settings.notGameHotkey))) {
@@ -13040,10 +13203,12 @@ bool RegisterMotionHotkey(bool showError) {
     if (!ParseHotkey(g_settings.motionHotkey, modifiers, virtualKey) ||
         !RegisterHotKey(g_settingsWindow, kMotionHotkeyId, modifiers | MOD_NOREPEAT, virtualKey)) {
         if (showError) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow,
-            L"The motion clarity shortcut is invalid or already used by another application.\n\nExamples: Ctrl+Alt+M, Ctrl+Shift+F11",
+            L"The motion clarity shortcut is invalid or already used by another application.\n\nExamples: Alt+M, Ctrl+Shift+F11",
             L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
         return false;
     }
+    if (g_gameHotkeysHeld && MotionClarityAvailable()) g_motionHotkeyRegistered = true;
+    else UnregisterHotKey(g_settingsWindow, kMotionHotkeyId);
     return true;
 }
 
@@ -13774,7 +13939,8 @@ int RunOsdPreview(const std::wstring& folder) {
     std::filesystem::create_directories(folder, ec);
     FillPreviewData();
     // 1.22 extras: Classic colors, cards only, vendor colors, the FRAMES group's size.
-    struct Shot { const wchar_t* name; int design, theme, layout, opacity; core::OsdMask items; int classicTheme = 0; bool cardsOnly = false; bool brand = false; int framesScale = 100; int hwTitle = 0; };
+    // 1.63: `motion` draws the MOTION row: 1 showing, 2 picked but not showing, 3 can't run.
+    struct Shot { const wchar_t* name; int design, theme, layout, opacity; core::OsdMask items; int classicTheme = 0; bool cardsOnly = false; bool brand = false; int framesScale = 100; int hwTitle = 0; int motion = 0; };
     const core::OsdMask everything = core::kOsdAllItems & ~(core::OsdBit(OsdItem::GpuPower) | core::OsdBit(OsdItem::GpuVoltage));
     const Shot shots[] = {
         {L"classic-standard", 0, 0, 0, 0, core::kOsdPresetStandard},
@@ -13795,6 +13961,9 @@ int RunOsdPreview(const std::wstring& folder) {
         {L"tiles-detailed-ice", 1, 3, 0, 70, core::kOsdPresetDetailed},
         {L"tiles-detailed-mono-no-background", 1, 4, 0, 0, core::kOsdPresetDetailed},
         {L"tiles-everything", 1, 0, 0, 70, core::kOsdAllItems},
+        {L"classic-standard-motion-showing", 0, 0, 0, 70, core::kOsdPresetStandard, 0, false, false, 100, 0, 1},
+        {L"classic-detailed-motion-not-showing", 0, 0, 0, 70, core::kOsdPresetDetailed, 0, false, false, 100, 0, 2},
+        {L"tiles-standard-motion-cant-run", 1, 0, 0, 70, core::kOsdPresetStandard, 0, false, false, 100, 0, 3},
     };
     for (UINT dpi : {96u, 288u}) {
         g_previewDpi = dpi;
@@ -13804,6 +13973,11 @@ int RunOsdPreview(const std::wstring& folder) {
             g_settings.classicTheme = shot.classicTheme; g_settings.cardsOnly = shot.cardsOnly; g_settings.brandColors = shot.brand; g_settings.hwTitle = shot.hwTitle;
             g_settings.groupScale = {100, 100, 100, 100, 100};
             g_settings.groupScale[static_cast<size_t>(core::OsdGroup::Frames)] = shot.framesScale;
+            const auto running = static_cast<int32_t>(core::MotionState::Running);
+            g_previewMotionRow = shot.motion == 1 ? core::MotionOsdRowFor(core::MotionMode::CrtBeam, 60000, true, running)
+                               : shot.motion == 2 ? core::MotionOsdRowFor(core::MotionMode::BlackFrames, 60000, true, static_cast<int32_t>(core::MotionState::Paused))
+                               : shot.motion == 3 ? core::MotionOsdRowFor(core::MotionMode::CrtBeam, 60000, true, static_cast<int32_t>(core::MotionState::Unsupported))
+                               : core::MotionOsdRow{};
             g_settings.corner = Corner::TopLeft;
             ReleaseOsdCanvas();
             RenderOverlayNow();
@@ -13811,6 +13985,7 @@ int RunOsdPreview(const std::wstring& folder) {
         }
     }
     g_previewDpi = 0;
+    g_previewMotionRow = {};
     g_settings.classicTheme = 0; g_settings.cardsOnly = false; g_settings.brandColors = false; g_settings.hwTitle = 0; g_settings.groupScale = {100, 100, 100, 100, 100};
     // The Overlay tab at the default width, tall enough for the appearance controls,
     // with Tiles and with Classic selected.
@@ -14137,7 +14312,7 @@ int RunOsdPreview(const std::wstring& folder) {
         capture300(L"app-motion-120hz-300pct.bmp", [&] { motionSample(3, 120)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
         capture300(L"app-motion-brightness-300pct.bmp", [&] { motionSample(1)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
         capture300(L"app-motion-brightness-crt-300pct.bmp", [&] { motionSample(2)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
-        capture300(L"app-motion-tips-300pct.bmp", [&] { motionSample(3)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionStatus); });
+        capture300(L"app-motion-tips-300pct.bmp", [&] { motionSample(3)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionTest); });
         // 1.41: the HDR tab, with a RenoDX game, RTX HDR on and no calibration, then a mod found.
         auto hdrSample = [](bool found) {
             return [found] {
@@ -14598,13 +14773,14 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             g_settings.overlayItems ^= core::OsdBit(static_cast<OsdItem>(id - kIdItemFirst));
         } else if (IsGroupAllId(id)) {
             const int group = id - kIdGroupAllFirst;
-            const core::OsdMask all = core::OsdGroupAllMask(static_cast<core::OsdGroup>(group));
+            const core::OsdMask all = core::OsdGroupAllMask(static_cast<core::OsdGroup>(group), kOsdMotionOffered);
             // All on -> all off; some or none -> all on (power and voltage stay as they are).
             if (GroupAllState(group) == 1) g_settings.overlayItems &= ~all;
             else g_settings.overlayItems |= all;
         } else {
             g_settings.overlayItems = core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst));
         }
+        if (!kOsdMotionOffered) g_settings.overlayItems = core::OsdTieMotion(g_settings.overlayItems);
         SwitchOverlayStyle(oldItems);
         InvalidateAll(g_controls.items); InvalidateAll(g_controls.groupAll); InvalidateAll(g_controls.presets);
         ScheduleSave(); RenderOverlay();

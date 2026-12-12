@@ -805,7 +805,14 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L"\npacerState=" << block->state << L"\npacerApis=0x" << std::hex << block->apis << L"\npacerError=0x" << static_cast<unsigned>(block->error) << std::dec
         << L"\npresentsSeen=" << block->presents << L"\npresentApi=" << block->presentApi << L"\nhdr=" << (hdr ? 1 : 0) << L"\nmotionHdr=" << block->motionHdr
         << L"\nablBudgetNits=" << block->motionAblBudgetNits << L"\nablLimitNits=" << block->motionAblLimitNits << L"\nqueueKeep=" << block->motionQueueKeep << L"\nablReads=" << block->motionAblReads
-        << L"\nshaderScan=" << block->motionShaderScan;
+        << L"\nshaderScan=" << block->motionShaderScan
+        // 1.63: why it isn't showing, and the setup step that failed (the report's own words).
+        << L"\nwait=" << block->motionWait << L"\nwaitSeen=0x" << std::hex << block->motionWaitSeen << L"\nhave=0x" << block->motionHave << std::dec
+        << L"\nshows=" << block->motionShows << L"\nsubmits=" << block->motionSubmits
+        << L"\nstep=" << block->motionStep << L"\nstepError=0x" << std::hex << static_cast<unsigned>(block->motionStepError) << std::dec;
+    const int32_t endWait = block->motionWait, endStep = block->motionStep;
+    const uint32_t endWaitSeen = block->motionWaitSeen, endHave = block->motionHave, endShows = block->motionShows;
+    const uint64_t endSubmits = block->motionSubmits, endFrames = block->motionFrames;
     if (const std::wstring details = renderer->Details(); !details.empty()) out << L"\n" << details;
     int faults = 0;
     auto need = [&](bool ok, const wchar_t* what) {
@@ -835,10 +842,19 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         // Not Direct3D 11 or 12 (or a mode that isn't offered): it must say so, and not touch the game.
         need(endState == static_cast<int32_t>(core::MotionState::Unsupported), L"an unsupported game wasn't reported as unsupported");
         need(overlayChain == 0, L"the presenter started in an unsupported game");
+        need(endShows == 0 && endSubmits == 0, L"frames were counted as shown in an unsupported game");
         if (mode != core::MotionMode::Pulsar) need(endError == static_cast<int32_t>(core::kMotionErrorApi), L"the wrong reason was given for an unsupported game");
     } else {
         need(endState == static_cast<int32_t>(core::MotionState::Running), L"motion clarity wasn't running at the end");
         need(running && overlayChain != 0, L"the presenter never started");
+        // 1.63: what the Motion tab and the report tell from must be true while it runs.
+        need(endWait == static_cast<int32_t>(core::MotionWait::None), L"a reason for not showing was given while it showed");
+        need((endWaitSeen & (1u << static_cast<uint32_t>(core::MotionWait::Starting))) != 0, L"the start of the presenter wasn't noted");
+        need(endShows >= 1, L"the presenter's window wasn't counted as shown");
+        need(endSubmits > 0 && endSubmits >= endFrames, L"the game frames handed over weren't counted");
+        need(endStep == 0, L"a setup step was reported as failed in a run that works");
+        // With or without a shared fence (the graphics driver decides): everything else must be there.
+        need((endHave | core::kMotionHaveFence) == core::kMotionHaveAll, L"the first picture's parts weren't all reported as there");
         need(block->motionApi == renderer->motionApi, L"the wrong graphics API is reported for motion clarity");
         need(shaderScanOk, L"the shader didn't get the chosen scan");
         if (hdr && mode == core::MotionMode::BlackFrames) need(hdrMeasured, L"the HDR bright-scene guard measured nothing");

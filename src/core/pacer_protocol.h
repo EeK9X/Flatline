@@ -206,6 +206,18 @@ struct PacerBlock {
     int32_t motionSelfPaced;      // 1: the game keeps its own pace (slower than the scan); 0: Flatline times its frames.
     int32_t motionTimed;          // 1: the display reports when each picture was shown (misses are counted exactly).
     int32_t motionGateMicros;     // How long the game's last frame was held back, microseconds.
+
+    // 1.63 (DLL 1.63 and later, 0 from older ones): why motion clarity is not
+    // showing, for the Motion tab and the report. On the first real PC it never
+    // started and nothing said why. All written by the DLL; none is reset when
+    // motion clarity stops, so a report taken afterwards still tells.
+    int32_t motionWait;           // MotionWait: why it is not showing right now (0 while it shows).
+    uint32_t motionWaitSeen;      // One bit per MotionWait seen since the game started (1 << value).
+    uint32_t motionShows;         // Times Flatline's window went up over the game.
+    int32_t motionStep;           // MotionStep: the setup step that failed last (0: none failed).
+    int32_t motionStepError;      // That step's error code (HRESULT or kMotionError*).
+    uint32_t motionHave;          // kMotionHave* bits: what was there the last time no picture could be shown.
+    uint64_t motionSubmits;       // Game frames handed to the presenter (copied for it).
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
@@ -260,6 +272,8 @@ constexpr uint32_t kMotionStartRing = 128;
 // 1.60: FlatlinePacer.dll versions from here on show motion clarity from Flatline's
 // own thread, paced by the display. Older ones are never asked for it.
 constexpr uint32_t kMotionPresenterDll = 16000;
+// 1.63: from here on the DLL also says why motion clarity is not showing (motionWait, motionStep).
+constexpr uint32_t kMotionReasonsDll = 16300;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar
@@ -277,6 +291,47 @@ enum class MotionState : int32_t {
     Paused = 2,       // 1.60: ready, but not showing (the game's window isn't in front, or it draws nothing); frames pass through unchanged.
     Unsupported = 3,  // The game's API or setup isn't supported; `motionError` may say why (kMotionError*).
     Failed = 4,       // Setup failed; `motionError` says why.
+};
+
+// 1.63: why motion clarity is ready but not showing (PacerBlock::motionWait).
+enum class MotionWait : int32_t {
+    None = 0,          // It shows (or the mode is off).
+    Starting = 1,      // Flatline's presenter is starting.
+    OtherApp = 2,      // Another app's window is in front.
+    OtherWindow = 3,   // A window of the game is in front, but not the one it draws its frames in.
+    NotDrawing = 4,    // The game presented no frame for half a second.
+    Hidden = 5,        // The game's window is hidden or minimized.
+    NoSize = 6,        // The game's window has no size yet.
+    FirstFrame = 7,    // In front and drawing: waiting for the first copied frame to show.
+};
+
+// 1.63: what the presenter had the last time it could show no picture
+// (PacerBlock::motionHave), in the order a first frame needs them.
+enum MotionHave : uint32_t {
+    kMotionHaveImages = 1,      // The images shared with the game exist.
+    kMotionHaveSwapChain = 2,   // The presenter's own swap chain is ready.
+    kMotionHaveFrame = 4,       // The game handed a frame over.
+    kMotionHaveFence = 8,       // The game's device tells when a copy is finished (a shared fence).
+    kMotionHaveCopy = 16,       // At least one copy is finished.
+    kMotionHaveAll = 31,
+};
+
+// 1.63: the setup steps of the display-paced presenter (PacerBlock::motionStep
+// names the one that failed). In the order they happen.
+enum class MotionStep : int32_t {
+    None = 0,
+    Mode = 1,          // The mode asked for isn't one the presenter has.
+    Fullscreen = 2,    // Exclusive fullscreen.
+    GameFormat = 3,    // The game's frames: pixel format or anti-aliasing.
+    GameDevice = 4,    // Reading frames on the game's graphics device.
+    Thread = 5,        // Starting Flatline's presenter thread.
+    OwnDevice = 6,     // The presenter's own graphics device and shaders.
+    OwnWindow = 7,     // The presenter's window.
+    SharedImages = 8,  // Making the images both devices use.
+    OpenImages = 9,    // Opening those images on the game's device.
+    CopyFrame = 10,    // Copying a game frame into one.
+    OwnSwapChain = 11, // The presenter's swap chain on its window.
+    PresentPicture = 12, // Showing a picture.
 };
 
 enum MotionApi : uint32_t {

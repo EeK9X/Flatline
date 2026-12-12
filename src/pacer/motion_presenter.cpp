@@ -96,6 +96,22 @@ bool g_threadUnsupported = false;
 bool g_failed = false;
 uint32_t g_failedSequence = 0;
 
+// 1.63: why it is not showing, and which setup step failed, for the Motion tab
+// and the report. Neither is cleared when motion clarity stops.
+void NoteWait(core::MotionWait wait) {
+    auto* b = HostInfo().block;
+    if (!b) return;
+    b->motionWait = static_cast<int32_t>(wait);
+    if (wait != core::MotionWait::None) b->motionWaitSeen = b->motionWaitSeen | (1u << static_cast<uint32_t>(wait));
+}
+
+void NoteStep(core::MotionStep step, int32_t error) {
+    auto* b = HostInfo().block;
+    if (!b || step == core::MotionStep::None) return;
+    b->motionStep = static_cast<int32_t>(step);
+    b->motionStepError = error;
+}
+
 void ReleaseRing() {   // Lock held.
     for (int i = 0; i < kSlots; ++i) {
         SafeRelease(g.ring.view[i]);
@@ -156,9 +172,15 @@ public:
 
     int32_t error = 0;
     bool unsupported = false;
+    core::MotionStep m_step = core::MotionStep::OwnDevice;   // What is being set up now: Fail() reports it (1.63).
 
 private:
-    bool Fail(HRESULT hr, bool notSupported = false) { error = static_cast<int32_t>(FAILED(hr) ? hr : E_FAIL); unsupported = notSupported; return false; }
+    bool Fail(HRESULT hr, bool notSupported = false) {
+        error = static_cast<int32_t>(FAILED(hr) ? hr : E_FAIL);
+        unsupported = notSupported;
+        NoteStep(m_step, error);
+        return false;
+    }
     void Destroy();
     void Pump();
     void Track(int64_t now);
@@ -322,6 +344,7 @@ bool Presenter::Init() {
     RegisterClassExW(&wc);   // Already registered after a restart: fine.
     // Topmost, never active, out of the taskbar and Alt+Tab; layered and
     // transparent so that every click and the pointer go to the game below.
+    m_step = core::MotionStep::OwnWindow;
     m_window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT, kWindowClass, L"", WS_POPUP,
                                0, 0, 16, 16, nullptr, nullptr, wc.hInstance, nullptr);
     if (!m_window) {
@@ -380,6 +403,7 @@ void Presenter::Hide(core::MotionState state) {
 void Presenter::Show() {
     if (m_shown) return;
     m_shown = true;
+    if (auto* b = HostInfo().block) b->motionShows = b->motionShows + 1;
     SetWindowPos(m_window, HWND_TOPMOST, m_rect.left, m_rect.top, m_rect.right - m_rect.left, m_rect.bottom - m_rect.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     // Flatline's own frame rate display stays on top of the picture.
     if (HWND osd = FindWindowW(kOsdClass, nullptr)) SetWindowPos(m_window, osd, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
@@ -396,25 +420,35 @@ void Presenter::Track(int64_t now) {
         Lock lock;
         game = g.gameWindow;
     }
+    // 1.63: the first reason it can't show is kept for the Motion tab and the report.
+    auto wait = core::MotionWait::None;
     bool want = game && IsWindow(game) && IsWindowVisible(game) && !IsIconic(game);
+    if (!want) wait = core::MotionWait::Hidden;
     // Only over the game while it is in front: the window is topmost. (The
     // self-test's window isn't always let to the front on a build machine.)
     if (want && !m_selfTest) {
         const HWND front = GetForegroundWindow();
         want = front && (front == game || front == GetAncestor(game, GA_ROOT) || front == GetAncestor(game, GA_ROOTOWNER));
+        if (!want) {
+            DWORD owner = 0;
+            if (front) GetWindowThreadProcessId(front, &owner);
+            wait = owner == GetCurrentProcessId() ? core::MotionWait::OtherWindow : core::MotionWait::OtherApp;
+        }
     }
     // And only while the game presents: a game that stopped (a video, a native
     // dialog) must not stay covered by its last frame.
-    want = want && now - g_lastSubmit.load(std::memory_order_relaxed) < freq / 2;
+    if (want && now - g_lastSubmit.load(std::memory_order_relaxed) >= freq / 2) { want = false; wait = core::MotionWait::NotDrawing; }
     RECT rect{};
     if (want) {
         RECT client{};
         POINT origin{0, 0};
         want = GetClientRect(game, &client) && ClientToScreen(game, &origin) && client.right > 0 && client.bottom > 0;
         rect = RECT{origin.x, origin.y, origin.x + client.right, origin.y + client.bottom};
+        if (!want) wait = core::MotionWait::NoSize;
     }
     if (!want) {
         if (m_active || m_shown) Hide(core::MotionState::Paused);
+        NoteWait(wait);
         return;
     }
     if (game != m_game || now >= m_refreshAt) {
@@ -440,6 +474,7 @@ void Presenter::Track(int64_t now) {
         m_active = true;
         m_replan = true;
         g_active.store(true);
+        NoteWait(core::MotionWait::FirstFrame);   // Until the first picture is up (WriteBlock).
     }
 }
 
@@ -488,6 +523,7 @@ bool Presenter::Reconfigure() {
         m_encoding = g.ring.encoding; m_peakNits = g.ring.peakNits; m_fullFrameNits = g.ring.fullFrameNits;
     }
     if (!m_width || !m_height) { m_generation = generation; return true; }
+    m_step = core::MotionStep::OwnSwapChain;
     m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
     SafeRelease(m_rtv);
     SafeRelease(m_back);
@@ -720,6 +756,8 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     WriteHdrFixState(!b->hdrFixOn ? core::kHdrFixOff
                      : b->hdrMadeBy != static_cast<int32_t>(core::HdrMadeBy::Game) ? core::kHdrFixMadeHdr
                      : m_encoding ? core::kHdrFixRunning : core::kHdrFixWaitingForHdr);
+    b->motionWait = static_cast<int32_t>(core::MotionWait::None);
+    b->motionHave = core::kMotionHaveAll & ~(m_copyFence ? 0u : static_cast<uint32_t>(core::kMotionHaveFence));
     SetState(core::MotionState::Running);
 }
 
@@ -739,6 +777,7 @@ void Presenter::Run() {
         core::RefreshPlan plan;
         ID3D11ShaderResourceView* views[3]{};
         bool ready = false, reconfigure = false;
+        uint32_t have = m_rtv ? core::kMotionHaveSwapChain : 0;   // 1.63: what is there, for the report when nothing shows.
         const int missed = m_swap && m_shown ? Missed(m_wake) : 0;
         if (missed > 0) b->motionMissed = b->motionMissed + static_cast<uint64_t>(missed);
         {
@@ -746,9 +785,13 @@ void Presenter::Run() {
             // The display's HDR brightness can change without the ring being made again (the window moved, HDR calibration).
             m_peakNits = g.ring.peakNits;
             m_fullFrameNits = g.ring.fullFrameNits;
+            if (g.ring.texture[0]) have |= core::kMotionHaveImages;
+            if (g.logic.Queue().HasFrame() || g.logic.Queue().Waiting() > 0) have |= core::kMotionHaveFrame;
             if (g.ring.generation != m_generation) reconfigure = true;
-            else if (g.ring.texture[0] && (g.logic.Queue().HasFrame() || g.logic.Queue().Waiting() > 0)) {
+            else if ((have & core::kMotionHaveImages) && (have & core::kMotionHaveFrame)) {
                 const uint64_t completed = m_copyFence ? m_copyFence->GetCompletedValue() : UINT64_MAX;
+                if (m_copyFence) have |= core::kMotionHaveFence;
+                if (completed > 0) have |= core::kMotionHaveCopy;
                 plan = g.logic.BeginRefresh(static_cast<double>(m_wake), m_clock.period, m_noHold ? 0 : missed, completed);
                 ready = plan.show;
                 if (ready) {
@@ -768,6 +811,7 @@ void Presenter::Run() {
         }
         if (!ready || !m_rtv) {
             // No frame from the game yet (or its first copy isn't finished).
+            b->motionHave = have;
             Sleep(1);
             m_wake = Qpc();
             continue;
@@ -809,7 +853,7 @@ void Presenter::Run() {
         // the picture before this one.
         const HRESULT hr = m_swap->Present(1, 0);
         m_wake = Qpc();
-        if (FAILED(hr)) { Fail(hr); break; }
+        if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         g_readsDone.store(m_readFence ? m_readFence->GetCompletedValue() : m_picture, std::memory_order_relaxed);
         // The logic counts the picture on screen and those waiting; DXGI counts
         // those waiting behind the one this thread is handing over.
@@ -1118,7 +1162,10 @@ bool PresenterEnded() { return g_thread && WaitForSingleObject(g_thread, 100) ==
 
 // This swap chain can't run motion clarity: says why, and isn't tried again
 // until the settings change.
-bool GiveUp(uint32_t api, int32_t error, bool unsupported) {
+// `step`: the setup step that failed here, on the game's thread; None when the
+// presenter's thread failed (it reported its own step).
+bool GiveUp(uint32_t api, int32_t error, bool unsupported, core::MotionStep step) {
+    NoteStep(step, error);
     DestroyGrabber();
     StopThread();
     g_failed = true;
@@ -1170,7 +1217,7 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
         g_fullscreen = false;
     }
     const auto mode = static_cast<core::MotionMode>(b->motionMode);
-    if (mode != core::MotionMode::BlackFrames && mode != core::MotionMode::CrtBeam) return GiveUp(core::kMotionApiNone, core::kMotionErrorFormat, true);
+    if (mode != core::MotionMode::BlackFrames && mode != core::MotionMode::CrtBeam) return GiveUp(core::kMotionApiNone, core::kMotionErrorFormat, true, core::MotionStep::Mode);
 
     // Nothing can show over exclusive fullscreen. Looked at twice a second or
     // so, also while it lasts: a game that goes borderless gets motion clarity then.
@@ -1181,6 +1228,7 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
         if (fullscreen && !g_fullscreen) {
             DestroyGrabber();
             StopThread();
+            NoteStep(core::MotionStep::Fullscreen, core::kMotionErrorFullscreen);
             SetState(core::MotionState::Unsupported, core::kMotionErrorFullscreen);
         }
         g_fullscreen = fullscreen;
@@ -1191,7 +1239,7 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
     DXGI_SWAP_CHAIN_DESC desc{};
     if (FAILED(flatline::sdrhdr::GetRealDesc(swapChain, &desc))) return false;   // 1.43: the real format when SDR to HDR converted it.
     DXGI_FORMAT typeless{}, view{};
-    if (desc.SampleDesc.Count != 1 || !FormatFamily(desc.BufferDesc.Format, typeless, view)) return GiveUp(core::kMotionApiNone, core::kMotionErrorFormat, true);
+    if (desc.SampleDesc.Count != 1 || !FormatFamily(desc.BufferDesc.Format, typeless, view)) return GiveUp(core::kMotionApiNone, core::kMotionErrorFormat, true, core::MotionStep::GameFormat);
 
     if (!g_grabber) {
         Grabber* created = nullptr;
@@ -1208,7 +1256,7 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
             if (grabber->Init(swapChain)) created = grabber;
             else { hr = grabber->hr; api = grabber->api; delete grabber; }
         }
-        if (!created) return GiveUp(api, hr == E_NOINTERFACE ? static_cast<int32_t>(core::kMotionErrorApi) : static_cast<int32_t>(hr), hr == E_NOINTERFACE || hr == DXGI_ERROR_UNSUPPORTED);
+        if (!created) return GiveUp(api, hr == E_NOINTERFACE ? static_cast<int32_t>(core::kMotionErrorApi) : static_cast<int32_t>(hr), hr == E_NOINTERFACE || hr == DXGI_ERROR_UNSUPPORTED, core::MotionStep::GameDevice);
         g_grabber = created;
         g_outputChecks = 0;
     }
@@ -1226,15 +1274,16 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
         g_threadError = 0;
         g_phase.store(kStarting);
         g_thread = CreateThread(nullptr, 0, ThreadMain, nullptr, 0, nullptr);
-        if (!g_thread) return GiveUp(g_grabber->api, static_cast<int32_t>(HRESULT_FROM_WIN32(GetLastError())), false);
+        if (!g_thread) return GiveUp(g_grabber->api, static_cast<int32_t>(HRESULT_FROM_WIN32(GetLastError())), false, core::MotionStep::Thread);
         SetState(core::MotionState::Paused);
+        NoteWait(core::MotionWait::Starting);
         return false;
     }
     case kStarting: return false;
     case kFailed: {
         const int32_t error = g_threadError;
         const bool unsupported = g_threadUnsupported;
-        return GiveUp(g_grabber->api, error, unsupported);
+        return GiveUp(g_grabber->api, error, unsupported, core::MotionStep::None);
     }
     default: break;
     }
@@ -1280,16 +1329,18 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
         }
     }
     if (FAILED(ringResult)) {
-        if (PresenterEnded()) return GiveUp(g_grabber->api, g_threadError, g_threadUnsupported);
-        return GiveUp(g_grabber->api, static_cast<int32_t>(ringResult), false);
+        if (PresenterEnded()) return GiveUp(g_grabber->api, g_threadError, g_threadUnsupported, core::MotionStep::None);
+        return GiveUp(g_grabber->api, static_cast<int32_t>(ringResult), false, core::MotionStep::SharedImages);
     }
     if (generation != g_openedGeneration) {
         const bool opened = g_grabber->Open(handles, fenceHandle);
         for (HANDLE h : handles) if (h) CloseHandle(h);
         if (fenceHandle) CloseHandle(fenceHandle);
         if (!opened) {
-            if (PresenterEnded()) return GiveUp(g_grabber->api, g_threadError, g_threadUnsupported);
-            return GiveUp(g_grabber->api, static_cast<int32_t>(core::kMotionErrorSharing), true);
+            if (PresenterEnded()) return GiveUp(g_grabber->api, g_threadError, g_threadUnsupported, core::MotionStep::None);
+            // The driver's own code is kept for the report; the Motion tab shows kMotionErrorSharing's text.
+            NoteStep(core::MotionStep::OpenImages, FAILED(g_grabber->hr) ? static_cast<int32_t>(g_grabber->hr) : static_cast<int32_t>(core::kMotionErrorSharing));
+            return GiveUp(g_grabber->api, static_cast<int32_t>(core::kMotionErrorSharing), true, core::MotionStep::None);
         }
         g_openedGeneration = generation;
     }
@@ -1306,7 +1357,8 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
     for (int spins = 0; g_readsDone.load(std::memory_order_relaxed) < lastRead && spins < 2000 && g_active.load(std::memory_order_relaxed); ++spins) SwitchToThread();
 
     uint64_t fence = 0;
-    if (!g_grabber->Copy(swapChain, slot, fence)) return GiveUp(g_grabber->api, static_cast<int32_t>(g_grabber->hr), false);
+    if (!g_grabber->Copy(swapChain, slot, fence)) return GiveUp(g_grabber->api, static_cast<int32_t>(g_grabber->hr), false, core::MotionStep::CopyFrame);
+    b->motionSubmits = b->motionSubmits + 1;
     double release = 0;
     const int64_t published = Qpc();
     {

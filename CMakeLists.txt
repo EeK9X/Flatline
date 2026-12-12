@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.61 LANGUAGES C CXX)
+project(Flatline VERSION 1.63 LANGUAGES C CXX)
 
 # Builds must not reveal the build machine: trim the source folder from __FILE__
 # (PresentMon's asserts and logs use it), in both slash styles.
@@ -274,6 +274,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/update_tests.cpp
         tests/limiter_tests.cpp
         tests/osd_tests.cpp
+        tests/shortcut_tests.cpp
         tests/latency_tests.cpp
         tests/overlay_tests.cpp
         tests/overlay_block_tests.cpp

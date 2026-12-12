@@ -82,6 +82,145 @@ std::wstring Number(double value) {
 }
 } // namespace
 
+std::wstring MotionStateName(int32_t state) {
+    switch (static_cast<MotionState>(state)) {
+    case MotionState::Off: return L"off";
+    case MotionState::Running: return L"showing";
+    case MotionState::Paused: return L"ready, not showing";
+    case MotionState::Unsupported: return L"not supported";
+    case MotionState::Failed: return L"failed";
+    }
+    return L"unknown (" + std::to_wstring(state) + L")";
+}
+
+std::wstring MotionWaitText(int32_t wait) {
+    switch (static_cast<MotionWait>(wait)) {
+    case MotionWait::None: return L"";
+    case MotionWait::Starting: return L"Flatline's presenter is starting";
+    case MotionWait::OtherApp: return L"another app's window is in front";
+    case MotionWait::OtherWindow: return L"another window of the game is in front, not the one it draws in";
+    case MotionWait::NotDrawing: return L"the game drew no frame for half a second";
+    case MotionWait::Hidden: return L"the game's window is hidden or minimized";
+    case MotionWait::NoSize: return L"the game's window has no size";
+    case MotionWait::FirstFrame: return L"the first copied frame has not shown yet";
+    }
+    return L"reason " + std::to_wstring(wait);
+}
+
+std::wstring MotionWaitsSeenText(uint32_t seen) {
+    std::wstring text;
+    for (int32_t wait = 1; wait < 32; ++wait) {
+        if (!(seen & (1u << wait))) continue;
+        if (!text.empty()) text += L"; ";
+        text += MotionWaitText(wait);
+    }
+    return text;
+}
+
+std::wstring MotionStepText(int32_t step) {
+    switch (static_cast<MotionStep>(step)) {
+    case MotionStep::None: return L"";
+    case MotionStep::Mode: return L"the mode";
+    case MotionStep::Fullscreen: return L"exclusive fullscreen";
+    case MotionStep::GameFormat: return L"the game's frame format";
+    case MotionStep::GameDevice: return L"reading frames on the game's graphics device";
+    case MotionStep::Thread: return L"starting Flatline's presenter";
+    case MotionStep::OwnDevice: return L"the presenter's own graphics device";
+    case MotionStep::OwnWindow: return L"the presenter's window";
+    case MotionStep::SharedImages: return L"making the images shared with the game";
+    case MotionStep::OpenImages: return L"opening the shared images on the game's device";
+    case MotionStep::CopyFrame: return L"copying a game frame";
+    case MotionStep::OwnSwapChain: return L"the presenter's swap chain";
+    case MotionStep::PresentPicture: return L"showing a picture";
+    }
+    return L"step " + std::to_wstring(step);
+}
+
+std::wstring MotionHaveText(uint32_t have) {
+    auto yes = [&](uint32_t bit) { return (have & bit) ? L"yes" : L"no"; };
+    return std::wstring(L"shared images ") + yes(kMotionHaveImages) + L", own swap chain " + yes(kMotionHaveSwapChain) +
+           L", game frame " + yes(kMotionHaveFrame) + L", copy finished " + yes(kMotionHaveCopy) +
+           ((have & kMotionHaveFence) ? L" (shared fence)" : L" (no shared fence)");
+}
+
+std::wstring MotionReadyText(bool reasons, uint64_t gameFrames, uint32_t waitSeen) {
+    std::wstring text = L"Ready: it shows while the game's window is in front and the game is drawing.";
+    if (!reasons) return text;
+    if (gameFrames > 0) return text + L" In this game it has shown " + std::to_wstring(gameFrames) + (gameFrames == 1 ? L" frame so far." : L" frames so far.");
+    text += L" It has not shown in this game yet.";
+    // Reasons that are no surprise while Flatline's own window is in front say nothing.
+    const uint32_t expected = (1u << static_cast<uint32_t>(MotionWait::Starting)) | (1u << static_cast<uint32_t>(MotionWait::OtherApp)) |
+                              (1u << static_cast<uint32_t>(MotionWait::FirstFrame));
+    const auto other = MotionWaitsSeenText(waitSeen & ~expected);
+    if (!other.empty()) text += L" Seen so far: " + other + L".";
+    return text;
+}
+
+MotionNotice MotionNoticeFor(int32_t state, int32_t told) {
+    if (state == told) return MotionNotice::None;
+    switch (static_cast<MotionState>(state)) {
+    case MotionState::Running: return MotionNotice::Showing;
+    case MotionState::Unsupported:
+    case MotionState::Failed: return MotionNotice::CantRun;
+    default: return MotionNotice::None;
+    }
+}
+
+MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state) {
+    if (mode == MotionMode::Off) return {};
+    const std::wstring name = mode == MotionMode::CrtBeam ? L"CRT beam" : mode == MotionMode::Pulsar ? L"Pulsar-style" : L"Black frames";
+    if (contentMilliHz <= 0) return {name + L" · display too slow", MotionOsdTone::CantRun};
+    if (!inGame) return {name + L" · starting", MotionOsdTone::Waiting};
+    switch (static_cast<MotionState>(state)) {
+    case MotionState::Running: return {name + L" · " + Number(contentMilliHz / 1000.0) + L" fps", MotionOsdTone::Showing};
+    case MotionState::Unsupported:
+    case MotionState::Failed: return {name + L" · can't run", MotionOsdTone::CantRun};
+    default: return {name + L" · not showing", MotionOsdTone::Waiting};
+    }
+}
+
+namespace {
+std::wstring Hex(int32_t code) {
+    wchar_t text[16]{};
+    std::swprintf(text, std::size(text), L"0x%08X", static_cast<unsigned>(code));
+    return text;
+}
+} // namespace
+
+std::wstring MotionReportText(const MotionReport& r) {
+    std::wstring out = L"Motion clarity (experimental): setting ";
+    out += r.setting ? L"on" : L"off";
+    if (!r.game) return out + L", no game\n";
+    out += L", this game: " + (r.choice.empty() ? std::wstring(L"off") : r.choice);
+    if (!r.display.empty()) out += L", display " + r.display;
+    if (!r.loaded) return out + L", Flatline's limiter is not in the game\n";
+    out += L", state: " + MotionStateName(r.state);
+    if (r.error) out += L" (" + Hex(r.error) + L")";
+    out += L"\n";
+    if (r.dllVersion < kMotionPresenterDll) return out + L"  The game runs an older Flatline limiter (" + std::to_wstring(r.dllVersion) + L"): restart the game.\n";
+    const bool reasons = r.dllVersion >= kMotionReasonsDll;
+    if (reasons) {
+        const auto wait = MotionWaitText(r.wait);
+        const auto seen = MotionWaitsSeenText(r.waitSeen);
+        // The reason of the moment only while it is ready: after a failure the last one would mislead.
+        out += L"  ";
+        if (r.state == static_cast<int32_t>(MotionState::Paused) && !wait.empty()) out += L"Not showing now because: " + wait + L". ";
+        out += L"Reasons seen in this run: " + (seen.empty() ? std::wstring(L"none") : seen) + L"\n";
+        const auto step = MotionStepText(r.step);
+        out += L"  Setup: " + (step.empty() ? std::wstring(L"no step failed") : L"failed at " + step + L" (" + Hex(r.stepError) + L")") +
+               L". For a first picture: " + MotionHaveText(r.have) + L"\n";
+    }
+    out += L"  Window shown " + (reasons ? std::to_wstring(r.shows) + L" times" : std::wstring(L"unknown")) +
+           L", frames handed over " + (reasons ? std::to_wstring(r.submits) : std::wstring(L"unknown")) +
+           L", pictures " + std::to_wstring(r.pictures) + L", game frames " + std::to_wstring(r.frames) +
+           L", shown again " + std::to_wstring(r.late) + L", never shown " + std::to_wstring(r.dropped) +
+           L", display skipped " + std::to_wstring(r.missed) + L", held steady " + std::to_wstring(r.holds) + (r.hold ? L" (now)" : L"") + L"\n";
+    out += L"  " + (r.api.empty() ? std::wstring(L"No graphics type seen") : r.api) + L", refresh " + Number(r.refreshHz) + L" Hz, " + Number(r.ratio) + L" refreshes each, display timing " +
+           (r.timed ? L"reported" : L"not reported") + L", last hold-back " + Number(r.gateMicros / 1000.0) + L" ms" +
+           (r.selfPaced ? L", the game sets its own pace" : L"") + L"\n";
+    return out;
+}
+
 std::wstring MotionRateLabel(MotionMode mode, const MotionRate& rate) {
     if (rate.contentMilliHz <= 0) return L"";
     const std::wstring fps = Number(rate.contentMilliHz / 1000.0) + L" fps";

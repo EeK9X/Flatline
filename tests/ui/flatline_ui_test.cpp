@@ -38,7 +38,10 @@ constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 166
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeFirst = 1851;   // 100, 125, 150, 175 %
 constexpr int kIdResetWindowSize = 1860;
-constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734;   // 1.56: motion clarity off while rebuilt
+constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
+constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
+constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
+constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
@@ -157,6 +160,19 @@ std::wstring DialogText(HWND dialog) {
     EmptyClipboard();
     CloseClipboard();
     SendMessageW(dialog, WM_COPY, 0, 0);
+    std::wstring out;
+    for (int i = 0; i < 20 && !OpenClipboard(nullptr); ++i) Sleep(50);
+    if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
+        if (const auto* p = static_cast<const wchar_t*>(GlobalLock(h))) { out = p; GlobalUnlock(h); }
+    CloseClipboard();
+    return out;
+}
+
+// The report, as the report shortcut copies it (1.63).
+std::wstring ReportText(HWND main) {
+    if (OpenClipboard(nullptr)) { EmptyClipboard(); CloseClipboard(); }
+    DWORD_PTR result = 0;
+    SendMessageTimeoutW(main, WM_HOTKEY, kReportHotkeyId, 0, SMTO_ABORTIFHUNG, 30000, &result);
     std::wstring out;
     for (int i = 0; i < 20 && !OpenClipboard(nullptr); ++i) Sleep(50);
     if (HANDLE h = GetClipboardData(CF_UNICODETEXT))
@@ -413,6 +429,15 @@ int wmain(int argc, wchar_t** argv) {
         if (page) EnumChildWindows(page, FindDisabledText, reinterpret_cast<LPARAM>(&disabled));
         Check(disabled.count == 0, L"tab " + std::wstring(kTabNames[tab]) + L": no text drawn embossed (disabled label)"
                                    + (disabled.count ? L" (" + std::to_wstring(disabled.count) + L", first " + disabled.first + L")" : L""));
+        if (tab == kOverlayTab) {
+            // 1.63: the overlay can show motion clarity's mode, frame rate and state. The box
+            // is offered where the feature is: the Experimental build only.
+            HWND item = Control(main, kIdOsdItemMotion);
+            if (Contains(version, L"Experimental"))
+                Check(item && IsWindowVisible(item) && Text(item) == L"Motion clarity", L"Overlay: the Experimental build offers a Motion clarity item");
+            else
+                Check(!item || !IsWindowVisible(item), L"Overlay: Stable has no Motion clarity item");
+        }
         if (tab == kMotionTab) {
             // 1.60: motion clarity is an Experimental feature with its own switch, off by default.
             HWND hint = Control(main, kIdMotionHint), mode = Control(main, kIdMotionMode), box = Control(main, kIdExpMotion);
@@ -524,9 +549,28 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     // --- Experimental section (1.48): only in the Experimental build ------------------------------------------
+    // 1.63: the overlay shortcut is Alt+F (it was Ctrl+Alt+R), and Flatline holds it only while a
+    // game is in front, because Alt+F opens the File menu in most apps. No game runs here, so
+    // another program (this test) can take the keys. The report shortcut is held everywhere,
+    // which shows that this way of asking tells the two apart.
+    {
+        HWND keys = Control(main, kIdHotkey);
+        Check(keys && Text(keys) == L"Alt+F", L"Settings: the overlay shortcut is Alt+F by default (is \"" + (keys ? Text(keys) : std::wstring()) + L"\")");
+        const bool overlayFree = RegisterHotKey(nullptr, 0x4D32, MOD_ALT, 'F') != FALSE;
+        if (overlayFree) UnregisterHotKey(nullptr, 0x4D32);
+        const bool motionFree = RegisterHotKey(nullptr, 0x4D33, MOD_ALT, 'M') != FALSE;
+        if (motionFree) UnregisterHotKey(nullptr, 0x4D33);
+        const bool reportFree = RegisterHotKey(nullptr, 0x4D34, MOD_CONTROL | MOD_ALT, 'D') != FALSE;
+        if (reportFree) UnregisterHotKey(nullptr, 0x4D34);
+        Check(overlayFree && motionFree, L"Shortcuts: Alt+F and Alt+M stay free for other apps while no game is in front");
+        Check(!reportFree, L"Shortcuts: the report shortcut (Ctrl+Alt+D) is held everywhere");
+    }
+
     HWND expHeader = Control(main, kIdSectionFirst + kExperimentalSection);
     if (!experimental) {
         Check(!expHeader || !IsWindowVisible(expHeader), L"Stable shows no Experimental section");
+        const std::wstring report = ReportText(main);
+        Check(Contains(report, L"Flatline report") && !Contains(report, L"Motion clarity (experimental)"), L"Stable: the report has no motion clarity line");
     } else {
         Check(expHeader && IsWindowVisible(expHeader), L"the Experimental build shows the Experimental section");
         Click(main, kIdSectionFirst + kAboutSection, 600);   // Close About, open Experimental.
@@ -553,7 +597,23 @@ int wmain(int argc, wchar_t** argv) {
         Click(main, kIdExpMotion, 1000);
         if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
         Check(motionMode && IsWindowVisible(motionMode), L"Motion: its switch shows the mode list");
+        // 1.63: the status has a label and sits above the settings (it was an unlabeled
+        // paragraph below all of them, out of sight without scrolling).
+        HWND motionStatus = Control(main, kIdMotionStatus);
+        RECT statusRect{}, modeRect{};
+        if (motionStatus) GetWindowRect(motionStatus, &statusRect);
+        if (motionMode) GetWindowRect(motionMode, &modeRect);
+        Check(motionStatus && IsWindowVisible(motionStatus) && Text(motionStatus).rfind(L"Status: ", 0) == 0, L"Motion: the status line is labeled \"Status:\"");
+        Check(motionStatus && motionMode && statusRect.bottom <= modeRect.top, L"Motion: the status line is above the settings");
         Check(motionHint && Contains(Text(motionHint), L"DirectX 11 or 12") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
+        {
+            HWND keys = Control(main, kIdMotionHotkey);
+            Check(keys && Text(keys) == L"Alt+M", L"Motion: its shortcut is Alt+M by default (is \"" + (keys ? Text(keys) : std::wstring()) + L"\")");
+            // Its switch is on, but no game is in front: the keys are still free.
+            const bool free = RegisterHotKey(nullptr, 0x4D31, MOD_ALT, 'M') != FALSE;
+            if (free) UnregisterHotKey(nullptr, 0x4D31);
+            Check(free, L"Motion: Alt+M stays free for other apps while no game is in front");
+        }
         FitCheck on{main, ClientSize(main).cx, 0, 0, {}};
         if (motionPage) EnumChildWindows(motionPage, CheckFit, reinterpret_cast<LPARAM>(&on));
         Check(on.count > 0 && on.outside == 0, L"Motion (on): every control fits inside the window" + (on.outside ? L" (" + std::to_wstring(on.outside) + L" outside, first " + on.first + L")" : L""));
@@ -571,6 +631,10 @@ int wmain(int argc, wchar_t** argv) {
         }
         Click(main, kIdSectionFirst + kExperimentalSection, 600);
         Click(main, kIdSectionFirst + kAboutSection, 600);
+        // 1.63: the report always has its motion clarity line (1.60 wrote it only with Low
+        // latency pacing, so the first report from a real PC said nothing about it).
+        const std::wstring report = ReportText(main);
+        Check(Contains(report, L"Flatline report") && Contains(report, L"Motion clarity (experimental): setting off"), L"Experimental: the report has its motion clarity line, with no game too");
     }
 
     // --- Close, drag-size not kept ----------------------------------------------------------------------------
