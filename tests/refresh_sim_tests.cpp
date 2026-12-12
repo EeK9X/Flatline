@@ -792,6 +792,56 @@ TEST(LockCountsThePresentsTheDisplayItselfReports) {
     CHECK_EQ(lock.fast, 0ull);
 }
 
+TEST(LockCatchesADisplayThatTakesPicturesFasterThanItsRefreshes) {
+    // Not held, but each turn takes more than half a refresh (a slow draw, a 240 Hz
+    // display): the pictures still run ahead of the display. Never proven, and
+    // the caller is told to wait often enough that it can't outrun the display.
+    const double refresh = 1000.0 / 240.0;
+    for (double turn : {0.55, 0.7, 0.9}) {
+        RefreshLock lock;
+        lock.Reset(1000.0);
+        double now = 0;
+        int waits = 0, pictures = 0;
+        for (; now < 10000.0; ++pictures) {
+            now += turn * refresh;
+            if (lock.Update(now, turn * refresh, refresh, 0)) { ++waits; now = std::ceil(now / refresh) * refresh; }
+            CHECK(!lock.locked);
+        }
+        CHECK(waits > 0);
+        CHECK(pictures <= static_cast<int>(1.02 * now / refresh) + 2);
+    }
+    // The same pace without any turn being told apart (a proof on turn times alone would pass it): the count gives it away.
+    RefreshLock lock;
+    lock.Reset(1000.0);
+    double now = 0;
+    for (int i = 0; i < 4000; ++i) { now += 0.93 * refresh; lock.Update(now, refresh, refresh, 0); CHECK(!lock.locked); }
+}
+
+TEST(LockStandsWithJitterAndAPeriodKnownALittleOff) {
+    // A display that holds: late and early wakes around each refresh, and a
+    // refresh period measured 0.1% long or short. No picture is ever "not held".
+    const double refresh = 1000.0 / 120.0;
+    for (double scale : {0.999, 1.0, 1.001}) {
+        RefreshLock lock;
+        lock.Reset(1000.0);
+        double now = 0;
+        for (int i = 0; i < 120 * 60; ++i) {
+            const double turn = refresh * (i % 2 ? 1.3 : 0.7);
+            now += turn;
+            CHECK(!lock.Update(now, turn, refresh * scale, 0));
+        }
+        CHECK(lock.locked);
+        CHECK_EQ(lock.fast, 0ull);
+        CHECK_EQ(lock.losses, 0ull);
+    }
+}
+
+TEST(LockIsNotProvenWithoutARefreshPeriod) {
+    RefreshLock lock;
+    lock.Reset(1000.0);
+    for (int i = 0; i < 1000; ++i) { CHECK(lock.Update(i * 8.0, 8.0, 0, 0)); CHECK(!lock.locked); }
+}
+
 TEST(LockKeepsThroughAMissedRefreshAndItsCatchUp) {
     const double refresh = 1000.0 / 120.0;
     RefreshLock lock;

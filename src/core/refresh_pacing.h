@@ -144,9 +144,10 @@ private:
 // once (6,300 pictures a second on a 120 Hz display), so lit and dark pictures
 // reached the screen in no order at all: violent flicker. Nothing may strobe
 // unless this proof stands, and it starts unproven:
-//   - a picture is held when its turn (plan, draw, present) took at least half
-//     a refresh, and the display's own count shows no present beyond one per refresh;
-//   - after a missed refresh the queue has room again, so that many pictures may
+//   - the pictures may never run more than half a refresh ahead of the display
+//     (each turn of plan, draw and present is measured against the refresh
+//     period), and the display's own count shows no present beyond one per refresh;
+//   - after missed refreshes the queue has room again, so up to two pictures may
 //     come back at once (catch-up) without counting against the proof;
 //   - proven after 2 s of held pictures only; lost at the first picture that
 //     isn't, and each loss doubles the proof needed (up to 64 s).
@@ -169,7 +170,9 @@ private:
     double m_second = 1;
     double m_cleanSince = -1;
     uint64_t m_cleanPictures = 0;
-    int m_credit = 0;        // Pictures that may still come back at once after missed refreshes.
+    static constexpr double kCatchUp = 2.0;   // Pictures that may come back at once after missed refreshes.
+    static constexpr double kFade = 0.98;
+    double m_ahead = 0;      // How far the pictures are ahead of the display, in refreshes.
 };
 
 // Whether the presenter may strobe now. `released`: core::kMotionStrobeReleased

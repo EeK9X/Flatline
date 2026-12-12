@@ -308,16 +308,15 @@ double RefreshLock::ProofNeeded() const {
 
 bool RefreshLock::Update(double now, double busy, double refresh, int surplusPresents) {
     ++pictures;
-    if (!(refresh > 0)) return false;
-    bool notHeld = false;
-    if (busy > 1.5 * refresh) {
-        // Refreshes went by without a picture: the queue has room for that many again.
-        m_credit = std::min(2, m_credit + static_cast<int>(std::floor(busy / refresh + 0.5)) - 1);
-    } else if (busy < 0.5 * refresh) {
-        if (m_credit > 0) --m_credit;
-        else notHeld = true;
-    } else {
-        m_credit = 0;
+    bool notHeld = true;   // Without the display's period there is nothing to prove.
+    if (refresh > 0) {
+        // How far the pictures have run ahead of the display, in refreshes. A turn
+        // shorter than a refresh adds to it, a longer one takes away (down to the
+        // two pictures the queue has room for after missed refreshes), and it
+        // fades, so a period that is known a fraction of a percent off never adds up.
+        m_ahead = std::max(-kCatchUp, m_ahead * kFade + (refresh - std::max(0.0, busy)) / refresh);
+        notHeld = m_ahead > 0.5;
+        if (notHeld) m_ahead = 0;   // The caller waits for the refresh itself: in step again.
     }
     if (notHeld) ++fast;
     if (surplusPresents > 0) surplus += static_cast<uint64_t>(surplusPresents);
@@ -333,8 +332,16 @@ bool RefreshLock::Update(double now, double busy, double refresh, int surplusPre
     } else {
         ++m_cleanPictures;
         const double need = ProofNeeded() * m_second;
+        const double span = now - m_cleanSince, shown = static_cast<double>(m_cleanPictures) * refresh;
+        // More pictures than the stretch has refreshes: not one per refresh, however each turn looked.
+        if (shown > 1.05 * span + 2.0 * refresh) {
+            if (locked) ++losses;
+            locked = false;
+            m_cleanSince = now;
+            m_cleanPictures = 0;
+        }
         // Held for the whole stretch, and by enough pictures that it was the display that set the pace.
-        if (!locked && now - m_cleanSince >= need && static_cast<double>(m_cleanPictures) * refresh >= 0.5 * need) locked = true;
+        else if (!locked && span >= need && shown >= 0.5 * need) locked = true;
     }
     return notHeld;
 }

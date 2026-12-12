@@ -126,6 +126,8 @@ public:
 void FillHdrFix(Params& params, int encoding, double peakNits);
 // Self-test only: FLATLINE_MOTION_CAPTURE=<folder>|<count>[|nohold][|check][|nosync][|lock]
 // is set (the presenter then saves that many refreshes in a row as small BMPs).
+// Only in the build's own test game (Flatline.exe --motion-selftest-run): in any
+// other process the variable is ignored.
 constexpr uint32_t kCaptureNoHold = 1;   // Pixel runs: repeated refreshes and an unproven lock don't stop the strobing.
 constexpr uint32_t kCaptureCheck = 2;    // 1.64: run as a released build does (check only, see CheckOnly).
 constexpr uint32_t kCaptureNoSync = 4;   // 1.64: the display doesn't hold the presenter (it presents without waiting), as on the first real PC.

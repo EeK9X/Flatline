@@ -83,7 +83,21 @@ void FillHdrFix(Params& params, int encoding, double peakNits) {
 // front. "|nohold" after the count: repeated refreshes don't stop the strobing
 // (the pixel checks need strobed pictures whatever the test machine's timing).
 // Never set in games.
+// The build's own test game: Flatline.exe started as a self-test run
+// (app/motion_test.cpp). An environment variable alone unlocks nothing: a real
+// game that happens to inherit it is still a real game.
+bool SelfTestProcess() {
+    wchar_t path[MAX_PATH]{};
+    const DWORD length = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+    if (!length || length >= std::size(path)) return false;
+    const wchar_t* name = wcsrchr(path, L'\\');
+    name = name ? name + 1 : path;
+    const wchar_t* line = GetCommandLineW();
+    return lstrcmpiW(name, L"Flatline.exe") == 0 && line && wcsstr(line, L"--motion-selftest-run") != nullptr;
+}
+
 bool CaptureConfig(wchar_t* folder, size_t size, int& count, uint32_t* flags) {
+    if (!SelfTestProcess()) return false;
     wchar_t value[MAX_PATH + 48]{};
     if (!GetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", value, static_cast<DWORD>(std::size(value)))) return false;
     wchar_t* bar = wcschr(value, L'|');

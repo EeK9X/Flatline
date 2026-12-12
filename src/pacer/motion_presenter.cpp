@@ -868,7 +868,7 @@ void Presenter::Run() {
         Track(now);
         if (!m_active) { Sleep(10); m_wake = Qpc(); continue; }
         if (m_replan || b->motionSequence != m_sequence || static_cast<core::MotionMode>(b->motionMode) != m_mode) Replan();
-        if (m_mode != core::MotionMode::BlackFrames && m_mode != core::MotionMode::CrtBeam) { Sleep(10); continue; }
+        if (m_mode != core::MotionMode::BlackFrames && m_mode != core::MotionMode::CrtBeam) { Sleep(10); m_wake = Qpc(); continue; }
 
         // What this refresh shows.
         core::RefreshPlan plan;
@@ -904,6 +904,7 @@ void Presenter::Run() {
         }
         if (reconfigure) {
             if (!Reconfigure()) break;
+            m_wake = Qpc();   // A picture's turn starts here (core::RefreshLock measures it).
             continue;
         }
         if (!ready || !m_rtv) {
