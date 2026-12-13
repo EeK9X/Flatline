@@ -20,6 +20,15 @@ Check-in dates: features 1 and 2: 2026-12-20 (14 days), 2027-01-20 (45 days). Fe
 EeK won't test the overlay, RGB app and before/after parts of feature 1 by hand, so its check-in rests on the
 automated tests (unit tests and the Experimental UI tests on CI) and what they cover.
 
+## Publishing
+
+Publish an Experimental build only while this table has features. Then every Stable release also gets
+an Experimental build (Stable plus the test features, same version), and its notes list the features
+with where to turn each on; a release with only fixes says "Same as Stable x.y, no new experimental
+changes" and still lists them. When the table is empty, publish no Experimental build and delete
+`latest-experimental.json` and the old Experimental zip from `builds`: the app then gives the
+Experimental channel Stable and says "No experimental features right now" (1.70).
+
 ## How each one is undone
 
 - **Overlays**: Flatline's mark is one access-denied entry for S-1-5-4 with exactly the
