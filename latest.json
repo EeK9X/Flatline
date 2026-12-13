@@ -1,6 +1,6 @@
 {
-  "version": "1.69.92",
-  "zip": "Flatline-1.69.92-portable.zip",
-  "sha256": "36cd95836512979920ee927cdf5b8d7109bcb8899f78c5e98c9a2296d27d41ea",
-  "notes": "- Larger, easier-to-read text: 14 px body text and 12 px captions at 100%, in Segoe UI Variable where installed; the window grows to match\n- G-SYNC tab: the settings lists stay beside their names when the window is a few pixels narrow (large text, 300% scaling, a narrow saved size) instead of dropping under them\n- Apps that flicker: Remove an app… now lists every app, the built-in ones too (a checked app gets G-SYNC back first). Restore built-in apps in that menu brings them back\n- Apps that flicker: clicking Add an app… or Remove an app… a second time closes its menu instead of opening it again"
+  "version": "1.71.100",
+  "zip": "Flatline-1.71.100-portable.zip",
+  "sha256": "50e687ef5f6e53a11a40ee3a41dbc15e3fc3ba8cb3dac924695d12db7b2446f9",
+  "notes": "- The frame cap stays on the game's own picture: an overlay or add-on that shows its own window inside a DirectX game (such as a frame-warp add-on's extra frames) can no longer take the cap after a pause or resolution change and leave the game uncapped\n- Experimental channel: when there is nothing to test, Check for updates gives you Stable and says \"No experimental features right now\""
 }
