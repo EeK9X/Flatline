@@ -468,19 +468,42 @@ uint32_t DxgiApi(IDXGISwapChain* swapChain) {
 }
 
 // Games sometimes present more than one swap chain (a launcher view, a second
-// window). Pace only the one that presents continuously, so the cap is not split.
+// window), and tools in the game add their own (an overlay, a frame-warp add-on's
+// extra frames). Pace only one, so the cap is not split: the one that presents
+// continuously, and never an overlay window over a real one (1.71,
+// core::TakesPacing).
 std::atomic<void*> g_primarySwapChain{};
 std::atomic<uint64_t> g_primaryTick{};
+std::atomic<bool> g_primaryOverlay{};
 
-bool IsPrimarySwapChain(void* swapChain) {
+bool IsOverlaySwapChain(IDXGISwapChain* swapChain) {
+    DXGI_SWAP_CHAIN_DESC desc{};
+    if (FAILED(swapChain->GetDesc(&desc)) || !desc.OutputWindow) return false;   // No window (composition): not an overlay.
+    return core::IsOverlayWindowStyle(static_cast<uint32_t>(GetWindowLongPtrW(desc.OutputWindow, GWL_EXSTYLE)));
+}
+
+// `overlayOf` is asked only for a swap chain that isn't the paced one.
+template <typename OverlayFn>
+bool IsPrimaryChain(void* key, OverlayFn overlayOf) {
     const uint64_t now = GetTickCount64();
     void* primary = g_primarySwapChain.load(std::memory_order_relaxed);
-    if (primary == swapChain || !primary || now - g_primaryTick.load(std::memory_order_relaxed) > 500) {
-        g_primarySwapChain.store(swapChain, std::memory_order_relaxed);
-        g_primaryTick.store(now, std::memory_order_relaxed);
-        return true;
-    }
-    return false;
+    const bool same = primary == key;
+    core::PacedChain paced;
+    paced.known = primary != nullptr;
+    paced.stale = now - g_primaryTick.load(std::memory_order_relaxed) > 500;
+    paced.overlay = g_primaryOverlay.load(std::memory_order_relaxed);
+    const bool overlay = same ? paced.overlay : overlayOf();
+    if (!core::TakesPacing(paced, same, overlay)) return false;
+    g_primarySwapChain.store(key, std::memory_order_relaxed);
+    g_primaryTick.store(now, std::memory_order_relaxed);
+    g_primaryOverlay.store(overlay, std::memory_order_relaxed);
+    return true;
+}
+
+// Direct3D 9, OpenGL and Vulkan: keyed by device, window or queue; no overlay check.
+bool IsPrimarySwapChain(void* key) { return IsPrimaryChain(key, [] { return false; }); }
+bool IsPrimaryDxgiSwapChain(IDXGISwapChain* swapChain) {
+    return IsPrimaryChain(swapChain, [swapChain] { return IsOverlaySwapChain(swapChain); });
 }
 
 // ---------------------------------------------------------------------------
@@ -521,7 +544,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterv
     if (flatline::motion::presenter::OnThread()) return g_present[N](swapChain, syncInterval, flags);   // 1.60: Flatline's own swap chain.
     if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
     if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);   // 1.43: SDR to HDR first.
-    const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimarySwapChain(swapChain);
+    const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimaryDxgiSwapChain(swapChain);
     ++t_depth;
     const bool motion = pace && flatline::motion::Enabled();
     const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
@@ -543,7 +566,7 @@ HRESULT STDMETHODCALLTYPE HookPresent1(IDXGISwapChain1* swapChain, UINT syncInte
     if (flatline::motion::presenter::OnThread()) return g_present1[N](swapChain, syncInterval, flags, parameters);
     if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
     if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);
-    const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimarySwapChain(swapChain);
+    const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimaryDxgiSwapChain(swapChain);
     ++t_depth;
     const bool motion = pace && flatline::motion::Enabled();
     const bool capWaits = pace && (!motion || flatline::motion::GamePacing());

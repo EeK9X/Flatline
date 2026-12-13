@@ -79,4 +79,14 @@ void FramePacer::Release(int64_t releasedAt) {
     }
 }
 
+bool IsOverlayWindowStyle(uint32_t exStyle) {
+    const bool clickThrough = (exStyle & kExStyleTransparent) != 0 && (exStyle & kExStyleLayered) != 0;
+    return clickThrough || (exStyle & kExStyleNoActivate) != 0;
+}
+
+bool TakesPacing(const PacedChain& paced, bool sameChain, bool candidateOverlay) {
+    if (sameChain || !paced.known || paced.stale) return true;
+    return paced.overlay && !candidateOverlay;
+}
+
 } // namespace spikebuster::core
