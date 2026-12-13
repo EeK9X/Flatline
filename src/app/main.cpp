@@ -31,6 +31,7 @@
 #include <thread>
 #include <tuple>
 #include <vector>
+#include "ui_face.h"
 #include "integrations.h"
 #include "version.h"
 #include "presentation_etw.h"
@@ -99,7 +100,7 @@ constexpr double kFastWindowSeconds = 0.5;
 constexpr UINT kActiveSampleMs = 500;
 constexpr UINT kIdleSampleMs = 2000;
 constexpr double kLiveWindowSeconds = 10.0;
-constexpr int kUiFontPt = 9;               // App text: Segoe UI 9 pt, the Windows default.
+constexpr int kUiFontTenths = 105;         // App text: 10.5 pt = 14 px at 100% (Windows 11 body text); captions 12 px, headings 16-20 px.
 constexpr int kOverviewTab = 0, kOverlayTab = 1, kAnalyzerTab = 2, kGsyncTab = 3, kMotionTab = 4, kHdrTab = 5, kSettingsTab = 6, kTabCount = 7;
 constexpr int kHotkeyId = 0x5249;            // Alt+F (1.63; before: Ctrl+Alt+R): the overlay, held only while a game is in front.
 constexpr int kDiagnosticsHotkeyId = 0x5250; // Ctrl+Alt+D
@@ -316,6 +317,7 @@ struct Settings {
     // (core::BuiltInBlocklist), and apps always treated as games, which wins over both.
     std::wstring exclusions;
     std::wstring alwaysGames;
+    std::wstring flickerHidden;   // 1.69: common apps the user removed from that list.
     std::wstring flickerApps;     // 1.38: apps added to the G-SYNC tab's flicker list (exe names), beyond the common ones.
     // Motion clarity (1.24). The mode and frame rate are per game (GameRule); these apply to all.
     std::wstring motionHotkey = core::kMotionShortcut;
@@ -514,7 +516,7 @@ int g_uiZoom = 100;                               // 1.36: size of everything in
 bool g_zoomFollowsWidth = true;                   // --osd-preview turns it off for pictures at fixed sizes.
 int g_sizingStartZoom = 100, g_sizingStartH = 0;  // Window drag: zoom and client height when it began.
 constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;
-constexpr int kBaseClientW = 372, kBaseClientH = 428;   // Default client size at 100%, in DIPs (1.41: 372, was 344, room for the HDR tab).
+constexpr int kBaseClientW = 434, kBaseClientH = 500;   // Default client size at 100%, in DIPs (1.41: 372 x 428 for 12 px text; scaled by 14/12 for 14 px text).
 constexpr std::array<int, 4> kTextSizes{100, 125, 150, 175};
 HWND g_tooltip{};
 int g_activeTab = 0;
@@ -660,7 +662,7 @@ std::wstring LimiterCapLine();
 COLORREF LimiterStateColor(bool onPage);
 bool SaveSettings();
 int Ui(int value);
-constexpr int kTooltipWidth = 250;   // DIP: long tooltips wrap at about 40 characters a line, well inside the window.
+constexpr int kTooltipWidth = 292;   // DIP: long tooltips wrap at about 40 characters a line, well inside the window.
 int ComboFieldItemHeight();
 int ComboListItemHeight();
 bool RegisterReportHotkey(bool showError);
@@ -905,6 +907,7 @@ void LoadSettings() {
             else if (key == L"exclusions") g_settings.exclusions = core::WithoutBuiltIns(value);   // Before 1.20 the defaults lived here.
             else if (key == L"alwaysgames") g_settings.alwaysGames = value;
             else if (key == L"flickerapps") g_settings.flickerApps = value;
+            else if (key == L"flickerhidden") g_settings.flickerHidden = value;
             else if (key == L"updatechannel") g_settings.updateChannel = std::clamp(std::stoi(value), -1, 1);
             else if (key.rfind(L"exp.", 0) == 0) g_settings.experimental[key] = value;
         } catch (...) {}
@@ -1033,7 +1036,8 @@ bool SaveSettings() {
          << L"reportLastChoice=" << g_settings.reportLastChoice << L"\n"
          << L"exclusions=" << g_settings.exclusions << L"\n"
          << L"alwaysGames=" << g_settings.alwaysGames << L"\n"
-         << L"flickerApps=" << g_settings.flickerApps << L"\n";
+         << L"flickerApps=" << g_settings.flickerApps << L"\n"
+         << L"flickerHidden=" << g_settings.flickerHidden << L"\n";
     if (g_settings.updateChannel >= 0) file << L"updateChannel=" << g_settings.updateChannel << L"\n";
     for (const auto& [key, value] : g_settings.experimental) file << key << L"=" << value << L"\n";
     file.close();
@@ -2432,9 +2436,9 @@ UINT MonitorDpi(HMONITOR monitor) {
     return dpiX;
 }
 
-HFONT MakeFont(int pointsTimes10, UINT dpi, int weight, DWORD quality = DEFAULT_QUALITY) {
+HFONT MakeFont(int pointsTimes10, UINT dpi, int weight, DWORD quality = DEFAULT_QUALITY, const wchar_t* face = L"Segoe UI") {
     return CreateFontW(-MulDiv(pointsTimes10, static_cast<int>(dpi), 720), 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, quality, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, quality, DEFAULT_PITCH | FF_DONTCARE, face);
 }
 
 int OsdRowGap(int em) { return std::max(1, em * 12 / 100); }   // Space between overlay rows.
@@ -4382,13 +4386,13 @@ bool ThemeIsDark() { return g_settings.themeMode == 2 ? WindowsAppsUseDark() : g
 
 void RecreateUiFont() {
     for (HFONT* font : {&g_uiFont, &g_boldFont, &g_tileFont, &g_captionFont, &g_linkFont}) if (*font) { DeleteObject(*font); *font = nullptr; }
-    g_uiFont = MakeFont(kUiFontPt * 10, g_uiDpi, FW_NORMAL);
-    g_boldFont = MakeFont(kUiFontPt * 10, g_uiDpi, FW_SEMIBOLD);
-    g_tileFont = MakeFont(150, g_uiDpi, FW_SEMIBOLD);
-    g_captionFont = MakeFont(80, g_uiDpi, FW_SEMIBOLD);
+    g_uiFont = MakeFont(kUiFontTenths, g_uiDpi, FW_NORMAL, DEFAULT_QUALITY, UiFace());
+    g_boldFont = MakeFont(kUiFontTenths, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace());
+    g_tileFont = MakeFont(135, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace());
+    g_captionFont = MakeFont(90, g_uiDpi, FW_NORMAL, DEFAULT_QUALITY, UiFace());
     // Links (Not a game): underlined, so they read as something to click.
-    g_linkFont = CreateFontW(-MulDiv(kUiFontPt * 10, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_NORMAL, FALSE, TRUE, FALSE, DEFAULT_CHARSET,
-        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    g_linkFont = CreateFontW(-MulDiv(kUiFontTenths, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_NORMAL, FALSE, TRUE, FALSE, DEFAULT_CHARSET,
+        OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM font) -> BOOL {
         SendMessageW(child, WM_SETFONT, font, TRUE); return TRUE;
     }, reinterpret_cast<LPARAM>(g_uiFont));
@@ -4451,8 +4455,8 @@ int MinimumClientWidthAt100() {
     const UINT dpi = g_uiDpi;
     HFONT ui = g_uiFont, bold = g_boldFont;
     g_uiDpi = g_windowDpi;
-    g_uiFont = MakeFont(kUiFontPt * 10, g_uiDpi, FW_NORMAL);
-    g_boldFont = bold ? MakeFont(kUiFontPt * 10, g_uiDpi, FW_SEMIBOLD) : nullptr;
+    g_uiFont = MakeFont(kUiFontTenths, g_uiDpi, FW_NORMAL, DEFAULT_QUALITY, UiFace());
+    g_boldFont = bold ? MakeFont(kUiFontTenths, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace()) : nullptr;
     const int width = MinimumClientWidth();
     if (g_uiFont) DeleteObject(g_uiFont);
     if (g_boldFont) DeleteObject(g_boldFont);
@@ -4606,7 +4610,7 @@ int GroupAllState(int group) {
 
 bool FlickerChecked(const std::wstring& exe);
 std::wstring FlickerExeAt(int index);
-int FlickerAddedCount();
+bool FlickerRemovable();
 
 bool LimiterHasGame();
 bool g_hdrFixCompare = false;   // 1.42: HDR fixes split screen (until Flatline closes).
@@ -7248,8 +7252,8 @@ void PaintStatsTable(HWND window, HDC target) {
     const int valueW = (width - labelW) / 2;
     const int headerH = StatsTableHeaderHeight(), rowH = StatsTableRowHeight(), cell = Ui(8);
 
-    HFONT headerFont = CreateFontW(-MulDiv(kUiFontPt * 85, static_cast<int>(g_uiDpi), 7200), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    HFONT headerFont = CreateFontW(-MulDiv(kUiFontTenths, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
     HGDIOBJ previous = SelectObject(dc, headerFont);
     SetTextColor(dc, muted);
     RECT h0{cell, 0, labelW, headerH - Ui(3)};
@@ -7369,8 +7373,8 @@ void PaintLatencyTable(HWND window, HDC target) {
     };
     const int headerH = StatsTableHeaderHeight(), rowH = StatsTableRowHeight();
 
-    HFONT headerFont = CreateFontW(-MulDiv(kUiFontPt * 85, static_cast<int>(g_uiDpi), 7200), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    HFONT headerFont = CreateFontW(-MulDiv(kUiFontTenths, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
+        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
     HGDIOBJ previous = SelectObject(dc, headerFont);
     SetTextColor(dc, muted);
     RECT h0{cell, 0, labelW, headerH - Ui(3)};
@@ -7838,6 +7842,15 @@ int ComboFitWidth(HWND combo) {
         widest = std::max(widest, UiTextWidth(text.data()));
     }
     return ComboWidthForText(widest);
+}
+
+// 1.69: width a combo box needs for the item it shows now (its list drops down as wide as its longest item).
+int ComboSelectedWidth(HWND combo) {
+    const int at = static_cast<int>(SendMessageW(combo, CB_GETCURSEL, 0, 0));
+    std::array<wchar_t, 128> text{};
+    if (at >= 0 && SendMessageW(combo, CB_GETLBTEXTLEN, static_cast<WPARAM>(at), 0) < static_cast<LRESULT>(text.size()))
+        SendMessageW(combo, CB_GETLBTEXT, static_cast<WPARAM>(at), reinterpret_cast<LPARAM>(text.data()));
+    return ComboWidthForText(UiTextWidth(text.data()));
 }
 
 // A combo box in a row: `w` wide (callers pass ComboFitWidth where there is room), its list
@@ -9453,11 +9466,16 @@ int LayoutGsyncPage(int w) {
         Place(c.gsyncHint, 0, y, w, hintH);
         y += hintH + Ui(10);
         const int gsyncLabelW = GsyncLabelColumnWidth();
-        int comboW = 0;
-        for (HWND combo : c.gsyncCombos) comboW = std::max(comboW, ComboFitWidth(combo));
+        int comboW = 0, shownW = 0;
+        for (HWND combo : c.gsyncCombos) { comboW = std::max(comboW, ComboFitWidth(combo)); shownW = std::max(shownW, ComboSelectedWidth(combo)); }
         // Label and list side by side when the whole list text fits (the window is made wide enough for
-        // that, MinimumClientWidth), else the list under its label: only where the screen is too narrow.
-        const bool stacked = gsyncLabelW + comboW > w;
+        // that, MinimumClientWidth). 1.69: when it is a little short (text widths differ by a few pixels
+        // at large sizes and at 300%), the lists get narrower, as the choice each shows still fits, and
+        // the dropped list stays as wide as its longest item. Under their labels only on a tiny window.
+        // The scroll bar and the arrow of a list keep their pixel size when the text size shrinks (the window at
+        // 80%, or a saved narrow width), so up to 16 DIP of a list's own padding may go before they stack.
+        const bool stacked = gsyncLabelW + shownW - Ui(16) > w;
+        if (!stacked) comboW = std::min(comboW, w - gsyncLabelW);
         const int indent = Ui(kGsyncIndentDip);   // Smoothing limit and strength belong to Frame smoothing, as Close countdown does under GPU power.
         for (size_t i = 0; i < c.gsyncCombos.size(); ++i) {
             const auto id = core::GsyncTweaks()[i].id;
@@ -9507,8 +9525,8 @@ int LayoutGsyncPage(int w) {
         y += hintH + Ui(8);
         const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));   // As the Overlay tab's check boxes.
         for (HWND check : c.flickerApps) { Place(check, 0, y, w, itemH); y += itemH; }
-        SetVisible(c.flickerRemove, FlickerAddedCount() > 0);
-        y = FlickerAddedCount() > 0 ? FlowButtons({c.flickerAdd, c.flickerRemove}, y + Ui(6), w) : FlowButtons({c.flickerAdd}, y + Ui(6), w);
+        SetVisible(c.flickerRemove, FlickerRemovable());
+        y = FlickerRemovable() ? FlowButtons({c.flickerAdd, c.flickerRemove}, y + Ui(6), w) : FlowButtons({c.flickerAdd}, y + Ui(6), w);
         const auto status = ControlText(c.flickerStatus);
         SetVisible(c.flickerStatus, !status.empty());
         if (!status.empty()) {
@@ -11374,16 +11392,11 @@ std::wstring FlickerAppName(const std::wstring& exe) {
 }
 
 std::vector<FlickerApp> MakeFlickerList() {
+    std::vector<std::wstring> common;
+    for (const auto& [file, name] : kCommonFlickerApps) common.push_back(file);
     std::vector<FlickerApp> list;
-    auto add = [&](const std::wstring& exe) {
-        const auto lower = core::LowerName(exe);
-        if (lower.empty() || list.size() >= static_cast<size_t>(kMaxFlickerApps)) return;
-        for (const auto& app : list) if (app.exe == lower) return;
-        list.push_back({lower, FlickerAppName(exe)});
-    };
-    for (const auto& [file, name] : kCommonFlickerApps) add(file);
-    for (const auto& exe : SplitList(g_settings.flickerApps)) add(exe);
-    for (const auto& exe : g_flickerFixed) add(exe);
+    for (const auto& exe : core::FlickerAppList(common, g_settings.flickerApps, g_settings.flickerHidden, g_flickerFixed, static_cast<size_t>(kMaxFlickerApps)))
+        list.push_back({exe, FlickerAppName(exe)});
     return list;
 }
 
@@ -11414,12 +11427,8 @@ bool FlickerIsCommon(const std::wstring& exe) {
     return false;
 }
 
-// Apps the user added (not one of the common ones): only these can be removed.
-int FlickerAddedCount() {
-    int count = 0;
-    for (const auto& app : g_flickerList) if (!FlickerIsCommon(app.exe)) ++count;
-    return count;
-}
+// 1.69: any app can be removed from the list; the built-in ones come back with "Restore built-in apps".
+bool FlickerRemovable() { return !g_flickerList.empty() || !g_settings.flickerHidden.empty(); }
 
 void SyncFlickerControls() {
     auto& c = g_controls;
@@ -11499,6 +11508,20 @@ void HandleFlickerResult(const nv::DrsResult& r) {
 }
 
 // "Add an app…": open windowed apps (browsers too), or any program on disk.
+// 1.69: a pop-up menu from a button closes when the same button is clicked again. The click that
+// closes the menu would otherwise land on the button and open it again; it is swallowed here.
+bool g_swallowFlickerClick = false;
+bool FlickerMenuClickSwallowed() {
+    if (!g_swallowFlickerClick) return false;
+    g_swallowFlickerClick = false;
+    return true;
+}
+void NoteFlickerMenuClosed(HWND button) {
+    POINT cursor{}; GetCursorPos(&cursor);
+    RECT r{}; GetWindowRect(button, &r);
+    g_swallowFlickerClick = PtInRect(&r, cursor) && (GetAsyncKeyState(VK_LBUTTON) & 0x8000);
+}
+
 void AddFlickerApp() {
     struct Open { std::wstring exe, title; };
     std::vector<Open> open;
@@ -11536,6 +11559,7 @@ void AddFlickerApp() {
     RECT r{}; GetWindowRect(g_controls.flickerAdd, &r);
     const int chosen = static_cast<int>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY, r.left, r.bottom, 0, g_settingsWindow, nullptr));
     DestroyMenu(menu);
+    if (chosen == 0) NoteFlickerMenuClosed(g_controls.flickerAdd);
     std::wstring exe;
     if (chosen >= 100 && chosen - 100 < static_cast<int>(open.size())) {
         exe = open[static_cast<size_t>(chosen - 100)].exe;
@@ -11551,7 +11575,10 @@ void AddFlickerApp() {
     if (exe.empty()) return;
     const bool common = FlickerIsCommon(exe);
     const auto items = SplitList(g_settings.flickerApps);
-    if (!common && std::find(items.begin(), items.end(), exe) == items.end()) {
+    if (common) {
+        g_settings.flickerHidden = core::RemoveFromList(g_settings.flickerHidden, exe);   // Adding a built-in app again shows it again.
+        SaveSettings();
+    } else if (std::find(items.begin(), items.end(), exe) == items.end()) {
         g_settings.flickerApps += (g_settings.flickerApps.empty() ? L"" : L", ") + exe;
         SaveSettings();
     }
@@ -11563,12 +11590,18 @@ void AddFlickerApp() {
     SyncFlickerControls();
 }
 
-// 1.65: "Remove an app…": takes an app the user added off the list, and gives it G-SYNC back first if it was on.
+// 1.65: "Remove an app…": takes an app off the list, and gives it G-SYNC back first if it was on.
+// 1.69: the built-in apps can go too; they are hidden, and "Restore built-in apps" brings them back.
 void RemoveFlickerApp(const std::wstring& exe) {
     const auto lower = core::LowerName(exe);
-    if (lower.empty() || FlickerIsCommon(lower)) return;
+    if (lower.empty()) return;
     const auto name = FlickerAppName(lower);
-    g_settings.flickerApps = core::RemoveFromList(g_settings.flickerApps, lower);
+    if (FlickerIsCommon(lower)) {
+        const auto hidden = SplitList(g_settings.flickerHidden);
+        if (std::find(hidden.begin(), hidden.end(), lower) == hidden.end()) g_settings.flickerHidden += (g_settings.flickerHidden.empty() ? L"" : L", ") + lower;
+    } else {
+        g_settings.flickerApps = core::RemoveFromList(g_settings.flickerApps, lower);
+    }
     SaveSettings();
     if (FlickerChecked(lower)) SetFlickerFix(lower, false);   // Leaves the list once the driver has undone it.
     g_flickerMessage = name + L" was removed from the list.";
@@ -11576,21 +11609,32 @@ void RemoveFlickerApp(const std::wstring& exe) {
     if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
 }
 
+void RestoreFlickerBuiltIns() {
+    g_settings.flickerHidden.clear();
+    SaveSettings();
+    g_flickerMessage = L"The built-in apps are back on the list.";
+    RebuildFlickerChecks();
+    if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
+}
+
 void PickFlickerAppToRemove() {
-    std::vector<FlickerApp> added;
-    for (const auto& app : g_flickerList) if (!FlickerIsCommon(app.exe)) added.push_back(app);
-    if (added.empty()) return;
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Remove from the list:");
-    for (size_t i = 0; i < added.size(); ++i) {
-        std::wstring text = added[i].name + L"\t" + added[i].exe;
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, g_flickerList.empty() ? L"The list is empty" : L"Remove from the list:");
+    for (size_t i = 0; i < g_flickerList.size(); ++i) {
+        std::wstring text = g_flickerList[i].name + L"\t" + g_flickerList[i].exe;
         for (size_t at = text.find(L'&'); at != std::wstring::npos; at = text.find(L'&', at + 2)) text.insert(at, 1, L'&');   // No mnemonics.
         AppendMenuW(menu, MF_STRING, 100 + i, text.c_str());
+    }
+    if (!g_settings.flickerHidden.empty()) {
+        AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+        AppendMenuW(menu, MF_STRING, 1, L"Restore built-in apps");
     }
     RECT r{}; GetWindowRect(g_controls.flickerRemove, &r);
     const int chosen = static_cast<int>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY, r.left, r.bottom, 0, g_settingsWindow, nullptr));
     DestroyMenu(menu);
-    if (chosen >= 100 && chosen - 100 < static_cast<int>(added.size())) RemoveFlickerApp(added[static_cast<size_t>(chosen - 100)].exe);
+    if (chosen == 0) NoteFlickerMenuClosed(g_controls.flickerRemove);
+    else if (chosen == 1) RestoreFlickerBuiltIns();
+    else if (chosen >= 100 && chosen - 100 < static_cast<int>(g_flickerList.size())) RemoveFlickerApp(g_flickerList[static_cast<size_t>(chosen - 100)].exe);
 }
 
 
@@ -12652,7 +12696,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.gsyncApplyAgain, L"Write your G-SYNC choices to the driver again.");
     AddTooltip(c.gsyncDefaults, L"Remove Flatline's G-SYNC changes so the driver uses NVIDIA's own values.\nDoesn't change Apps that flicker: uncheck an app there.");
     AddTooltip(c.flickerAdd, L"Pick an open app or a program on disk to add to the list and fix.");
-    AddTooltip(c.flickerRemove, L"Take an app you added off the list. If it was checked, it gets G-SYNC back.\nThe four common apps always stay: uncheck them instead.");
+    AddTooltip(c.flickerRemove, L"Take an app off the list. If it was checked, it gets G-SYNC back.\nThe built-in apps can come back with Restore built-in apps in this menu.");
     for (HWND check : c.flickerApps) AddTooltip(check, kFlickerTip);
     RecreateUiFont();
     SendMessageW(c.presentationGrade, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
@@ -14868,6 +14912,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         return true;
     }
     if (IsFlickerAppId(id) && click) { ToggleFlickerApp(id - kIdFlickerAppFirst); return true; }
+    if ((id == kIdFlickerAdd || id == kIdFlickerRemove) && click && FlickerMenuClickSwallowed()) return true;
     if (id == kIdFlickerAdd && click) { AddFlickerApp(); return true; }
     if (id == kIdFlickerRemove && click) { PickFlickerAppToRemove(); return true; }
     if (IsLatencyShowId(id) && click) {
