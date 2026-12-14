@@ -1,7 +1,7 @@
 {
-  "version": "1.71.100",
-  "zip": "Flatline-1.71.100-experimental-portable.zip",
-  "sha256": "9c4ecb575d5d99257509098d030789dd17b94e2089fe0c6cd661ef1852167a70",
+  "version": "1.72.104",
+  "zip": "Flatline-1.72.104-experimental-portable.zip",
+  "sha256": "cd37b74042f121d9d95579b4ca7dd934a9a43f7a52dabaa6bbb804d30c09a8a4",
   "channel": "experimental",
-  "notes": "- Same as Stable 1.71, no new experimental changes\n- The frame cap stays on the game's own picture: an overlay or add-on that shows its own window inside a DirectX game (such as a frame-warp add-on's extra frames) can no longer take the cap after a pause or resolution change and leave the game uncapped\n- Experimental channel: when there is nothing to test, Check for updates gives you Stable and says \"No experimental features right now\"\n- Experimental: Motion clarity still only measures (1.68), nothing is darkened or strobed; features unchanged\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
+  "notes": "- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- The report (Ctrl+Alt+D in the game) now tells refreshes that really took longer or shorter (as G-SYNC would make them) from noise in Windows' timing, and adds up how many blinks strobing would have shown\n- Switching windows no longer counts as missed refreshes in the motion clarity check\n- Frame analysis no longer reports the game's frames as dropped, or rates LFC and flicker from them, while motion clarity's window covers the game\n- Includes everything in Stable 1.71\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
 }
