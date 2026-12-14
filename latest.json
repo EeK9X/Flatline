@@ -1,6 +1,6 @@
 {
-  "version": "1.71.100",
-  "zip": "Flatline-1.71.100-portable.zip",
-  "sha256": "50e687ef5f6e53a11a40ee3a41dbc15e3fc3ba8cb3dac924695d12db7b2446f9",
-  "notes": "- The frame cap stays on the game's own picture: an overlay or add-on that shows its own window inside a DirectX game (such as a frame-warp add-on's extra frames) can no longer take the cap after a pause or resolution change and leave the game uncapped\n- Experimental channel: when there is nothing to test, Check for updates gives you Stable and says \"No experimental features right now\""
+  "version": "1.73.107",
+  "zip": "Flatline-1.73.107-portable.zip",
+  "sha256": "ef00b649a86fbf36182ab08b68495fc3363ba1aa74fe375125fa907676ed9d74",
+  "notes": "- Text size is now a slider with seven stops: 70%, 85%, 100% (the default), 125%, 150%, 175% and 200%; the window resizes when you let go"
 }

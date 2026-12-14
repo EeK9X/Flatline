@@ -1,7 +1,7 @@
 {
-  "version": "1.72.104",
-  "zip": "Flatline-1.72.104-experimental-portable.zip",
-  "sha256": "cd37b74042f121d9d95579b4ca7dd934a9a43f7a52dabaa6bbb804d30c09a8a4",
+  "version": "1.73.107",
+  "zip": "Flatline-1.73.107-experimental-portable.zip",
+  "sha256": "7e7f9bf14ef8b968ef3df42a3143722373677dfe68c96ef1151e35388a6b9d4a",
   "channel": "experimental",
-  "notes": "- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- The report (Ctrl+Alt+D in the game) now tells refreshes that really took longer or shorter (as G-SYNC would make them) from noise in Windows' timing, and adds up how many blinks strobing would have shown\n- Switching windows no longer counts as missed refreshes in the motion clarity check\n- Frame analysis no longer reports the game's frames as dropped, or rates LFC and flicker from them, while motion clarity's window covers the game\n- Includes everything in Stable 1.71\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
+  "notes": "- Text size is now a slider with seven stops: 70%, 85%, 100% (the default), 125%, 150%, 175% and 200%; the window resizes when you let go\n- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- The report (Ctrl+Alt+D in the game) now tells refreshes that really took longer or shorter (as G-SYNC would make them) from noise in Windows' timing, and adds up how many blinks strobing would have shown\n- Switching windows no longer counts as missed refreshes in the motion clarity check\n- Frame analysis no longer reports the game's frames as dropped, or rates LFC and flicker from them, while motion clarity's window covers the game\n- Includes everything in Stable 1.73\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
 }
