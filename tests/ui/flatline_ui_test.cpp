@@ -36,8 +36,8 @@ constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
 constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
-constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider, 7 stops: 25, 50, 75, 100, 125, 150, 175 %
-constexpr int kTextSizeStops[] = {25, 50, 75, 100, 125, 150, 175};
+constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider, 7 stops: 70, 85, 100, 125, 150, 175, 200 %
+constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150, 175, 200};
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
@@ -482,7 +482,7 @@ int wmain(int argc, wchar_t** argv) {
     Check(Shot(main, L"04-settings-dark-again") < 90, L"Dark theme again");
 
     // --- Text size 125%, then Reset window size -------------------------------------------------------------
-    Check(SetTextSizeStop(main, 4), L"Settings > Text size slider > 125% can be chosen");
+    Check(SetTextSizeStop(main, 3), L"Settings > Text size slider > 125% can be chosen");
     const int wide125 = MulDiv(defaultW, 125, 100);
     const SIZE at125 = ClientSize(main);
     Shot(main, L"05-text-size-125");
@@ -516,16 +516,16 @@ int wmain(int argc, wchar_t** argv) {
         Shot(main, L"05a-gsync-125");
     }
     Click(main, kIdTabFirst + kSettingsTab, 800);
-    // Text size is a slider with 7 stops: 25% at the left end, 100% in the middle.
+    // Text size is a slider with 7 stops: 70% at the left end, 100% the default.
     SetTextSizeStop(main, 0);
     {
-        const SIZE at25 = ClientSize(main);
-        Shot(main, L"05c-text-size-25");
-        const int wide25 = MulDiv(defaultW, 25, 100);
-        Check(at25.cx >= wide25 - 2 && at25.cx <= wide25 + MulDiv(10, static_cast<int>(dpi), 96),
-              L"25%: the window is 25% as wide (" + std::to_wstring(wide25) + L" px, is " + std::to_wstring(at25.cx) + L")");
+        const SIZE at70 = ClientSize(main);
+        Shot(main, L"05c-text-size-70");
+        const int wide70 = MulDiv(defaultW, 70, 100);
+        Check(at70.cx >= wide70 - 2 && at70.cx <= wide70 + MulDiv(10, static_cast<int>(dpi), 96),
+              L"70%: the window is 70% as wide (" + std::to_wstring(wide70) + L" px, is " + std::to_wstring(at70.cx) + L")");
     }
-    SetTextSizeStop(main, 3);
+    SetTextSizeStop(main, 2);
     // Drag smaller (a resize as the grip would), then Reset window size.
     GetWindowRect(main, &frame);
     SetWindowPos(main, nullptr, 0, 0, (frame.right - frame.left) * 3 / 4, (frame.bottom - frame.top) * 3 / 4, SWP_NOMOVE | SWP_NOZORDER);

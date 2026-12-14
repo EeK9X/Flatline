@@ -189,7 +189,7 @@ enum : int {
     kIdMotionScanLabel, kIdMotionScan, kIdMotionScanInfo,   // 1.49
     // Overlay > Frames: which latencies show (1.30): Automatic, then one per core::LatencyMetric.
     kIdLatencyShowFirst = 1790,
-    // Settings > General: text size (1.36): label. 1.73: a slider with 7 stops (25% to 175%) and its readout.
+    // Settings > General: text size (1.36): label. 1.73: a slider with 7 stops (70% to 200%) and its readout.
     kIdTextSizeLabel = 1850, kIdTextSizeSlider = 1851, kIdTextSizeReadout = 1852,
     // 1.37: Settings > General: back to the default window size for the text size.
     kIdResetWindowSize = 1860,
@@ -270,7 +270,7 @@ struct Settings {
     // App.
     bool darkMode = true;         // In effect now (from themeMode and, for Match Windows, Windows' app mode).
     int themeMode = 0;            // 0 Dark (default), 1 Light, 2 Match Windows.
-    int textSize = 100;           // 1.36: percent (25, 50, 75, 100, 125, 150, 175; 1.73). The window always opens at this size.
+    int textSize = 100;           // 1.36: percent (70, 85, 100, 125, 150, 175, 200; 1.73). The window always opens at this size.
     bool closeToTray = true;
     // GPU power safety (12V-2x6 connector): alert level in watts (0 = off); amber
     // 100 W below it, red 50 W below it. Safeguards are off until the user turns them on.
@@ -514,10 +514,10 @@ int g_uiZoom = 100;                               // 1.36: size of everything in
                                                   // or what dragging the window's width made it (until Flatline closes).
 bool g_zoomFollowsWidth = true;                   // --osd-preview turns it off for pictures at fixed sizes.
 int g_sizingStartZoom = 100, g_sizingStartH = 0;  // Window drag: zoom and client height when it began.
-constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;   // Dragging the window stays within these; the text size slider may go down to 25% (MinUiZoom).
+constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;   // Dragging the window stays within these; the text size slider may go down to 70% (MinUiZoom).
 constexpr int kBaseClientW = 434, kBaseClientH = 500;   // Default client size at 100%, in DIPs (1.41: 372 x 428 for 12 px text; scaled by 14/12 for 14 px text).
-constexpr std::array<int, 7> kTextSizes{25, 50, 75, 100, 125, 150, 175};   // 1.73: the slider's stops, 100% in the middle.
-constexpr int kDefaultTextSizeStop = 3;
+constexpr std::array<int, 7> kTextSizes{70, 85, 100, 125, 150, 175, 200};   // 1.73: the slider's stops, 100% is the default (third).
+constexpr int kDefaultTextSizeStop = 2;
 int TextSizeStop(int percent) {
     for (size_t i = 0; i < kTextSizes.size(); ++i) if (kTextSizes[i] == percent) return static_cast<int>(i);
     return kDefaultTextSizeStop;
@@ -12675,7 +12675,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.powerCapGuard, L"Caps the game until it exits.\nNeeds the frame limiter on for this game.");
     AddTooltip(c.powerClose, L"Asks the game to close. Unsaved progress may be lost.");
     AddTooltip(c.startWithWindows, L"Opens Flatline in the tray when you sign in to Windows.");
-    AddTooltip(c.textSizeSlider, L"Size of Flatline's text and window, from 25% to 175% (100% is the default, in the middle).\nFlatline always opens at this size.\nDragging the window's width or corner also resizes everything, until you close Flatline.");
+    AddTooltip(c.textSizeSlider, L"Size of Flatline's text and window, from 70% to 200% (100% is the default).\nFlatline always opens at this size.\nDragging the window's width or corner also resizes everything, until you close Flatline.");
     AddTooltip(c.resetWindowSize, L"Puts the window back to its default size for your text size, after you dragged its edges or corner.");
     AddTooltip(c.openProfiles, L"App settings and one file per game.");
     AddTooltip(c.settingsCopy, L"A copy of your settings and per-game caps outside this folder, updated on every change.\nIt survives deleting the folder, and the next Flatline offers to restore it.");
