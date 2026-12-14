@@ -5661,11 +5661,15 @@ void ReadGameRam() {
 // game's process, one present per refresh; PresentMon sees those too. Flatline
 // measures the game's own frames (core::DropOverlayPresents), and LFC/low-rate
 // flicker isn't rated while the display runs at a fixed refresh under the strobing.
+// 1.72: the game's frames go under that window, so their display timing isn't rated either.
 void AddMeasuredFrames(DWORD processId, std::vector<core::FrameRecord> frames) {
     const auto live = spikebuster::pacer::Status();
     const bool motion = processId && processId == live.processId && live.state == spikebuster::pacer::HostState::Running &&
                         core::MotionPresenterShows(live.motionState) && live.motionOverlayChain != 0;
-    if (motion) core::DropOverlayPresents(frames, live.motionOverlayChain);
+    if (motion) {
+        core::DropOverlayPresents(frames, live.motionOverlayChain);
+        core::MarkCoveredFrames(frames);   // 1.72: the game's frames weren't shown themselves.
+    }
     for (const auto& frame : frames) g_analyzer.Add(frame);
     g_analyzer.SetLowRateHz(motion ? 0.0 : core::AnalyzerConfig{}.lowRateHz);
 }
@@ -10181,6 +10185,7 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.periodMinNanos = live.motionPeriodMinNanos; r.periodMaxNanos = live.motionPeriodMaxNanos;
     r.screenSamples = live.motionScreenSamples; r.screenMinMicros = live.motionScreenMinMicros;
     r.screenMaxMicros = live.motionScreenMaxMicros; r.screenAvgMicros = live.motionScreenAvgMicros;
+    r.periodNoise = live.motionPeriodNoise; r.periodLong = live.motionPeriodLong; r.periodShort = live.motionPeriodShort;
     if (r.game) r.driver = core::DriverSyncText(g_driverSync);
     return core::MotionReportText(r);
 }

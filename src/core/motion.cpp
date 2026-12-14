@@ -211,6 +211,18 @@ std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast
            L". Press the report shortcut in the game to save what it measured.";
 }
 
+std::wstring MotionBlinkText(const MotionReport& r) {
+    const uint64_t blinks = r.landSlips + r.periodLong + r.periodShort;
+    const double seconds = r.refreshHz > 0 ? static_cast<double>(r.landPictures) / r.refreshHz : 0;
+    std::wstring out = L"If strobing had run: ";
+    if (!r.landPictures) return out + L"nothing measured yet";
+    out += blinks ? L"about " + std::to_wstring(blinks) + (blinks == 1 ? L" blink" : L" blinks") : std::wstring(L"no blinks");
+    out += L" in " + Number(std::round(seconds)) + L" s while Flatline's window was up";
+    if (blinks && seconds > 0) out += L" (one every " + Number(seconds / static_cast<double>(blinks)) + L" s)";
+    out += L"; slips " + std::to_wstring(r.landSlips) + L", refreshes really longer or shorter " + std::to_wstring(r.periodLong + r.periodShort);
+    return out;
+}
+
 std::wstring MotionReportText(const MotionReport& r) {
     std::wstring out = L"Motion clarity (experimental): setting ";
     out += r.setting ? L"on" : L"off";
@@ -265,8 +277,16 @@ std::wstring MotionReportText(const MotionReport& r) {
         out += L"  Refresh period by the display's vblank times: ";
         if (r.periodSamples) {
             out += Ms(r.periodMinNanos / 1e6) + L" to " + Ms(r.periodMaxNanos / 1e6) + L" ms over " + std::to_wstring(r.periodSamples) + L" refreshes, " +
-                   std::to_wstring(r.periodOff) + L" more than 2% off (" +
-                   (r.periodOff * 100 > r.periodSamples ? L"varies: G-SYNC or VRR sets the refresh)" : L"steady: fixed refresh)");
+                   std::to_wstring(r.periodOff) + L" more than 2% off";
+            if (r.dllVersion >= kMotionPeriodDll) {
+                // 1.72: a late time stamp makes one refresh look long and the next short; only the rest are real.
+                const uint64_t real = r.periodLong + r.periodShort;
+                out += L": " + std::to_wstring(r.periodNoise) + L" pairs were noise in the time stamps, " + std::to_wstring(r.periodLong) +
+                       L" refreshes really took longer, " + std::to_wstring(r.periodShort) + L" shorter (" +
+                       (real * 1000 > r.periodSamples ? L"varies: G-SYNC or VRR sets the refresh)" : L"steady: fixed refresh)");
+            } else {
+                out += std::wstring(L" (") + (r.periodOff * 100 > r.periodSamples ? L"varies: G-SYNC or VRR sets the refresh)" : L"steady: fixed refresh)");
+            }
         } else {
             out += L"not reported";
         }
@@ -278,6 +298,7 @@ std::wstring MotionReportText(const MotionReport& r) {
             out += L"not reported";
         }
         out += L"\n";
+        if (r.dllVersion >= kMotionPeriodDll) out += L"  " + MotionBlinkText(r) + L"\n";
     }
     if (!r.driver.empty()) out += L"  " + r.driver + L"\n";
     return out;

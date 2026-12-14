@@ -372,12 +372,32 @@ void LandingCheck::Observe(int presents, int refreshes) {
     m_run = 0;
 }
 
+void LandingCheck::Judge(double period, double nominal) {
+    if (period > nominal) ++periodLong;
+    else ++periodShort;
+}
+
+void LandingCheck::PeriodGap() {
+    if (m_pending > 0) Judge(m_pending, m_pendingNominal);
+    m_pending = 0;
+}
+
 void LandingCheck::ObservePeriod(double period, double nominal) {
     if (!(period > 0)) return;
     periodMin = periodSamples ? std::min(periodMin, period) : period;
     periodMax = periodSamples ? std::max(periodMax, period) : period;
     ++periodSamples;
-    if (nominal > 0 && std::fabs(period - nominal) > kPeriodTolerance * nominal) ++periodOff;
+    if (!(nominal > 0)) { PeriodGap(); return; }
+    const double tolerance = kPeriodTolerance * nominal;
+    const bool off = std::fabs(period - nominal) > tolerance;
+    if (off) ++periodOff;
+    if (m_pending > 0) {
+        // The sample before was off: with this one it makes two periods (its time stamp was off), or it was real.
+        if (std::fabs(m_pending + period - 2.0 * nominal) <= tolerance) { ++periodNoise; m_pending = 0; return; }
+        Judge(m_pending, m_pendingNominal);
+        m_pending = 0;
+    }
+    if (off) { m_pending = period; m_pendingNominal = nominal; }
 }
 
 void LandingCheck::ObserveScreen(double delay) {

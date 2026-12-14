@@ -97,6 +97,9 @@ struct HostStatus {
     uint32_t motionPeriodMinNanos = 0, motionPeriodMaxNanos = 0;
     uint64_t motionScreenSamples = 0;
     int32_t motionScreenMinMicros = 0, motionScreenMaxMicros = 0, motionScreenAvgMicros = 0;
+    // 1.72: refreshes more than 2% off: noise in the time stamps, or really longer / shorter (DLL 1.72 and later).
+    bool motionPeriodJudged = false;
+    uint64_t motionPeriodNoise = 0, motionPeriodLong = 0, motionPeriodShort = 0;
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
     // Low latency pacing (DLL 1.39 and later; core/low_latency.h).
     core::GpuCutState gpuCutState = core::GpuCutState::Off;
