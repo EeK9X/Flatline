@@ -36,7 +36,8 @@ constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
 constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
-constexpr int kIdTextSizeFirst = 1851;   // 100, 125, 150, 175 %
+constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider, 7 stops: 70, 85, 100, 125, 150, 175, 200 %
+constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150, 175, 200};
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
@@ -117,6 +118,16 @@ HWND Control(HWND main, int id) {
 }
 
 // A click on one of Flatline's buttons, as its parent sees it (pages pass it on to the main window).
+// Text size slider: moves the thumb to a stop and lets go (what dragging it does).
+bool SetTextSizeStop(HWND main, int stop, int settleMs = 1500) {
+    HWND slider = Control(main, kIdTextSizeSlider);
+    if (!slider) return false;
+    SendMessageW(slider, TBM_SETPOS, TRUE, stop);
+    SendMessageW(GetParent(slider), WM_HSCROLL, MAKEWPARAM(TB_ENDTRACK, stop), reinterpret_cast<LPARAM>(slider));
+    Pause(settleMs);
+    return true;
+}
+
 bool Click(HWND main, int id, int settleMs = 600) {
     HWND control = Control(main, id);
     if (!control) return false;
@@ -471,7 +482,7 @@ int wmain(int argc, wchar_t** argv) {
     Check(Shot(main, L"04-settings-dark-again") < 90, L"Dark theme again");
 
     // --- Text size 125%, then Reset window size -------------------------------------------------------------
-    Check(Click(main, kIdTextSizeFirst + 1, 1500), L"Settings > Text size > 125% can be chosen");
+    Check(SetTextSizeStop(main, 3), L"Settings > Text size slider > 125% can be chosen");
     const int wide125 = MulDiv(defaultW, 125, 100);
     const SIZE at125 = ClientSize(main);
     Shot(main, L"05-text-size-125");
@@ -505,7 +516,17 @@ int wmain(int argc, wchar_t** argv) {
         Shot(main, L"05a-gsync-125");
     }
     Click(main, kIdTabFirst + kSettingsTab, 800);
-    Click(main, kIdTextSizeFirst, 1500);
+    // Text size is a slider with 7 stops: 70% at the left end, 100% the default.
+    SetTextSizeStop(main, 0);
+    {
+        const SIZE at70 = ClientSize(main);
+        Shot(main, L"05c-text-size-70");
+        const int wide70 = MulDiv(defaultW, 70, 100);
+        // The text needs a little more than 70% of the width at this size (small fonts round up), so allow up to 85%.
+        Check(at70.cx >= wide70 - 2 && at70.cx < MulDiv(defaultW, 85, 100),
+              L"70%: the window is 70% as wide, at most 85% (" + std::to_wstring(wide70) + L" px, is " + std::to_wstring(at70.cx) + L")");
+    }
+    SetTextSizeStop(main, 2);
     // Drag smaller (a resize as the grip would), then Reset window size.
     GetWindowRect(main, &frame);
     SetWindowPos(main, nullptr, 0, 0, (frame.right - frame.left) * 3 / 4, (frame.bottom - frame.top) * 3 / 4, SWP_NOMOVE | SWP_NOZORDER);

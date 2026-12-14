@@ -189,8 +189,8 @@ enum : int {
     kIdMotionScanLabel, kIdMotionScan, kIdMotionScanInfo,   // 1.49
     // Overlay > Frames: which latencies show (1.30): Automatic, then one per core::LatencyMetric.
     kIdLatencyShowFirst = 1790,
-    // Settings > General: text size (1.36): label, then 100%, 125%, 150%, 175%.
-    kIdTextSizeLabel = 1850, kIdTextSizeFirst = 1851,
+    // Settings > General: text size (1.36): label. 1.73: a slider with 7 stops (70% to 200%) and its readout.
+    kIdTextSizeLabel = 1850, kIdTextSizeSlider = 1851, kIdTextSizeReadout = 1852,
     // 1.37: Settings > General: back to the default window size for the text size.
     kIdResetWindowSize = 1860,
     // 1.38: G-SYNC tab: fixed refresh for apps that flicker on OLED VRR screens.
@@ -270,7 +270,7 @@ struct Settings {
     // App.
     bool darkMode = true;         // In effect now (from themeMode and, for Match Windows, Windows' app mode).
     int themeMode = 0;            // 0 Dark (default), 1 Light, 2 Match Windows.
-    int textSize = 100;           // 1.36: percent (100, 125, 150, 175). The window always opens at this size.
+    int textSize = 100;           // 1.36: percent (70, 85, 100, 125, 150, 175, 200; 1.73). The window always opens at this size.
     bool closeToTray = true;
     // GPU power safety (12V-2x6 connector): alert level in watts (0 = off); amber
     // 100 W below it, red 50 W below it. Safeguards are off until the user turns them on.
@@ -425,8 +425,7 @@ struct Controls {
     // Settings.
     std::array<HWND, kSectionCount> sections{};
     std::array<HWND, 3> themes{};
-    HWND textSizeLabel{};
-    std::array<HWND, 4> textSizes{};
+    HWND textSizeLabel{}, textSizeSlider{}, textSizeReadout{};
     HWND resetWindowSize{};
     HWND themeLabel{}, closeToTray{}, startWithWindows{}, hotkeyLabel{}, hotkey{}, reportHotkeyLabel{}, reportHotkey{}, reportActionLabel{}, reportAction{};
     HWND vrrLabel{}, vrrSlider{}, vrrReadout{}, vrrHint{}, renderScaleLabel{}, renderScale{}, exclusionsLabel{}, exclusions{}, browse{};
@@ -515,9 +514,14 @@ int g_uiZoom = 100;                               // 1.36: size of everything in
                                                   // or what dragging the window's width made it (until Flatline closes).
 bool g_zoomFollowsWidth = true;                   // --osd-preview turns it off for pictures at fixed sizes.
 int g_sizingStartZoom = 100, g_sizingStartH = 0;  // Window drag: zoom and client height when it began.
-constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;
+constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;   // Dragging the window stays within these; the text size slider may go down to 70% (MinUiZoom).
 constexpr int kBaseClientW = 434, kBaseClientH = 500;   // Default client size at 100%, in DIPs (1.41: 372 x 428 for 12 px text; scaled by 14/12 for 14 px text).
-constexpr std::array<int, 4> kTextSizes{100, 125, 150, 175};
+constexpr std::array<int, 7> kTextSizes{70, 85, 100, 125, 150, 175, 200};   // 1.73: the slider's stops, 100% is the default (third).
+constexpr int kDefaultTextSizeStop = 2;
+int TextSizeStop(int percent) {
+    for (size_t i = 0; i < kTextSizes.size(); ++i) if (kTextSizes[i] == percent) return static_cast<int>(i);
+    return kDefaultTextSizeStop;
+}
 HWND g_tooltip{};
 int g_activeTab = 0;
 std::array<bool, kSectionCount> g_sectionOpen{};   // Settings sections, all collapsed at start.
@@ -850,7 +854,7 @@ void LoadSettings() {
             else if (key == L"latencyinput") g_settings.latencyInput = std::stoi(value) != 0;
             else if (key == L"darkmode") { g_settings.darkMode = std::stoi(value) != 0; if (!haveTheme) g_settings.themeMode = g_settings.darkMode ? 0 : 1; }
             else if (key == L"theme") { g_settings.themeMode = std::clamp(std::stoi(value), 0, 2); haveTheme = true; }
-            else if (key == L"textsize") { const int v = std::stoi(value); g_settings.textSize = (v == 125 || v == 150 || v == 175) ? v : 100; }
+            else if (key == L"textsize") { const int v = std::stoi(value); g_settings.textSize = kTextSizes[static_cast<size_t>(TextSizeStop(v))]; }
             else if (key == L"closetotray") g_settings.closeToTray = std::stoi(value) != 0;
             else if (key == L"poweryelloww") g_settings.powerYellowW = std::clamp(std::stoi(value), 0, 1000);
             else if (key == L"powerredw") g_settings.powerRedW = std::clamp(std::stoi(value), 0, 1000);
@@ -4321,7 +4325,6 @@ bool IsFpsSizeId(int id) { return id >= kIdFpsSizeFirst && id < kIdFpsSizeFirst 
 bool IsDesignId(int id) { return id >= kIdDesignFirst && id < kIdDesignFirst + core::kOsdDesignCount; }
 bool IsRateId(int id) { return id >= kIdRateFirst && id < kIdRateFirst + core::kOsdRateCount; }
 bool IsThemeId(int id) { return id >= kIdThemeFirst && id < kIdThemeFirst + 3; }
-bool IsTextSizeId(int id) { return id >= kIdTextSizeFirst && id < kIdTextSizeFirst + static_cast<int>(kTextSizes.size()); }
 bool IsCornerId(int id) { return id >= kIdCornerFirst && id < kIdCornerFirst + 4; }
 bool IsItemId(int id) { return id >= kIdItemFirst && id < kIdItemFirst + core::kOsdItemCount; }
 bool IsLatencyShowId(int id) { return id >= kIdLatencyShowFirst && id <= kIdLatencyShowFirst + core::kLatencyMetricCount; }
@@ -4414,7 +4417,7 @@ void RecreateUiFont() {
         }
         return TRUE;
     }, 0);
-    std::vector<HWND> sliders{g_controls.capSlider, g_controls.marginSlider, g_controls.textSlider, g_controls.bgSlider, g_controls.vrrSlider, g_controls.motionGain};
+    std::vector<HWND> sliders{g_controls.textSizeSlider, g_controls.capSlider, g_controls.marginSlider, g_controls.textSlider, g_controls.bgSlider, g_controls.vrrSlider, g_controls.motionGain};
     sliders.insert(sliders.end(), g_controls.groupScales.begin(), g_controls.groupScales.end());
     for (HWND slider : sliders)
         if (slider) SendMessageW(slider, TBM_SETTHUMBLENGTH, Ui(20), 0);
@@ -4490,13 +4493,16 @@ int MaxUiZoom(HWND window) {
     return std::clamp(fit, kMinUiZoom, kMaxUiZoom);
 }
 
+// Smallest zoom: 80% for dragging, lower when the text size slider is set lower.
+int MinUiZoom() { return std::min(kMinUiZoom, g_settings.textSize); }
+
 int ZoomForClientWidth(HWND window, int clientW) {
-    return std::clamp(static_cast<int>(std::lround(clientW * 100.0 / BaseClientWidth())), kMinUiZoom, MaxUiZoom(window));
+    return std::clamp(static_cast<int>(std::lround(clientW * 100.0 / BaseClientWidth())), MinUiZoom(), std::max(MinUiZoom(), MaxUiZoom(window)));
 }
 
 // New zoom: fonts, tooltip width and every size follow. The caller lays the window out.
 void ApplyUiZoom(int zoom) {
-    g_uiZoom = std::clamp(zoom, kMinUiZoom, kMaxUiZoom);
+    g_uiZoom = std::clamp(zoom, MinUiZoom(), kMaxUiZoom);
     g_uiDpi = static_cast<UINT>(std::max(24, MulDiv(static_cast<int>(g_windowDpi), g_uiZoom, 100)));
     if (g_tooltip) SendMessageW(g_tooltip, TTM_SETMAXTIPWIDTH, 0, Ui(kTooltipWidth));   // Tooltips wrap at the same width at any size.
     RecreateUiFont();
@@ -4789,6 +4795,14 @@ LRESULT CustomDrawSlider(NMCUSTOMDRAW* draw) {
         Fill(draw->hdc, track, BorderColor());
         RECT done = track; done.right = std::clamp(static_cast<int>((thumb.left + thumb.right) / 2), static_cast<int>(track.left), static_cast<int>(track.right));
         if (enabled) Fill(draw->hdc, done, AccentColor());
+        if (slider == g_controls.textSizeSlider) {   // 1.73: a dot at every stop
+            const int thumbW = static_cast<int>(thumb.right - thumb.left), dot = std::max(2, Ui(4));
+            for (size_t i = 0; i < kTextSizes.size(); ++i) {
+                const int cx = static_cast<int>(track.left) + thumbW / 2 + MulDiv(static_cast<int>(track.right - track.left) - thumbW, static_cast<int>(i), static_cast<int>(kTextSizes.size()) - 1);
+                RECT d{cx - dot / 2, mid - dot / 2, cx - dot / 2 + dot, mid - dot / 2 + dot};
+                Fill(draw->hdc, d, cx <= (thumb.left + thumb.right) / 2 ? PageBg() : DisabledColor());
+            }
+        }
         return CDRF_SKIPDEFAULT;
     }
     if (draw->dwItemSpec == TBCD_THUMB) {
@@ -9208,7 +9222,7 @@ int LayoutSettingsPage(int w) {
     };
 
     bool open = header(0);
-    SetVisible({c.textSizeLabel, c.textSizes[0], c.textSizes[1], c.textSizes[2], c.textSizes[3], c.resetWindowSize}, open);
+    SetVisible({c.textSizeLabel, c.textSizeSlider, c.textSizeReadout, c.resetWindowSize}, open);
     SetVisible({c.themeLabel, c.themes[0], c.themes[1], c.themes[2], c.closeToTray, c.startWithWindows, c.openProfiles, c.storageInfo, c.uninstall}, open);
     SetVisible(c.restoreSettings, open);
     SetVisible({c.settingsCopyLabel, c.settingsCopy}, open && IsPortable());
@@ -9223,14 +9237,15 @@ int LayoutSettingsPage(int w) {
         Place(c.themes[1], x + segW, y, segW, row);
         Place(c.themes[2], x + segW * 2, y, matchW, row);
         y += row + Ui(4);
-        // Text size (1.36): four equal choices, under the label when the row is too narrow.
-        // As wide in total as the Theme row above, so both rows end at the same place.
-        const int sizeW = std::max({Ui(56), UiTextWidth(L"175%") + Ui(24), (segW * 2 + matchW) / 4});
-        Place(c.textSizeLabel, 0, y, labelW, row);
-        x = labelW;
-        if (labelW + sizeW * 4 > w) { y += row; x = 0; }
-        for (size_t i = 0; i < c.textSizes.size(); ++i) Place(c.textSizes[i], x + sizeW * static_cast<int>(i), y, sizeW, row);
-        y += row + Ui(6);
+        // Text size (1.73): a slider with 7 stops and the chosen size beside it.
+        {
+            const int readW = SliderReadoutWidth();
+            Place(c.textSizeLabel, 0, y, labelW, row);
+            Place(c.textSizeSlider, labelW, y + (row - Ui(24)) / 2, ctrlW - readW - Ui(4), Ui(24));
+            Place(c.textSizeReadout, labelW + ctrlW - readW, y, readW, row);
+            x = labelW;
+            y += row + Ui(6);
+        }
         // Reset window size (1.37): under the text sizes, lined up with them, as wide as its text.
         Place(c.resetWindowSize, x, y, std::min(w - x, UiTextWidth(L"Reset window size") + Ui(24)), row);
         y += row + Ui(8);
@@ -12055,6 +12070,7 @@ void SetSliderReadouts() {
     SetTextIfChanged(c.textReadout, std::to_wstring(g_settings.overlayPt) + L" pt");
     SetTextIfChanged(c.bgReadout, std::to_wstring(g_settings.overlayOpacityPct) + L"%");
     SetTextIfChanged(c.vrrReadout, std::to_wstring(g_settings.vrrMinHz) + L" Hz");
+    SetTextIfChanged(c.textSizeReadout, std::to_wstring(kTextSizes[static_cast<size_t>(TextSizeStop(g_settings.textSize))]) + L"%");
     for (size_t g = 0; g < c.groupScaleReadouts.size(); ++g) SetTextIfChanged(c.groupScaleReadouts[g], std::to_wstring(g_settings.groupScale[g]) + L"%");
 }
 
@@ -12312,8 +12328,8 @@ void CreateSettingsControls(HWND window) {
         c.themes[1] = AddButton(p, kIdThemeFirst + 1, L"Light");
         c.themes[2] = AddButton(p, kIdThemeFirst + 2, L"Match Windows");
         c.textSizeLabel = AddLabel(p, kIdTextSizeLabel, L"Text size");
-        for (size_t i = 0; i < kTextSizes.size(); ++i)
-            c.textSizes[i] = AddButton(p, kIdTextSizeFirst + static_cast<int>(i), (std::to_wstring(kTextSizes[i]) + L"%").c_str());
+        c.textSizeSlider = AddSlider(p, kIdTextSizeSlider, 0, static_cast<int>(kTextSizes.size()) - 1, TextSizeStop(g_settings.textSize), 1);
+        c.textSizeReadout = AddLabel(p, kIdTextSizeReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.resetWindowSize = AddButton(p, kIdResetWindowSize, L"Reset window size");
         c.closeToTray = AddButton(p, kIdCloseToTray, L"Keep running in the tray when closed");
         c.startWithWindows = AddButton(p, kIdStartWithWindows, L"Start with Windows");
@@ -12664,8 +12680,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.powerCapGuard, L"Caps the game until it exits.\nNeeds the frame limiter on for this game.");
     AddTooltip(c.powerClose, L"Asks the game to close. Unsaved progress may be lost.");
     AddTooltip(c.startWithWindows, L"Opens Flatline in the tray when you sign in to Windows.");
-    for (HWND size : c.textSizes)
-        AddTooltip(size, L"Size of Flatline's text and window.\nFlatline always opens at this size.\nDragging the window's width or corner also resizes everything, until you close Flatline.");
+    AddTooltip(c.textSizeSlider, L"Size of Flatline's text and window, from 70% to 200% (100% is the default).\nFlatline always opens at this size.\nDragging the window's width or corner also resizes everything, until you close Flatline.");
     AddTooltip(c.resetWindowSize, L"Puts the window back to its default size for your text size, after you dragged its edges or corner.");
     AddTooltip(c.openProfiles, L"App settings and one file per game.");
     AddTooltip(c.settingsCopy, L"A copy of your settings and per-game caps outside this folder, updated on every change.\nIt survives deleting the folder, and the next Flatline offers to restore it.");
@@ -14977,15 +14992,6 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         }
         return true;
     }
-    if (IsTextSizeId(id) && click) {
-        g_settings.textSize = kTextSizes[static_cast<size_t>(id - kIdTextSizeFirst)];
-        SaveSettings();
-        // The new size at once; the window keeps its bottom-right corner, where Flatline opens.
-        ApplyDefaultWindowSize(window, true);
-        InvalidateAll({g_controls.textSizes[0], g_controls.textSizes[1], g_controls.textSizes[2], g_controls.textSizes[3]});
-        ScrollFocusIntoView();
-        return true;
-    }
     if (IsThemeId(id) && click) {
         g_settings.themeMode = id - kIdThemeFirst;
         g_settings.darkMode = ThemeIsDark();
@@ -15319,6 +15325,19 @@ void HandleSlider(HWND slider, int code) {
         const int snapped = (position + step / 2) / step * step;
         if (snapped != position) { position = snapped; SendMessageW(slider, TBM_SETPOS, TRUE, position); }
     };
+    if (slider == c.textSizeSlider) {
+        // 1.73: the readout follows the thumb; the window resizes when it is let go (it would move under the mouse otherwise).
+        position = std::clamp(position, 0, static_cast<int>(kTextSizes.size()) - 1);
+        SetTextIfChanged(c.textSizeReadout, std::to_wstring(kTextSizes[static_cast<size_t>(position)]) + L"%");
+        if ((code == TB_ENDTRACK || code == TB_THUMBPOSITION) && kTextSizes[static_cast<size_t>(position)] != g_settings.textSize) {
+            g_settings.textSize = kTextSizes[static_cast<size_t>(position)];
+            SaveSettings();
+            // The new size at once; the window keeps its bottom-right corner, where Flatline opens.
+            ApplyDefaultWindowSize(g_settingsWindow, true);
+            ScrollFocusIntoView();
+        }
+        return;
+    }
     if (slider == c.capSlider) {
         SwitchToManualCap(position);   // 1.38: moving the slider means "my own cap".
         g_capPreviewFps = position;
@@ -15456,8 +15475,8 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (g_zoomFollowsWidth && g_controls.tabs[0] && !g_forcedUiDpi) {
             // 1.36: the width sets the zoom (80% to what fits the screen); the height is free down to a few rows.
             const SIZE extra = FrameExtra(window);
-            info->ptMinTrackSize.x = MulDiv(BaseClientWidth(), kMinUiZoom, 100) + extra.cx;
-            info->ptMinTrackSize.y = MulDiv(SmallestClientHeight(), kMinUiZoom, g_uiZoom) + extra.cy;
+            info->ptMinTrackSize.x = MulDiv(BaseClientWidth(), MinUiZoom(), 100) + extra.cx;
+            info->ptMinTrackSize.y = MulDiv(SmallestClientHeight(), MinUiZoom(), g_uiZoom) + extra.cy;
             info->ptMaxTrackSize.x = MulDiv(BaseClientWidth(), MaxUiZoom(window), 100) + extra.cx;
             return 0;
         }
@@ -15561,7 +15580,6 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         else if (IsFpsSizeId(id)) PaintSegment(draw, (id - kIdFpsSizeFirst == 1) == FpsLargeSetting());
         else if (IsSpanId(id)) PaintSegment(draw, std::array<int, 3>{5, 10, 20}[static_cast<size_t>(id - kIdSpanFirst)] == g_settings.graphSpan);
         else if (IsThemeId(id)) PaintSegment(draw, id - kIdThemeFirst == g_settings.themeMode);
-        else if (IsTextSizeId(id)) PaintSegment(draw, kTextSizes[static_cast<size_t>(id - kIdTextSizeFirst)] == g_settings.textSize);
         else if (IsCornerId(id)) PaintCorner(draw, id - kIdCornerFirst);
         else if (IsCheckId(id)) PaintCheck(draw);
         else if (IsSectionId(id)) PaintSection(draw, g_sectionOpen[static_cast<size_t>(id - kIdSectionFirst)]);
