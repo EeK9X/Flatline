@@ -7,7 +7,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Lean: no new dependency, network use, background process, telemetry or "Start with Windows" unless asked; say why when adding one.
 - Dark theme by default (Light, Dark, Match Windows); themed dialogs only, never MessageBox/TaskDialog.
 - Text at 100%: body 14 px Regular, Semibold >= 14 px, captions 12 px Regular only, headings 16-20 px Semibold, max 3 sizes per screen, Segoe UI Variable Text else Segoe UI.
-- Must fit at 4K / 300% at every text size (100-175%); window opens at its default size; content scales with width.
+- Must fit at 4K / 300% at every text size (slider, 7 stops: 25/50/75/100/125/150/175%, default 100% in the middle); window opens at its default size; content scales with width.
 - Admin rights: if the app asks for them, About and the README say exactly why, what it does not do, and what works without them.
 - Portable: everything in `<app folder>\Data`; nothing outside the folder unless the user opts in. Clean uninstall reverts every change.
 - Updates: manual "Check for updates" only, from `latest.json` on the `builds` branch. Version in one place, in the title bar, About and every file name (`<App>-1.2.0-portable.zip`).
