@@ -435,3 +435,40 @@ TEST(SteadyFramesAndVrrJitterAreNotUnevenPacing) {
     Feed(hitch, qpc, Repeat(16.7, 200));
     CHECK_EQ(hitch.Stats().unevenEpisodes, size_t(0));
 }
+
+TEST(CoveredFramesAreNeitherDroppedNorRatedOnTheDisplay) {
+    // 1.72: under Flatline's motion clarity window the game's frames are handed over,
+    // not shown: the 1.68 check reported "491 dropped", "Display 11.1 Hz", "In LFC 100%".
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    uint64_t qpc = 1'000'000;
+    std::vector<FrameRecord> frames;
+    for (int i = 0; i < 600; ++i) {
+        qpc += static_cast<uint64_t>(std::llround(16.67 * kFrequency / 1000.0));
+        FrameRecord f;
+        f.presentQpc = qpc;
+        f.swapChain = kChain;
+        f.msBetweenPresents = 16.67f;
+        if (i % 6 == 0) { f.msBetweenDisplayChange = 90.0f; f.msUntilDisplayed = 5.0f; }   // What PresentMon reports for a covered window.
+        frames.push_back(f);
+    }
+    MarkCoveredFrames(frames);
+    for (const auto& f : frames) analyzer.Add(f);
+    const auto s = analyzer.Stats();
+    CHECK_EQ(s.frames, size_t(600));
+    CHECK_EQ(s.covered, size_t(600));
+    CHECK_EQ(s.dropped, size_t(0));
+    CHECK_EQ(s.displayed, size_t(0));
+    CHECK(Near(s.avgFps, 60.0, 0.1));   // The game's own frame rate is still measured.
+    CHECK(Near(s.lfcTimePct, 0.0));
+    const auto text = FrameStatsReport(s, L"LAST 10 SECONDS");
+    CHECK(text.find(L"dropped") == std::wstring::npos);
+    CHECK(text.find(L"In LFC") == std::wstring::npos);
+    CHECK(text.find(L"not rated while Flatline's motion clarity window covers the game") != std::wstring::npos);
+    // Without the window: the same frames count as dropped, as before.
+    FrameAnalyzer plain;
+    plain.SetQpcFrequency(kFrequency);
+    for (auto f : frames) { f.flags = 0; f.msUntilDisplayed = 0; plain.Add(f); }
+    CHECK_EQ(plain.Stats().dropped, size_t(600));
+    CHECK_EQ(plain.Stats().covered, size_t(0));
+}

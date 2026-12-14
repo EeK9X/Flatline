@@ -122,6 +122,14 @@ double Percentile(std::vector<float> values, double p) {
     return low + (high - low) * fraction;
 }
 
+void MarkCoveredFrames(std::vector<FrameRecord>& frames) {
+    for (auto& f : frames) {
+        f.flags |= kFrameCovered;
+        f.msUntilDisplayed = 0;
+        f.msBetweenDisplayChange = 0;
+    }
+}
+
 FrameAnalyzer::FrameAnalyzer(AnalyzerConfig config) : m_config(config) {}
 
 void FrameAnalyzer::Reset() {
@@ -131,11 +139,11 @@ void FrameAnalyzer::Reset() {
 }
 
 void FrameAnalyzer::Add(FrameRecord frame) {
-    frame.flags = 0;
+    frame.flags &= kFrameCovered;
     const float interval = frame.msBetweenDisplayChange;
     if (m_config.pauseMs > 0 && (frame.msBetweenPresents >= m_config.pauseMs || interval >= m_config.pauseMs)) {
         // A pause, not a stutter: count it, and start the swap chain's history over.
-        frame.flags = kFramePause;
+        frame.flags = static_cast<uint16_t>(kFramePause | (frame.flags & kFrameCovered));
         m_chains.erase(frame.swapChain);
     } else if (interval > 0) {
         auto& chain = m_chains[frame.swapChain];
@@ -303,7 +311,9 @@ FrameStats FrameAnalyzer::Summarize(size_t begin, size_t end, uint64_t beginQpc,
         ++s.frames;
         firstQpc = std::min(firstQpc, f.presentQpc);
         lastQpc = std::max(lastQpc, f.presentQpc);
-        if (f.Displayed()) ++s.displayed; else ++s.dropped;
+        if (f.flags & kFrameCovered) ++s.covered;
+        else if (f.Displayed()) ++s.displayed;
+        else ++s.dropped;
         if (f.flags & kFramePause) {
             ++s.pauses;
             s.pauseSeconds += std::max(f.msBetweenPresents, f.msBetweenDisplayChange) / 1000.0;
@@ -405,6 +415,9 @@ std::wstring FrameStatsReport(const FrameStats& s, const wchar_t* title) {
         out += L"\nFlicker risk: ";
         out += FlickerRiskName(s.flickerRisk);
         out += L" (" + std::to_wstring(s.flickerScore) + L"/100)";
+    } else if (s.covered) {
+        // 1.72: the game's frames went under Flatline's motion clarity window; the display showed Flatline's pictures.
+        out += L"\nDisplay timing: not rated while Flatline's motion clarity window covers the game (see the Motion clarity lines)";
     } else {
         out += L"\nDisplay timing: not reported yet";
     }

@@ -835,3 +835,29 @@ TEST(DriverSyncTextNamesTheControlPanelSettings) {
     d.vsync = kNvVsyncOn; d.vsyncFrom = static_cast<int32_t>(DriverSettingFrom::NvidiaProfile);
     CHECK(DriverSyncText(d).find(L"Vertical sync On (NVIDIA's own value in this game's profile)") != std::wstring::npos);
 }
+
+TEST(MotionReportJudgesRefreshesAndCountsWouldBeBlinks) {
+    // 1.72: the period line tells noise from real changes; the blink line adds them up.
+    MotionReport r;
+    r.setting = true; r.game = true; r.choice = L"Black frames, 60 fps · display at 120 Hz"; r.loaded = true;
+    r.dllVersion = kMotionPeriodDll;
+    r.state = static_cast<int32_t>(MotionState::Checking);
+    r.refreshHz = 120; r.ratio = 2; r.checkOnly = true; r.pictures = 51909;
+    r.landPictures = 51840; r.landOnTime = 51838; r.landShared = 1; r.landRepeats = 2; r.landSlips = 3; r.landLongest = 28190;
+    r.periodSamples = 51870; r.periodOff = 4560; r.periodNoise = 2278; r.periodLong = 4; r.periodShort = 0;
+    r.periodMinNanos = 7620000; r.periodMaxNanos = 19900000;
+    const auto text = MotionReportText(r);
+    CHECK(text.find(L"4560 more than 2% off: 2278 pairs were noise in the time stamps, 4 refreshes really took longer, 0 shorter (steady: fixed refresh)") != std::wstring::npos);
+    CHECK(text.find(L"If strobing had run: about 7 blinks in 432 s while Flatline's window was up (one every 61.7 s); slips 3, refreshes really longer or shorter 4") != std::wstring::npos);
+    r.periodLong = 900;
+    CHECK(MotionReportText(r).find(L"900 refreshes really took longer, 0 shorter (varies: G-SYNC or VRR sets the refresh)") != std::wstring::npos);
+    r.landSlips = 0; r.periodLong = 0;
+    CHECK(MotionBlinkText(r) == L"If strobing had run: no blinks in 432 s while Flatline's window was up; slips 0, refreshes really longer or shorter 0");
+    r.landPictures = 0;
+    CHECK(MotionBlinkText(r) == L"If strobing had run: nothing measured yet");
+    // A 1.68 limiter: the old period verdict, no blink line.
+    r.dllVersion = kMotionLandingDll; r.landPictures = 100; r.periodOff = 10; r.periodSamples = 100;
+    const auto old = MotionReportText(r);
+    CHECK(old.find(L"10 more than 2% off (varies: G-SYNC or VRR sets the refresh)") != std::wstring::npos);
+    CHECK(old.find(L"If strobing had run") == std::wstring::npos);
+}

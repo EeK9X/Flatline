@@ -27,6 +27,13 @@ Strobing comes back to the Experimental build only after a check report from a r
 
 The next design step, strobing paced by the vblank wait with a proof built from the display's own per-picture count, waits for this report, and strobing still needs EeK's go.
 
+**1.72: still check only; real refresh changes told from time-stamp noise.** The 1.68 report from the same PC (Flatline 1.71, about 7 minutes): with Flatline waiting for the vblank signal itself, every picture went up on the refresh after the one before; the longest clean stretch was 235 s, and most of the 8 slips came from switching windows (the hidden time was counted as 2,430 refreshes showing the picture before). The driver settings were not the cause: Vertical sync "Use the 3D application setting", G-SYNC for full screen only. Open: 9% of refreshes were more than 2% off 8.33 ms (7.62 to 19.90 ms), which could be G-SYNC running on Flatline's window (each stretched lit refresh would be a flash) or noise in Windows' time stamps. 1.72:
+
+- **Judges each refresh that is more than 2% off**: a late or early time stamp makes one refresh look long and the next short by the same amount, so the two add up to two periods (noise). A refresh that isn't made up for by the next one really took longer or shorter. The verdict "varies: G-SYNC or VRR sets the refresh" now rests on those alone.
+- **Starts the display's count over each time Flatline's window goes up** and leaves out the first three looks, so window switches no longer count as slips or skipped refreshes.
+- **Adds a blink line**: slips plus refreshes that really took longer or shorter, over the time Flatline's window was up, with one every so many seconds. That is what strobing paced by the vblank wait would have shown.
+- **Frame analysis no longer rates the game's covered picture**: while Flatline's window covers the game, the game's frames are handed over, not shown, so they count as neither shown nor dropped, and the display lines (display rate, LFC, flicker risk) say they are not rated.
+
 Motion clarity was turned off in 1.56 after it flickered at random, lit only half the screen at times and cost frame rate in a game locked to 60 fps. The cause was the design described in section 4: the game's own thread presented every refresh, so one late game frame made the display repeat a refresh that lit only part of the screen, and the present call held the game back while it waited for the added refreshes.
 
 1.60 replaces that design. Sections 1 to 3 still apply; in sections 4 to 6 the parts about how refreshes are presented, Pulsar-style, DirectX 9, Vulkan and OpenGL describe the old engine and are history.
