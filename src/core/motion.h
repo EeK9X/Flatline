@@ -166,10 +166,15 @@ struct MotionReport {
     uint64_t periodSamples = 0, periodOff = 0, screenSamples = 0;
     uint32_t periodMinNanos = 0, periodMaxNanos = 0;
     int32_t screenMinMicros = 0, screenMaxMicros = 0, screenAvgMicros = 0;
+    // 1.72: of the refreshes more than 2% off: noise in the time stamps, really longer, really shorter (DLL 1.72 and later).
+    uint64_t periodNoise = 0, periodLong = 0, periodShort = 0;
     // 1.68: the NVIDIA settings for the game (DriverSyncText); empty: none read.
     std::wstring driver;
 };
 std::wstring MotionReportText(const MotionReport& r);
+// 1.72: what the landing and period checks add up to: "If strobing had run: about 9
+// blinks in 432 s while Flatline's window was up (one every 48 s); ...".
+std::wstring MotionBlinkText(const MotionReport& r);
 
 // 1.68: the NVIDIA driver settings that decide whether a present waits for the
 // refresh, as they apply to the game: Flatline's presenter runs inside the game,

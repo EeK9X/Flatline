@@ -205,6 +205,15 @@ struct LandingCheck {
     // steady with a fixed refresh, varying where G-SYNC or VRR sets it.
     uint64_t periodSamples = 0, periodOff = 0;   // periodOff: more than kPeriodTolerance from the nominal period.
     double periodMin = 0, periodMax = 0;
+    // 1.72: the 1.68 check on the first real PC found 9% of refreshes more than 2%
+    // off (7.6 to 19.9 ms at 120 Hz), with G-SYNC set to full screen only. A late
+    // or early time stamp makes one refresh look long and the next short by the
+    // same amount, so the two add up to two periods: that is noise in the time
+    // stamps (periodNoise counts such pairs). A refresh that really took longer or
+    // shorter (G-SYNC or VRR waiting for a picture, or a mode change) isn't made
+    // up for by the next one: periodLong / periodShort. Each of those would be a
+    // blink when strobing (a lit refresh held longer is a brighter flash).
+    uint64_t periodNoise = 0, periodLong = 0, periodShort = 0;
     // From the present call to the refresh the picture went up on, in the caller's time unit.
     uint64_t screenSamples = 0;
     double screenMin = 0, screenMax = 0, screenSum = 0;
@@ -214,12 +223,17 @@ struct LandingCheck {
     void Observe(int presents, int refreshes);
     // Two vblanks one refresh apart, `period` apart in time; `nominal`: the display's period.
     void ObservePeriod(double period, double nominal);
+    // 1.72: the next period sample won't follow the last one (a vblank wasn't seen):
+    // an off sample waiting for its partner is judged alone.
+    void PeriodGap();
     // A picture went up `delay` after its present call.
     void ObserveScreen(double delay);
     double ScreenAverage() const { return screenSamples ? screenSum / static_cast<double>(screenSamples) : 0.0; }
 
 private:
     uint64_t m_run = 0;
+    double m_pending = 0, m_pendingNominal = 0;   // An off sample waiting for the next one (0: none).
+    void Judge(double period, double nominal);
 };
 
 // Whether the presenter may strobe now. `released`: core::kMotionStrobeReleased

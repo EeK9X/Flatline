@@ -278,6 +278,8 @@ private:
     // 1.68: where each picture landed (measure only). The vblank before, and when each present was called, by its present count.
     uint64_t m_lastSyncCount = 0;
     int64_t m_lastSyncTime = 0;
+    int m_landSettle = 0;       // 1.72: looks after the window went up that the landing check leaves out.
+    static constexpr int kLandSettle = 3;
     struct PresentCall { UINT count = 0; int64_t at = 0; };
     PresentCall m_calls[64]{};
     double m_turn = 0;          // A picture's turn (plan, draw, present), smoothed.
@@ -444,6 +446,13 @@ void Presenter::Hide(core::MotionState state) {
 void Presenter::Show() {
     if (m_shown) return;
     m_shown = true;
+    // 1.72: the display's count starts over here. The time the window was hidden
+    // isn't refreshes the display skipped (the 1.68 check counted 2,430 of those
+    // over three window switches), and the first pictures land wherever they can.
+    m_haveStats = false;
+    m_lastSyncTime = 0;
+    m_landSettle = kLandSettle;
+    g_landing.PeriodGap();
     if (auto* b = HostInfo().block) b->motionShows = b->motionShows + 1;
     SetWindowPos(m_window, HWND_TOPMOST, m_rect.left, m_rect.top, m_rect.right - m_rect.left, m_rect.bottom - m_rect.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
     // Flatline's own frame rate display stays on top of the picture.
@@ -625,6 +634,7 @@ int Presenter::Missed(int64_t wake) {
         // 1.68: the refresh period from two vblanks one refresh apart.
         if (m_lastSyncTime && st.SyncRefreshCount == m_lastSyncCount + 1 && st.SyncQPCTime.QuadPart > m_lastSyncTime)
             g_landing.ObservePeriod(static_cast<double>(st.SyncQPCTime.QuadPart - m_lastSyncTime), m_clock.period);
+        else if (st.SyncRefreshCount != m_lastSyncCount) g_landing.PeriodGap();   // 1.72: a vblank in between wasn't seen.
         m_lastSyncCount = st.SyncRefreshCount;
         m_lastSyncTime = st.SyncQPCTime.QuadPart;
         if (m_haveStats && st.PresentCount != m_seenPresent) {
@@ -634,7 +644,10 @@ int Presenter::Missed(int64_t wake) {
             // 1.64: more presents than refreshes is a display that doesn't hold them.
             if (presents > 0 && refreshes >= 0 && presents < 100000 && refreshes < 100000) {
                 if (presents > refreshes) m_surplus += presents - refreshes;
-                g_landing.Observe(presents, refreshes);   // 1.68
+                // 1.68. 1.72: not the first looks after the window went up (the picture
+                // before was shown before the window was hidden, or not at all).
+                if (m_landSettle > 0) --m_landSettle;
+                else g_landing.Observe(presents, refreshes);
                 if (auto* b = HostInfo().block) {
                     b->motionStatPresents = b->motionStatPresents + static_cast<uint64_t>(presents);
                     b->motionStatRefreshes = b->motionStatRefreshes + static_cast<uint64_t>(refreshes);
@@ -655,7 +668,7 @@ int Presenter::Missed(int64_t wake) {
             m_seenPresentRefresh = st.PresentRefreshCount;
         }
     } else {
-        if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) { m_haveStats = false; m_lastSyncTime = 0; }
+        if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) { m_haveStats = false; m_lastSyncTime = 0; g_landing.PeriodGap(); }
         if (!m_timed && m_lastWake && m_clock.period > 0) {
             const double gap = static_cast<double>(wake - m_lastWake) / m_clock.period;
             if (gap > 1.6 && gap < 1000.0) missed = static_cast<int>(std::lround(gap)) - 1;
@@ -901,6 +914,9 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionScreenMinMicros = micros(g_landing.screenMin);
     b->motionScreenMaxMicros = micros(g_landing.screenMax);
     b->motionScreenAvgMicros = micros(g_landing.ScreenAverage());
+    b->motionPeriodNoise = g_landing.periodNoise;
+    b->motionPeriodLong = g_landing.periodLong;
+    b->motionPeriodShort = g_landing.periodShort;
     // Check only: the regular limiter keeps pacing the game (GamePacing).
     SetState(m_checkOnly ? core::MotionState::Checking : core::MotionState::Running);
 }

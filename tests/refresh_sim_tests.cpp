@@ -1004,3 +1004,30 @@ TEST(LandingCheckTimesThePresentCallToTheScreen) {
     CHECK(Near(land.screenMax, 8.1, 1e-12));
     CHECK(Near(land.ScreenAverage(), (7.9 + 0.4 + 8.1) / 3.0, 1e-12));
 }
+
+TEST(LandingCheckTellsNoiseInTheTimeStampsFromRealLongRefreshes) {
+    // 1.72: the 1.68 check on the first real PC: 9% of refreshes more than 2% off
+    // (7.6 to 19.9 ms at 120 Hz) with G-SYNC set to full screen only.
+    const double nominal = 1000.0 / 120.0;
+    LandingCheck land;
+    for (int i = 0; i < 1000; ++i) {
+        if (i % 10 == 3) { land.ObservePeriod(nominal + 0.7, nominal); land.ObservePeriod(nominal - 0.7, nominal); }   // One late time stamp.
+        else land.ObservePeriod(nominal, nominal);
+    }
+    CHECK_EQ(land.periodOff, 200ull);
+    CHECK_EQ(land.periodNoise, 100ull);
+    CHECK_EQ(land.periodLong + land.periodShort, 0ull);
+    // A refresh that really waited (G-SYNC holding for a late picture): the next one doesn't make up for it.
+    land.ObservePeriod(19.9, nominal);
+    land.ObservePeriod(nominal, nominal);
+    CHECK_EQ(land.periodLong, 1ull);
+    // An off sample right before a gap is judged alone.
+    land.ObservePeriod(nominal * 0.9, nominal);
+    land.PeriodGap();
+    CHECK_EQ(land.periodShort, 1ull);
+    land.ObservePeriod(nominal * 1.1, nominal);   // Waits for its partner ...
+    land.ObservePeriod(nominal * 0.9, nominal);   // ... which makes two periods: noise.
+    CHECK_EQ(land.periodNoise, 101ull);
+    CHECK_EQ(land.periodLong, 1ull);
+    CHECK_EQ(land.periodShort, 1ull);
+}

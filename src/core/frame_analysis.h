@@ -35,6 +35,10 @@ enum FrameFlag : uint16_t {
     // (e.g. 16 / 33 / 16 ms) at least unevenMinFlips times in a row (after Stuttometer's
     // cadence judder check, GPL-3.0, github.com/xdr0p/stuttometer).
     kFrameUnevenEntry = 1 << 8,
+    // 1.72: set by the caller, kept by Add. The game's frame went to a window that
+    // Flatline's motion clarity window covered (MarkCoveredFrames): it was handed
+    // over, not shown, so it counts as neither displayed nor dropped.
+    kFrameCovered = 1 << 9,
 };
 
 struct FrameRecord {
@@ -81,6 +85,12 @@ struct AnalyzerConfig {
     double unevenGapMs = 500.0;
 };
 
+// 1.72: while Flatline's motion clarity window covers the game, the game's own frames are handed to
+// Flatline and never shown themselves, so the display timing PresentMon gives
+// them (most "dropped", a "display rate" of 11 Hz, "In LFC 100%") says nothing
+// about the screen. Marks them kFrameCovered and clears their display timing.
+void MarkCoveredFrames(std::vector<FrameRecord>& frames);
+
 enum class FlickerRisk { Unknown, Low, Moderate, High };
 const wchar_t* FlickerRiskName(FlickerRisk risk);
 
@@ -89,6 +99,7 @@ struct FrameStats {
     size_t frames = 0;           // Rows (presents) in the range.
     size_t displayed = 0;
     size_t dropped = 0;
+    size_t covered = 0;          // 1.72: under Flatline's motion clarity window (kFrameCovered).
     double seconds = 0;          // First to last present.
 
     // Present cadence (what the game submits): from MsBetweenPresents.

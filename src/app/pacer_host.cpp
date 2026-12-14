@@ -501,6 +501,12 @@ HostStatus Status() {
             copy.motionScreenMaxMicros = b->motionScreenMaxMicros;
             copy.motionScreenAvgMicros = b->motionScreenAvgMicros;
         }
+        if (b->dllVersion >= core::kMotionPeriodDll) {
+            copy.motionPeriodJudged = true;
+            copy.motionPeriodNoise = b->motionPeriodNoise;
+            copy.motionPeriodLong = b->motionPeriodLong;
+            copy.motionPeriodShort = b->motionPeriodShort;
+        }
         if (b->dllVersion >= 13900) {
             copy.gpuCutState = static_cast<core::GpuCutState>(b->gpuCutState);
             copy.leadUs = b->leadUs;

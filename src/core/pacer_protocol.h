@@ -248,6 +248,12 @@ struct PacerBlock {
     uint64_t motionScreenSamples; // Pictures timed from the present call to the refresh they went up on.
     int32_t motionScreenMinMicros, motionScreenMaxMicros, motionScreenAvgMicros;
     int32_t motionLandReserved;
+    // 1.72 (DLL 1.72 and later): of the refreshes more than 2% off, how many were
+    // noise in the time stamps and how many really took longer or shorter
+    // (core::LandingCheck); landing leaves out the looks right after the window went up.
+    uint64_t motionPeriodNoise;
+    uint64_t motionPeriodLong;
+    uint64_t motionPeriodShort;
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
@@ -308,6 +314,8 @@ constexpr uint32_t kMotionReasonsDll = 16300;
 constexpr uint32_t kMotionLockDll = 16400;
 // 1.68: from here on the DLL also says where each picture landed (motionLand*, motionPeriod*, motionScreen*).
 constexpr uint32_t kMotionLandingDll = 16800;
+// 1.72: from here on the DLL tells refreshes that really took longer from noise in the time stamps (motionPeriodNoise ...).
+constexpr uint32_t kMotionPeriodDll = 17200;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar

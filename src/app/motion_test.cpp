@@ -829,15 +829,18 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L"\nperiodSamples=" << block->motionPeriodSamples << L"\nperiodOff=" << block->motionPeriodOff
         << L"\nperiodNanos=" << block->motionPeriodMinNanos << L" to " << block->motionPeriodMaxNanos
         << L"\nscreenSamples=" << block->motionScreenSamples << L"\nscreenMicros=" << block->motionScreenMinMicros << L" to " << block->motionScreenMaxMicros
-        << L" average " << block->motionScreenAvgMicros;
+        << L" average " << block->motionScreenAvgMicros
+        // 1.72: refreshes more than 2% off, judged.
+        << L"\nperiodNoise=" << block->motionPeriodNoise << L"\nperiodLong=" << block->motionPeriodLong << L"\nperiodShort=" << block->motionPeriodShort;
     struct Landing {
-        uint64_t pictures, onTime, shared, repeats, slips, longest, statPresents, periodSamples, screenSamples;
+        uint64_t pictures, onTime, shared, repeats, slips, longest, statPresents, periodSamples, screenSamples, periodOff, periodJudged;
         uint32_t periodMin, periodMax;
         int32_t screenMin, screenMax, screenAvg;
         bool timed;
     };
     const Landing land{block->motionLandPictures, block->motionLandOnTime, block->motionLandShared, block->motionLandRepeats, block->motionLandSlips,
                        block->motionLandLongest, block->motionStatPresents, block->motionPeriodSamples, block->motionScreenSamples,
+                       block->motionPeriodOff, 2 * block->motionPeriodNoise + block->motionPeriodLong + block->motionPeriodShort,
                        block->motionPeriodMinNanos, block->motionPeriodMaxNanos, block->motionScreenMinMicros, block->motionScreenMaxMicros,
                        block->motionScreenAvgMicros, block->motionTimed != 0};
     const int32_t endCheckOnly = block->motionCheckOnly, endLocked = block->motionLocked, endGateMicros = block->motionGateMicros;
@@ -908,7 +911,10 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(land.pictures > 0, L"no picture's landing was counted though the display reports its timing");
             need(land.onTime + land.shared <= land.pictures && land.longest <= land.onTime, L"the landing counts don't add up");
             need(land.slips <= land.shared + land.repeats, L"a landing slip was counted without a shared or repeated refresh");
-            need(land.pictures + 4 >= land.statPresents && land.statPresents + 4 >= land.pictures, L"the landing check and the display's own count disagree");
+            // 1.72: the landing check leaves out a few looks after each time the window goes up.
+            need(land.pictures <= land.statPresents + 4 && land.pictures + 64 >= land.statPresents, L"the landing check and the display's own count disagree");
+            // Every refresh more than 2% off is judged (one may wait for its partner; a noise pair's partner may be just inside 2%).
+            need(land.periodJudged + 1 >= land.periodOff && land.periodJudged <= 2 * land.periodOff, L"refreshes more than 2% off weren't all judged");
             need(land.periodSamples > 0 && land.periodMin > 0 && land.periodMin <= land.periodMax, L"the refresh period wasn't measured from the display's vblank times");
             need(land.periodMin < 100000000u, L"the measured refresh period is absurd");
             need(land.screenSamples > 0 && land.screenMin <= land.screenAvg && land.screenAvg <= land.screenMax, L"the time from present call to screen wasn't measured");
