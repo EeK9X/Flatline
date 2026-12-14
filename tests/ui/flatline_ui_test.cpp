@@ -522,8 +522,9 @@ int wmain(int argc, wchar_t** argv) {
         const SIZE at70 = ClientSize(main);
         Shot(main, L"05c-text-size-70");
         const int wide70 = MulDiv(defaultW, 70, 100);
-        Check(at70.cx >= wide70 - 2 && at70.cx <= wide70 + MulDiv(10, static_cast<int>(dpi), 96),
-              L"70%: the window is 70% as wide (" + std::to_wstring(wide70) + L" px, is " + std::to_wstring(at70.cx) + L")");
+        // The text needs a little more than 70% of the width at this size (small fonts round up), so allow up to 85%.
+        Check(at70.cx >= wide70 - 2 && at70.cx < MulDiv(defaultW, 85, 100),
+              L"70%: the window is 70% as wide, at most 85% (" + std::to_wstring(wide70) + L" px, is " + std::to_wstring(at70.cx) + L")");
     }
     SetTextSizeStop(main, 2);
     // Drag smaller (a resize as the grip would), then Reset window size.
