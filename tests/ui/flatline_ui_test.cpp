@@ -17,6 +17,7 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <algorithm>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -333,6 +334,19 @@ BOOL CALLBACK ListTop(HWND hwnd, LPARAM param) {
     return TRUE;
 }
 void ListWindows(DWORD pid) { EnumWindows(ListTop, static_cast<LPARAM>(pid)); }
+
+// Visible console windows on the desktop (the self-delete script must never show one).
+BOOL CALLBACK CountConsole(HWND hwnd, LPARAM param) {
+    wchar_t cls[64] = {};
+    GetClassNameW(hwnd, cls, 64);
+    if ((wcscmp(cls, L"ConsoleWindowClass") == 0 || wcscmp(cls, L"WineConsoleClass") == 0) && IsWindowVisible(hwnd)) ++*reinterpret_cast<int*>(param);
+    return TRUE;
+}
+int VisibleConsoleWindows() {
+    int count = 0;
+    EnumWindows(CountConsole, reinterpret_cast<LPARAM>(&count));
+    return count;
+}
 
 }  // namespace
 
@@ -784,6 +798,8 @@ int wmain(int argc, wchar_t** argv) {
     Check(fs::exists(exe) && fs::exists(app / L"Flatline-portable.ini"), L"Cancel removes nothing");
 
     // --- Uninstall and delete everything ------------------------------------------------------------------------
+    const int consoleBaseline = VisibleConsoleWindows();
+    int consolePeak = consoleBaseline;
     process = Start(exe, L"--uninstall");
     dialog = WaitWindow(Pid(process), L"Flatline.Dialog", 30000);
     if (dialog) Press(dialog, 201);
@@ -804,7 +820,15 @@ int wmain(int argc, wchar_t** argv) {
     Check(WaitExit(process, 30000), L"the uninstaller finishes");
     Kill(process);
     CloseHandle(process);
-    Pause(8000);   // the folder is removed by a short script once Flatline has closed
+    // The folder is removed by a short script once Flatline has closed. Watch for a console window from the
+    // uninstall click until the exe is gone plus 2 s (at most 30 s).
+    for (int waited = 0, after = 0; waited < 30000 && after < 2000; waited += 50) {
+        consolePeak = (std::max)(consolePeak, VisibleConsoleWindows());
+        if (!fs::exists(exe)) after += 50;
+        Sleep(50);
+    }
+    Pause(2000);
+    Check(consolePeak == consoleBaseline, L"uninstall shows no console window");
     Check(!fs::exists(app / L"Profiles" / L"Flatline.ini"), L"delete everything: the settings are gone");
     Check(!fs::exists(app / L"Data"), L"delete everything: the Data folder is gone");
     Check(!fs::exists(exe), L"delete everything: Flatline.exe is gone");
