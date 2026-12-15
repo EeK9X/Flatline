@@ -566,6 +566,7 @@ int wmain(int argc, wchar_t** argv) {
     }
     // 1.75: every stop can be chosen: the slider reads back that stop and the window is that wide (100% in the middle).
     {
+        Click(main, kIdSectionFirst, 800);   // Open General, so the screenshots show the slider.
         HWND slider = Control(main, kIdTextSizeSlider);
         Check(slider && SendMessageW(slider, TBM_GETRANGEMAX, 0, 0) == 4 && SendMessageW(slider, TBM_GETRANGEMIN, 0, 0) == 0, L"Text size slider has 5 stops");
         for (int stop = 0; stop < 5; ++stop) {
@@ -583,6 +584,7 @@ int wmain(int argc, wchar_t** argv) {
         }
     }
     SetTextSizeStop(main, 2);
+    Click(main, kIdSectionFirst, 600);   // Close General again.
     // Drag smaller (a resize as the grip would), then Reset window size.
     GetWindowRect(main, &frame);
     SetWindowPos(main, nullptr, 0, 0, (frame.right - frame.left) * 3 / 4, (frame.bottom - frame.top) * 3 / 4, SWP_NOMOVE | SWP_NOZORDER);
