@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <algorithm>
+#include <tlhelp32.h>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -340,13 +341,35 @@ BOOL CALLBACK CountConsole(HWND hwnd, LPARAM param) {
     wchar_t cls[64] = {};
     GetClassNameW(hwnd, cls, 64);
     if ((wcscmp(cls, L"ConsoleWindowClass") == 0 || wcscmp(cls, L"WineConsoleClass") == 0) && IsWindowVisible(hwnd)) ++*reinterpret_cast<int*>(param);
-    if (wcsstr(cls, L"onsole") || wcsstr(cls, L"onhost")) Log(L"    console-like window " + std::wstring(cls) + (IsWindowVisible(hwnd) ? L" visible" : L" hidden"));
     return TRUE;
+}
+// Console hosts that belong to a ping.exe. In the hidden script the cmd.exe owns the console and ping shares it; when
+// the script is started detached, ping has no console and Windows creates a new (visible) one for it.
+int PingOwnedConsoles() {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    std::vector<PROCESSENTRY32W> all;
+    PROCESSENTRY32W entry{sizeof(entry)};
+    for (BOOL more = Process32FirstW(snap, &entry); more; more = Process32NextW(snap, &entry)) all.push_back(entry);
+    CloseHandle(snap);
+    int count = 0;
+    for (const auto& host : all) {
+        if (_wcsicmp(host.szExeFile, L"conhost.exe") != 0 && _wcsicmp(host.szExeFile, L"wineconsole.exe") != 0) continue;
+        for (const auto& parent : all) {
+            if (parent.th32ProcessID != host.th32ParentProcessID) continue;
+            static std::vector<std::wstring> seen;
+            const std::wstring chain = std::wstring(host.szExeFile) + L" <- " + parent.szExeFile;
+            if (std::find(seen.begin(), seen.end(), chain) == seen.end()) { seen.push_back(chain); Log(L"    console host: " + chain); }
+            if (_wcsicmp(parent.szExeFile, L"ping.exe") == 0) ++count;
+            break;
+        }
+    }
+    return count;
 }
 int VisibleConsoleWindows() {
     int count = 0;
     EnumWindows(CountConsole, reinterpret_cast<LPARAM>(&count));
-    return count;
+    return count + PingOwnedConsoles();
 }
 
 }  // namespace
