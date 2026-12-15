@@ -917,6 +917,7 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionPeriodNoise = g_landing.periodNoise;
     b->motionPeriodLong = g_landing.periodLong;
     b->motionPeriodShort = g_landing.periodShort;
+    b->motionPeriodWhole = g_landing.periodWhole;
     // Check only: the regular limiter keeps pacing the game (GamePacing).
     SetState(m_checkOnly ? core::MotionState::Checking : core::MotionState::Running);
 }

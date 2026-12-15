@@ -831,7 +831,9 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L"\nscreenSamples=" << block->motionScreenSamples << L"\nscreenMicros=" << block->motionScreenMinMicros << L" to " << block->motionScreenMaxMicros
         << L" average " << block->motionScreenAvgMicros
         // 1.72: refreshes more than 2% off, judged.
-        << L"\nperiodNoise=" << block->motionPeriodNoise << L"\nperiodLong=" << block->motionPeriodLong << L"\nperiodShort=" << block->motionPeriodShort;
+        << L"\nperiodNoise=" << block->motionPeriodNoise << L"\nperiodLong=" << block->motionPeriodLong << L"\nperiodShort=" << block->motionPeriodShort
+        << L"\nperiodWhole=" << block->motionPeriodWhole;
+    const bool wholeOk = block->motionPeriodWhole <= block->motionPeriodLong;   // 1.75
     struct Landing {
         uint64_t pictures, onTime, shared, repeats, slips, longest, statPresents, periodSamples, screenSamples, periodOff, periodJudged;
         uint32_t periodMin, periodMax;
@@ -914,6 +916,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             // 1.72: the landing check leaves out a few looks after each time the window goes up.
             need(land.pictures <= land.statPresents + 4 && land.pictures + 64 >= land.statPresents, L"the landing check and the display's own count disagree");
             // Every refresh more than 2% off is judged (one may wait for its partner; a noise pair's partner may be just inside 2%).
+            need(wholeOk, L"more whole-refresh gaps than long refreshes were counted");
             need(land.periodJudged + 1 >= land.periodOff && land.periodJudged <= 2 * land.periodOff, L"refreshes more than 2% off weren't all judged");
             need(land.periodSamples > 0 && land.periodMin > 0 && land.periodMin <= land.periodMax, L"the refresh period wasn't measured from the display's vblank times");
             need(land.periodMin < 100000000u, L"the measured refresh period is absurd");

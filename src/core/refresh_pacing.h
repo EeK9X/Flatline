@@ -214,6 +214,11 @@ struct LandingCheck {
     // up for by the next one: periodLong / periodShort. Each of those would be a
     // blink when strobing (a lit refresh held longer is a brighter flash).
     uint64_t periodNoise = 0, periodLong = 0, periodShort = 0;
+    // 1.75: of periodLong, those within kWholeTolerance of a whole number (2 or more)
+    // of periods: refreshes left out (Windows' compositor or the display skipped
+    // them at a fixed refresh), not a refresh of another length (G-SYNC or VRR).
+    uint64_t periodWhole = 0;
+    static constexpr double kWholeTolerance = 0.05;
     // From the present call to the refresh the picture went up on, in the caller's time unit.
     uint64_t screenSamples = 0;
     double screenMin = 0, screenMax = 0, screenSum = 0;
