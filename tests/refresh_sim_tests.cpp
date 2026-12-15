@@ -1031,3 +1031,19 @@ TEST(LandingCheckTellsNoiseInTheTimeStampsFromRealLongRefreshes) {
     CHECK_EQ(land.periodLong, 1ull);
     CHECK_EQ(land.periodShort, 1ull);
 }
+
+TEST(LandingCheckTellsLeftOutRefreshesFromOtherLengths) {
+    // 1.75: the 1.72 check found long refreshes up to 25.06 ms at 120 Hz: about
+    // three refreshes, as a refresh left out at a fixed rate gives; G-SYNC gives
+    // any length in between.
+    const double nominal = 1000.0 / 120.0;
+    LandingCheck land;
+    land.ObservePeriod(2.0 * nominal, nominal); land.PeriodGap();
+    land.ObservePeriod(25.06, nominal); land.PeriodGap();
+    land.ObservePeriod(1.4 * nominal, nominal); land.PeriodGap();   // In between: another refresh length.
+    land.ObservePeriod(2.3 * nominal, nominal); land.PeriodGap();   // Not near a whole number either.
+    land.ObservePeriod(0.9 * nominal, nominal); land.PeriodGap();
+    CHECK_EQ(land.periodLong, 4ull);
+    CHECK_EQ(land.periodWhole, 2ull);
+    CHECK_EQ(land.periodShort, 1ull);
+}

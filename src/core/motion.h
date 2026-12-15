@@ -168,6 +168,11 @@ struct MotionReport {
     int32_t screenMinMicros = 0, screenMaxMicros = 0, screenAvgMicros = 0;
     // 1.72: of the refreshes more than 2% off: noise in the time stamps, really longer, really shorter (DLL 1.72 and later).
     uint64_t periodNoise = 0, periodLong = 0, periodShort = 0;
+    uint64_t periodWhole = 0;      // 1.75: of periodLong, a whole number of periods (DLL 1.75 and later).
+    // 1.75: how Windows shows Flatline's window and the game's own (covered) swap
+    // chain, by PresentMon's present mode ("Hardware Composed: Independent Flip");
+    // empty: not seen. G-SYNC can only vary the refresh of an independent flip.
+    std::wstring ownModel, gameModel;
     // 1.68: the NVIDIA settings for the game (DriverSyncText); empty: none read.
     std::wstring driver;
 };

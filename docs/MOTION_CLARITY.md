@@ -34,6 +34,11 @@ The next design step, strobing paced by the vblank wait with a proof built from 
 - **Adds a blink line**: slips plus refreshes that really took longer or shorter, over the time Flatline's window was up, with one every so many seconds. That is what strobing paced by the vblank wait would have shown.
 - **Frame analysis no longer rates the game's covered picture**: while Flatline's window covers the game, the game's frames are handed over, not shown, so they count as neither shown nor dropped, and the display lines (display rate, LFC, flicker risk) say they are not rated.
 
+**1.75: still check only; what makes the refreshes uneven.** The 1.72 report (Flatline 1.74, about 9 minutes): 616 refreshes really took longer or shorter (only 5 pairs were time-stamp noise), 167 pictures shared a refresh, so strobing would have blinked about once every 0.7 s. The driver settings say G-SYNC is for full screen only, but a borderless flip-model window shown by independent flip counts as full screen to G-SYNC, and the report's presentation line counted Flatline's own window (it presents twice as often as a 60 fps game) as the game's. 1.75 tells the causes apart:
+
+- **Long refreshes that are a whole number of refreshes** (2, 3 ...) are refreshes left out at a fixed rate (Windows' compositor or the display skipped them); lengths in between come from G-SYNC or VRR. The period line counts both and names the larger as the cause.
+- **How Windows shows the pictures**: the present mode of Flatline's window and of the game's own swap chain, apart. G-SYNC can only change the refresh of an independent flip. The game's Presentation line no longer counts Flatline's window.
+
 Motion clarity was turned off in 1.56 after it flickered at random, lit only half the screen at times and cost frame rate in a game locked to 60 fps. The cause was the design described in section 4: the game's own thread presented every refresh, so one late game frame made the display repeat a refresh that lit only part of the screen, and the present call held the game back while it waited for the added refreshes.
 
 1.60 replaces that design. Sections 1 to 3 still apply; in sections 4 to 6 the parts about how refreshes are presented, Pulsar-style, DirectX 9, Vulkan and OpenGL describe the old engine and are history.
