@@ -340,6 +340,7 @@ BOOL CALLBACK CountConsole(HWND hwnd, LPARAM param) {
     wchar_t cls[64] = {};
     GetClassNameW(hwnd, cls, 64);
     if ((wcscmp(cls, L"ConsoleWindowClass") == 0 || wcscmp(cls, L"WineConsoleClass") == 0) && IsWindowVisible(hwnd)) ++*reinterpret_cast<int*>(param);
+    if (wcsstr(cls, L"onsole") || wcsstr(cls, L"onhost")) Log(L"    console-like window " + std::wstring(cls) + (IsWindowVisible(hwnd) ? L" visible" : L" hidden"));
     return TRUE;
 }
 int VisibleConsoleWindows() {
