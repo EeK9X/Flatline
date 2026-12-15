@@ -1,6 +1,6 @@
 {
-  "version": "1.73.107",
-  "zip": "Flatline-1.73.107-portable.zip",
-  "sha256": "ef00b649a86fbf36182ab08b68495fc3363ba1aa74fe375125fa907676ed9d74",
-  "notes": "- Text size is now a slider with seven stops: 70%, 85%, 100% (the default), 125%, 150%, 175% and 200%; the window resizes when you let go"
+  "version": "1.74.114",
+  "zip": "Flatline-1.74.114-portable.zip",
+  "sha256": "072eefe275b62979e85a811b89782f41fb6646f4d4c1308df43acf24eb5d2f5c",
+  "notes": "- Uninstall no longer flashes a command window"
 }
