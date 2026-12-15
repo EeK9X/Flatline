@@ -17,6 +17,8 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <algorithm>
+#include <tlhelp32.h>
 #include <fstream>
 #include <sstream>
 #include <string>
@@ -333,6 +335,42 @@ BOOL CALLBACK ListTop(HWND hwnd, LPARAM param) {
     return TRUE;
 }
 void ListWindows(DWORD pid) { EnumWindows(ListTop, static_cast<LPARAM>(pid)); }
+
+// Visible console windows on the desktop (the self-delete script must never show one).
+BOOL CALLBACK CountConsole(HWND hwnd, LPARAM param) {
+    wchar_t cls[64] = {};
+    GetClassNameW(hwnd, cls, 64);
+    if ((wcscmp(cls, L"ConsoleWindowClass") == 0 || wcscmp(cls, L"WineConsoleClass") == 0) && IsWindowVisible(hwnd)) ++*reinterpret_cast<int*>(param);
+    return TRUE;
+}
+// Console hosts that belong to a ping.exe. In the hidden script the cmd.exe owns the console and ping shares it; when
+// the script is started detached, ping has no console and Windows creates a new (visible) one for it.
+int PingOwnedConsoles() {
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snap == INVALID_HANDLE_VALUE) return 0;
+    std::vector<PROCESSENTRY32W> all;
+    PROCESSENTRY32W entry{sizeof(entry)};
+    for (BOOL more = Process32FirstW(snap, &entry); more; more = Process32NextW(snap, &entry)) all.push_back(entry);
+    CloseHandle(snap);
+    int count = 0;
+    for (const auto& host : all) {
+        if (_wcsicmp(host.szExeFile, L"conhost.exe") != 0 && _wcsicmp(host.szExeFile, L"wineconsole.exe") != 0) continue;
+        for (const auto& parent : all) {
+            if (parent.th32ProcessID != host.th32ParentProcessID) continue;
+            static std::vector<std::wstring> seen;
+            const std::wstring chain = std::wstring(host.szExeFile) + L" <- " + parent.szExeFile;
+            if (std::find(seen.begin(), seen.end(), chain) == seen.end()) { seen.push_back(chain); Log(L"    console host: " + chain); }
+            if (_wcsicmp(parent.szExeFile, L"ping.exe") == 0) ++count;
+            break;
+        }
+    }
+    return count;
+}
+int VisibleConsoleWindows() {
+    int count = 0;
+    EnumWindows(CountConsole, reinterpret_cast<LPARAM>(&count));
+    return count + PingOwnedConsoles();
+}
 
 }  // namespace
 
@@ -784,6 +822,8 @@ int wmain(int argc, wchar_t** argv) {
     Check(fs::exists(exe) && fs::exists(app / L"Flatline-portable.ini"), L"Cancel removes nothing");
 
     // --- Uninstall and delete everything ------------------------------------------------------------------------
+    const int consoleBaseline = VisibleConsoleWindows();
+    int consolePeak = consoleBaseline;
     process = Start(exe, L"--uninstall");
     dialog = WaitWindow(Pid(process), L"Flatline.Dialog", 30000);
     if (dialog) Press(dialog, 201);
@@ -804,7 +844,15 @@ int wmain(int argc, wchar_t** argv) {
     Check(WaitExit(process, 30000), L"the uninstaller finishes");
     Kill(process);
     CloseHandle(process);
-    Pause(8000);   // the folder is removed by a short script once Flatline has closed
+    // The folder is removed by a short script once Flatline has closed. Watch for a console window from the
+    // uninstall click until the exe is gone plus 2 s (at most 30 s).
+    for (int waited = 0, after = 0; waited < 30000 && after < 2000; waited += 50) {
+        consolePeak = (std::max)(consolePeak, VisibleConsoleWindows());
+        if (!fs::exists(exe)) after += 50;
+        Sleep(50);
+    }
+    Pause(2000);
+    Check(consolePeak == consoleBaseline, L"uninstall shows no console window");
     Check(!fs::exists(app / L"Profiles" / L"Flatline.ini"), L"delete everything: the settings are gone");
     Check(!fs::exists(app / L"Data"), L"delete everything: the Data folder is gone");
     Check(!fs::exists(exe), L"delete everything: Flatline.exe is gone");

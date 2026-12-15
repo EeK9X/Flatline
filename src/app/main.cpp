@@ -13693,10 +13693,13 @@ void ScheduleFolderRemoval(bool removeProfiles) {
     std::array<wchar_t, MAX_PATH> system{};
     GetSystemDirectoryW(system.data(), static_cast<UINT>(system.size()));
     std::wstring line = Quoted(std::filesystem::path(system.data()) / L"cmd.exe") + L" " + command;
+    // CREATE_NO_WINDOW only: DETACHED_PROCESS cancels it, and ping then opens a visible console.
     STARTUPINFOW startup{sizeof(startup)};
+    startup.dwFlags = STARTF_USESHOWWINDOW;
+    startup.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION process{};
     const auto parent = folder.parent_path().wstring();
-    if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW | DETACHED_PROCESS, nullptr, parent.c_str(), &startup, &process)) {
+    if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, parent.c_str(), &startup, &process)) {
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
     }
