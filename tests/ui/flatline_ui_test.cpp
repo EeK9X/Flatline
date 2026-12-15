@@ -575,7 +575,9 @@ int wmain(int argc, wchar_t** argv) {
             Check(Control(main, kIdTextSizeSlider) != nullptr && Control(main, kIdResetWindowSize) != nullptr, L"Settings stays open at " + std::to_wstring(percent) + L"%");
             const SIZE at = ClientSize(main);
             const int wide = MulDiv(defaultW, percent, 100);
-            Check(at.cx >= wide - 2 && at.cx <= wide + (percent <= 85 ? defaultW / 6 : MulDiv(10, static_cast<int>(dpi), 96)),
+            // The window never grows past the screen: on the CI runner's screen 150% may come out a little narrower, but still wider than 125%.
+            const int low = percent >= 150 ? MulDiv(defaultW, 125, 100) + 1 : wide - 2;
+            Check(at.cx >= low && at.cx <= wide + (percent <= 85 ? defaultW / 6 : MulDiv(10, static_cast<int>(dpi), 96)),
                   L"text size " + std::to_wstring(percent) + L"%: the window is that wide (" + std::to_wstring(wide) + L" px, is " + std::to_wstring(at.cx) + L")");
             if (percent == 100 || percent == 150) Shot(main, percent == 100 ? L"05d-text-size-100" : L"05e-text-size-150");
         }
