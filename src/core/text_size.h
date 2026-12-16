@@ -1,6 +1,6 @@
 #pragma once
 
-// Text size slider stops (1.75): five, with 100% (the default) in the exact middle.
+// Text size slider stops (1.76): five, with 100% (the default) in the exact middle.
 // A saved size that is no longer a stop (175% and 200% from 1.73 and 1.74) loads as 150%;
 // anything else unknown loads as 100%.
 

@@ -1,4 +1,4 @@
-// Text size slider stops (1.75, core/text_size.h).
+// Text size slider stops (1.76, core/text_size.h).
 #include "check.h"
 
 #include "core/text_size.h"

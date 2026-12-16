@@ -271,7 +271,7 @@ struct Settings {
     // App.
     bool darkMode = true;         // In effect now (from themeMode and, for Match Windows, Windows' app mode).
     int themeMode = 0;            // 0 Dark (default), 1 Light, 2 Match Windows.
-    int textSize = 100;           // 1.36: percent (70, 85, 100, 125, 150; 1.75). The window always opens at this size.
+    int textSize = 100;           // 1.36: percent (70, 85, 100, 125, 150; 1.76). The window always opens at this size.
     bool closeToTray = true;
     // GPU power safety (12V-2x6 connector): alert level in watts (0 = off); amber
     // 100 W below it, red 50 W below it. Safeguards are off until the user turns them on.
@@ -517,7 +517,7 @@ bool g_zoomFollowsWidth = true;                   // --osd-preview turns it off 
 int g_sizingStartZoom = 100, g_sizingStartH = 0;  // Window drag: zoom and client height when it began.
 constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;   // Dragging the window stays within these; the text size slider may go down to 70% (MinUiZoom).
 constexpr int kBaseClientW = 434, kBaseClientH = 500;   // Default client size at 100%, in DIPs (1.41: 372 x 428 for 12 px text; scaled by 14/12 for 14 px text).
-constexpr const auto& kTextSizes = spikebuster::core::kTextSizeStops;   // 1.75: the slider's 5 stops, 100% is the default (the middle).
+constexpr const auto& kTextSizes = spikebuster::core::kTextSizeStops;   // 1.76: the slider's 5 stops, 100% is the default (the middle).
 constexpr int kDefaultTextSizeStop = spikebuster::core::kDefaultTextSizeStop;
 int TextSizeStop(int percent) { return spikebuster::core::TextSizeStopFor(percent); }
 HWND g_tooltip{};
@@ -4776,7 +4776,7 @@ void PaintCombo(const DRAWITEMSTRUCT* draw) {
     if ((draw->itemState & ODS_FOCUS) && (draw->itemState & ODS_COMBOBOXEDIT) && !(draw->itemState & ODS_NOFOCUSRECT)) FocusRing(draw->hDC, draw->rcItem, CLR_INVALID, 0);
 }
 
-// An anti-aliased filled disc (1.75): 4 x 4 samples per pixel, blended over what is already drawn.
+// An anti-aliased filled disc (1.76): 4 x 4 samples per pixel, blended over what is already drawn.
 void FillDisc(HDC dc, double cx, double cy, double radius, COLORREF color) {
     const int x0 = static_cast<int>(std::floor(cx - radius)) - 1, x1 = static_cast<int>(std::ceil(cx + radius)) + 1;
     const int y0 = static_cast<int>(std::floor(cy - radius)) - 1, y1 = static_cast<int>(std::ceil(cy + radius)) + 1;
@@ -4815,7 +4815,7 @@ LRESULT CustomDrawSlider(NMCUSTOMDRAW* draw) {
         Fill(draw->hdc, track, BorderColor());
         RECT done = track; done.right = std::clamp(static_cast<int>((thumb.left + thumb.right) / 2), static_cast<int>(track.left), static_cast<int>(track.right));
         if (enabled) Fill(draw->hdc, done, AccentColor());
-        if (slider == g_controls.textSizeSlider) {   // 1.75: a dot at every stop, 8 px across (accent up to the thumb, gray after)
+        if (slider == g_controls.textSizeSlider) {   // 1.76: a dot at every stop, 8 px across (accent up to the thumb, gray after)
             const int thumbW = static_cast<int>(thumb.right - thumb.left), dot = std::max(4, Ui(8));
             const int thumbMid = static_cast<int>(thumb.left + thumb.right) / 2;
             for (size_t i = 0; i < kTextSizes.size(); ++i) {
@@ -4827,7 +4827,7 @@ LRESULT CustomDrawSlider(NMCUSTOMDRAW* draw) {
     }
     if (draw->dwItemSpec == TBCD_THUMB) {
         const RECT& r = draw->rc;
-        const int size = std::min(Ui(20), static_cast<int>(std::min(r.right - r.left, r.bottom - r.top)) + Ui(4));   // 1.75: a 20 px handle around a 12 px accent center
+        const int size = std::min(Ui(20), static_cast<int>(std::min(r.right - r.left, r.bottom - r.top)) + Ui(4));   // 1.76: a 20 px handle around a 12 px accent center
         const double cx = (r.left + r.right) / 2.0, cy = (r.top + r.bottom) / 2.0;
         const bool focus = FocusVisible(slider);
         const int ring = std::max(1, Ui(focus ? 2 : 1));

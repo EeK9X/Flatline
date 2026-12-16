@@ -38,7 +38,7 @@ constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
 constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
-constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.75: 5 stops: 70, 85, 100, 125, 150 %
+constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
@@ -564,7 +564,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(at70.cx >= wide70 - 2 && at70.cx < MulDiv(defaultW, 85, 100),
               L"70%: the window is 70% as wide, at most 85% (" + std::to_wstring(wide70) + L" px, is " + std::to_wstring(at70.cx) + L")");
     }
-    // 1.75: every stop can be chosen: the slider reads back that stop and the window is that wide (100% in the middle).
+    // 1.76: every stop can be chosen: the slider reads back that stop and the window is that wide (100% in the middle).
     {
         Click(main, kIdSectionFirst, 800);   // Open General, so the screenshots show the slider.
         HWND slider = Control(main, kIdTextSizeSlider);
