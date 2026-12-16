@@ -282,8 +282,20 @@ std::wstring MotionReportText(const MotionReport& r) {
                 // 1.72: a late time stamp makes one refresh look long and the next short; only the rest are real.
                 const uint64_t real = r.periodLong + r.periodShort;
                 out += L": " + std::to_wstring(r.periodNoise) + L" pairs were noise in the time stamps, " + std::to_wstring(r.periodLong) +
-                       L" refreshes really took longer, " + std::to_wstring(r.periodShort) + L" shorter (" +
-                       (real * 1000 > r.periodSamples ? L"varies: G-SYNC or VRR sets the refresh)" : L"steady: fixed refresh)");
+                       L" refreshes really took longer";
+                if (r.dllVersion >= kMotionWholeDll) {
+                    // 1.75: a whole number of refreshes is a refresh left out at a fixed rate; anything in between is a refresh of another length.
+                    const uint64_t between = real - std::min(real, r.periodWhole);
+                    out += L" (" + std::to_wstring(r.periodWhole) + L" of them 2 or more whole refreshes)";
+                    out += L", " + std::to_wstring(r.periodShort) + L" shorter (" +
+                           // The larger of the two names the cause; either one, once in a thousand refreshes, would blink when strobing.
+                           (std::max(between, r.periodWhole) * 1000 <= r.periodSamples ? L"steady: fixed refresh)"
+                            : between > r.periodWhole ? L"varies: G-SYNC or VRR sets the refresh)"
+                                                      : L"fixed, but refreshes were left out: Windows or the display skipped them)");
+                } else {
+                    out += L", " + std::to_wstring(r.periodShort) + L" shorter (" +
+                           (real * 1000 > r.periodSamples ? L"varies: G-SYNC or VRR sets the refresh)" : L"steady: fixed refresh)");
+                }
             } else {
                 out += std::wstring(L" (") + (r.periodOff * 100 > r.periodSamples ? L"varies: G-SYNC or VRR sets the refresh)" : L"steady: fixed refresh)");
             }
@@ -299,6 +311,10 @@ std::wstring MotionReportText(const MotionReport& r) {
         }
         out += L"\n";
         if (r.dllVersion >= kMotionPeriodDll) out += L"  " + MotionBlinkText(r) + L"\n";
+        // 1.75: G-SYNC can only change the refresh of a window shown by independent flip.
+        if (!r.ownModel.empty() || !r.gameModel.empty())
+            out += L"  How Windows shows the pictures: Flatline's window " + (r.ownModel.empty() ? std::wstring(L"not seen") : r.ownModel) +
+                   L"; the game's own " + (r.gameModel.empty() ? std::wstring(L"not seen") : r.gameModel) + L"\n";
     }
     if (!r.driver.empty()) out += L"  " + r.driver + L"\n";
     return out;

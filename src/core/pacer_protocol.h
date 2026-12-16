@@ -254,6 +254,9 @@ struct PacerBlock {
     uint64_t motionPeriodNoise;
     uint64_t motionPeriodLong;
     uint64_t motionPeriodShort;
+    // 1.75 (DLL 1.75 and later): of motionPeriodLong, those a whole number of
+    // periods long (refreshes left out at a fixed refresh, not G-SYNC or VRR).
+    uint64_t motionPeriodWhole;
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
@@ -316,6 +319,8 @@ constexpr uint32_t kMotionLockDll = 16400;
 constexpr uint32_t kMotionLandingDll = 16800;
 // 1.72: from here on the DLL tells refreshes that really took longer from noise in the time stamps (motionPeriodNoise ...).
 constexpr uint32_t kMotionPeriodDll = 17200;
+// 1.75: from here on the DLL also counts long refreshes that are whole multiples (motionPeriodWhole).
+constexpr uint32_t kMotionWholeDll = 17500;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar

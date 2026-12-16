@@ -5698,6 +5698,8 @@ void AddMeasuredFrames(DWORD processId, std::vector<core::FrameRecord> frames) {
     const auto live = spikebuster::pacer::Status();
     const bool motion = processId && processId == live.processId && live.state == spikebuster::pacer::HostState::Running &&
                         core::MotionPresenterShows(live.motionState) && live.motionOverlayChain != 0;
+    // 1.75: and its present mode is reported apart from the game's.
+    spikebuster::SetPresentationEtwOwnChain(motion ? live.motionOverlayChain : 0);
     if (motion) {
         core::DropOverlayPresents(frames, live.motionOverlayChain);
         core::MarkCoveredFrames(frames);   // 1.72: the game's frames weren't shown themselves.
@@ -10219,6 +10221,12 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.screenSamples = live.motionScreenSamples; r.screenMinMicros = live.motionScreenMinMicros;
     r.screenMaxMicros = live.motionScreenMaxMicros; r.screenAvgMicros = live.motionScreenAvgMicros;
     r.periodNoise = live.motionPeriodNoise; r.periodLong = live.motionPeriodLong; r.periodShort = live.motionPeriodShort;
+    r.periodWhole = live.motionPeriodWhole;
+    if (r.loaded && core::MotionPresenterShows(static_cast<core::MotionState>(r.state))) {
+        const auto etw = spikebuster::ReadPresentationEtw();
+        r.ownModel = etw.ownModel;
+        r.gameModel = etw.presentationModel;
+    }
     if (r.game) r.driver = core::DriverSyncText(g_driverSync);
     return core::MotionReportText(r);
 }

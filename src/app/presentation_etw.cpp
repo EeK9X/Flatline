@@ -38,6 +38,7 @@ uint64_t ThreadCpu(HANDLE thread) {
 }
 DWORD g_targetPid{};
 EtwPresentationValues g_latest;
+std::atomic<uint64_t> g_ownChain{0};   // 1.75: Flatline's motion clarity swap chain in the target.
 std::chrono::steady_clock::time_point g_lastFrame{};
 
 // Frame metrics, computed exactly as PresentMon 2.6.1's console tool does
@@ -155,17 +156,22 @@ void ConsumeLatestLocked() {
     std::vector<std::shared_ptr<PresentEvent>> events;
     g_consumer->DequeuePresentEvents(events);
     ConsumeFramesLocked(events);
-    std::map<PresentMode, size_t> modes;
+    std::map<PresentMode, size_t> modes, ownModes;
     std::map<Runtime, size_t> runtimes;
+    const uint64_t ownChain = g_ownChain.load(std::memory_order_relaxed);
     std::shared_ptr<PresentEvent> newest;
     bool allowsTearing = false;
     for (const auto& event : events) {
         if (!event || event->ProcessId != g_targetPid || event->PresentMode == PresentMode::Unknown) continue;
+        if (ownChain && event->SwapChainAddress == ownChain) { ++ownModes[event->PresentMode]; continue; }
         ++modes[event->PresentMode];
         ++runtimes[event->Runtime];
         allowsTearing = allowsTearing || event->SupportsTearing;
         if (!newest || event->PresentStartTime > newest->PresentStartTime) newest = event;
     }
+    if (!ownModes.empty())
+        g_latest.ownModel = ModeName(std::max_element(ownModes.begin(), ownModes.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first);
+    else if (!ownChain) g_latest.ownModel.clear();
     if (!newest || modes.empty()) return;
     const auto mode = std::max_element(modes.begin(), modes.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
     const auto runtime = std::max_element(runtimes.begin(), runtimes.end(), [](const auto& a, const auto& b) { return a.second < b.second; })->first;
@@ -302,8 +308,13 @@ EtwPresentationValues ReadPresentationEtw() {
         result.presentationModel.clear();
         result.presentMeasured = false;
         result.mpoReported = false;
+        result.ownModel.clear();
     }
     return result;
+}
+
+void SetPresentationEtwOwnChain(uint64_t swapChain) {
+    g_ownChain.store(swapChain, std::memory_order_relaxed);
 }
 
 // ETW hands events to the consumer when a buffer fills or once a second. Asking

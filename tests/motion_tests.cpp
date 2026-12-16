@@ -861,3 +861,25 @@ TEST(MotionReportJudgesRefreshesAndCountsWouldBeBlinks) {
     CHECK(old.find(L"10 more than 2% off (varies: G-SYNC or VRR sets the refresh)") != std::wstring::npos);
     CHECK(old.find(L"If strobing had run") == std::wstring::npos);
 }
+
+TEST(MotionReportTellsLeftOutRefreshesAndHowWindowsShowsThePictures) {
+    // 1.75: whole-refresh gaps are refreshes left out at a fixed rate; the present modes say whether G-SYNC could act.
+    MotionReport r;
+    r.setting = true; r.game = true; r.choice = L"Black frames, 60 fps · display at 120 Hz"; r.loaded = true;
+    r.dllVersion = kMotionWholeDll;
+    r.state = static_cast<int32_t>(MotionState::Checking);
+    r.refreshHz = 120; r.ratio = 2; r.checkOnly = true; r.pictures = 63146; r.landPictures = 63113;
+    r.periodSamples = 62943; r.periodOff = 625; r.periodNoise = 5; r.periodLong = 548; r.periodShort = 68; r.periodWhole = 540;
+    r.ownModel = L"Hardware Composed: Independent Flip"; r.gameModel = L"Composed: Flip";
+    const auto text = MotionReportText(r);
+    CHECK(text.find(L"548 refreshes really took longer (540 of them 2 or more whole refreshes), 68 shorter (fixed, but refreshes were left out: Windows or the display skipped them)") != std::wstring::npos);
+    CHECK(text.find(L"How Windows shows the pictures: Flatline's window Hardware Composed: Independent Flip; the game's own Composed: Flip") != std::wstring::npos);
+    r.periodWhole = 10;   // 606 in between: G-SYNC or VRR.
+    CHECK(MotionReportText(r).find(L"(10 of them 2 or more whole refreshes), 68 shorter (varies: G-SYNC or VRR sets the refresh)") != std::wstring::npos);
+    r.periodLong = 20; r.periodShort = 0; r.periodWhole = 20;   // Too few to matter.
+    CHECK(MotionReportText(r).find(L"(steady: fixed refresh)") != std::wstring::npos);
+    r.ownModel.clear(); r.gameModel.clear();
+    CHECK(MotionReportText(r).find(L"How Windows shows") == std::wstring::npos);
+    r.ownModel = L"Composed: Flip";
+    CHECK(MotionReportText(r).find(L"Flatline's window Composed: Flip; the game's own not seen") != std::wstring::npos);
+}

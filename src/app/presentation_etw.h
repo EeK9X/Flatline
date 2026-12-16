@@ -23,12 +23,19 @@ struct EtwPresentationValues {
     bool mpoReported{};
     bool allowsTearing{};
     bool fresh{};
+    // 1.75: Flatline's own motion clarity swap chain in the game (SetPresentationEtwOwnChain)
+    // is left out of the values above and has its present mode here (empty: not seen).
+    std::wstring ownModel;
 };
 
 bool StartPresentationEtw();
 void StopPresentationEtw();
 void SetPresentationEtwTarget(DWORD processId);
 EtwPresentationValues ReadPresentationEtw();
+// 1.75: the swap chain of Flatline's motion clarity window in the target (0: none).
+// Its presents would otherwise decide the game's presentation model (it presents
+// twice as often as a 60 fps game).
+void SetPresentationEtwOwnChain(uint64_t swapChain);
 
 // Per-frame metrics computed by PresentMon's own metrics calculator (the same
 // values PresentMon's console tool writes to CSV) for the target process since

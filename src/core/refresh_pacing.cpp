@@ -373,8 +373,13 @@ void LandingCheck::Observe(int presents, int refreshes) {
 }
 
 void LandingCheck::Judge(double period, double nominal) {
-    if (period > nominal) ++periodLong;
-    else ++periodShort;
+    if (period > nominal) {
+        ++periodLong;
+        const double ratio = period / nominal, whole = std::round(ratio);
+        if (whole >= 2 && std::fabs(ratio - whole) <= kWholeTolerance) ++periodWhole;
+    } else {
+        ++periodShort;
+    }
 }
 
 void LandingCheck::PeriodGap() {

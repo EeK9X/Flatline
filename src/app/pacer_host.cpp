@@ -507,6 +507,7 @@ HostStatus Status() {
             copy.motionPeriodLong = b->motionPeriodLong;
             copy.motionPeriodShort = b->motionPeriodShort;
         }
+        if (b->dllVersion >= core::kMotionWholeDll) copy.motionPeriodWhole = b->motionPeriodWhole;
         if (b->dllVersion >= 13900) {
             copy.gpuCutState = static_cast<core::GpuCutState>(b->gpuCutState);
             copy.leadUs = b->leadUs;
