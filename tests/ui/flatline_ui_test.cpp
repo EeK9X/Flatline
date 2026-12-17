@@ -38,8 +38,8 @@ constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
 constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
-constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider, 7 stops: 70, 85, 100, 125, 150, 175, 200 %
-constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150, 175, 200};
+constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
+constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
@@ -554,7 +554,7 @@ int wmain(int argc, wchar_t** argv) {
         Shot(main, L"05a-gsync-125");
     }
     Click(main, kIdTabFirst + kSettingsTab, 800);
-    // Text size is a slider with 7 stops: 70% at the left end, 100% the default.
+    // Text size is a slider with 5 stops: 70% at the left end, 100% the default.
     SetTextSizeStop(main, 0);
     {
         const SIZE at70 = ClientSize(main);
@@ -564,7 +564,27 @@ int wmain(int argc, wchar_t** argv) {
         Check(at70.cx >= wide70 - 2 && at70.cx < MulDiv(defaultW, 85, 100),
               L"70%: the window is 70% as wide, at most 85% (" + std::to_wstring(wide70) + L" px, is " + std::to_wstring(at70.cx) + L")");
     }
+    // 1.76: every stop can be chosen: the slider reads back that stop and the window is that wide (100% in the middle).
+    {
+        Click(main, kIdSectionFirst, 800);   // Open General, so the screenshots show the slider.
+        HWND slider = Control(main, kIdTextSizeSlider);
+        Check(slider && SendMessageW(slider, TBM_GETRANGEMAX, 0, 0) == 4 && SendMessageW(slider, TBM_GETRANGEMIN, 0, 0) == 0, L"Text size slider has 5 stops");
+        for (int stop = 0; stop < 5; ++stop) {
+            SetTextSizeStop(main, stop);
+            const int percent = kTextSizeStops[stop];
+            Check(slider && SendMessageW(slider, TBM_GETPOS, 0, 0) == stop, L"Text size stop " + std::to_wstring(percent) + L"% stays chosen");
+            Check(Control(main, kIdTextSizeSlider) != nullptr && Control(main, kIdResetWindowSize) != nullptr, L"Settings stays open at " + std::to_wstring(percent) + L"%");
+            const SIZE at = ClientSize(main);
+            const int wide = MulDiv(defaultW, percent, 100);
+            // The window never grows past the screen: on the CI runner's screen 150% may come out a little narrower, but still wider than 125%.
+            const int low = percent >= 150 ? MulDiv(defaultW, 125, 100) + 1 : wide - 2;
+            Check(at.cx >= low && at.cx <= wide + (percent <= 85 ? defaultW / 6 : MulDiv(10, static_cast<int>(dpi), 96)),
+                  L"text size " + std::to_wstring(percent) + L"%: the window is that wide (" + std::to_wstring(wide) + L" px, is " + std::to_wstring(at.cx) + L")");
+            if (percent == 100 || percent == 150) Shot(main, percent == 100 ? L"05d-text-size-100" : L"05e-text-size-150");
+        }
+    }
     SetTextSizeStop(main, 2);
+    Click(main, kIdSectionFirst, 600);   // Close General again.
     // Drag smaller (a resize as the grip would), then Reset window size.
     GetWindowRect(main, &frame);
     SetWindowPos(main, nullptr, 0, 0, (frame.right - frame.left) * 3 / 4, (frame.bottom - frame.top) * 3 / 4, SWP_NOMOVE | SWP_NOZORDER);

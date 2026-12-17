@@ -7,10 +7,10 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Lean: no new dependency, network use, background process, telemetry or "Start with Windows" unless asked; say why when adding one.
 - Dark theme by default (Light, Dark, Match Windows); themed dialogs only, never MessageBox/TaskDialog.
 - Text at 100%: body 14 px Regular, Semibold >= 14 px, captions 12 px Regular only, headings 16-20 px Semibold, max 3 sizes per screen, Segoe UI Variable Text else Segoe UI.
-- Must fit at 4K / 300% at every text size (slider, 7 stops: 70/85/100/125/150/175/200%, default 100%); window opens at its default size; content scales with width.
+- Must fit at 4K / 300% at every text size (slider, 5 stops: 70/85/100/125/150%, 100% default in the middle, a dot on the track at each stop); window opens at its default size; content scales with width.
 - Admin rights: if the app asks for them, About and the README say exactly why, what it does not do, and what works without them.
 - Portable: everything in `<app folder>\Data`; nothing outside the folder unless the user opts in. Clean uninstall reverts every change.
-- Updates: manual "Check for updates" only, from `latest.json` on the `builds` branch. Version in one place, in the title bar, About and every file name (`<App>-1.2.0-portable.zip`).
+- Updates: manual "Check for updates" only, from `latest.json` in the app's builds location (private apps: a public `<App>-builds` repo, no token; public apps: the `builds` branch). Version in one place, in the title bar, About and every file name (`<App>-1.2.0-portable.zip`).
 - Experimental channel for risky features (system/driver/display changes, hooks, flicker, untestable on CI, per-frame work, EeK unsure); own off-by-default setting; fully reversible. Moves to Stable only with EeK's go. No experimental features = no Experimental build; the channel then gives Stable ("No experimental features right now"). With features, every release has an Experimental build whose notes list them and where to turn each on; fix-only: "Same as Stable x.y, no new experimental changes".
 - US English everywhere. No personal data, usernames, machine names, absolute paths or secrets in code, docs, commits or builds.
 - Update tokens (private repos only): before a public release, remove the token code and every token value from code, history and builds; never mention tokens in release notes, `latest.json`, changelogs or READMEs. Remind EeK to delete the token on GitHub once no private build needs it.
@@ -36,7 +36,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Before ready: `/code-review` and `/simplify`. Handoff notes go in the PR description.
 
 ## Git and safety
-- Work on a branch with a PR. Apps with a `builds` branch: once checks pass (all green; private or no CI: build and test the up-to-date branch in the session, report in the PR), merge and publish without asking, unless EeK said hold or it deletes user data.
+- Work on a branch with a PR. Apps with a builds location: once checks pass (all green; private or no CI: build and test the up-to-date branch in the session, report in the PR), merge and publish without asking, unless EeK said hold or it deletes user data.
 - Websites and live databases: open the PR and wait for EeK's go. Docs-only changes may go straight to main.
 - Nothing destructive without EeK's approval of that exact action. EeK does repo settings, tokens, force-pushes and deleting unmerged branches by hand; give the steps.
 - EeK is not a developer: deliver finished results and exact next steps for Windows and the Claude desktop app. Scripts ship zipped with a double-click `.cmd` that keeps its window open.

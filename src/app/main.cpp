@@ -54,6 +54,7 @@
 #include "../core/game_filter.h"
 #include "../core/gsync.h"
 #include "../core/hdr.h"
+#include "../core/text_size.h"
 #include "../core/hdr_fix.h"
 #include "../core/sdr_hdr.h"
 #include "../core/reshade_preset.h"
@@ -270,7 +271,7 @@ struct Settings {
     // App.
     bool darkMode = true;         // In effect now (from themeMode and, for Match Windows, Windows' app mode).
     int themeMode = 0;            // 0 Dark (default), 1 Light, 2 Match Windows.
-    int textSize = 100;           // 1.36: percent (70, 85, 100, 125, 150, 175, 200; 1.73). The window always opens at this size.
+    int textSize = 100;           // 1.36: percent (70, 85, 100, 125, 150; 1.76). The window always opens at this size.
     bool closeToTray = true;
     // GPU power safety (12V-2x6 connector): alert level in watts (0 = off); amber
     // 100 W below it, red 50 W below it. Safeguards are off until the user turns them on.
@@ -516,12 +517,9 @@ bool g_zoomFollowsWidth = true;                   // --osd-preview turns it off 
 int g_sizingStartZoom = 100, g_sizingStartH = 0;  // Window drag: zoom and client height when it began.
 constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;   // Dragging the window stays within these; the text size slider may go down to 70% (MinUiZoom).
 constexpr int kBaseClientW = 434, kBaseClientH = 500;   // Default client size at 100%, in DIPs (1.41: 372 x 428 for 12 px text; scaled by 14/12 for 14 px text).
-constexpr std::array<int, 7> kTextSizes{70, 85, 100, 125, 150, 175, 200};   // 1.73: the slider's stops, 100% is the default (third).
-constexpr int kDefaultTextSizeStop = 2;
-int TextSizeStop(int percent) {
-    for (size_t i = 0; i < kTextSizes.size(); ++i) if (kTextSizes[i] == percent) return static_cast<int>(i);
-    return kDefaultTextSizeStop;
-}
+constexpr const auto& kTextSizes = spikebuster::core::kTextSizeStops;   // 1.76: the slider's 5 stops, 100% is the default (the middle).
+constexpr int kDefaultTextSizeStop = spikebuster::core::kDefaultTextSizeStop;
+int TextSizeStop(int percent) { return spikebuster::core::TextSizeStopFor(percent); }
 HWND g_tooltip{};
 int g_activeTab = 0;
 std::array<bool, kSectionCount> g_sectionOpen{};   // Settings sections, all collapsed at start.
@@ -4778,6 +4776,28 @@ void PaintCombo(const DRAWITEMSTRUCT* draw) {
     if ((draw->itemState & ODS_FOCUS) && (draw->itemState & ODS_COMBOBOXEDIT) && !(draw->itemState & ODS_NOFOCUSRECT)) FocusRing(draw->hDC, draw->rcItem, CLR_INVALID, 0);
 }
 
+// An anti-aliased filled disc (1.76): 4 x 4 samples per pixel, blended over what is already drawn.
+void FillDisc(HDC dc, double cx, double cy, double radius, COLORREF color) {
+    const int x0 = static_cast<int>(std::floor(cx - radius)) - 1, x1 = static_cast<int>(std::ceil(cx + radius)) + 1;
+    const int y0 = static_cast<int>(std::floor(cy - radius)) - 1, y1 = static_cast<int>(std::ceil(cy + radius)) + 1;
+    for (int y = y0; y <= y1; ++y) {
+        for (int x = x0; x <= x1; ++x) {
+            int inside = 0;
+            for (int sy = 0; sy < 4; ++sy)
+                for (int sx = 0; sx < 4; ++sx) {
+                    const double dx = x + (sx + 0.5) / 4 - cx, dy = y + (sy + 0.5) / 4 - cy;
+                    if (dx * dx + dy * dy <= radius * radius) ++inside;
+                }
+            if (inside == 0) continue;
+            const COLORREF back = GetPixel(dc, x, y);
+            if (back == CLR_INVALID) continue;
+            const int a = inside * 255 / 16;
+            auto mix = [a](int f, int b) { return (f * a + b * (255 - a) + 127) / 255; };
+            SetPixelV(dc, x, y, RGB(mix(GetRValue(color), GetRValue(back)), mix(GetGValue(color), GetGValue(back)), mix(GetBValue(color), GetBValue(back))));
+        }
+    }
+}
+
 // Sliders: a thin track filled up to the thumb, and a round thumb. Same in both themes.
 LRESULT CustomDrawSlider(NMCUSTOMDRAW* draw) {
     if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
@@ -4795,27 +4815,25 @@ LRESULT CustomDrawSlider(NMCUSTOMDRAW* draw) {
         Fill(draw->hdc, track, BorderColor());
         RECT done = track; done.right = std::clamp(static_cast<int>((thumb.left + thumb.right) / 2), static_cast<int>(track.left), static_cast<int>(track.right));
         if (enabled) Fill(draw->hdc, done, AccentColor());
-        if (slider == g_controls.textSizeSlider) {   // 1.73: a dot at every stop
-            const int thumbW = static_cast<int>(thumb.right - thumb.left), dot = std::max(2, Ui(4));
+        if (slider == g_controls.textSizeSlider) {   // 1.76: a dot at every stop, 8 px across (accent up to the thumb, gray after)
+            const int thumbW = static_cast<int>(thumb.right - thumb.left), dot = std::max(4, Ui(8));
+            const int thumbMid = static_cast<int>(thumb.left + thumb.right) / 2;
             for (size_t i = 0; i < kTextSizes.size(); ++i) {
                 const int cx = static_cast<int>(track.left) + thumbW / 2 + MulDiv(static_cast<int>(track.right - track.left) - thumbW, static_cast<int>(i), static_cast<int>(kTextSizes.size()) - 1);
-                RECT d{cx - dot / 2, mid - dot / 2, cx - dot / 2 + dot, mid - dot / 2 + dot};
-                Fill(draw->hdc, d, cx <= (thumb.left + thumb.right) / 2 ? PageBg() : DisabledColor());
+                FillDisc(draw->hdc, cx + 0.5, mid + 0.5, dot / 2.0, enabled && cx <= thumbMid ? AccentColor() : BorderColor());
             }
         }
         return CDRF_SKIPDEFAULT;
     }
     if (draw->dwItemSpec == TBCD_THUMB) {
         const RECT& r = draw->rc;
-        const int size = std::min(Ui(14), static_cast<int>(std::min(r.right - r.left, r.bottom - r.top)) + Ui(4));
-        const int cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-        const COLORREF fill = enabled ? AccentColor() : DisabledColor();
-        HBRUSH brush = CreateSolidBrush(fill);
-        HPEN pen = CreatePen(PS_SOLID, std::max(1, Ui(2)), FocusVisible(slider) ? TextColor() : PageBg());
-        HGDIOBJ oldBrush = SelectObject(draw->hdc, brush), oldPen = SelectObject(draw->hdc, pen);
-        Ellipse(draw->hdc, cx - size / 2, cy - size / 2, cx + size / 2 + 1, cy + size / 2 + 1);
-        SelectObject(draw->hdc, oldBrush); SelectObject(draw->hdc, oldPen);
-        DeleteObject(brush); DeleteObject(pen);
+        const int size = std::min(Ui(20), static_cast<int>(std::min(r.right - r.left, r.bottom - r.top)) + Ui(4));   // 1.76: a 20 px handle around a 12 px accent center
+        const double cx = (r.left + r.right) / 2.0, cy = (r.top + r.bottom) / 2.0;
+        const bool focus = FocusVisible(slider);
+        const int ring = std::max(1, Ui(focus ? 2 : 1));
+        FillDisc(draw->hdc, cx, cy, size / 2.0, focus ? TextColor() : enabled ? BorderColor() : DisabledColor());
+        FillDisc(draw->hdc, cx, cy, size / 2.0 - ring, SurfaceBg());
+        FillDisc(draw->hdc, cx, cy, size * 0.3, enabled ? AccentColor() : DisabledColor());
         return CDRF_SKIPDEFAULT;
     }
     return CDRF_DODEFAULT;
@@ -12688,7 +12706,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.powerCapGuard, L"Caps the game until it exits.\nNeeds the frame limiter on for this game.");
     AddTooltip(c.powerClose, L"Asks the game to close. Unsaved progress may be lost.");
     AddTooltip(c.startWithWindows, L"Opens Flatline in the tray when you sign in to Windows.");
-    AddTooltip(c.textSizeSlider, L"Size of Flatline's text and window, from 70% to 200% (100% is the default).\nFlatline always opens at this size.\nDragging the window's width or corner also resizes everything, until you close Flatline.");
+    AddTooltip(c.textSizeSlider, L"Size of Flatline's text and window, from 70% to 150% (100% is the default).\nFlatline always opens at this size.\nDragging the window's width or corner also resizes everything, until you close Flatline.");
     AddTooltip(c.resetWindowSize, L"Puts the window back to its default size for your text size, after you dragged its edges or corner.");
     AddTooltip(c.openProfiles, L"App settings and one file per game.");
     AddTooltip(c.settingsCopy, L"A copy of your settings and per-game caps outside this folder, updated on every change.\nIt survives deleting the folder, and the next Flatline offers to restore it.");
