@@ -444,4 +444,5 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "Results: $RESULTS"
-          case " $RESULTS " in *" failure "*|*" cancelled "*) echo "A job failed or was canceled"; exit 1;; esac
+          # GitHub spells the canceled result with two l's; match its prefix.
+          case " $RESULTS " in *" failure "*|*" cancel"*) echo "A job failed or was canceled"; exit 1;; esac
