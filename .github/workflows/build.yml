@@ -5,7 +5,8 @@ name: Build and test
 #   pull request is marked ready, on every push after that, on main, and on request
 #   (Actions > Build and test > Run workflow, on the branch).
 # - A newer push to a pull request cancels its build that is still running.
-# - Changes to Markdown files and docs/ alone start no build.
+# - Changes to Markdown files and docs/ alone start no build on main; on a pull request they
+#   skip the build and tests, and only "gate" runs (the one check the main-branch rule requires).
 # - The motion clarity self-test fails the build (1.60). It runs on main, on request,
 #   and when a pull request changes motion code.
 # - A push to main repeats no test the merged pull request already passed on an up-to-date branch
@@ -18,7 +19,6 @@ on:
     paths-ignore: ['**.md', 'docs/**']
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
     inputs:
       motion:
@@ -40,6 +40,28 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Docs-only pull requests (Markdown and docs/) skip the build and tests; "gate" still reports.
+  changes:
+    name: Find changed files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
+        run: |
+          code=true
+          if [ -n "$PR" ]; then
+            files=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --paginate --jq '.[].filename')
+            if [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qvE '(\.md$|^docs/)'; then code=false; fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+          echo "Code changed: $code"
+
   windows:
     name: Windows x64 Release
     needs: linux-tests
@@ -366,6 +388,8 @@ jobs:
 
   linux-tests:
     name: Unit tests (Linux)
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -406,3 +430,18 @@ jobs:
           path: spirv-out/
           if-no-files-found: ignore
           retention-days: 7
+
+  # The one check the main-branch rule requires. It always runs, so docs-only pull requests
+  # aren't left waiting, and it fails if any job it follows failed or was canceled.
+  gate:
+    name: gate
+    needs: [changes, linux-tests, windows]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          case " $RESULTS " in *" failure "*|*" cancelled "*) echo "A job failed or was canceled"; exit 1;; esac
