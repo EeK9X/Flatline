@@ -1,7 +1,7 @@
 {
-  "version": "1.75.122",
-  "zip": "Flatline-1.75.122-experimental-portable.zip",
-  "sha256": "03f827642792bb9000f7ea711b0b20a837364989d2e1c5279dde9f14b5abe21f",
+  "version": "1.76.124",
+  "zip": "Flatline-1.76.124-experimental-portable.zip",
+  "sha256": "edae575b6074cfc71b167252461c65ad05ba19901f744ed4ecfa104554be776d",
   "channel": "experimental",
-  "notes": "- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- The report (Ctrl+Alt+D in the game) now tells refreshes Windows or the display left out from refreshes of another length (G-SYNC or VRR), and says how Windows shows Flatline's motion clarity window and the game's own picture\n- The Presentation line no longer counts Flatline's motion clarity window as the game's\n- Includes everything in Stable 1.74\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
+  "notes": "- Includes everything in Stable 1.76 (text size slider with five stops)\n- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
 }

@@ -1,6 +1,6 @@
 {
-  "version": "1.74.114",
-  "zip": "Flatline-1.74.114-portable.zip",
-  "sha256": "072eefe275b62979e85a811b89782f41fb6646f4d4c1308df43acf24eb5d2f5c",
-  "notes": "- Uninstall no longer flashes a command window"
+  "version": "1.76.124",
+  "zip": "Flatline-1.76.124-portable.zip",
+  "sha256": "2b424451ffc587339d840572ee038baa01b6ad0209dbe2cc726beadbe539c251",
+  "notes": "- Text size is a slider with five stops: 70%, 85%, 100% (default, in the middle), 125% and 150%, each marked by a dot on the track. A saved 175% or 200% becomes 150%\n- Slider handles are rounder and easier to see"
 }
