@@ -47,4 +47,5 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Version: bump MAJOR.MINOR in `project(... VERSION x.y)` in `CMakeLists.txt`; CI adds BUILD and names `Flatline-<version>-portable.zip`.
 - Pure logic in `src/core` with unit tests in `tests/` (Linux, run them locally); Windows-only code in `src/app`. Keep the admin manifest and its CI check.
 - CI: drafts run Linux unit tests only; the Windows build runs on ready PRs, main, or "Build and test" by hand (workflow_dispatch) when a mid-way Windows build is needed.
+- Branch rule (2026-12-17): `main` requires the `gate` check, so every change, docs included, goes through a pull request; Claude merges a docs-only one once `gate` passes. Never make `gate` conditional or require any other job.
 - Quick check (after each batch of edits): `bash tools/lint.sh && cmake --build build --parallel && ctest --test-dir build --output-on-failure` (configure once with `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`). Full gate: the Windows build and tests on CI, started by marking the PR ready.
