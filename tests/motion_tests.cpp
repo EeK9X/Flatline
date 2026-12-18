@@ -899,3 +899,20 @@ TEST(MotionWindowIsComposedSoGsyncCantVaryItsRefresh) {
     r.ownModel = L"Composed: Flip"; r.gameModel = L"Composed: Flip";
     CHECK(MotionReportText(r).find(L"the game's own Composed: Flip. Windows composes Flatline's window") != std::wstring::npos);
 }
+
+TEST(MotionReportTellsTheLatencyMotionClarityAdds) {
+    // 1.77: game frame to screen, and how long before the vblank pictures go out.
+    MotionReport r;
+    r.setting = true; r.game = true; r.loaded = true; r.dllVersion = kMotionLatchDll;
+    r.state = static_cast<int32_t>(MotionState::Checking); r.refreshHz = 120; r.checkOnly = true;
+    r.ageSamples = 3000; r.ageMinMicros = 8900; r.ageMaxMicros = 18400; r.ageAvgMicros = 10250;
+    r.leadMicros = 1300; r.leadLates = 2;
+    CHECK(MotionReportText(r).find(L"Latency: game frame to screen 8.90 to 18.40 ms, average 10.25 ms (3000 frames); "
+                                   L"Flatline hands each picture over 1.30 ms before the refresh (made earlier 2 times after a late picture)") != std::wstring::npos);
+    r.leadLates = 1;
+    CHECK(MotionLatencyText(r).find(L"(made earlier 1 time after a late picture)") != std::wstring::npos);
+    r.leadMicros = 0; r.ageSamples = 0;
+    CHECK(MotionLatencyText(r) == L"Latency: game frame to screen not reported; Flatline hands each picture over right after the refresh");
+    r.dllVersion = kMotionWholeDll;   // An older DLL: no line.
+    CHECK(MotionReportText(r).find(L"Latency:") == std::wstring::npos);
+}

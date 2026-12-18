@@ -27,6 +27,7 @@
 #include "../core/motion.h"
 #include "../core/motion_capture_check.h"
 #include "../core/pacer_protocol.h"
+#include "../core/refresh_pacing.h"
 #include "themed_dialog.h"
 
 namespace flatline::motiontest {
@@ -832,8 +833,18 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L" average " << block->motionScreenAvgMicros
         // 1.72: refreshes more than 2% off, judged.
         << L"\nperiodNoise=" << block->motionPeriodNoise << L"\nperiodLong=" << block->motionPeriodLong << L"\nperiodShort=" << block->motionPeriodShort
-        << L"\nperiodWhole=" << block->motionPeriodWhole;
+        << L"\nperiodWhole=" << block->motionPeriodWhole
+        // 1.77: game frame to screen, and the present lead before the vblank.
+        << L"\nageSamples=" << block->motionAgeSamples << L"\nageMicros=" << block->motionAgeMinMicros << L" to " << block->motionAgeMaxMicros
+        << L" average " << block->motionAgeAvgMicros << L"\nleadMicros=" << block->motionLeadMicros << L"\nleadLates=" << block->motionLeadLates;
     const bool wholeOk = block->motionPeriodWhole <= block->motionPeriodLong;   // 1.75
+    // 1.77: a lead is only reported while the presenter paces itself, and never under the minimum.
+    const bool leadOk = block->motionLeadMicros == 0 ||
+                        (block->motionOwnPace != 0 && block->motionLeadMicros >= static_cast<int32_t>(core::PresentLead::kMinMs * 1000.0) &&
+                         block->motionLeadMicros <= static_cast<int32_t>(core::PresentLead::kMaxMs * 1000.0) + 1);
+    const bool ageOk = block->motionAgeSamples == 0 ||
+                       (block->motionAgeMinMicros > 0 && block->motionAgeMinMicros <= block->motionAgeAvgMicros && block->motionAgeAvgMicros <= block->motionAgeMaxMicros &&
+                        block->motionAgeSamples <= block->motionStatPresents + 64);
     struct Landing {
         uint64_t pictures, onTime, shared, repeats, slips, longest, statPresents, periodSamples, screenSamples, periodOff, periodJudged;
         uint32_t periodMin, periodMax;
@@ -907,6 +918,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         need((endHave | core::kMotionHaveFence) == core::kMotionHaveAll, L"the first picture's parts weren't all reported as there");
         need(block->motionApi == renderer->motionApi, L"the wrong graphics API is reported for motion clarity");
         need(shaderScanOk, L"the shader didn't get the chosen scan");
+        need(leadOk, L"a present lead was reported out of range or without the presenter pacing itself");
+        need(ageOk, L"the game frame to screen times don't add up");
         if (hdr && mode == core::MotionMode::BlackFrames) need(hdrMeasured, L"the HDR bright-scene guard measured nothing");
         if (land.timed) {
             // 1.68: the landing numbers the report reads must add up (the display's own count is the same one the lock check uses).

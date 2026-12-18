@@ -218,6 +218,24 @@ std::wstring PresentModeVrrText(const std::wstring& ownModel) {
     return {};
 }
 
+std::wstring MotionLatencyText(const MotionReport& r) {
+    std::wstring out = L"Latency: game frame to screen ";
+    if (r.ageSamples) {
+        out += Ms(r.ageMinMicros / 1000.0) + L" to " + Ms(r.ageMaxMicros / 1000.0) + L" ms, average " + Ms(r.ageAvgMicros / 1000.0) +
+               L" ms (" + std::to_wstring(r.ageSamples) + L" frames)";
+    } else {
+        out += L"not reported";
+    }
+    out += L"; Flatline hands each picture over ";
+    if (r.leadMicros > 0) {
+        out += Ms(r.leadMicros / 1000.0) + L" ms before the refresh (made earlier " + std::to_wstring(r.leadLates) +
+               (r.leadLates == 1 ? L" time" : L" times") + L" after a late picture)";
+    } else {
+        out += L"right after the refresh";
+    }
+    return out;
+}
+
 std::wstring MotionBlinkText(const MotionReport& r) {
     const uint64_t blinks = r.landSlips + r.periodLong + r.periodShort;
     const double seconds = r.refreshHz > 0 ? static_cast<double>(r.landPictures) / r.refreshHz : 0;
@@ -318,6 +336,7 @@ std::wstring MotionReportText(const MotionReport& r) {
         }
         out += L"\n";
         if (r.dllVersion >= kMotionPeriodDll) out += L"  " + MotionBlinkText(r) + L"\n";
+        if (r.dllVersion >= kMotionLatchDll) out += L"  " + MotionLatencyText(r) + L"\n";
         // 1.75: G-SYNC can only change the refresh of a window shown by independent flip.
         if (!r.ownModel.empty() || !r.gameModel.empty())
             out += L"  How Windows shows the pictures: Flatline's window " + (r.ownModel.empty() ? std::wstring(L"not seen") : r.ownModel) +

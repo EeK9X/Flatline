@@ -1047,3 +1047,66 @@ TEST(LandingCheckTellsLeftOutRefreshesFromOtherLengths) {
     CHECK_EQ(land.periodWhole, 2ull);
     CHECK_EQ(land.periodShort, 1ull);
 }
+
+// ---------------------------------------------------------------------------
+// 1.77: pictures go out late in the refresh (core::PresentLead)
+// ---------------------------------------------------------------------------
+
+TEST(PresentLeadStartsSafeAndShortensWhilePicturesLandOnTime) {
+    PresentLead lead;
+    lead.Reset(1.0);   // Milliseconds.
+    const double period = 1000.0 / 120.0;
+    CHECK(std::fabs(lead.lead - PresentLead::kStartMs) < 1e-9);
+    CHECK(std::fabs(lead.Offset(period) - (period - PresentLead::kStartMs)) < 1e-9);
+    // One step per kCleanToStep pictures on time, down to the minimum and no further.
+    for (int i = 0; i < PresentLead::kCleanToStep - 1; ++i) lead.Landed(false);
+    CHECK(std::fabs(lead.lead - PresentLead::kStartMs) < 1e-9);
+    lead.Landed(false);
+    CHECK(std::fabs(lead.lead - (PresentLead::kStartMs - PresentLead::kStepMs)) < 1e-9);
+    for (int i = 0; i < 200 * PresentLead::kCleanToStep; ++i) lead.Landed(false);
+    CHECK(std::fabs(lead.lead - PresentLead::kMinMs) < 1e-9);
+    CHECK(lead.lates == 0);
+}
+
+TEST(PresentLeadBacksOffAfterALatePictureAndKeepsAFloor) {
+    // A compositor that takes pictures 1.2 ms before the vblank: anything later is late.
+    PresentLead lead;
+    lead.Reset(1.0);
+    const double needed = 1.2;
+    uint64_t late = 0;
+    for (int i = 0; i < 600 * PresentLead::kCleanToStep; ++i) {
+        const bool isLate = lead.lead < needed;
+        if (isLate) ++late;
+        lead.Landed(isLate);
+    }
+    // It found the point with one late picture and stays just above it.
+    CHECK(late == 1);
+    CHECK(lead.lates == 1);
+    CHECK(lead.lead >= needed);
+    CHECK(lead.lead <= needed + PresentLead::kMarginMs + PresentLead::kStepMs + 1e-9);
+    CHECK(lead.Floor() >= needed);
+}
+
+TEST(PresentLeadNeverGoesPastTheRefresh) {
+    PresentLead lead;
+    lead.Reset(1.0);
+    for (int i = 0; i < 100; ++i) lead.Landed(true);
+    CHECK(lead.lead <= PresentLead::kMaxMs + 1e-9);
+    CHECK(lead.Floor() <= PresentLead::kMaxMs + 1e-9);
+    CHECK(lead.Offset(1000.0 / 120.0) == 0.0);   // Right after the vblank, as before 1.77.
+    CHECK(lead.Offset(0.0) == 0.0);
+    // A new run starts safe again.
+    lead.Reset(1.0);
+    CHECK(lead.lates == 0 && std::fabs(lead.lead - PresentLead::kStartMs) < 1e-9);
+}
+
+TEST(LandingCheckTimesGameFramesToTheScreen) {
+    LandingCheck land;
+    CHECK(land.AgeAverage() == 0.0);
+    land.ObserveAge(9.0);
+    land.ObserveAge(11.0);
+    land.ObserveAge(10.0);
+    CHECK(land.ageSamples == 3);
+    CHECK(land.ageMin == 9.0 && land.ageMax == 11.0);
+    CHECK(std::fabs(land.AgeAverage() - 10.0) < 1e-9);
+}

@@ -412,6 +412,37 @@ void LandingCheck::ObserveScreen(double delay) {
     ++screenSamples;
 }
 
+void LandingCheck::ObserveAge(double age) {
+    ageMin = ageSamples ? std::min(ageMin, age) : age;
+    ageMax = ageSamples ? std::max(ageMax, age) : age;
+    ageSum += age;
+    ++ageSamples;
+}
+
+void PresentLead::Reset(double oneMs) {
+    *this = PresentLead{};
+    m_ms = oneMs > 0 ? oneMs : 1;
+    lead = kStartMs * m_ms;
+    m_floor = kMinMs * m_ms;
+}
+
+double PresentLead::Offset(double period) const {
+    return period > lead ? period - lead : 0.0;
+}
+
+void PresentLead::Landed(bool late) {
+    if (late) {
+        m_floor = std::min(std::max(m_floor, lead + kMarginMs * m_ms), kMaxMs * m_ms);
+        lead = std::min(lead + kBackOffMs * m_ms, kMaxMs * m_ms);
+        ++lates;
+        m_clean = 0;
+        return;
+    }
+    if (++m_clean < kCleanToStep) return;
+    m_clean = 0;
+    lead = std::max(lead - kStepMs * m_ms, m_floor);
+}
+
 RefreshPlan DisplayPacedMotion::BeginRefresh(double wake, double refreshTicks, int missedBefore, uint64_t completedFence) {
     ++refreshes;
     if (refreshTicks > 0) m_refresh = refreshTicks;

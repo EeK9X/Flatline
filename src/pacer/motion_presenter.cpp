@@ -199,7 +199,7 @@ private:
     bool Reconfigure();
     int Missed(int64_t wake);
     void SleepUntil(int64_t deadline);
-    void WaitForRefresh(int64_t turnStart);
+    bool WaitForRefresh(int64_t turnStart);   // True: by the display's vblank signal.
     Params BuildParams(const core::RefreshPlan& plan, int64_t now);
     void Draw(const Params& params, ID3D11ShaderResourceView* const views[3]);
     bool EnsureMeasure();
@@ -279,8 +279,10 @@ private:
     uint64_t m_lastSyncCount = 0;
     int64_t m_lastSyncTime = 0;
     int m_landSettle = 0;       // 1.72: looks after the window went up that the landing check leaves out.
+    core::PresentLead m_lead;   // 1.77: how long before the vblank pictures go out.
+    bool m_latching = false;    // 1.77: the last picture went out m_lead before the vblank.
     static constexpr int kLandSettle = 3;
-    struct PresentCall { UINT count = 0; int64_t at = 0; };
+    struct PresentCall { UINT count = 0; int64_t at = 0; double arrival = 0; };   // arrival (1.77): a new game frame's hand-over, else 0.
     PresentCall m_calls[64]{};
     double m_turn = 0;          // A picture's turn (plan, draw, present), smoothed.
     IDXGIOutput* m_output = nullptr;
@@ -398,6 +400,7 @@ bool Presenter::Init() {
     SetLayeredWindowAttributes(m_window, 0, core::kMotionWindowAlpha, LWA_ALPHA);
 
     m_clock.Reset(static_cast<double>(host.qpcFrequency) / 120.0);
+    m_lead.Reset(static_cast<double>(host.qpcFrequency) / 1000.0);
     {
         Lock lock;
         ResetLogic(2.0);
@@ -648,7 +651,10 @@ int Presenter::Missed(int64_t wake) {
                 // 1.68. 1.72: not the first looks after the window went up (the picture
                 // before was shown before the window was hidden, or not at all).
                 if (m_landSettle > 0) --m_landSettle;
-                else g_landing.Observe(presents, refreshes);
+                else {
+                    g_landing.Observe(presents, refreshes);
+                    if (m_latching) m_lead.Landed(presents != refreshes);   // 1.77: a late picture moves the next ones earlier.
+                }
                 if (auto* b = HostInfo().block) {
                     b->motionStatPresents = b->motionStatPresents + static_cast<uint64_t>(presents);
                     b->motionStatRefreshes = b->motionStatRefreshes + static_cast<uint64_t>(refreshes);
@@ -663,6 +669,8 @@ int Presenter::Missed(int64_t wake) {
                 const double upAt = static_cast<double>(st.SyncQPCTime.QuadPart) - static_cast<double>(st.SyncRefreshCount - st.PresentRefreshCount) * m_clock.period;
                 const double delay = upAt - static_cast<double>(call.at);
                 if (std::fabs(delay) < 16.0 * m_clock.period) g_landing.ObserveScreen(delay);
+                // 1.77: a new game frame, from its hand-over to the refresh it first went up on.
+                if (call.arrival > 0 && upAt > call.arrival && upAt - call.arrival < 16.0 * m_clock.period) g_landing.ObserveAge(upAt - call.arrival);
             }
             m_haveStats = true;
             m_seenPresent = st.PresentCount;
@@ -699,7 +707,7 @@ void Presenter::SleepUntil(int64_t deadline) {
 // (core::RefreshLock). Whatever the reason, pictures never go out faster than
 // the display shows them: this thread waits for the next refresh itself, by the
 // display's own vblank signal where there is one, by the clock otherwise.
-void Presenter::WaitForRefresh(int64_t turnStart) {
+bool Presenter::WaitForRefresh(int64_t turnStart) {
     const Host& host = HostInfo();
     auto* b = host.block;
     const double period = m_clock.period > 0 ? m_clock.period : static_cast<double>(host.qpcFrequency) / (m_refreshHz > 0 ? m_refreshHz : 120.0);
@@ -721,6 +729,7 @@ void Presenter::WaitForRefresh(int64_t turnStart) {
     if (byVblank) b->motionVblankWaits = b->motionVblankWaits + 1;
     else SleepUntil(std::max(turnStart, m_lastOwnWait) + static_cast<int64_t>(period));
     m_lastOwnWait = Qpc();
+    return byVblank;
 }
 
 Params Presenter::BuildParams(const core::RefreshPlan& plan, int64_t now) {
@@ -919,6 +928,12 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionPeriodLong = g_landing.periodLong;
     b->motionPeriodShort = g_landing.periodShort;
     b->motionPeriodWhole = g_landing.periodWhole;
+    b->motionAgeSamples = g_landing.ageSamples;
+    b->motionAgeMinMicros = micros(g_landing.ageMin);
+    b->motionAgeMaxMicros = micros(g_landing.ageMax);
+    b->motionAgeAvgMicros = micros(g_landing.AgeAverage());
+    b->motionLeadMicros = m_latching ? micros(m_lead.lead) : 0;
+    b->motionLeadLates = static_cast<uint32_t>(m_lead.lates);
     // Check only: the regular limiter keeps pacing the game (GamePacing).
     SetState(m_checkOnly ? core::MotionState::Checking : core::MotionState::Running);
 }
@@ -939,6 +954,7 @@ void Presenter::Run() {
         core::RefreshPlan plan;
         ID3D11ShaderResourceView* views[3]{};
         bool ready = false, reconfigure = false;
+        double arrival = 0;   // 1.77: when the game handed over the frame this picture starts showing.
         uint32_t have = m_rtv ? core::kMotionHaveSwapChain : 0;   // 1.63: what is there, for the report when nothing shows.
         const int missed = m_swap && m_shown ? Missed(m_wake) : 0;
         if (missed > 0) b->motionMissed = b->motionMissed + static_cast<uint64_t>(missed);
@@ -957,6 +973,7 @@ void Presenter::Run() {
                 if (completed > 0) have |= core::kMotionHaveCopy;
                 plan = g.logic.BeginRefresh(static_cast<double>(m_wake), m_clock.period, m_noHold ? 0 : missed, completed);
                 ready = plan.show;
+                if (ready && plan.latched) arrival = g.logic.Queue().ShownArrival();
                 if (ready) {
                     ++m_picture;
                     for (int i = 0; i < 3; ++i) {
@@ -1027,7 +1044,7 @@ void Presenter::Run() {
         const int64_t presentAt = Qpc();
         const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, 0);
         const int64_t done = Qpc();
-        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt};
+        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival};
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         if (hr != S_OK) {
@@ -1040,9 +1057,18 @@ void Presenter::Run() {
         const bool notHeld = m_lock.Update(static_cast<double>(done), busy, m_clock.period, m_surplus);
         m_surplus = 0;
         if (notHeld) {
-            WaitForRefresh(turnStart);
+            // 1.77: by the vblank signal and the display's own times, the next picture
+            // goes out m_lead before the next vblank, with the game's newest frame
+            // (core::PresentLead). Its turn starts after that wait.
+            m_latching = WaitForRefresh(turnStart) && m_timed && m_clock.period > 0;
+            if (m_latching) {
+                const double offset = m_lead.Offset(m_clock.period);
+                if (offset > 0) SleepUntil(m_lastOwnWait + static_cast<int64_t>(offset));
+            }
             m_lock.Waited();
             m_wake = Qpc();
+        } else {
+            m_latching = false;
         }
         g_readsDone.store(m_readFence ? m_readFence->GetCompletedValue() : m_picture, std::memory_order_relaxed);
         // The logic counts the picture on screen and those waiting; DXGI counts
