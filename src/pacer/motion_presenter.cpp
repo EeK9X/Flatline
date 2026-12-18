@@ -394,7 +394,8 @@ bool Presenter::Init() {
         if (fenceHandle) CloseHandle(fenceHandle);
         return Fail(HRESULT_FROM_WIN32(code));
     }
-    SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA);
+    // Not fully opaque, so Windows composes it and G-SYNC can't vary its refresh (core::kMotionWindowAlpha).
+    SetLayeredWindowAttributes(m_window, 0, core::kMotionWindowAlpha, LWA_ALPHA);
 
     m_clock.Reset(static_cast<double>(host.qpcFrequency) / 120.0);
     {

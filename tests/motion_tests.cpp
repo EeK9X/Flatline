@@ -883,3 +883,19 @@ TEST(MotionReportTellsLeftOutRefreshesAndHowWindowsShowsThePictures) {
     r.ownModel = L"Composed: Flip";
     CHECK(MotionReportText(r).find(L"Flatline's window Composed: Flip; the game's own not seen") != std::wstring::npos);
 }
+
+TEST(MotionWindowIsComposedSoGsyncCantVaryItsRefresh) {
+    // 1.77: EeK's 1.76 report: Flatline's opaque window was an independent flip and
+    // G-SYNC varied 38,379 of 38,718 refreshes. Not fully opaque = composed by Windows.
+    CHECK(kMotionWindowAlpha < 255);
+    CHECK(kMotionWindowAlpha >= 250);   // The game below must not show through visibly.
+    CHECK(PresentModeVrrText(L"Hardware Composed: Independent Flip") == L". G-SYNC can set the refresh of Flatline's window");
+    CHECK(PresentModeVrrText(L"Hardware: Independent Flip") == L". G-SYNC can set the refresh of Flatline's window");
+    CHECK(PresentModeVrrText(L"Composed: Flip") == L". Windows composes Flatline's window, so G-SYNC for full screen only can't set its refresh");
+    CHECK(PresentModeVrrText(L"").empty());
+    MotionReport r;
+    r.setting = true; r.game = true; r.loaded = true; r.dllVersion = kMotionWholeDll;
+    r.state = static_cast<int32_t>(MotionState::Checking); r.refreshHz = 120; r.checkOnly = true;
+    r.ownModel = L"Composed: Flip"; r.gameModel = L"Composed: Flip";
+    CHECK(MotionReportText(r).find(L"the game's own Composed: Flip. Windows composes Flatline's window") != std::wstring::npos);
+}
