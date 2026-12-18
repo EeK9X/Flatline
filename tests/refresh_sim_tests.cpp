@@ -1074,17 +1074,24 @@ TEST(PresentLeadBacksOffAfterALatePictureAndKeepsAFloor) {
     lead.Reset(1.0);
     const double needed = 1.2;
     uint64_t late = 0;
-    for (int i = 0; i < 600 * PresentLead::kCleanToStep; ++i) {
-        const bool isLate = lead.lead < needed;
-        if (isLate) ++late;
-        lead.Landed(isLate);
-    }
+    const auto run = [&](int pictures) {
+        for (int i = 0; i < pictures; ++i) {
+            const bool isLate = lead.lead < needed;
+            if (isLate) ++late;
+            lead.Landed(isLate);
+        }
+    };
+    // 3.0 ms down to 1.1 ms takes 19 steps; then it holds for kFloorHold pictures.
+    run(19 * PresentLead::kCleanToStep + PresentLead::kFloorHold - 1);
     // It found the point with one late picture and stays just above it.
     CHECK(late == 1);
     CHECK(lead.lates == 1);
     CHECK(lead.lead >= needed);
     CHECK(lead.lead <= needed + PresentLead::kMarginMs + PresentLead::kStepMs + 1e-9);
     CHECK(lead.Floor() >= needed);
+    // Later it tries again, about once per kFloorHold pictures on time (5 min at 120 Hz).
+    run(10 * PresentLead::kFloorHold);
+    CHECK(late >= 2 && late <= 11);
 }
 
 TEST(PresentLeadNeverGoesPastTheRefresh) {
@@ -1109,4 +1116,18 @@ TEST(LandingCheckTimesGameFramesToTheScreen) {
     CHECK(land.ageSamples == 3);
     CHECK(land.ageMin == 9.0 && land.ageMax == 11.0);
     CHECK(std::fabs(land.AgeAverage() - 10.0) < 1e-9);
+}
+
+TEST(PresentLeadFloorComesDownAfterALongStretchOnTime) {
+    // Stray late pictures (a hitch elsewhere) pushed the lead past a whole refresh:
+    // after kFloorHold pictures on time it comes back to the minimum.
+    PresentLead lead;
+    lead.Reset(1.0);
+    for (int i = 0; i < 20; ++i) lead.Landed(true);
+    CHECK(lead.Offset(1000.0 / 120.0) == 0.0);
+    int on = 0;
+    while (lead.lead > PresentLead::kMinMs + 1e-9 && on < 100 * PresentLead::kFloorHold) { lead.Landed(false); ++on; }
+    CHECK(std::fabs(lead.lead - PresentLead::kMinMs) < 1e-9);
+    CHECK(lead.Offset(1000.0 / 120.0) > 7.0);
+    CHECK(on > PresentLead::kFloorHold);   // Not before the hold.
 }

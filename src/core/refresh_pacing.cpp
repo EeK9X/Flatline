@@ -435,11 +435,13 @@ void PresentLead::Landed(bool late) {
         m_floor = std::min(std::max(m_floor, lead + kMarginMs * m_ms), kMaxMs * m_ms);
         lead = std::min(lead + kBackOffMs * m_ms, kMaxMs * m_ms);
         ++lates;
-        m_clean = 0;
+        m_clean = m_sinceLate = 0;
         return;
     }
+    if (m_sinceLate < kFloorHold) ++m_sinceLate;
     if (++m_clean < kCleanToStep) return;
     m_clean = 0;
+    if (m_sinceLate >= kFloorHold) m_floor = std::max(m_floor - kStepMs * m_ms, kMinMs * m_ms);
     lead = std::max(lead - kStepMs * m_ms, m_floor);
 }
 

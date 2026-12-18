@@ -280,9 +280,10 @@ private:
     int64_t m_lastSyncTime = 0;
     int m_landSettle = 0;       // 1.72: looks after the window went up that the landing check leaves out.
     core::PresentLead m_lead;   // 1.77: how long before the vblank pictures go out.
-    bool m_latching = false;    // 1.77: the last picture went out m_lead before the vblank.
+    bool m_latching = false;    // 1.77: the next picture goes out m_lead before the vblank.
     static constexpr int kLandSettle = 3;
-    struct PresentCall { UINT count = 0; int64_t at = 0; double arrival = 0; };   // arrival (1.77): a new game frame's hand-over, else 0.
+    // arrival (1.77): a new game frame's hand-over, else 0; latched: presented m_lead before the vblank.
+    struct PresentCall { UINT count = 0; int64_t at = 0; double arrival = 0; bool latched = false; };
     PresentCall m_calls[64]{};
     double m_turn = 0;          // A picture's turn (plan, draw, present), smoothed.
     IDXGIOutput* m_output = nullptr;
@@ -653,7 +654,9 @@ int Presenter::Missed(int64_t wake) {
                 if (m_landSettle > 0) --m_landSettle;
                 else {
                     g_landing.Observe(presents, refreshes);
-                    if (m_latching) m_lead.Landed(presents != refreshes);   // 1.77: a late picture moves the next ones earlier.
+                    // 1.77: a late picture moves the next ones earlier (only pictures that went out by the lead count).
+                    const PresentCall& last = m_calls[st.PresentCount % std::size(m_calls)];
+                    if (last.count == st.PresentCount && last.latched) m_lead.Landed(presents != refreshes);
                 }
                 if (auto* b = HostInfo().block) {
                     b->motionStatPresents = b->motionStatPresents + static_cast<uint64_t>(presents);
@@ -1044,7 +1047,7 @@ void Presenter::Run() {
         const int64_t presentAt = Qpc();
         const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, 0);
         const int64_t done = Qpc();
-        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival};
+        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival, m_latching};
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         if (hr != S_OK) {

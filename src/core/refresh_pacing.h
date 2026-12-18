@@ -258,7 +258,8 @@ private:
 // A late picture (a refresh that showed the picture before again, or two pictures
 // on one refresh) lengthens it at once and sets a floor that later steps don't go
 // under, so a display finds its point with a few late pictures at most. Each late
-// picture would be a blink when strobing.
+// picture would be a blink when strobing. After a long stretch on time the floor
+// comes down a step at a time, so stray late pictures don't keep it up for good.
 struct PresentLead {
     static constexpr double kStartMs = 3.0;     // Safe on any compositor that takes pictures at the vblank.
     static constexpr double kMinMs = 0.5;       // The draw and the present call need about this.
@@ -267,6 +268,8 @@ struct PresentLead {
     static constexpr double kBackOffMs = 1.0;   // Longer by this after a late picture.
     static constexpr double kMarginMs = 0.25;   // The floor: this much above a lead that was late.
     static constexpr double kMaxMs = 20.0;      // Longer than any refresh: presents right after the vblank.
+    static constexpr int kFloorHold = 36000;    // Pictures on time (5 min at 120 Hz) before the floor comes down a step:
+                                                // a stray late picture (a hitch elsewhere) doesn't cost the gain for good.
     double lead = 0;      // In the caller's time unit.
     uint64_t lates = 0;   // Late pictures that lengthened it.
 
@@ -278,7 +281,7 @@ struct PresentLead {
 
 private:
     double m_ms = 1, m_floor = 0;
-    int m_clean = 0;
+    int m_clean = 0, m_sinceLate = 0;
 };
 
 // Whether the presenter may strobe now. `released`: core::kMotionStrobeReleased
