@@ -883,3 +883,36 @@ TEST(MotionReportTellsLeftOutRefreshesAndHowWindowsShowsThePictures) {
     r.ownModel = L"Composed: Flip";
     CHECK(MotionReportText(r).find(L"Flatline's window Composed: Flip; the game's own not seen") != std::wstring::npos);
 }
+
+TEST(MotionWindowIsComposedSoGsyncCantVaryItsRefresh) {
+    // 1.77: EeK's 1.76 report: Flatline's opaque window was an independent flip and
+    // G-SYNC varied 38,379 of 38,718 refreshes. Not fully opaque = composed by Windows.
+    CHECK(kMotionWindowAlpha < 255);
+    CHECK(kMotionWindowAlpha >= 250);   // The game below must not show through visibly.
+    CHECK(PresentModeVrrText(L"Hardware Composed: Independent Flip") == L". G-SYNC can set the refresh of Flatline's window");
+    CHECK(PresentModeVrrText(L"Hardware: Independent Flip") == L". G-SYNC can set the refresh of Flatline's window");
+    CHECK(PresentModeVrrText(L"Composed: Flip") == L". Windows composes Flatline's window, so G-SYNC for full screen only can't set its refresh");
+    CHECK(PresentModeVrrText(L"").empty());
+    MotionReport r;
+    r.setting = true; r.game = true; r.loaded = true; r.dllVersion = kMotionWholeDll;
+    r.state = static_cast<int32_t>(MotionState::Checking); r.refreshHz = 120; r.checkOnly = true;
+    r.ownModel = L"Composed: Flip"; r.gameModel = L"Composed: Flip";
+    CHECK(MotionReportText(r).find(L"the game's own Composed: Flip. Windows composes Flatline's window") != std::wstring::npos);
+}
+
+TEST(MotionReportTellsTheLatencyMotionClarityAdds) {
+    // 1.77: game frame to screen, and how long before the vblank pictures go out.
+    MotionReport r;
+    r.setting = true; r.game = true; r.loaded = true; r.dllVersion = kMotionLatchDll;
+    r.state = static_cast<int32_t>(MotionState::Checking); r.refreshHz = 120; r.checkOnly = true;
+    r.ageSamples = 3000; r.ageMinMicros = 8900; r.ageMaxMicros = 18400; r.ageAvgMicros = 10250;
+    r.leadMicros = 1300; r.leadLates = 2;
+    CHECK(MotionReportText(r).find(L"Latency: game frame to screen 8.90 to 18.40 ms, average 10.25 ms (3000 frames); "
+                                   L"Flatline hands each picture over 1.30 ms before the refresh (made earlier 2 times after a late picture)") != std::wstring::npos);
+    r.leadLates = 1;
+    CHECK(MotionLatencyText(r).find(L"(made earlier 1 time after a late picture)") != std::wstring::npos);
+    r.leadMicros = 0; r.ageSamples = 0;
+    CHECK(MotionLatencyText(r) == L"Latency: game frame to screen not reported; Flatline hands each picture over right after the refresh");
+    r.dllVersion = kMotionWholeDll;   // An older DLL: no line.
+    CHECK(MotionReportText(r).find(L"Latency:") == std::wstring::npos);
+}

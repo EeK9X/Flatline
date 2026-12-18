@@ -234,11 +234,54 @@ struct LandingCheck {
     // A picture went up `delay` after its present call.
     void ObserveScreen(double delay);
     double ScreenAverage() const { return screenSamples ? screenSum / static_cast<double>(screenSamples) : 0.0; }
+    // 1.77: from the game handing a frame over to the refresh it first went up on
+    // (what motion clarity adds to the game's own latency), in the caller's time unit.
+    uint64_t ageSamples = 0;
+    double ageMin = 0, ageMax = 0, ageSum = 0;
+    void ObserveAge(double age);
+    double AgeAverage() const { return ageSamples ? ageSum / static_cast<double>(ageSamples) : 0.0; }
 
 private:
     uint64_t m_run = 0;
     double m_pending = 0, m_pendingNominal = 0;   // An off sample waiting for the next one (0: none).
     void Judge(double period, double nominal);
+};
+
+// 1.77: when to hand each picture over. Composed by Windows (kMotionWindowAlpha),
+// a picture goes up one refresh after the compositor takes it, and the compositor
+// takes what was presented before its turn, shortly after a vblank. Presenting
+// right after a vblank (1.64 to 1.76) shows a game frame that is up to a refresh
+// older than it needs to be, and races the compositor for that refresh. Instead
+// the presenter waits until `lead` before the next vblank, then takes the game's
+// newest frame and presents. The lead is found on the display itself: it starts
+// safe and shortens in small steps while every picture lands on its own refresh.
+// A late picture (a refresh that showed the picture before again, or two pictures
+// on one refresh) lengthens it at once and sets a floor that later steps don't go
+// under, so a display finds its point with a few late pictures at most. Each late
+// picture would be a blink when strobing. After a long stretch on time the floor
+// comes down a step at a time, so stray late pictures don't keep it up for good.
+struct PresentLead {
+    static constexpr double kStartMs = 3.0;     // Safe on any compositor that takes pictures at the vblank.
+    static constexpr double kMinMs = 0.5;       // The draw and the present call need about this.
+    static constexpr double kStepMs = 0.1;      // Shorter by this ...
+    static constexpr int kCleanToStep = 240;    // ... after this many pictures on time (2 s at 120 Hz).
+    static constexpr double kBackOffMs = 1.0;   // Longer by this after a late picture.
+    static constexpr double kMarginMs = 0.25;   // The floor: this much above a lead that was late.
+    static constexpr double kMaxMs = 20.0;      // Longer than any refresh: presents right after the vblank.
+    static constexpr int kFloorHold = 36000;    // Pictures on time (5 min at 120 Hz) before the floor comes down a step:
+                                                // a stray late picture (a hitch elsewhere) doesn't cost the gain for good.
+    double lead = 0;      // In the caller's time unit.
+    uint64_t lates = 0;   // Late pictures that lengthened it.
+
+    void Reset(double oneMs);
+    // How long after a vblank to present, for a refresh `period` long (0: at once).
+    double Offset(double period) const;
+    void Landed(bool late);
+    double Floor() const { return m_floor; }
+
+private:
+    double m_ms = 1, m_floor = 0;
+    int m_clean = 0, m_sinceLate = 0;
 };
 
 // Whether the presenter may strobe now. `released`: core::kMotionStrobeReleased

@@ -257,6 +257,14 @@ struct PacerBlock {
     // 1.75 (DLL 1.75 and later): of motionPeriodLong, those a whole number of
     // periods long (refreshes left out at a fixed refresh, not G-SYNC or VRR).
     uint64_t motionPeriodWhole;
+    // 1.77 (DLL 1.77 and later): game frames timed from the hand-over to the refresh
+    // they first went up on, and how long before the vblank pictures are handed
+    // over (core::PresentLead; 0: right after it), with the late pictures that lengthened it.
+    uint64_t motionAgeSamples;
+    int32_t motionAgeMinMicros, motionAgeMaxMicros, motionAgeAvgMicros;
+    int32_t motionLeadMicros;      // 0: the presenter doesn't wait for the vblank itself.
+    uint32_t motionLeadLates;
+    uint32_t motionLeadReserved;
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
@@ -321,6 +329,8 @@ constexpr uint32_t kMotionLandingDll = 16800;
 constexpr uint32_t kMotionPeriodDll = 17200;
 // 1.75: from here on the DLL also counts long refreshes that are whole multiples (motionPeriodWhole).
 constexpr uint32_t kMotionWholeDll = 17500;
+// 1.77: from here on the DLL presents late in the refresh and times game frames to the screen (motionAge*, motionLead*).
+constexpr uint32_t kMotionLatchDll = 17700;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar

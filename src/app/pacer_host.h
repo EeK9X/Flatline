@@ -101,6 +101,11 @@ struct HostStatus {
     bool motionPeriodJudged = false;
     uint64_t motionPeriodNoise = 0, motionPeriodLong = 0, motionPeriodShort = 0;
     uint64_t motionPeriodWhole = 0;   // 1.75 (DLL 1.75 and later): long refreshes a whole number of periods long.
+    // 1.77 (DLL 1.77 and later): game frame to screen, and the present lead before the vblank.
+    uint64_t motionAgeSamples = 0;
+    int32_t motionAgeMinMicros = 0, motionAgeMaxMicros = 0, motionAgeAvgMicros = 0;
+    int32_t motionLeadMicros = 0;
+    uint32_t motionLeadLates = 0;
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
     // Low latency pacing (DLL 1.39 and later; core/low_latency.h).
     core::GpuCutState gpuCutState = core::GpuCutState::Off;

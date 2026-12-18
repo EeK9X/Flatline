@@ -1047,3 +1047,87 @@ TEST(LandingCheckTellsLeftOutRefreshesFromOtherLengths) {
     CHECK_EQ(land.periodWhole, 2ull);
     CHECK_EQ(land.periodShort, 1ull);
 }
+
+// ---------------------------------------------------------------------------
+// 1.77: pictures go out late in the refresh (core::PresentLead)
+// ---------------------------------------------------------------------------
+
+TEST(PresentLeadStartsSafeAndShortensWhilePicturesLandOnTime) {
+    PresentLead lead;
+    lead.Reset(1.0);   // Milliseconds.
+    const double period = 1000.0 / 120.0;
+    CHECK(std::fabs(lead.lead - PresentLead::kStartMs) < 1e-9);
+    CHECK(std::fabs(lead.Offset(period) - (period - PresentLead::kStartMs)) < 1e-9);
+    // One step per kCleanToStep pictures on time, down to the minimum and no further.
+    for (int i = 0; i < PresentLead::kCleanToStep - 1; ++i) lead.Landed(false);
+    CHECK(std::fabs(lead.lead - PresentLead::kStartMs) < 1e-9);
+    lead.Landed(false);
+    CHECK(std::fabs(lead.lead - (PresentLead::kStartMs - PresentLead::kStepMs)) < 1e-9);
+    for (int i = 0; i < 200 * PresentLead::kCleanToStep; ++i) lead.Landed(false);
+    CHECK(std::fabs(lead.lead - PresentLead::kMinMs) < 1e-9);
+    CHECK(lead.lates == 0);
+}
+
+TEST(PresentLeadBacksOffAfterALatePictureAndKeepsAFloor) {
+    // A compositor that takes pictures 1.2 ms before the vblank: anything later is late.
+    PresentLead lead;
+    lead.Reset(1.0);
+    const double needed = 1.2;
+    uint64_t late = 0;
+    const auto run = [&](int pictures) {
+        for (int i = 0; i < pictures; ++i) {
+            const bool isLate = lead.lead < needed;
+            if (isLate) ++late;
+            lead.Landed(isLate);
+        }
+    };
+    // 3.0 ms down to 1.1 ms takes 19 steps; then it holds for kFloorHold pictures.
+    run(19 * PresentLead::kCleanToStep + PresentLead::kFloorHold - 1);
+    // It found the point with one late picture and stays just above it.
+    CHECK(late == 1);
+    CHECK(lead.lates == 1);
+    CHECK(lead.lead >= needed);
+    CHECK(lead.lead <= needed + PresentLead::kMarginMs + PresentLead::kStepMs + 1e-9);
+    CHECK(lead.Floor() >= needed);
+    // Later it tries again, about once per kFloorHold pictures on time (5 min at 120 Hz).
+    run(10 * PresentLead::kFloorHold);
+    CHECK(late >= 2 && late <= 11);
+}
+
+TEST(PresentLeadNeverGoesPastTheRefresh) {
+    PresentLead lead;
+    lead.Reset(1.0);
+    for (int i = 0; i < 100; ++i) lead.Landed(true);
+    CHECK(lead.lead <= PresentLead::kMaxMs + 1e-9);
+    CHECK(lead.Floor() <= PresentLead::kMaxMs + 1e-9);
+    CHECK(lead.Offset(1000.0 / 120.0) == 0.0);   // Right after the vblank, as before 1.77.
+    CHECK(lead.Offset(0.0) == 0.0);
+    // A new run starts safe again.
+    lead.Reset(1.0);
+    CHECK(lead.lates == 0 && std::fabs(lead.lead - PresentLead::kStartMs) < 1e-9);
+}
+
+TEST(LandingCheckTimesGameFramesToTheScreen) {
+    LandingCheck land;
+    CHECK(land.AgeAverage() == 0.0);
+    land.ObserveAge(9.0);
+    land.ObserveAge(11.0);
+    land.ObserveAge(10.0);
+    CHECK(land.ageSamples == 3);
+    CHECK(land.ageMin == 9.0 && land.ageMax == 11.0);
+    CHECK(std::fabs(land.AgeAverage() - 10.0) < 1e-9);
+}
+
+TEST(PresentLeadFloorComesDownAfterALongStretchOnTime) {
+    // Stray late pictures (a hitch elsewhere) pushed the lead past a whole refresh:
+    // after kFloorHold pictures on time it comes back to the minimum.
+    PresentLead lead;
+    lead.Reset(1.0);
+    for (int i = 0; i < 20; ++i) lead.Landed(true);
+    CHECK(lead.Offset(1000.0 / 120.0) == 0.0);
+    int on = 0;
+    while (lead.lead > PresentLead::kMinMs + 1e-9 && on < 100 * PresentLead::kFloorHold) { lead.Landed(false); ++on; }
+    CHECK(std::fabs(lead.lead - PresentLead::kMinMs) < 1e-9);
+    CHECK(lead.Offset(1000.0 / 120.0) > 7.0);
+    CHECK(on > PresentLead::kFloorHold);   // Not before the hold.
+}

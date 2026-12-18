@@ -118,6 +118,14 @@ std::wstring MotionReadyText(bool reasons, uint64_t gameFrames, uint32_t waitSee
 // the user's decision, not a cleanup.
 constexpr bool kMotionStrobeReleased = false;
 
+// 1.77: the presenter's window is drawn at this opacity, not 255. An opaque
+// window over the whole screen is shown by independent flip, and G-SYNC (also
+// "full screen only") then sets the length of each refresh by its presents:
+// EeK's 1.76 report had 38,379 of 38,718 refreshes longer than one period.
+// A window that isn't fully opaque must be composed by Windows, at the display's
+// fixed rate. 1 in 255 of the game below shows through: the same picture.
+constexpr unsigned char kMotionWindowAlpha = 254;
+
 enum class MotionNotice { None, Showing, CantRun, Checking };
 
 // The presenter's window is up over the game and it presents there, strobed
@@ -169,6 +177,11 @@ struct MotionReport {
     // 1.72: of the refreshes more than 2% off: noise in the time stamps, really longer, really shorter (DLL 1.72 and later).
     uint64_t periodNoise = 0, periodLong = 0, periodShort = 0;
     uint64_t periodWhole = 0;      // 1.75: of periodLong, a whole number of periods (DLL 1.75 and later).
+    // 1.77: game frame to screen, and how long before the vblank pictures go out (0: right after it; DLL 1.77 and later).
+    uint64_t ageSamples = 0;
+    int32_t ageMinMicros = 0, ageMaxMicros = 0, ageAvgMicros = 0;
+    int32_t leadMicros = 0;
+    uint32_t leadLates = 0;
     // 1.75: how Windows shows Flatline's window and the game's own (covered) swap
     // chain, by PresentMon's present mode ("Hardware Composed: Independent Flip");
     // empty: not seen. G-SYNC can only vary the refresh of an independent flip.
@@ -180,6 +193,10 @@ std::wstring MotionReportText(const MotionReport& r);
 // 1.72: what the landing and period checks add up to: "If strobing had run: about 9
 // blinks in 432 s while Flatline's window was up (one every 48 s); ...".
 std::wstring MotionBlinkText(const MotionReport& r);
+// 1.77: what the present mode of Flatline's window means for G-SYNC (empty when unknown).
+std::wstring PresentModeVrrText(const std::wstring& ownModel);
+// 1.77: the delay motion clarity adds (game frame to screen) and when pictures go out.
+std::wstring MotionLatencyText(const MotionReport& r);
 
 // 1.68: the NVIDIA driver settings that decide whether a present waits for the
 // refresh, as they apply to the game: Flatline's presenter runs inside the game,

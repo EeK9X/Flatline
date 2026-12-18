@@ -211,6 +211,31 @@ std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast
            L". Press the report shortcut in the game to save what it measured.";
 }
 
+std::wstring PresentModeVrrText(const std::wstring& ownModel) {
+    // 1.77: an independent flip is what G-SYNC's "full screen only" takes over.
+    if (ownModel.find(L"Independent Flip") != std::wstring::npos) return L". G-SYNC can set the refresh of Flatline's window";
+    if (ownModel.find(L"Composed") != std::wstring::npos) return L". Windows composes Flatline's window, so G-SYNC for full screen only can't set its refresh";
+    return {};
+}
+
+std::wstring MotionLatencyText(const MotionReport& r) {
+    std::wstring out = L"Latency: game frame to screen ";
+    if (r.ageSamples) {
+        out += Ms(r.ageMinMicros / 1000.0) + L" to " + Ms(r.ageMaxMicros / 1000.0) + L" ms, average " + Ms(r.ageAvgMicros / 1000.0) +
+               L" ms (" + std::to_wstring(r.ageSamples) + L" frames)";
+    } else {
+        out += L"not reported";
+    }
+    out += L"; Flatline hands each picture over ";
+    if (r.leadMicros > 0) {
+        out += Ms(r.leadMicros / 1000.0) + L" ms before the refresh (made earlier " + std::to_wstring(r.leadLates) +
+               (r.leadLates == 1 ? L" time" : L" times") + L" after a late picture)";
+    } else {
+        out += L"right after the refresh";
+    }
+    return out;
+}
+
 std::wstring MotionBlinkText(const MotionReport& r) {
     const uint64_t blinks = r.landSlips + r.periodLong + r.periodShort;
     const double seconds = r.refreshHz > 0 ? static_cast<double>(r.landPictures) / r.refreshHz : 0;
@@ -311,10 +336,11 @@ std::wstring MotionReportText(const MotionReport& r) {
         }
         out += L"\n";
         if (r.dllVersion >= kMotionPeriodDll) out += L"  " + MotionBlinkText(r) + L"\n";
+        if (r.dllVersion >= kMotionLatchDll) out += L"  " + MotionLatencyText(r) + L"\n";
         // 1.75: G-SYNC can only change the refresh of a window shown by independent flip.
         if (!r.ownModel.empty() || !r.gameModel.empty())
             out += L"  How Windows shows the pictures: Flatline's window " + (r.ownModel.empty() ? std::wstring(L"not seen") : r.ownModel) +
-                   L"; the game's own " + (r.gameModel.empty() ? std::wstring(L"not seen") : r.gameModel) + L"\n";
+                   L"; the game's own " + (r.gameModel.empty() ? std::wstring(L"not seen") : r.gameModel) + PresentModeVrrText(r.ownModel) + L"\n";
     }
     if (!r.driver.empty()) out += L"  " + r.driver + L"\n";
     return out;
