@@ -973,8 +973,8 @@ void Presenter::Run() {
                 if (completed > 0) have |= core::kMotionHaveCopy;
                 plan = g.logic.BeginRefresh(static_cast<double>(m_wake), m_clock.period, m_noHold ? 0 : missed, completed);
                 ready = plan.show;
-                if (ready && plan.latched) arrival = g.logic.Queue().ShownArrival();
                 if (ready) {
+                    if (plan.latched) arrival = g.logic.Queue().ShownArrival();
                     ++m_picture;
                     for (int i = 0; i < 3; ++i) {
                         const int slot = plan.slots[i];
@@ -1056,6 +1056,7 @@ void Presenter::Run() {
         m_turn = m_turn > 0 ? m_turn + (busy - m_turn) * 0.05 : busy;
         const bool notHeld = m_lock.Update(static_cast<double>(done), busy, m_clock.period, m_surplus);
         m_surplus = 0;
+        m_latching = false;
         if (notHeld) {
             // 1.77: by the vblank signal and the display's own times, the next picture
             // goes out m_lead before the next vblank, with the game's newest frame
@@ -1067,8 +1068,6 @@ void Presenter::Run() {
             }
             m_lock.Waited();
             m_wake = Qpc();
-        } else {
-            m_latching = false;
         }
         g_readsDone.store(m_readFence ? m_readFence->GetCompletedValue() : m_picture, std::memory_order_relaxed);
         // The logic counts the picture on screen and those waiting; DXGI counts
