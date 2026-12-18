@@ -1,7 +1,7 @@
 {
-  "version": "1.76.124",
-  "zip": "Flatline-1.76.124-experimental-portable.zip",
-  "sha256": "edae575b6074cfc71b167252461c65ad05ba19901f744ed4ecfa104554be776d",
+  "version": "1.77.138",
+  "zip": "Flatline-1.77.138-experimental-portable.zip",
+  "sha256": "22c1a1b355a2cb70761aa4d5007a0287c0f505e9b5b7aa5b3320f303e05e1ffb",
   "channel": "experimental",
-  "notes": "- Includes everything in Stable 1.76 (text size slider with five stops)\n- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
+  "notes": "- Includes everything in Stable 1.76\n- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- Motion clarity: Windows now composes Flatline's window, so G-SYNC can't change its refresh length\n- Motion clarity: each picture goes out just before Windows composes it, with the game's newest frame, to keep latency low\n- The report adds how long a game frame takes to reach the screen\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
 }
