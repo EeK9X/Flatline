@@ -884,20 +884,35 @@ TEST(MotionReportTellsLeftOutRefreshesAndHowWindowsShowsThePictures) {
     CHECK(MotionReportText(r).find(L"Flatline's window Composed: Flip; the game's own not seen") != std::wstring::npos);
 }
 
-TEST(MotionWindowIsComposedSoGsyncCantVaryItsRefresh) {
-    // 1.77: EeK's 1.76 report: Flatline's opaque window was an independent flip and
-    // G-SYNC varied 38,379 of 38,718 refreshes. Not fully opaque = composed by Windows.
-    CHECK(kMotionWindowAlpha < 255);
-    CHECK(kMotionWindowAlpha >= 250);   // The game below must not show through visibly.
-    CHECK(PresentModeVrrText(L"Hardware Composed: Independent Flip") == L". G-SYNC can set the refresh of Flatline's window");
-    CHECK(PresentModeVrrText(L"Hardware: Independent Flip") == L". G-SYNC can set the refresh of Flatline's window");
-    CHECK(PresentModeVrrText(L"Composed: Flip") == L". Windows composes Flatline's window, so G-SYNC for full screen only can't set its refresh");
-    CHECK(PresentModeVrrText(L"").empty());
+TEST(MotionWindowIsCopiedSoNothingGoesStraightToTheDisplay) {
+    // 1.76: Flatline's opaque flip-model window went to the display by independent flip and G-SYNC varied it.
+    // 1.77: at 254 of 255 opacity it was composed, but the game below then went by independent flip.
+    // 1.78: SDR games get a copied, opaque window (always composed, game hidden); HDR needs flip model.
+    CHECK(MotionPathFor(0) == MotionPresentPath::Copy);
+    CHECK(MotionPathFor(1) == MotionPresentPath::Flip);
+    CHECK(MotionPathFor(2) == MotionPresentPath::Flip);
+    CHECK(PresentModeVrrText(L"Hardware Composed: Independent Flip", L"Composed: Flip") == L". G-SYNC can set the refresh of Flatline's window");
+    CHECK(PresentModeVrrText(L"Hardware: Independent Flip", L"") == L". G-SYNC can set the refresh of Flatline's window");
+    CHECK(PresentModeVrrText(L"Composed: Flip", L"Hardware Composed: Independent Flip") ==
+          L". G-SYNC can set the refresh through the game's own picture below Flatline's window");
+    CHECK(PresentModeVrrText(L"Composed: Copy with GPU", L"Composed: Flip") ==
+          L". Windows composes Flatline's window and the game is hidden, so G-SYNC for full screen only can't set the refresh");
+    CHECK(PresentModeVrrText(L"", L"").empty());
     MotionReport r;
-    r.setting = true; r.game = true; r.loaded = true; r.dllVersion = kMotionWholeDll;
+    r.setting = true; r.game = true; r.loaded = true; r.dllVersion = kMotionCopyDll;
     r.state = static_cast<int32_t>(MotionState::Checking); r.refreshHz = 120; r.checkOnly = true;
-    r.ownModel = L"Composed: Flip"; r.gameModel = L"Composed: Flip";
-    CHECK(MotionReportText(r).find(L"the game's own Composed: Flip. Windows composes Flatline's window") != std::wstring::npos);
+    r.ownModel = L"Composed: Copy with GPU"; r.gameModel = L"Composed: Flip";
+    r.presentPath = static_cast<int32_t>(MotionPresentPath::Copy); r.dwmTimed = true;
+    r.ageSamples = 10; r.ageMinMicros = 9000; r.ageMaxMicros = 20000; r.ageAvgMicros = 12000;
+    const auto text = MotionReportText(r);
+    CHECK(text.find(L"the game's own Composed: Flip. Windows composes Flatline's window and the game is hidden") != std::wstring::npos);
+    CHECK(text.find(L"Flatline's window: copied, so Windows always composes it; refreshes, landing and latency by Windows' compositor") != std::wstring::npos);
+    CHECK(text.find(L"Latency: game frame to screen (estimated from Windows' compositor) 9.00 to 20.00 ms") != std::wstring::npos);
+    r.presentPath = static_cast<int32_t>(MotionPresentPath::Flip); r.dwmTimed = false;
+    CHECK(MotionPathText(r) == L"Flatline's window: flip model (an HDR game needs it), so Windows may hand it straight to the display; "
+                               L"refreshes, landing and latency by the display's count for Flatline's window");
+    r.dllVersion = kMotionLatchDll;   // An older DLL: no path line.
+    CHECK(MotionReportText(r).find(L"Flatline's window: ") == std::wstring::npos);
 }
 
 TEST(MotionReportTellsTheLatencyMotionClarityAdds) {

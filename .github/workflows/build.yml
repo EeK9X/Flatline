@@ -170,6 +170,15 @@ jobs:
           Get-Content $log | Write-Host
           if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Dialog text cut off"; exit 1 }
 
+      # Notice check (1.78): a message shown alone on the overlay (overlay off) that is cut to "…" fails the build.
+      - name: Notice check
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD "osd-preview/notice-check.txt"
+          if (-not (Test-Path $log)) { Write-Error "The notice check did not run"; exit 1 }
+          Get-Content $log | Write-Host
+          if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Notice shown alone is cut off"; exit 1 }
+
       - name: Upload overlay previews
         if: always()
         continue-on-error: true
