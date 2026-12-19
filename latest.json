@@ -1,6 +1,6 @@
 {
-  "version": "1.78.148",
-  "zip": "Flatline-1.78.148-portable.zip",
-  "sha256": "3399e7d5f99199ff2e4fd551ad13352a73dbae2d1f11fcfe1bcac3f951c1f5e3",
-  "notes": "- Messages Flatline shows in a game while the overlay is off (for example \"New game\") get the width they need instead of being cut after a few words"
+  "version": "1.79.159",
+  "zip": "Flatline-1.79.159-portable.zip",
+  "sha256": "bd39ccf60c0450077cdc37c8bc8c9394887d682520a4dabf905d505db2ce04df",
+  "notes": "- Flatline looks for a newer version when it starts, at most once a day. If one exists, Settings > About and the tray icon say so; nothing is downloaded or installed until you click Check for updates\n- Settings > About > Check at startup turns it off\n- It reads one small file from GitHub on your own channel (Stable or Experimental), waits about 10 seconds after start, and stays silent when you are offline"
 }

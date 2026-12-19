@@ -1,7 +1,7 @@
 {
-  "version": "1.78.148",
-  "zip": "Flatline-1.78.148-experimental-portable.zip",
-  "sha256": "7a284b4b6f183fdeb97933dea3929061f45acb364a4db3f4e2dce4e931ddc6ae",
+  "version": "1.79.159",
+  "zip": "Flatline-1.79.159-experimental-portable.zip",
+  "sha256": "c83fc52da49faeef91d4351ce0dc95793bc512072847f79db195c138cb54a7ca",
   "channel": "experimental",
-  "notes": "- Includes everything in Stable 1.78\n- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- Motion clarity: for SDR games Flatline's window is copied, so Windows always composes it and the game below, and G-SYNC can't change the refresh\n- Motion clarity: Flatline times its window by Windows' compositor and hands each picture over just before it composes, to keep latency low\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
+  "notes": "- Same as Stable 1.79, no new experimental changes\n- Flatline looks for a newer version when it starts, at most once a day. If one exists, Settings > About and the tray icon say so; nothing is downloaded or installed until you click Check for updates\n- Settings > About > Check at startup turns it off\n- It reads one small file from GitHub on your own channel (Stable or Experimental), waits about 10 seconds after start, and stays silent when you are offline"
 }
