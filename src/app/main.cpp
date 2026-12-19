@@ -3574,6 +3574,21 @@ void FillOsdMetrics(OsdMetrics& m, HDC dc, UINT dpi, int ptTenths, int opacity) 
     SelectObject(dc, f.value);
 }
 
+// 1.78: a message alone on the overlay (the overlay is off, or no game is in front)
+// as one notice block, laid out as wide as its text needs, up to about 28 em.
+// Before, it got the narrow width of an empty overlay and was cut after a few
+// words: EeK saw only a blue "Motion clarity…" in the corner.
+std::vector<OsdBlockRows> OsdNoticeOnly(const std::wstring& text) {
+    OsdRow row{L"", text, kOsdNotice};
+    row.wide = true;
+    row.maxLines = 4;
+    return {OsdBlockRows{OsdBlock::Status, L"", {row}}};
+}
+
+int OsdNoticeMinWidth(const OsdMetrics& m, const std::wstring& text) {
+    return std::min(m.Width(m.valueFont, text), 28 * m.em) + 4 * m.em;
+}
+
 void RenderOverlayNow() {
     if (!g_overlayWindow) return;
     const bool preview = OverlayPreviewWanted() || g_osdPreviewMode;
@@ -3583,13 +3598,8 @@ void RenderOverlayNow() {
     const bool twoColumns = !tiles && g_settings.overlayLayout == 1;
     auto blocks = (live || preview) ? BuildOsdBlocks(g_snapshot, g_settings.overlayItems, twoColumns, tiles) : std::vector<OsdBlockRows>{};
     const bool toastOnly = !live && !preview && !g_toast.empty() && GetTickCount64() < g_toastUntil;
-    if (toastOnly) {
-        // No game in front (it was just marked Not a game): the message alone.
-        OsdRow row{L"", g_toast, kOsdNotice};
-        row.wide = true;
-        row.maxLines = 4;
-        blocks.push_back(OsdBlockRows{OsdBlock::Status, L"", {row}});
-    }
+    // The overlay is off or no game is in front (it was just marked Not a game): the message alone.
+    if (toastOnly) blocks = OsdNoticeOnly(g_toast);
     auto& canvasNow = g_osdCanvas;
     if (blocks.empty()) {
         // Hidden while the game stays in front (shortcut, Show overlay, no items): over
@@ -3673,7 +3683,8 @@ void RenderOverlayNow() {
         m.groups[g] = &groupMetrics[g];
     }
     std::vector<OsdDraw> draws;
-    SIZE size = tiles ? LayoutOsdTiles(m, draws, blocks, 0) : LayoutOsd(m, draws, blocks, twoColumns, 0);
+    const int noticeW = toastOnly ? OsdNoticeMinWidth(m, g_toast) : 0;
+    SIZE size = tiles ? LayoutOsdTiles(m, draws, blocks, noticeW) : LayoutOsd(m, draws, blocks, twoColumns, noticeW);
     // Keep the width steady while values change, so right-corner overlays do not jump.
     // It shrinks back after 5 s without needing the extra width, or when the layout changes.
     static int keptW = 0;
@@ -3690,6 +3701,7 @@ void RenderOverlayNow() {
         mix(g_settings.compactTwo ? 1 : 0); mix(FpsLargeSetting() ? 1 : 0); mix(static_cast<uint64_t>(g_settings.hwTitle)); mix(g_settings.cardsOnly ? 1 : 0);
         for (int scale : g_settings.groupScale) mix(static_cast<uint64_t>(scale));
         for (auto group : g_settings.overlayOrder) mix(static_cast<uint64_t>(group));
+        mix(toastOnly ? 1 : 0);
     }
     const ULONGLONG nowTick = GetTickCount64();
     if (layoutKey != keptKey || nowTick > keptUntil || size.cx >= keptW) {
@@ -13998,6 +14010,35 @@ void SaveOverlayPreview(const std::filesystem::path& path) {
 // --osd-preview (1.35): resize the window in big steps on every tab, then compare
 // what is on screen with a full repaint. Any difference is a stale picture left
 // behind by the move (the "Not a ga◖●" header EeK saw). Results in resize-check.txt.
+// --osd-preview (1.78): a message alone on the overlay shows whole (nothing cut
+// to "…"), in both designs, at 100% and 300%. Results in notice-check.txt.
+void NoticeAloneCheck(const std::wstring& folder) {
+    std::wofstream log(std::filesystem::path(folder) / L"notice-check.txt");
+    const std::wstring text = L"Motion clarity: check only. The picture is unchanged and nothing flickers. Ctrl+Alt+D saves the report.";
+    HDC screen = GetDC(nullptr);
+    HDC dc = CreateCompatibleDC(screen);
+    int misses = 0;
+    for (const UINT dpi : {96u, 288u})
+        for (const bool tiles : {false, true}) {
+            EnsureOverlayFonts(dpi);
+            OsdMetrics m;
+            FillOsdMetrics(m, dc, dpi, 110, 50);   // 11 pt at 50%: a small overlay.
+            std::vector<OsdDraw> draws;
+            const auto blocks = OsdNoticeOnly(text);
+            const int minW = OsdNoticeMinWidth(m, text);
+            if (tiles) LayoutOsdTiles(m, draws, blocks, minW);
+            else LayoutOsd(m, draws, blocks, false, minW);
+            std::wstring shown;
+            for (const auto& d : draws) if (d.kind == OsdDraw::Text) shown += d.text + L" ";
+            const bool whole = shown.find(L"…") == std::wstring::npos && shown.find(L"saves the report.") != std::wstring::npos;
+            if (!whole) ++misses;
+            log << (tiles ? L"tiles" : L"classic") << L" at " << dpi * 100 / 96 << L"%: " << (whole ? L"whole" : L"cut") << L": " << shown << L"\n";
+        }
+    DeleteDC(dc);
+    ReleaseDC(nullptr, screen);
+    log << (misses ? L"FAILED\n" : L"PASSED\n");
+}
+
 void ResizeRepaintCheck(const std::wstring& folder, DWORD style) {
     std::wofstream log(std::filesystem::path(folder) / L"resize-check.txt");
     auto pump = [] {
@@ -14774,6 +14815,7 @@ int RunOsdPreview(const std::wstring& folder) {
             g_uiZoom = 100;
         }
         ResizeRepaintCheck(folder, style);
+        NoticeAloneCheck(folder);
         // Pop-up dialogs: the update offer (paragraphs and bullets) and uninstall
         // (command links, check box), dark and light, at 100% and 300%.
         {
