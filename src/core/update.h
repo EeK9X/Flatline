@@ -58,6 +58,18 @@ bool ExperimentalChannelEmpty(const std::optional<UpdateInfo>& experimental, con
 // What the update check says when the Experimental channel is empty: the channel gives Stable.
 std::wstring NoExperimentalText();
 
+// 1.79: the check when Flatline starts (Settings > About > Check at startup, on by default).
+// At most one a day, and nothing between starts: the app waits once after start, then asks once.
+constexpr int kAutoCheckDelayMs = 10000;         // The wait after start.
+constexpr int kAutoCheckBusyRetryMs = 60000;     // A game is in front: wait a minute and look again.
+constexpr long long kAutoCheckIntervalSeconds = 24 * 60 * 60;
+// Whether a start-up check is due: on, and never done (`lastCheck` 0 or negative), a day ago, or the
+// clock was set back past the last one (it would otherwise wait for years). Unix seconds.
+bool AutoCheckDue(bool enabled, long long lastCheck, long long now);
+// Whether a start-up check's offer deserves a notice: only a newer build on the user's own channel.
+// An offer to switch channel, "up to date" and every error stay silent.
+bool AutoNoticeWanted(UpdateOffer offer);
+
 // Lower-case hex of 32 bytes.
 std::string HexDigest(const unsigned char* bytes, size_t size);
 

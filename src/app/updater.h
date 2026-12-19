@@ -1,6 +1,7 @@
-// Manual update check and install (Settings > About > Check for updates).
+// Update check and install (Settings > About > Check for updates).
 //
-// Runs only when the user clicks: never at start, never on a timer. Reads
+// Runs when the user clicks, and (1.79, can be turned off) once at start, at most once a day; never on a
+// timer, and nothing downloads or installs without a click. Reads
 // latest.json and the portable zip from the `builds` branch of the app's own
 // GitHub repository through the contents API (WinHTTP, no extra library).
 // The repository is public, so no sign-in or token is sent.
@@ -41,6 +42,9 @@ struct CheckResult {
 // Blocking: a public text file over https (1.41: the HDR mod
 // lists, fetched only when "Find HDR mods" is clicked). Call it on a worker thread.
 bool FetchText(const std::wstring& url, std::string& body, std::wstring& error);
+
+// 1.79: the calling thread's requests give up after 5 s to connect and 8 s to read (the check at start).
+void SetQuickTimeouts(bool on);
 
 // Blocking (seconds): call it on a worker thread. Reads the chosen channel's file
 // (latest.json or latest-experimental.json, 1.48).

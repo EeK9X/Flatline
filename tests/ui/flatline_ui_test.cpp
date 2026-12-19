@@ -36,7 +36,7 @@ constexpr int kSettingsTab = 6;
 constexpr int kIdCloseToTray = 1401;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
-constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663;
+constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
@@ -379,6 +379,7 @@ int wmain(int argc, wchar_t** argv) {
         std::fwprintf(stderr, L"usage: flatline_ui_test <folder with Flatline.exe> <version> <output folder>\n");
         return 100;
     }
+    SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", L"1");   // 1.79: the check at start has unit tests; no test goes online.
     const fs::path source = argv[1];
     const std::wstring version = argv[2];
     g_out = argv[3];
@@ -655,6 +656,22 @@ int wmain(int argc, wchar_t** argv) {
         }
     } else {
         Check(false, L"About shows the Update channel choice");
+    }
+
+    // --- Check at startup (1.79) ------------------------------------------------------------------------------
+    // On by default; the switch saves, and on is the default so no line is kept. (No test reaches GitHub:
+    // FLATLINE_TEST_NO_AUTO_CHECK is set below, and the once-a-day rules are unit-tested.)
+    if (HWND autoCheck = Control(main, kIdAboutAuto)) {
+        Check(IsWindowVisible(autoCheck) && Text(autoCheck) == L"Check at startup", L"About shows the Check at startup switch");
+        Check(SendMessageW(autoCheck, BM_GETCHECK, 0, 0) == BST_CHECKED, L"Check at startup is on by default");
+        Click(main, kIdAboutAuto);
+        Check(SendMessageW(autoCheck, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"clicking Check at startup turns it off");
+        Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"autoUpdateCheck=0"), L"off is saved");
+        Click(main, kIdAboutAuto);
+        Check(SendMessageW(autoCheck, BM_GETCHECK, 0, 0) == BST_CHECKED, L"clicking it again turns it back on");
+        Check(!Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"autoUpdateCheck"), L"on is the default, so no line is kept");
+    } else {
+        Check(false, L"About shows the Check at startup switch");
     }
 
     // --- Experimental section (1.48): only in the Experimental build ------------------------------------------

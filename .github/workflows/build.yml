@@ -67,6 +67,8 @@ jobs:
     needs: linux-tests
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: windows-latest
+    env:
+      FLATLINE_TEST_NO_AUTO_CHECK: '1'   # 1.79: no test starts the update check at launch.
     steps:
       - uses: actions/checkout@v4
         with:

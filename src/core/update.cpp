@@ -4,6 +4,14 @@
 #include <cstdio>
 
 namespace spikebuster::core {
+
+bool AutoCheckDue(bool enabled, long long lastCheck, long long now) {
+    if (!enabled) return false;
+    return lastCheck <= 0 || lastCheck > now || now - lastCheck >= kAutoCheckIntervalSeconds;
+}
+
+bool AutoNoticeWanted(UpdateOffer offer) { return offer == UpdateOffer::Newer; }
+
 namespace {
 
 // Finds "key" at the top level of a flat JSON object and reads its string value.
