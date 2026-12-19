@@ -14195,6 +14195,106 @@ void FillPreviewData() {
     g_overlayNotice.clear();
 }
 
+// Sample states for the pictures (--osd-preview and the screenshot build): a game in front, made-up values.
+void SampleOverviewGame(core::LimiterEngine engine) {
+    FillPreviewData();
+    g_activeTab = kOverviewTab;
+    g_snapshot.processName = L"Screamer.exe";
+    g_snapshot.title.clear();
+    g_limiterExe = L"Screamer.exe";
+    g_limiterPid = 4242;
+    g_limiterMaxHz = 144;
+    core::GameRule rule;
+    rule.mode = core::LimiterMode::Recommended;
+    rule.engine = engine;
+    g_gameRules.Set(g_limiterExe, rule);
+    g_limiterRecentFps = 138;
+    g_targetWatch.Reset();
+    g_targetWatch.Update(138, 138, 0);
+    g_targetWatch.Update(138, 138, 5000);
+}
+
+void SampleGsync() {
+    g_activeTab = kGsyncTab;
+    g_scroll[kGsyncTab] = 0;
+    g_gsync = {};
+    g_gsync.read = true; g_gsync.nvidia = true; g_gsync.adapter = L"NVIDIA GeForce RTX 4090";
+    g_settings.gsyncKnown = true; g_settings.gsyncChoice = {}; g_settings.gsyncPending = false;
+    SyncGsyncControls();
+}
+
+// 1.41: the HDR tab, with a RenoDX game and RTX HDR; `found`: no calibration and a mod found instead of the fixes on.
+void SampleHdr(bool found) {
+    FillPreviewData();
+    g_activeTab = kHdrTab;
+    g_scroll[kHdrTab] = 0;
+    g_limiterExe = L"Screamer.exe";
+    g_limiterPid = 4242;
+    g_hdrDisplay = {};
+    g_hdrDisplay.known = true; g_hdrDisplay.hdrOn = true;
+    g_hdrDisplay.peakNits = 1000; g_hdrDisplay.fullFrameNits = 250; g_hdrDisplay.sdrWhiteNits = 240; g_hdrDisplay.calibrated = found ? 1 : 0;
+    g_hdrDisplayStale = false;
+    g_overlays.pid = g_limiterPid;
+    g_overlays.hdrTools = {core::HdrTool::RenoDx};
+    g_overlays.modules = {core::OverlayId::Reshade};
+    g_rtxHdr = found ? 0 : 1;
+    g_hdrGamePid = g_limiterPid;   // No registry read for the sample.
+    g_hdrAutoGlobal = g_hdrAutoForced = false;
+    g_hdrFound.clear(); g_hdrFoundFor.clear(); g_hdrModsMessage.clear();
+    core::GameRule rule;
+    rule.hdrFix = !found;   // 1.42: the fixes on in the first sample.
+    rule.sdrHdr = found;    // 1.43: SDR to HDR on in the second.
+    g_gameRules.Set(g_limiterExe, rule);
+    if (found) {
+        core::HdrMod mod;
+        mod.name = L"Screamer";
+        mod.link = kRenoDxListPage;
+        g_hdrModList = {mod};
+        g_hdrModsLoaded = true;
+        ShowHdrResults();
+    }
+    SyncHdrControls();
+}
+
+#if FLATLINE_SCREENSHOTS
+// Screenshot build only (CMake FLATLINE_SCREENSHOTS; CI fails if a release Flatline.exe holds "--screenshot-demo"):
+// `Flatline.exe --screenshot-demo <tab>` opens the normal window on that tab, filled with the sample data above,
+// for the README pictures. As with --osd-preview: no driver, tray, sensors or monitoring, and no first-start question.
+int ScreenshotDemoTab() {
+    static const int tab = [] {
+        static constexpr std::array<const wchar_t*, kTabCount> kNames{L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
+        int argc = 0, found = -1;
+        LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+        for (int i = 1; argv && i + 1 < argc; ++i)
+            if (std::wstring(argv[i]) == L"--screenshot-demo")
+                for (int t = 0; t < kTabCount; ++t)
+                    if (std::wstring(argv[i + 1]) == kNames[static_cast<size_t>(t)]) found = t;
+        if (argv) LocalFree(argv);
+        return found;
+    }();
+    return tab;
+}
+
+// After the window exists (FillPreviewData ran before it, so WM_CREATE started nothing).
+void ShowScreenshotDemo(int tab) {
+    if (tab == kHdrTab) SampleHdr(false);
+    else SampleOverviewGame(core::LimiterEngine::Live);
+    if (tab == kGsyncTab) SampleGsync();
+    if (tab == kSettingsTab) { g_sectionOpen = {}; g_sectionOpen[2] = true; }   // Display: theme and text size.
+    g_activeTab = tab;
+    g_scroll = {};
+    ShowActiveTab();
+    LayoutSettingsControls(g_settingsWindow);
+    UpdateLimiterUi();
+    UpdateHeader();
+    UpdatePresentationPage();
+    UpdateAnalyzerPage(true);
+    RedrawWindow(g_settingsWindow, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
+}
+#else
+int ScreenshotDemoTab() { return -1; }
+#endif
+
 int RunOsdPreview(const std::wstring& folder) {
     g_zoomFollowsWidth = false;   // Pictures at fixed sizes: the text size does not follow the window's width.
     std::error_code ec;
@@ -14452,23 +14552,7 @@ int RunOsdPreview(const std::wstring& folder) {
             ReleaseDC(nullptr, screen);
             DestroyWindow(shot);
         };
-        auto gameMethod = [] {
-            FillPreviewData();
-            g_activeTab = kOverviewTab;
-            g_snapshot.processName = L"Screamer.exe";
-            g_snapshot.title.clear();
-            g_limiterExe = L"Screamer.exe";
-            g_limiterPid = 4242;
-            g_limiterMaxHz = 144;
-            core::GameRule rule;
-            rule.mode = core::LimiterMode::Recommended;
-            rule.engine = core::LimiterEngine::Game;
-            g_gameRules.Set(g_limiterExe, rule);
-            g_limiterRecentFps = 138;
-            g_targetWatch.Reset();
-            g_targetWatch.Update(138, 138, 0);
-            g_targetWatch.Update(138, 138, 5000);
-        };
+        auto gameMethod = [] { SampleOverviewGame(core::LimiterEngine::Game); };
         for (const bool dark : {true, false}) {
             g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
             capture300(dark ? L"app-overview-game-limiter-300pct.bmp" : L"app-overview-game-limiter-light-300pct.bmp", gameMethod);
@@ -14488,14 +14572,7 @@ int RunOsdPreview(const std::wstring& folder) {
             MapWindowPoints(nullptr, GetParent(control), reinterpret_cast<POINT*>(&r), 2);
             ScrollPage(tab, std::max(0, static_cast<int>(r.top) - Ui(8)));
         };
-        auto gsyncSample = [] {
-            g_activeTab = kGsyncTab;
-            g_scroll[kGsyncTab] = 0;
-            g_gsync = {};
-            g_gsync.read = true; g_gsync.nvidia = true; g_gsync.adapter = L"NVIDIA GeForce RTX 4090";
-            g_settings.gsyncKnown = true; g_settings.gsyncChoice = {}; g_settings.gsyncPending = false;
-            SyncGsyncControls();
-        };
+        auto gsyncSample = [] { SampleGsync(); };
         for (const bool dark : {true, false}) {
             g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
             capture300(dark ? L"app-gsync-tab-300pct.bmp" : L"app-gsync-tab-light-300pct.bmp", gsyncSample);
@@ -14576,39 +14653,7 @@ int RunOsdPreview(const std::wstring& folder) {
         capture300(L"app-motion-brightness-crt-300pct.bmp", [&] { motionSample(2)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
         capture300(L"app-motion-tips-300pct.bmp", [&] { motionSample(3)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionTest); });
         // 1.41: the HDR tab, with a RenoDX game, RTX HDR on and no calibration, then a mod found.
-        auto hdrSample = [](bool found) {
-            return [found] {
-                FillPreviewData();
-                g_activeTab = kHdrTab;
-                g_scroll[kHdrTab] = 0;
-                g_limiterExe = L"Screamer.exe";
-                g_limiterPid = 4242;
-                g_hdrDisplay = {};
-                g_hdrDisplay.known = true; g_hdrDisplay.hdrOn = true;
-                g_hdrDisplay.peakNits = 1000; g_hdrDisplay.fullFrameNits = 250; g_hdrDisplay.sdrWhiteNits = 240; g_hdrDisplay.calibrated = found ? 1 : 0;
-                g_hdrDisplayStale = false;
-                g_overlays.pid = g_limiterPid;
-                g_overlays.hdrTools = {core::HdrTool::RenoDx};
-                g_overlays.modules = {core::OverlayId::Reshade};
-                g_rtxHdr = found ? 0 : 1;
-                g_hdrGamePid = g_limiterPid;   // No registry read for the sample.
-                g_hdrAutoGlobal = g_hdrAutoForced = false;
-                g_hdrFound.clear(); g_hdrFoundFor.clear(); g_hdrModsMessage.clear();
-                core::GameRule rule;
-                rule.hdrFix = !found;   // 1.42: the fixes on in the first sample.
-                rule.sdrHdr = found;    // 1.43: SDR to HDR on in the second.
-                g_gameRules.Set(g_limiterExe, rule);
-                if (found) {
-                    core::HdrMod mod;
-                    mod.name = L"Screamer";
-                    mod.link = kRenoDxListPage;
-                    g_hdrModList = {mod};
-                    g_hdrModsLoaded = true;
-                    ShowHdrResults();
-                }
-                SyncHdrControls();
-            };
-        };
+        auto hdrSample = [](bool found) { return [found] { SampleHdr(found); }; };
         for (const bool dark : {true, false}) {
             g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
             capture300(dark ? L"app-hdr-tab-300pct.bmp" : L"app-hdr-tab-light-300pct.bmp", hdrSample(false));
@@ -15872,7 +15917,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     flatline::gamestart::StopLeftover();   // From a Flatline that didn't close properly.
 
     InitializeDarkModeSupport();
-    if (commandLine.find(L"--osd-preview") == std::wstring::npos) ChoosePortableStorage();
+    const int screenshotTab = ScreenshotDemoTab();   // -1 except in the screenshot build.
+    if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) ChoosePortableStorage();
     MigrateSpikeBusterData();
     LoadSettings();
     g_settings.darkMode = ThemeIsDark();
@@ -15882,7 +15928,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     updater::ForgetOldToken();
     const bool updated = updater::CleanUpAfterUpdate(ExeFolder()) && commandLine.find(L"/updated") != std::wstring::npos;
     LoadGameRules();
-    if (commandLine.find(L"--osd-preview") == std::wstring::npos) ReadGsync();   // Once; the G-SYNC tab reads again when opened.
+    if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) ReadGsync();   // Once; the G-SYNC tab reads again when opened.
 
     WNDCLASSEXW settingsClass{sizeof(settingsClass)};
     settingsClass.hInstance = instance; settingsClass.lpfnWndProc = SettingsProc; settingsClass.lpszClassName = L"Flatline.Settings";
@@ -15918,6 +15964,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
             }
         if (argv) LocalFree(argv);
     }
+#if FLATLINE_SCREENSHOTS
+    if (screenshotTab >= 0) FillPreviewData();   // Before the window: its WM_CREATE then starts nothing.
+#endif
     g_settingsWindow = CreateWindowExW(settingsExStyle, settingsClass.lpszClassName, FLATLINE_TITLE_W,
         settingsStyle, settingsRect.left, settingsRect.top, settingsRect.right - settingsRect.left, settingsRect.bottom - settingsRect.top,
         nullptr, nullptr, instance, nullptr);
@@ -15936,6 +15985,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     if (g_startWithWindows) RegisterStartupTask();
     const bool startup = wcsstr(GetCommandLineW(), L"--startup") != nullptr;
     if (!startup) { ShowWindow(g_settingsWindow, showCommand); UpdateWindow(g_settingsWindow); }
+#if FLATLINE_SCREENSHOTS
+    if (screenshotTab >= 0) ShowScreenshotDemo(screenshotTab);
+#endif
     if (updated) ShowUpdatedNotice();
     StartExperimentalFeatures();   // 1.48.
     MSG message{};

@@ -11,6 +11,9 @@ name: Build and test
 #   and when a pull request changes motion code.
 # - A push to main repeats no test the merged pull request already passed on an up-to-date branch
 #   (tools/tested-on-pr.sh): it builds, runs the gating checks and packages.
+# - The screenshot build (sample data for the README pictures) is built only on request, with
+#   "Build the screenshot build" ticked. It is never published, and the release builds are
+#   checked to hold none of it.
 # - The Experimental build (EXPERIMENTAL.md) is built only to publish: on main, or on request
 #   with "Build the Experimental edition" ticked. Never on pull requests.
 on:
@@ -27,6 +30,10 @@ on:
         default: true
       experimental:
         description: Build the Experimental edition too
+        type: boolean
+        default: false
+      screenshots:
+        description: Build the screenshot build too (README pictures, never published)
         type: boolean
         default: false
 
@@ -366,6 +373,39 @@ jobs:
           path: package-experimental/
           if-no-files-found: error
           retention-days: 30
+
+      # README pictures: `Flatline.exe --screenshot-demo <tab>` shows a tab with sample data (dev-rules APP_RULES,
+      # "README screenshots"). A release must never hold it.
+      - name: Check release builds have no screenshot mode
+        shell: pwsh
+        run: |
+          foreach ($file in @("build/Release/Flatline.exe", "buildx/Release/Flatline.exe")) {
+            if (-not (Test-Path $file)) { continue }
+            $unicode = [System.Text.Encoding]::Unicode.GetString([System.IO.File]::ReadAllBytes($file))
+            if ($unicode.Contains("--screenshot-demo")) { Write-Error "$file holds the screenshot mode"; exit 1 }
+            Write-Host "$file has no screenshot mode"
+          }
+
+      - name: Build screenshot build
+        if: github.event_name == 'workflow_dispatch' && inputs.screenshots
+        env:
+          SPIKEBUSTER_COMMIT: ${{ github.sha }}
+          SPIKEBUSTER_BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          cmake -S . -B buildss -A x64 -DFLATLINE_SCREENSHOTS=ON -DSPIKEBUSTER_BUILD_TESTS=OFF
+          cmake --build buildss --config Release --parallel --target Flatline
+          New-Item -ItemType Directory -Force package-screenshots | Out-Null
+          Copy-Item package/* package-screenshots/
+          Copy-Item buildss/Release/Flatline.exe package-screenshots/ -Force
+
+      - name: Upload screenshot build
+        if: github.event_name == 'workflow_dispatch' && inputs.screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-screenshot-build
+          path: package-screenshots/
+          if-no-files-found: error
+          retention-days: 7
 
       # Setup program: installs to Program Files, profiles in %APPDATA%\Flatline\Profiles,
       # and asks on uninstall whether to keep them. The zip above is the portable copy.
