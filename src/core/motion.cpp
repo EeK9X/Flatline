@@ -221,22 +221,8 @@ std::wstring PresentModeVrrText(const std::wstring& ownModel, const std::wstring
     return {};
 }
 
-std::wstring MotionPathText(const MotionReport& r) {
-    std::wstring out = L"Flatline's window: ";
-    switch (static_cast<MotionPresentPath>(r.presentPath)) {
-    case MotionPresentPath::Copy: out += L"copied, so Windows always composes it"; break;
-    case MotionPresentPath::Flip: out += L"flip model (an HDR game needs it), so Windows may hand it straight to the display"; break;
-    default: out += L"no picture yet"; break;
-    }
-    out += r.dwmTimed ? L"; refreshes, landing and latency by Windows' compositor (a copied window has no timing of its own)"
-                      : L"; refreshes, landing and latency by the display's count for Flatline's window";
-    return out;
-}
-
 std::wstring MotionLatencyText(const MotionReport& r) {
     std::wstring out = L"Latency: game frame to screen ";
-    // 1.78: a copied window has no timing of its own: estimated from the compositor's vblanks (composed at the next one, shown a refresh later).
-    if (r.ageSamples && r.dwmTimed) out += L"(estimated from Windows' compositor) ";
     if (r.ageSamples) {
         out += Ms(r.ageMinMicros / 1000.0) + L" to " + Ms(r.ageMaxMicros / 1000.0) + L" ms, average " + Ms(r.ageAvgMicros / 1000.0) +
                L" ms (" + std::to_wstring(r.ageSamples) + L" frames)";
@@ -354,13 +340,23 @@ std::wstring MotionReportText(const MotionReport& r) {
         out += L"\n";
         if (r.dllVersion >= kMotionPeriodDll) out += L"  " + MotionBlinkText(r) + L"\n";
         if (r.dllVersion >= kMotionLatchDll) out += L"  " + MotionLatencyText(r) + L"\n";
-        if (r.dllVersion >= kMotionCopyDll) out += L"  " + MotionPathText(r) + L"\n";
         // 1.75: G-SYNC can only change the refresh of a window shown by independent flip.
         if (!r.ownModel.empty() || !r.gameModel.empty())
             out += L"  How Windows shows the pictures: Flatline's window " + (r.ownModel.empty() ? std::wstring(L"not seen") : r.ownModel) +
                    L"; the game's own " + (r.gameModel.empty() ? std::wstring(L"not seen") : r.gameModel) + PresentModeVrrText(r.ownModel, r.gameModel) + L"\n";
     }
     if (!r.driver.empty()) out += L"  " + r.driver + L"\n";
+    if (!r.fixedRefresh.empty()) out += L"  " + r.fixedRefresh + L"\n";
+    return out;
+}
+
+std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, int64_t gsyncAppAtStart) {
+    if (!nvidia) return L"Fixed refresh: not set (needs an NVIDIA graphics card and driver)";
+    if (!fixed) return L"Fixed refresh: not set in this game's NVIDIA profile, so G-SYNC can set the refresh. Turn motion clarity off and on for this game to set it";
+    std::wstring out = byMotion ? L"Fixed refresh: set in this game's NVIDIA profile for motion clarity"
+                                : L"Fixed refresh: set in this game's NVIDIA profile (from Apps that flicker)";
+    if (MotionNeedsGameRestart(gsyncAppAtStart, fixed)) out += L"; the game started before that, so G-SYNC runs until it is restarted";
+    else if (gsyncAppAtStart == 4) out += L"; on since the game started";   // VRR_APP_OVERRIDE: Fixed Refresh.
     return out;
 }
 

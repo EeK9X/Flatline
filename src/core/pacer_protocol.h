@@ -265,10 +265,9 @@ struct PacerBlock {
     int32_t motionLeadMicros;      // 0: the presenter doesn't wait for the vblank itself.
     uint32_t motionLeadLates;
     uint32_t motionLeadReserved;
-    // 1.78 (DLL 1.78 and later): how Flatline's window presents (core::MotionPresentPath),
-    // and 1 where its timing came from Windows' compositor (a copied window has none of its own).
-    int32_t motionPresentPath;
-    int32_t motionDwmTimed;
+    // 1.78 and 1.79: how Flatline's copied window presented (removed in 1.80). Kept so the
+    // block keeps its size and layout for a game still running a 1.78 or 1.79 DLL.
+    int32_t motionUnused178[2];
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
@@ -335,8 +334,6 @@ constexpr uint32_t kMotionPeriodDll = 17200;
 constexpr uint32_t kMotionWholeDll = 17500;
 // 1.77: from here on the DLL presents late in the refresh and times game frames to the screen (motionAge*, motionLead*).
 constexpr uint32_t kMotionLatchDll = 17700;
-// 1.78: from here on Flatline's window can be a copied one, timed by Windows' compositor (motionPresentPath, motionDwmTimed).
-constexpr uint32_t kMotionCopyDll = 17800;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar

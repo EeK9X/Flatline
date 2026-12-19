@@ -836,9 +836,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L"\nperiodWhole=" << block->motionPeriodWhole
         // 1.77: game frame to screen, and the present lead before the vblank.
         << L"\nageSamples=" << block->motionAgeSamples << L"\nageMicros=" << block->motionAgeMinMicros << L" to " << block->motionAgeMaxMicros
-        << L" average " << block->motionAgeAvgMicros << L"\nleadMicros=" << block->motionLeadMicros << L"\nleadLates=" << block->motionLeadLates
-        // 1.78: how Flatline's window presents, and whether the compositor timed it.
-        << L"\npresentPath=" << block->motionPresentPath << L"\ndwmTimed=" << block->motionDwmTimed;
+        << L" average " << block->motionAgeAvgMicros << L"\nleadMicros=" << block->motionLeadMicros << L"\nleadLates=" << block->motionLeadLates;
     const bool wholeOk = block->motionPeriodWhole <= block->motionPeriodLong;   // 1.75
     // 1.77: a lead is only reported while the presenter paces itself, and never under the minimum.
     const bool leadOk = block->motionLeadMicros == 0 ||
@@ -921,8 +919,6 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         need(block->motionApi == renderer->motionApi, L"the wrong graphics API is reported for motion clarity");
         need(shaderScanOk, L"the shader didn't get the chosen scan");
         need(leadOk, L"a present lead was reported out of range or without the presenter pacing itself");
-        // 1.78: an SDR game gets a copied window (always composed by Windows), an HDR game the flip model.
-        need(block->motionPresentPath == static_cast<int32_t>(core::MotionPathFor(hdr ? 2 : 0)), L"Flatline's window presents the wrong way for the game's picture");
         need(ageOk, L"the game frame to screen times don't add up");
         if (hdr && mode == core::MotionMode::BlackFrames) need(hdrMeasured, L"the HDR bright-scene guard measured nothing");
         if (land.timed) {
