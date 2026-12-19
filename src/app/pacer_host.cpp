@@ -402,6 +402,13 @@ void SetSdrHdr(const SdrHdrRequest& request) {
     SetSdrHdrLocked(g_block, g_status.processId);
 }
 
+#if FLATLINE_SCREENSHOTS
+void SetSampleStatus(const HostStatus& status) {
+    std::lock_guard lock(g_mutex);
+    g_status = status;
+}
+#endif
+
 HostStatus Status() {
     std::lock_guard lock(g_mutex);
     HostStatus copy = g_status;

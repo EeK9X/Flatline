@@ -15,6 +15,8 @@ option(SPIKEBUSTER_BUILD_TESTS "Build the Flatline unit tests" ON)
 option(FLATLINE_PACER_ONLY "Build only the in-game limiter DLL" OFF)
 # 1.48: the Experimental build (EXPERIMENTAL.md). Same code; experimental features show only here.
 option(FLATLINE_EXPERIMENTAL "Build the Experimental edition" OFF)
+# README pictures: `--screenshot-demo <tab>` opens a tab filled with sample data. Never in a release (CI checks).
+option(FLATLINE_SCREENSHOTS "Build the screenshot build" OFF)
 if(FLATLINE_PACER_ONLY)
     set(SPIKEBUSTER_BUILD_TESTS OFF)
 endif()
@@ -212,7 +214,7 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
         src/app/spikebuster.rc
         src/app/spikebuster.manifest
     )
-    target_compile_definitions(Flatline PRIVATE _WIN32_WINNT=0x0A00)
+    target_compile_definitions(Flatline PRIVATE _WIN32_WINNT=0x0A00 FLATLINE_SCREENSHOTS=$<BOOL:${FLATLINE_SCREENSHOTS}>)
     # Version and commit, shown in the title bar, the report and the file properties.
     set(SPIKEBUSTER_BUILD_NUMBER 0)
     if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
