@@ -1,7 +1,7 @@
 {
-  "version": "1.77.138",
-  "zip": "Flatline-1.77.138-experimental-portable.zip",
-  "sha256": "22c1a1b355a2cb70761aa4d5007a0287c0f505e9b5b7aa5b3320f303e05e1ffb",
+  "version": "1.78.148",
+  "zip": "Flatline-1.78.148-experimental-portable.zip",
+  "sha256": "7a284b4b6f183fdeb97933dea3929061f45acb364a4db3f4e2dce4e931ddc6ae",
   "channel": "experimental",
-  "notes": "- Includes everything in Stable 1.76\n- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- Motion clarity: Windows now composes Flatline's window, so G-SYNC can't change its refresh length\n- Motion clarity: each picture goes out just before Windows composes it, with the game's newest frame, to keep latency low\n- The report adds how long a game frame takes to reach the screen\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
+  "notes": "- Includes everything in Stable 1.78\n- Motion clarity (experimental) still only measures: nothing is darkened and nothing flickers\n- Motion clarity: for SDR games Flatline's window is copied, so Windows always composes it and the game below, and G-SYNC can't change the refresh\n- Motion clarity: Flatline times its window by Windows' compositor and hands each picture over just before it composes, to keep latency low\n- Test features: Game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter), Motion clarity (Motion tab)"
 }

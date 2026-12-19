@@ -1,6 +1,6 @@
 {
-  "version": "1.76.124",
-  "zip": "Flatline-1.76.124-portable.zip",
-  "sha256": "2b424451ffc587339d840572ee038baa01b6ad0209dbe2cc726beadbe539c251",
-  "notes": "- Text size is a slider with five stops: 70%, 85%, 100% (default, in the middle), 125% and 150%, each marked by a dot on the track. A saved 175% or 200% becomes 150%\n- Slider handles are rounder and easier to see"
+  "version": "1.78.148",
+  "zip": "Flatline-1.78.148-portable.zip",
+  "sha256": "3399e7d5f99199ff2e4fd551ad13352a73dbae2d1f11fcfe1bcac3f951c1f5e3",
+  "notes": "- Messages Flatline shows in a game while the overlay is off (for example \"New game\") get the width they need instead of being cut after a few words"
 }
