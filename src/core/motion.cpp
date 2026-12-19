@@ -211,15 +211,32 @@ std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast
            L". Press the report shortcut in the game to save what it measured.";
 }
 
-std::wstring PresentModeVrrText(const std::wstring& ownModel) {
+std::wstring PresentModeVrrText(const std::wstring& ownModel, const std::wstring& gameModel) {
     // 1.77: an independent flip is what G-SYNC's "full screen only" takes over.
-    if (ownModel.find(L"Independent Flip") != std::wstring::npos) return L". G-SYNC can set the refresh of Flatline's window";
-    if (ownModel.find(L"Composed") != std::wstring::npos) return L". Windows composes Flatline's window, so G-SYNC for full screen only can't set its refresh";
+    const auto flip = [](const std::wstring& model) { return model.find(L"Independent Flip") != std::wstring::npos; };
+    if (flip(ownModel)) return L". G-SYNC can set the refresh of Flatline's window";
+    // 1.78: the 1.77 report: Flatline's window composed, the game below by independent flip, G-SYNC followed the game.
+    if (flip(gameModel)) return L". G-SYNC can set the refresh through the game's own picture below Flatline's window";
+    if (ownModel.find(L"Composed") != std::wstring::npos) return L". Windows composes Flatline's window and the game is hidden, so G-SYNC for full screen only can't set the refresh";
     return {};
+}
+
+std::wstring MotionPathText(const MotionReport& r) {
+    std::wstring out = L"Flatline's window: ";
+    switch (static_cast<MotionPresentPath>(r.presentPath)) {
+    case MotionPresentPath::Copy: out += L"copied, so Windows always composes it"; break;
+    case MotionPresentPath::Flip: out += L"flip model (an HDR game needs it), so Windows may hand it straight to the display"; break;
+    default: out += L"no picture yet"; break;
+    }
+    out += r.dwmTimed ? L"; refreshes, landing and latency by Windows' compositor (a copied window has no timing of its own)"
+                      : L"; refreshes, landing and latency by the display's count for Flatline's window";
+    return out;
 }
 
 std::wstring MotionLatencyText(const MotionReport& r) {
     std::wstring out = L"Latency: game frame to screen ";
+    // 1.78: a copied window has no timing of its own: estimated from the compositor's vblanks (composed at the next one, shown a refresh later).
+    if (r.ageSamples && r.dwmTimed) out += L"(estimated from Windows' compositor) ";
     if (r.ageSamples) {
         out += Ms(r.ageMinMicros / 1000.0) + L" to " + Ms(r.ageMaxMicros / 1000.0) + L" ms, average " + Ms(r.ageAvgMicros / 1000.0) +
                L" ms (" + std::to_wstring(r.ageSamples) + L" frames)";
@@ -337,10 +354,11 @@ std::wstring MotionReportText(const MotionReport& r) {
         out += L"\n";
         if (r.dllVersion >= kMotionPeriodDll) out += L"  " + MotionBlinkText(r) + L"\n";
         if (r.dllVersion >= kMotionLatchDll) out += L"  " + MotionLatencyText(r) + L"\n";
+        if (r.dllVersion >= kMotionCopyDll) out += L"  " + MotionPathText(r) + L"\n";
         // 1.75: G-SYNC can only change the refresh of a window shown by independent flip.
         if (!r.ownModel.empty() || !r.gameModel.empty())
             out += L"  How Windows shows the pictures: Flatline's window " + (r.ownModel.empty() ? std::wstring(L"not seen") : r.ownModel) +
-                   L"; the game's own " + (r.gameModel.empty() ? std::wstring(L"not seen") : r.gameModel) + PresentModeVrrText(r.ownModel) + L"\n";
+                   L"; the game's own " + (r.gameModel.empty() ? std::wstring(L"not seen") : r.gameModel) + PresentModeVrrText(r.ownModel, r.gameModel) + L"\n";
     }
     if (!r.driver.empty()) out += L"  " + r.driver + L"\n";
     return out;
