@@ -1138,7 +1138,10 @@ void Presenter::Run() {
         // waits for the refresh itself and the proof is gone.
         const int64_t turnStart = m_wake;
         const int64_t presentAt = Qpc();
-        const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, 0);
+        // 1.78: a copied window is paced by this thread alone (below): Windows copies the
+        // picture at once and composes the newest at the vblank, so nothing queues up.
+        const bool ownPace = m_path == core::MotionPresentPath::Copy;
+        const HRESULT hr = m_swap->Present(m_noSync || ownPace ? 0 : 1, 0);
         const int64_t done = Qpc();
         if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival, m_latching};
         if (SUCCEEDED(hr)) { ++m_presents; m_lastPresent = {presentAt, arrival, m_latching, true}; }
@@ -1154,7 +1157,7 @@ void Presenter::Run() {
         const bool notHeld = m_lock.Update(static_cast<double>(done), busy, m_clock.period, m_surplus);
         m_surplus = 0;
         m_latching = false;
-        if (notHeld) {
+        if (notHeld || ownPace) {
             // 1.77: by the vblank signal and the display's own times, the next picture
             // goes out m_lead before the next vblank, with the game's newest frame
             // (core::PresentLead). Its turn starts after that wait.
