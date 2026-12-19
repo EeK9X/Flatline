@@ -1166,7 +1166,9 @@ void Presenter::Run() {
                 const double offset = m_lead.Offset(m_clock.period);
                 if (offset > 0) SleepUntil(m_lastOwnWait + static_cast<int64_t>(offset));
             }
-            m_lock.Waited();
+            // The proof's own count goes on as before: a copied window's present never holds,
+            // so it is never proven by the present call (strobing would need the compositor's count).
+            if (notHeld) m_lock.Waited();
             m_wake = Qpc();
         }
         g_readsDone.store(m_readFence ? m_readFence->GetCompletedValue() : m_picture, std::memory_order_relaxed);
