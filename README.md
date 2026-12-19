@@ -2,6 +2,25 @@
 
 A Windows frame-rate limiter and frame-time analyzer for flat frame times with VRR/G-SYNC on, and as little OLED VRR flicker as the hardware allows.
 
+## Screenshots
+
+Flatline at 4K, Dark theme, with sample data (made-up game and values). Click a picture for full size.
+
+<table>
+<tr>
+<td width="50%" valign="top"><a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="400" alt="Overview tab: FPS 138, 1% low 131, frame time 7.2 ms, a flat frame-time graph, and the limiter on Recommended with Flatline's method"></a><br><b>Overview</b>: live FPS, 1% low and frame time for the game in front, with Flatline's own frame limiter set per game.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/analyzer.png"><img src="docs/screenshots/analyzer.png" width="400" alt="Analyzer tab: frame-time graph with display and present lines, and a table of frame metrics for the last 10 seconds and the whole session"></a><br><b>Analyzer</b>: a frame-time graph and every figure of the session: dropped frames, 1% lows, display rate, flatness, spikes and LFC.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/screenshots/overlay.png"><img src="docs/screenshots/overlay.png" width="400" alt="Overlay tab: corner, margin, graph span, update rate, OLED care, style and colors of the in-game overlay"></a><br><b>Overlay</b>: choose what the in-game overlay shows, where it sits and how often it updates.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/gsync.png"><img src="docs/screenshots/gsync.png" width="400" alt="G-SYNC tab: frame doubling, frame smoothing and cursor refresh rate settings for an NVIDIA GeForce RTX 4090"></a><br><b>G-SYNC</b>: NVIDIA driver settings that reduce G-SYNC flicker on OLED screens, backed up first and undone with one click.</td>
+</tr>
+<tr>
+<td width="50%" valign="top"><a href="docs/screenshots/hdr.png"><img src="docs/screenshots/hdr.png" width="400" alt="HDR tab: the display's HDR brightness values, the game's HDR source (RenoDX), and fixes for HDR games"></a><br><b>HDR</b>: what your display and the game use for HDR, and fixes for HDR that looks gray or loses highlights.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="400" alt="Settings tab with the Display section open: the VRR minimum slider at 48 Hz, and the other sections collapsed"></a><br><b>Settings</b>: everything else in sections you open as needed, such as your screen's VRR range.</td>
+</tr>
+</table>
+
 ## Download
 
 Get `Flatline-<version>-portable.zip` from the [`builds` branch](https://github.com/EeK9X/Flatline/tree/builds). `latest.json` there lists the current version and its SHA-256, if you want to check the download.
