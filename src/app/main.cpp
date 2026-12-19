@@ -652,6 +652,7 @@ double GsyncDisplayHz();
 std::wstring GsyncCapAdvice(int capFps);
 void UpdatePresentationPage();
 void RenderOverlay();
+int ScreenshotDemoTab();
 void LayoutScrollPage(int tab);
 core::GameRule RuleFor(const std::wstring& exe);
 void UpdateAnalyzerRate();
@@ -3504,6 +3505,10 @@ void SyncGameHotkeys(bool retry = false) {
 }
 
 void RenderOverlay() {
+#if FLATLINE_SCREENSHOTS
+    // README pictures show the app window only (the overlay draws over a game, in Windows' classic Segoe UI).
+    if (ScreenshotDemoTab() >= 0) { if (g_overlayWindow) ShowWindow(g_overlayWindow, SW_HIDE); return; }
+#endif
     SyncGameHotkeys();   // Every change of g_gameForeground is followed by a render.
     LARGE_INTEGER start{}, end{};
     QueryPerformanceCounter(&start);
@@ -14275,10 +14280,16 @@ int ScreenshotDemoTab() {
     return tab;
 }
 
-// After the window exists (FillPreviewData ran before it, so WM_CREATE started nothing).
+// After the window exists (g_osdPreviewMode was set before it, so WM_CREATE started nothing).
 void ShowScreenshotDemo(int tab) {
-    if (tab == kHdrTab) SampleHdr(false);
+    if (tab == kHdrTab) SampleHdr(true);   // Calibrated display, no warnings, a mod found.
     else SampleOverviewGame(core::LimiterEngine::Live);
+    pc::HostStatus live;   // Flatline's limiter running in the sample game.
+    live.state = pc::HostState::Running; live.processId = g_limiterPid; live.pacerState = core::PacerState::Ready;
+    live.lastHook = L"DXGI"; live.presents = live.pacedFrames = 1380;
+    pc::SetSampleStatus(live);
+    g_fastStats = g_analyzer.RecentStats(kFastWindowSeconds);   // As AnalyzerTick does with live frames.
+    g_liveStats = g_analyzer.RecentStats(kLiveWindowSeconds);
     if (tab == kGsyncTab) SampleGsync();
     if (tab == kSettingsTab) { g_sectionOpen = {}; g_sectionOpen[2] = true; }   // Display: theme and text size.
     g_activeTab = tab;
@@ -15965,7 +15976,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         if (argv) LocalFree(argv);
     }
 #if FLATLINE_SCREENSHOTS
-    if (screenshotTab >= 0) FillPreviewData();   // Before the window: its WM_CREATE then starts nothing.
+    if (screenshotTab >= 0) g_osdPreviewMode = true;   // Before the window: its WM_CREATE then starts nothing.
 #endif
     g_settingsWindow = CreateWindowExW(settingsExStyle, settingsClass.lpszClassName, FLATLINE_TITLE_W,
         settingsStyle, settingsRect.left, settingsRect.top, settingsRect.right - settingsRect.left, settingsRect.bottom - settingsRect.top,

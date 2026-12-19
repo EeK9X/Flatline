@@ -199,6 +199,10 @@ void SetHdrFix(const HdrFixRequest& request);
 void SetSdrHdr(const SdrHdrRequest& request);
 
 HostStatus Status();
+#if FLATLINE_SCREENSHOTS
+// Screenshot build only: what Status() reports while no game is attached (sample data for the README pictures).
+void SetSampleStatus(const HostStatus& status);
+#endif
 
 // Full paths of the modules loaded in a process (64- and 32-bit). Empty on failure.
 std::vector<std::wstring> ModulePaths(DWORD processId);
