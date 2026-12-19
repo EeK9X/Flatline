@@ -43,7 +43,7 @@ Flatline isn't code-signed yet, so Windows may warn you the first time you run i
   - start with Windows, if you turn that on: a scheduled task starts Flatline with these rights at sign-in without asking each time;
   - in the Experimental build, block overlay files or stop RGB/sensor services, only if you turn that on.
 
-  Flatline installs no service or driver, starts with Windows only if you turn that on, and sends nothing anywhere: it goes online only when you click **Check for updates** or **Find HDR mods**. Uninstall puts back everything it changed.
+  Flatline installs no service or driver, starts with Windows only if you turn that on, and sends nothing anywhere: it goes online only to check for updates (once a day when it starts, unless you turn that off) and when you click **Find HDR mods**. Uninstall puts back everything it changed.
 
   Without administrator rights Flatline doesn't run at all: with no event trace it can't measure frames, and everything else builds on that. Settings > About > **Why administrator rights?** shows the same in the app.
 
@@ -56,7 +56,7 @@ Flatline is portable: settings, logs and reports stay in its folder. On first st
 
 ## Updates
 
-Flatline never checks for updates on its own. Open Settings > About and click **Check for updates**; if a new version exists, click **Install update**. Your settings are kept. Settings > About > **Update channel** picks Stable (the default) or Experimental.
+When Flatline starts it waits about 10 seconds and looks once for a newer version, at most once a day. That contacts GitHub (one small file), so GitHub sees your IP address; nothing runs between starts, and a newer version is only announced in Settings > About and on the tray icon, never downloaded or installed without you. Turn it off with **Settings > About > Check at startup**. You can also open Settings > About and click **Check for updates**; if a new version exists, click **Install update**. Your settings are kept. Settings > About > **Update channel** picks Stable (the default) or Experimental.
 
 ## Uninstall
 

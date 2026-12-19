@@ -24,6 +24,7 @@
 #include <functional>
 #include <fstream>
 #include <map>
+#include <ctime>
 #include <memory>
 #include <set>
 #include <sstream>
@@ -94,6 +95,7 @@ constexpr UINT_PTR kReportMessageTimer = 3;
 constexpr UINT_PTR kCapCommitTimer = 4;    // Manual cap slider: write to the driver once the value settles.
 constexpr UINT_PTR kSaveTimer = 5;         // settings.ini: one write after a burst of slider changes.
 constexpr UINT_PTR kToastTimer = 6;        // 1.21: the overlay's short message ends.
+constexpr UINT_PTR kAutoCheckTimer = 8;    // 1.79: one shot after start: the once-a-day update check (7 is kOverlayBlockTimer).
 constexpr UINT kAnalyzerTickMs = 100;     // Frames arrive every tick (the ETW buffers are flushed each time).
 constexpr int kTicksPerValueUpdate = 2;    // FPS and frame time: 5 updates a second, over the last 0.5 s.
 constexpr int kTicksPerSecond = 10;
@@ -172,6 +174,7 @@ enum : int {
     kIdAboutSupport,                     // 1.45: Ko-fi link under the license line.
     kIdAboutChannelLabel, kIdAboutChannel,   // 1.48: update channel, Stable or Experimental.
     kIdAboutAdmin,                       // 1.56: why Flatline asks for administrator rights.
+    kIdAboutAuto,                        // 1.79: Check at startup.
     // Settings > Detection (1.20)
     kIdExclusionsHint = 1670, kIdShowBuiltIn, kIdAllowLabel, kIdAllow, kIdBrowseAllow, kIdAllowHint,
     // 1.21: "Not a game" shortcut; what anti-cheat games use.
@@ -332,6 +335,9 @@ struct Settings {
     int motionCrtScan = 0;        // 1.49: CRT beam's scan, core::CrtScan (0 rolling, 1 global refresh).
     // 1.48: update channel, core::UpdateChannel (-1: not chosen yet, so the channel of this build).
     int updateChannel = -1;
+    // 1.79: the check at start (Settings > About > Check at startup): on by default, and the Unix time of the last answer (0: never).
+    bool autoUpdateCheck = true;
+    long long lastUpdateCheck = 0;
     // 1.48: experimental features' settings ("exp." keys, lower case). Kept as text so the Stable
     // build keeps them untouched when it saves, and its undo code can still read them.
     std::map<std::wstring, std::wstring> experimental;
@@ -445,7 +451,7 @@ struct Controls {
     HWND presentHeader{}, presentStatus{}, expPresent{};                  // 1.53
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
-    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{}, aboutAdmin{};
+    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
     HWND expHint{}, expOverlayBlock{}, expOverlayChoose{}, expBgApps{}, expBgChoose{}, expCompare{};
     // Motion tab (1.24).
     HWND motionHint{}, motionWarning{}, motionGame{}, motionModeLabel{}, motionMode{}, motionModeInfo{}, motionRateLabel{}, motionRate{};
@@ -912,6 +918,8 @@ void LoadSettings() {
             else if (key == L"flickerapps") g_settings.flickerApps = value;
             else if (key == L"flickerhidden") g_settings.flickerHidden = value;
             else if (key == L"updatechannel") g_settings.updateChannel = std::clamp(std::stoi(value), -1, 1);
+            else if (key == L"autoupdatecheck") g_settings.autoUpdateCheck = std::stoi(value) != 0;
+            else if (key == L"lastupdatecheck") g_settings.lastUpdateCheck = std::max(0LL, std::stoll(value));
             else if (key.rfind(L"exp.", 0) == 0) g_settings.experimental[key] = value;
         } catch (...) {}
     }
@@ -1042,6 +1050,8 @@ bool SaveSettings() {
          << L"flickerApps=" << g_settings.flickerApps << L"\n"
          << L"flickerHidden=" << g_settings.flickerHidden << L"\n";
     if (g_settings.updateChannel >= 0) file << L"updateChannel=" << g_settings.updateChannel << L"\n";
+    if (!g_settings.autoUpdateCheck) file << L"autoUpdateCheck=0\n";   // On is the default: no line.
+    if (g_settings.lastUpdateCheck > 0) file << L"lastUpdateCheck=" << g_settings.lastUpdateCheck << L"\n";
     for (const auto& [key, value] : g_settings.experimental) file << key << L"=" << value << L"\n";
     file.close();
     const bool ok = MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
@@ -4350,7 +4360,7 @@ bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlicker
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
-    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdExpPresent || id == kIdExpDriverPacing || id == kIdExpMotion; }
+    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdExpPresent || id == kIdExpDriverPacing || id == kIdExpMotion || id == kIdAboutAuto; }
 
 int OverviewMinHeight();
 
@@ -4671,6 +4681,7 @@ bool CheckState(int id) {
     case kIdShowOverlay: return g_settings.overlayShown;
     case kIdCloseToTray: return g_settings.closeToTray;
     case kIdStartWithWindows: return g_startWithWindows;
+    case kIdAboutAuto: return g_settings.autoUpdateCheck;
     case kIdPowerSound: return g_settings.powerSound;
     case kIdPowerOverlayAlert: return g_settings.powerOverlayAlert;
     case kIdPowerCapGuard: return g_settings.powerCapGuard;
@@ -8631,6 +8642,46 @@ const wchar_t* AboutCredits() {
            L"The PresentMon, MinHook, CapFrameX, Vulkan-Headers, CRT beam simulator and Lottes rolling black frame license files are in the Flatline folder.";
 }
 
+// 1.79: the check at start. At most one a day, with its own switch in About (on by default). No timer runs
+// between starts: one shot after start, then at most one request on a low-priority thread with short
+// timeouts. It never downloads or installs and shows no dialog: a newer build on the user's own channel
+// becomes a line in About and a note on the tray icon.
+constexpr UINT kAutoUpdateCheckedMessage = WM_APP + 13;   // lParam: new updater::CheckResult, owned by the receiver.
+std::wstring g_updateNoticeVersion;                        // Set when the check at start found a newer build.
+void SetTrayTip();
+
+long long UnixNow() { return static_cast<long long>(std::time(nullptr)); }
+
+// Tests that don't test this set FLATLINE_TEST_NO_AUTO_CHECK, so no test reaches GitHub.
+bool AutoCheckAllowedHere() { return GetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", nullptr, 0) == 0; }
+
+// At start, once the window exists: arms the one-shot wait only when a check is due.
+void ScheduleAutoUpdateCheck() {
+    if (!g_settingsWindow || !AutoCheckAllowedHere()) return;
+    if (!core::AutoCheckDue(g_settings.autoUpdateCheck, g_settings.lastUpdateCheck, UnixNow())) return;
+    SetTimer(g_settingsWindow, kAutoCheckTimer, core::kAutoCheckDelayMs, nullptr);
+}
+
+void RunAutoUpdateCheck() {
+    KillTimer(g_settingsWindow, kAutoCheckTimer);
+    if (!core::AutoCheckDue(g_settings.autoUpdateCheck, g_settings.lastUpdateCheck, UnixNow())) return;
+    // A game is in front, or the person is already using the update button: look again in a minute.
+    if (g_updateBusy || (g_monitoring && g_gameForeground)) {
+        SetTimer(g_settingsWindow, kAutoCheckTimer, core::kAutoCheckBusyRetryMs, nullptr);
+        return;
+    }
+    HWND target = g_settingsWindow;
+    const auto channel = ChosenChannel();
+    std::thread([target, channel] {
+        SetThreadPriority(GetCurrentThread(), THREAD_MODE_BACKGROUND_BEGIN);   // Low CPU, I/O and memory priority.
+        updater::SetQuickTimeouts(true);
+        auto* result = new updater::CheckResult(updater::Check(SPIKEBUSTER_VERSION, kExperimentalBuild, channel));
+        if (!PostMessageW(target, kAutoUpdateCheckedMessage, 0, reinterpret_cast<LPARAM>(result))) delete result;
+    }).detach();
+}
+
+void OnAutoUpdateChecked(LPARAM lParam);
+
 void SetAboutStatus(const std::wstring& text) {
     if (!g_controls.aboutStatus) return;
     SetWindowTextW(g_controls.aboutStatus, text.c_str());
@@ -8656,6 +8707,28 @@ void CheckForUpdates() {
         auto* result = new updater::CheckResult(updater::Check(SPIKEBUSTER_VERSION, kExperimentalBuild, channel));
         if (!PostMessageW(target, kUpdateCheckedMessage, 0, reinterpret_cast<LPARAM>(result))) delete result;
     }).detach();
+}
+
+void OnAutoUpdateChecked(LPARAM lParam) {
+    std::unique_ptr<updater::CheckResult> result(reinterpret_cast<updater::CheckResult*>(lParam));
+    using State = updater::CheckResult::State;
+    if (result->state == State::Error) return;   // Offline or GitHub down: silent, and tried again at the next start.
+    g_settings.lastUpdateCheck = UnixNow();     // An answer counts as the day's check.
+    ScheduleSave();
+    const auto offer = result->state == State::Newer ? core::UpdateOffer::Newer
+                     : result->state == State::SwitchChannel ? core::UpdateOffer::SwitchChannel : core::UpdateOffer::None;
+    if (!core::AutoNoticeWanted(offer) || g_updateBusy) return;
+    g_updateNoticeVersion = Widen(result->info.version) + (ChosenChannel() == core::UpdateChannel::Experimental ? L" Experimental" : L"");
+    SetAboutStatus(L"Flatline " + g_updateNoticeVersion + L" is available. Click Check for updates to see what's new and install it.");
+    SetTrayTip();
+}
+
+// Settings > About > Check at startup. Turning it off keeps the date of the last check.
+void ToggleAutoUpdateCheck() {
+    g_settings.autoUpdateCheck = !g_settings.autoUpdateCheck;
+    if (!g_settings.autoUpdateCheck) KillTimer(g_settingsWindow, kAutoCheckTimer);
+    SaveSettings();
+    if (g_controls.aboutAuto) InvalidateRect(g_controls.aboutAuto, nullptr, FALSE);
 }
 
 void InstallUpdate(const core::UpdateInfo& info) {
@@ -9214,7 +9287,7 @@ constexpr wchar_t kAdminReasons[] =
     L"- Change NVIDIA driver settings you ask for (G-SYNC, frame caps, Apps that flicker). Windows protects them, and Flatline saves the old values first.\n"
     L"- Start with Windows, if you turn it on: a Windows scheduled task starts Flatline with these rights at sign-in, without asking each time.\n"
     L"- Experimental build: block overlay files and stop RGB or sensor services, only when you turn those on.\n\n"
-    L"Flatline doesn't install a service or driver, starts with Windows only if you turn that on, and sends nothing anywhere. It only goes online when you click Check for updates or Find HDR mods. "
+    L"Flatline doesn't install a service or driver, starts with Windows only if you turn that on, and sends nothing anywhere. It only goes online to check for updates (once a day when it starts, unless you turn that off in About) and when you click Find HDR mods. "
     L"Uninstall puts back everything it changed. The source code is public under GPL-3.0.";
 constexpr wchar_t kAdminWithout[] =
     L"Nothing: Windows asks for administrator rights before Flatline starts, and if you choose No, Flatline doesn't open. "
@@ -9471,7 +9544,7 @@ int LayoutSettingsPage(int w) {
         y += row + Ui(8);
     }
     open = header(kAboutSection);
-    SetVisible({c.aboutText, c.aboutSupport, c.aboutChannelLabel, c.aboutChannel, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutCredits}, open);
+    SetVisible({c.aboutText, c.aboutSupport, c.aboutChannelLabel, c.aboutChannel, c.aboutAuto, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutCredits}, open);
     if (open) {
         const int textH = UiWrappedTextHeight(ControlText(c.aboutText), w);
         Place(c.aboutText, 0, y, w, textH);
@@ -9492,6 +9565,8 @@ int LayoutSettingsPage(int w) {
             }
             y += row + Ui(8);
         }
+        Place(c.aboutAuto, 0, y, w, row);   // 1.79
+        y += row + Ui(8);
         y = FlowButtons({c.aboutCheck, c.aboutLicense, c.aboutAdmin}, y, w) + Ui(6);
         const auto status = ControlText(c.aboutStatus);
         if (!status.empty()) {
@@ -12505,6 +12580,7 @@ void CreateSettingsControls(HWND window) {
         c.aboutChannel = AddCombo(p, kIdAboutChannel);
         for (const auto* item : {L"Stable", L"Experimental"}) SendMessageW(c.aboutChannel, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SyncChannelCombo();
+        c.aboutAuto = AddButton(p, kIdAboutAuto, L"Check at startup");
         c.aboutCheck = AddButton(p, kIdAboutCheck, L"Check for updates");
         c.aboutLicense = AddButton(p, kIdAboutLicense, L"View license");
         c.aboutAdmin = AddButton(p, kIdAboutAdmin, L"Why administrator rights?");
@@ -12727,6 +12803,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.powerCapGuard, L"Caps the game until it exits.\nNeeds the frame limiter on for this game.");
     AddTooltip(c.powerClose, L"Asks the game to close. Unsaved progress may be lost.");
     AddTooltip(c.startWithWindows, L"Opens Flatline in the tray when you sign in to Windows.");
+    AddTooltip(c.aboutAuto, L"On (the default): about 10 seconds after Flatline starts, it looks once for a newer version, at most once a day. It only tells you here and on the tray icon; nothing is downloaded or installed until you click Check for updates.\nIt contacts GitHub (one small file), so GitHub sees your IP address. Nothing else is sent, and nothing runs between starts.\nOff: Flatline never looks by itself.");
     AddTooltip(c.textSizeSlider, L"Size of Flatline's text and window, from 70% to 150% (100% is the default).\nFlatline always opens at this size.\nDragging the window's width or corner also resizes everything, until you close Flatline.");
     AddTooltip(c.resetWindowSize, L"Puts the window back to its default size for your text size, after you dragged its edges or corner.");
     AddTooltip(c.openProfiles, L"App settings and one file per game.");
@@ -12905,6 +12982,22 @@ bool SetStartWithWindows(bool on) {
     return ok;
 }
 
+// 1.79: the tray tip also says when the check at start found a newer build.
+std::wstring TrayTipText() {
+    std::wstring text = L"Flatline — monitoring";
+    if (!g_updateNoticeVersion.empty()) text += L". Update " + g_updateNoticeVersion + L" available (Settings > About)";
+    return text.substr(0, 127);
+}
+
+void SetTrayTip() {
+    if (!g_trayAdded || !g_settingsWindow) return;
+    NOTIFYICONDATAW data{};
+    data.cbSize = sizeof(data); data.hWnd = g_settingsWindow; data.uID = kTrayId;
+    data.uFlags = NIF_TIP | NIF_SHOWTIP;
+    wcscpy_s(data.szTip, TrayTipText().c_str());
+    Shell_NotifyIconW(NIM_MODIFY, &data);
+}
+
 void AddTrayIcon() {
     if (g_trayAdded || !g_settingsWindow) return;
     NOTIFYICONDATAW data{};
@@ -12913,7 +13006,7 @@ void AddTrayIcon() {
     data.uCallbackMessage = kTrayMessage;
     // Tray icons follow the tray's DPI: LoadIconMetric picks the right size from the .ico.
     if (FAILED(LoadIconMetric(g_instance, MAKEINTRESOURCEW(IDI_SPIKEBUSTER), LIM_SMALL, &data.hIcon))) data.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
-    wcscpy_s(data.szTip, L"Flatline — monitoring");
+    wcscpy_s(data.szTip, TrayTipText().c_str());
     g_trayAdded = Shell_NotifyIconW(NIM_ADD, &data) != FALSE;
     if (g_trayAdded) { data.uVersion = NOTIFYICON_VERSION_4; Shell_NotifyIconW(NIM_SETVERSION, &data); }
 }
@@ -15416,6 +15509,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdGsyncApplyAgain: if (click) ApplyGsyncAgain(); return true;
     case kIdGsyncDefaults: if (click) RestoreGsyncDefaults(); return true;
     case kIdAboutCheck: if (click) CheckForUpdates(); return true;
+    case kIdAboutAuto: if (click) ToggleAutoUpdateCheck(); return true;
     case kIdAboutAdmin: if (click) ShowAdminReasons(); return true;
     case kIdExpOverlayBlock: if (click) ToggleOverlayBlock(); return true;
     case kIdExpOverlayChoose: if (click) ChooseOverlays(); return true;
@@ -15746,6 +15840,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         break;
     }
     case WM_TIMER:
+        if (wParam == kAutoCheckTimer) { RunAutoUpdateCheck(); return 0; }
         if (wParam == kSampleTimer && g_monitoring) { SampleForeground(); return 0; }
         if (wParam == kAnalyzerTimer && g_monitoring) { AnalyzerTick(); return 0; }
         if (wParam == kCapCommitTimer) {
@@ -15844,6 +15939,9 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     case kUpdateCheckedMessage:
         OnUpdateChecked(lParam);
+        return 0;
+    case kAutoUpdateCheckedMessage:   // 1.79
+        OnAutoUpdateChecked(lParam);
         return 0;
     case kOverlayFolderMessage:   // 1.48: an overlay app changed its files; block the new ones once it's done.
         SetTimer(window, kOverlayBlockTimer, 2000, nullptr);
@@ -16001,6 +16099,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 #endif
     if (updated) ShowUpdatedNotice();
     StartExperimentalFeatures();   // 1.48.
+    ScheduleAutoUpdateCheck();     // 1.79: once a day, after a short wait.
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
         if (IsDialogMessageW(g_settingsWindow, &message)) {

@@ -103,3 +103,31 @@ TEST(EmptyExperimentalChannelFallsBackToStable) {
     CHECK(DecideUpdate("1.66.68", true, UpdateChannel::Stable, stable) == UpdateOffer::SwitchChannel);
     CHECK(NoExperimentalText().find(L"No experimental features right now") == 0);
 }
+
+TEST(StartUpCheckRunsOncePerDayAndOnlyWhenOn) {
+    const long long day = 24 * 60 * 60, now = 1800000000;
+    CHECK(kAutoCheckIntervalSeconds == day);
+    CHECK(AutoCheckDue(true, 0, now));                // never checked
+    CHECK(!AutoCheckDue(true, now - 60, now));        // a minute ago
+    CHECK(!AutoCheckDue(true, now - day + 1, now));   // one second short of a day
+    CHECK(AutoCheckDue(true, now - day, now));        // a day
+    CHECK(AutoCheckDue(true, now - 7 * day, now));
+    CHECK(AutoCheckDue(true, now + 3600, now));       // the clock went back: don't wait years
+    CHECK(AutoCheckDue(true, -5, now));               // a bad saved value counts as never
+    CHECK(!AutoCheckDue(false, 0, now));              // off: never
+    CHECK(!AutoCheckDue(false, now - 7 * day, now));
+    CHECK(kAutoCheckDelayMs == 10000);
+}
+
+TEST(StartUpCheckOnlyNoticesANewerBuildOnTheUsersChannel) {
+    CHECK(AutoNoticeWanted(UpdateOffer::Newer));
+    CHECK(!AutoNoticeWanted(UpdateOffer::SwitchChannel));   // would repeat every day
+    CHECK(!AutoNoticeWanted(UpdateOffer::None));
+    CHECK(!AutoNoticeWanted(UpdateOffer::Mismatch));
+    // The same decision the check makes: a Stable copy on Stable sees a newer Stable build, an Experimental copy on the
+    // Stable channel is only offered a switch, so it stays silent.
+    UpdateInfo newer{"1.80.1", "", "Flatline-1.80.1-portable.zip", ""};
+    CHECK(AutoNoticeWanted(DecideUpdate("1.79.1", false, UpdateChannel::Stable, newer)));
+    CHECK(!AutoNoticeWanted(DecideUpdate("1.79.1", true, UpdateChannel::Stable, newer)));
+    CHECK(!AutoNoticeWanted(DecideUpdate("1.80.1", false, UpdateChannel::Stable, newer)));
+}

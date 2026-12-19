@@ -34,6 +34,9 @@ struct Response {
     DWORD error = 0;   // WinHTTP error when no response came.
 };
 
+// 1.79: the check at start gives up sooner than a click does (5 s to connect, 8 s to read).
+thread_local bool t_quick = false;
+
 Response Get(const std::wstring& url, const wchar_t* accept) {
     Response response;
     URL_COMPONENTS parts{sizeof(parts)};
@@ -45,7 +48,8 @@ Response Get(const std::wstring& url, const wchar_t* accept) {
     if (!WinHttpCrackUrl(url.c_str(), 0, 0, &parts) || parts.nScheme != INTERNET_SCHEME_HTTPS) { response.error = ERROR_WINHTTP_INVALID_URL; return response; }
     HINTERNET session = WinHttpOpen(L"Flatline-update-check", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) { response.error = GetLastError(); return response; }
-    WinHttpSetTimeouts(session, 15000, 15000, 60000, 60000);
+    if (t_quick) WinHttpSetTimeouts(session, 5000, 5000, 8000, 8000);
+    else WinHttpSetTimeouts(session, 15000, 15000, 60000, 60000);
     HINTERNET connection = WinHttpConnect(session, host, parts.nPort, 0);
     const std::wstring object = std::wstring(path) + extra;
     HINTERNET request = connection ? WinHttpOpenRequest(connection, L"GET", object.c_str(), nullptr, WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE) : nullptr;
@@ -205,6 +209,8 @@ void ForgetOldToken() {
     std::error_code ec;
     std::filesystem::remove(IniPath(), ec);
 }
+
+void SetQuickTimeouts(bool on) { t_quick = on; }
 
 CheckResult Check(const std::string& currentVersion, bool runningExperimental, core::UpdateChannel channel) {
     CheckResult result;
