@@ -830,6 +830,8 @@ int wmain(int argc, wchar_t** argv) {
         // 1.80: a game motion clarity set fixed refresh for is remembered while it isn't running.
         const auto motionFixed = bytes.find("motionFixedApps=");
         if (motionFixed != std::string::npos) bytes.insert(motionFixed + 16, "screamer.exe");
+        const auto motionFixedOff = bytes.find("motionFixedOff=");
+        if (motionFixedOff != std::string::npos) bytes.insert(motionFixedOff + 15, "screamer.exe");
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
@@ -875,6 +877,8 @@ int wmain(int argc, wchar_t** argv) {
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=2"), L"CRT beam's sharper rolling scan is read and saved again");
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionFixedApps=screamer.exe"),
           L"motion clarity's fixed refresh games are read and saved again (so turning it off can undo them)");
+    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionFixedOff=screamer.exe"),
+          L"games unchecked in Apps that flicker are read and saved again (not set again when they start)");
     fs::remove(app / L"Data" / L"fixed-refresh-backup.ini", ec);   // Made up for the check above: no driver change to undo.
 
     // --- Uninstall: Cancel -----------------------------------------------------------------------------------
