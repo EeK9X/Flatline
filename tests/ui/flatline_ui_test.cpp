@@ -1039,7 +1039,8 @@ int wmain(int argc, wchar_t** argv) {
             HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
             std::wstring line;
             if (win) {
-                HWND aboutBox = Control(win, kIdAboutText);
+                HWND aboutBox = Control(win, kIdAboutText);   // Flatline opens it just after the window shows
+                for (int waited = 0; waited < 5000 && !(aboutBox && IsWindowVisible(aboutBox)); waited += 100) { Pause(100); aboutBox = Control(win, kIdAboutText); }
                 Check(aboutBox && IsWindowVisible(aboutBox), L"FLATLINE_TEST_OPEN=settings/about opens About");
                 for (int waited = 0; waited < 16000 && !Contains(line, expect); waited += 500) {
                     Pause(500);
