@@ -38,29 +38,31 @@ release checks in `.github/workflows/build.yml`.
     (Ctrl+Alt+D) works everywhere. UI: Experimental section (shortcut checks). Unit: shortcut_tests.
 15. Apps that flicker: apps you set stay checked after a restart, and Remove takes one off the list
     (bugs EeK hit in 1.65 and 1.66). UI: Close, drag-size not kept.
+16. A minute of random clicks, keys, scrolls and resizes never crashes or freezes Flatline (seeds 2 and 3
+    froze it before 1.80, through the shared C++ runtime). CI: Random-click run. Wine: `tools/wine-ui.sh -- --random <seed> 60`.
 
 ## Updates
 
-16. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of
+17. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of
     zip. Unit: update_tests, PropertyStableUpdateOffersExactlyNewerVersions, PropertyVersionOrderIsATotalOrder.
-17. Check at startup is on by default, runs at most once a day, never downloads, and off is saved.
+18. Check at startup is on by default, runs at most once a day, never downloads, and off is saved.
     Unit: StartUpCheckRunsOncePerDayAndOnlyWhenOn. UI: Check at startup; Check at start, on a test clock
     (finds a newer build, not again within a day, again after a day, downloads nothing).
-18. Choosing Experimental warns first, and Stay on Stable keeps Stable. An empty Experimental channel gives
+19. Choosing Experimental warns first, and Stay on Stable keeps Stable. An empty Experimental channel gives
     Stable. UI: Update channel. Unit: EmptyExperimentalChannelFallsBackToStable.
 
 ## Experimental and release builds
 
-19. The Stable build shows no Experimental section and no motion clarity line. UI: Experimental section.
-20. Each Experimental feature is off by default, and turning it off puts back what it changed.
+20. The Stable build shows no Experimental section and no motion clarity line. UI: Experimental section.
+21. Each Experimental feature is off by default, and turning it off puts back what it changed.
     Unit: experimental_tests, overlay_block_tests. UI: Experimental section (Experimental build).
-21. Motion clarity (Experimental) shows every strobed cycle whole and in order, one picture per refresh.
+22. Motion clarity (Experimental) shows every strobed cycle whole and in order, one picture per refresh.
     Self-test: `--motion-selftest` (fails the build).
-22. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
+23. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
 
 ## Uninstall
 
-23. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
-24. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
+24. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
+25. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
     folder, and shows no console window (bug fixed in 1.74). UI: Uninstall and delete everything.

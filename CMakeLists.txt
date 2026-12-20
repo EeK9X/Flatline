@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.79 LANGUAGES C CXX)
+project(Flatline VERSION 1.80 LANGUAGES C CXX)
 
 # Builds must not reveal the build machine: trim the source folder from __FILE__
 # (PresentMon's asserts and logs use it), in both slash styles.
@@ -9,6 +9,10 @@ if(MSVC)
     file(TO_NATIVE_PATH "${CMAKE_SOURCE_DIR}/" FLATLINE_SOURCE_NATIVE)
     add_compile_options("/d1trimfile:${FLATLINE_SOURCE_NATIVE}" "/d1trimfile:${CMAKE_SOURCE_DIR}/")
 endif()
+
+# The C++ runtime is built in (/MT), so Flatline needs no Visual C++ Redistributable. With the shared msvcp140.dll,
+# a PC with an older one (or Wine's) locks std::mutex wrongly: the window froze in the random-click run (1.80).
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 option(SPIKEBUSTER_BUILD_TESTS "Build the Flatline unit tests" ON)
 # CI builds the 32-bit FlatlinePacer32.dll in a second, pacer-only configure (-A Win32).
@@ -105,7 +109,6 @@ if(WIN32)
     target_compile_features(FlatlinePacer PRIVATE cxx_std_20)
     target_compile_definitions(FlatlinePacer PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00
         FLATLINE_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} FLATLINE_VERSION_MINOR=${PROJECT_VERSION_MINOR})
-    set_target_properties(FlatlinePacer PROPERTIES MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
     if(CMAKE_SIZEOF_VOID_P EQUAL 4)
         set_target_properties(FlatlinePacer PROPERTIES OUTPUT_NAME FlatlinePacer32)
     endif()

@@ -19,6 +19,9 @@ Proves the golden paths in `docs/golden-paths.md` still hold. It adds to the tes
      branch, or mark the pull request ready; run it again when that build is done. Until then say the walk was
      skipped and why. `--main` walks the newest main build (useful before a change, to compare).
    - The pictures are in `build-wine/ui/`. For a visible change, look at the ones it touches.
+   - Before a release, or after a change to the window or its controls, add a random-click run:
+     `tools/wine-ui.sh -- --random <seed> 60` (any new seed). A failure prints its seed and last steps; once
+     fixed, add the seed to the Random-click run step in `.github/workflows/build.yml`.
 3. Report: which steps ran, the pass and fail counts, and anything skipped.
 4. Ask: does this change need a new line in `docs/golden-paths.md`? A feature or bug fix does; add it with the
    test that proves it.
