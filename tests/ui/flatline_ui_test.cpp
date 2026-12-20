@@ -499,7 +499,7 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
             HWND target = c.list[static_cast<size_t>(pick(static_cast<int>(c.list.size())))];
             RECT r{};
             GetWindowRect(target, &r);
-            POINT at{r.left + 1 + pick(std::max(1, static_cast<int>(r.right - r.left - 2))), r.top + 1 + pick(std::max(1, static_cast<int>(r.bottom - r.top - 2)))};
+            POINT at{r.left + 1 + pick((std::max)(1, static_cast<int>(r.right - r.left - 2))), r.top + 1 + pick((std::max)(1, static_cast<int>(r.bottom - r.top - 2)))};
             HWND hit = WindowFromPoint(at);
             if (!hit || Forbidden(hit)) continue;   // covered by something that must not be clicked
             note(step, L"click id " + std::to_wstring(GetDlgCtrlID(target)) + L" \"" + Text(target).substr(0, 30) + L"\"");
@@ -516,7 +516,7 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
         } else if (action < 80) {   // scroll
             RECT r{};
             GetWindowRect(main, &r);
-            POINT at{r.left + pick(std::max(1, static_cast<int>(r.right - r.left))), r.top + 40 + pick(std::max(1, static_cast<int>(r.bottom - r.top - 40)))};
+            POINT at{r.left + pick((std::max)(1, static_cast<int>(r.right - r.left))), r.top + 40 + pick((std::max)(1, static_cast<int>(r.bottom - r.top - 40)))};
             const int clicks = pick(7) - 3;
             note(step, L"scroll " + std::to_wstring(clicks));
             MouseAt(at, MOUSEEVENTF_WHEEL, static_cast<DWORD>(clicks * WHEEL_DELTA));
@@ -577,7 +577,7 @@ int wmain(int argc, wchar_t** argv) {
 
     // flatline_ui_test <folder> <version> <output> --random <seed> <seconds>: only the random-click run.
     if (argc >= 7 && std::wstring(argv[4]) == L"--random") {
-        RandomClickRun(exe, static_cast<unsigned>(std::wcstoul(argv[5], nullptr, 10)), std::max(1, _wtoi(argv[6])));
+        RandomClickRun(exe, static_cast<unsigned>(std::wcstoul(argv[5], nullptr, 10)), (std::max)(1, _wtoi(argv[6])));
         Log(std::to_wstring(g_passed) + L" passed, " + std::to_wstring(g_failed) + L" failed");
         return g_failed;
     }
