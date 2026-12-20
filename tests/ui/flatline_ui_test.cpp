@@ -1096,9 +1096,7 @@ int wmain(int argc, wchar_t** argv) {
         HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
         if (win) {
             Pause(1000);
-            HWND feedback = Control(win, kIdAboutFeedback);
-            if (feedback) SendMessageW(GetParent(feedback), WM_COMMAND, MAKEWPARAM(kIdAboutFeedback, STN_CLICKED), reinterpret_cast<LPARAM>(feedback));
-            Pause(500);
+            Click(win, kIdAboutFeedback, 500);   // STN_CLICKED is BN_CLICKED (0), so the usual click works
             PostMessageW(win, WM_CLOSE, 0, 0);
             if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
         }
