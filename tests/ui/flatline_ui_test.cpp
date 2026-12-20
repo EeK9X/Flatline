@@ -49,6 +49,7 @@ constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMot
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
+constexpr int kShortcutsSection = 1, kIdExpInGameKeys = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts (Experimental build)
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
 constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
@@ -815,7 +816,7 @@ int wmain(int argc, wchar_t** argv) {
         Log(L"  Ko-fi link " + std::to_wstring(link.right - link.left) + L" px wide, text needs at least " + std::to_wstring(need));
         Check(link.top >= text.bottom && link.right - link.left >= need && link.right <= client.right,
               L"the Ko-fi link fits under the About text");
-        // 1.80: Send feedback, under the Ko-fi link.
+        // 1.82: Send feedback, under the Ko-fi link.
         HWND feedback = Control(main, kIdAboutFeedback);
         RECT fb{};
         if (feedback) GetWindowRect(feedback, &fb);
@@ -882,6 +883,39 @@ int wmain(int argc, wchar_t** argv) {
         if (reportFree) UnregisterHotKey(nullptr, 0x4D34);
         Check(overlayFree && motionFree, L"Shortcuts: Alt+F and Alt+M stay free for other apps while no game is in front");
         Check(!reportFree, L"Shortcuts: the report shortcut (Ctrl+Alt+D) is held everywhere");
+    }
+
+    // 1.81: in-game shortcuts for the cap and pacing, Experimental build only, off by default.
+    // Like the overlay shortcut they are held only while a game is in front.
+    {
+        Click(main, kIdSectionFirst + kShortcutsSection, 800);
+        HWND box = Control(main, kIdExpInGameKeys);
+        auto field = [&](int i) { HWND f = Control(main, kIdInGameKeyFirst + i); return f && IsWindowVisible(f) ? f : nullptr; };
+        const auto ini = [&] { return ReadFileText(app / L"Profiles" / L"Flatline.ini"); };
+        if (!experimental) {
+            Check(!box || !IsWindowVisible(box), L"Shortcuts: Stable has no in-game shortcuts");
+        } else {
+            Check(box && IsWindowVisible(box) && Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
+                  L"Shortcuts: in-game shortcuts are offered, labeled (experimental), and off by default");
+            Check(!field(0), L"Shortcuts: their keys stay hidden while the box is off");
+            Click(main, kIdExpInGameKeys, 800);
+            const bool shown = field(0) && field(1) && field(2) && field(3);
+            Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED && shown, L"Shortcuts: checking the box shows the 4 in-game shortcuts");
+            Check(shown && Text(field(0)) == L"Alt+Plus" && Text(field(1)) == L"Alt+Minus" && Text(field(2)) == L"Alt+0" && Text(field(3)) == L"Alt+P",
+                  L"Shortcuts: the in-game defaults are Alt+Plus, Alt+Minus, Alt+0 and Alt+P");
+            Check(Contains(ini(), L"exp.ingamekeys.on=1"), L"Shortcuts: turning in-game shortcuts on is saved");
+            const bool pacingFree = RegisterHotKey(nullptr, 0x4D35, MOD_ALT, 'P') != FALSE;
+            if (pacingFree) UnregisterHotKey(nullptr, 0x4D35);
+            const bool capUpFree = RegisterHotKey(nullptr, 0x4D36, MOD_ALT, VK_OEM_PLUS) != FALSE;
+            if (capUpFree) UnregisterHotKey(nullptr, 0x4D36);
+            Check(pacingFree && capUpFree, L"Shortcuts: no game in front, so Alt+P and Alt+Plus stay free for other apps");
+            Check(Contains(ReportText(main), L"In-game shortcuts (experimental): Cap up Alt+Plus"), L"Shortcuts: the report lists the in-game shortcuts");
+            Shot(main, L"07-shortcuts-ingame-keys-dark");
+            Click(main, kIdExpInGameKeys, 800);
+            Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED && !field(0) && !Contains(ini(), L"exp.ingamekeys.on"),
+                  L"Shortcuts: unchecking hides them again and keeps no setting");
+        }
+        Click(main, kIdSectionFirst + kShortcutsSection, 600);
     }
 
     HWND expHeader = Control(main, kIdSectionFirst + kExperimentalSection);
@@ -985,6 +1019,9 @@ int wmain(int argc, wchar_t** argv) {
         // 1.69: a built-in app the user removed from the list stays off it.
         const auto hidden = bytes.find("flickerHidden=");
         if (hidden != std::string::npos) bytes.insert(hidden + 14, "discord.exe");
+        // 1.80: a game motion clarity set fixed refresh for is remembered while it isn't running.
+        const auto motionFixed = bytes.find("motionFixedApps=");
+        if (motionFixed != std::string::npos) bytes.insert(motionFixed + 16, "screamer.exe");
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
@@ -1028,6 +1065,8 @@ int wmain(int argc, wchar_t** argv) {
     Kill(process);
     CloseHandle(process);
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=2"), L"CRT beam's sharper rolling scan is read and saved again");
+    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionFixedApps=screamer.exe"),
+          L"motion clarity's fixed refresh games are read and saved again (so turning it off can undo them)");
     fs::remove(app / L"Data" / L"fixed-refresh-backup.ini", ec);   // Made up for the check above: no driver change to undo.
 
     // --- Check at start, on a test clock -------------------------------------------------------------------------
@@ -1086,7 +1125,7 @@ int wmain(int argc, wchar_t** argv) {
         SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", L"1");
     }
 
-    // --- Send feedback (1.80) ----------------------------------------------------------------------------------
+    // --- Send feedback (1.82) ----------------------------------------------------------------------------------
     // FLATLINE_TEST_LINKS writes the address to a file instead of opening the browser.
     {
         const fs::path links = g_out / L"links.txt";

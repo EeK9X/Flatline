@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.80 LANGUAGES C CXX)
+project(Flatline VERSION 1.82 LANGUAGES C CXX)
 
 # Builds must not reveal the build machine: trim the source folder from __FILE__
 # (PresentMon's asserts and logs use it), in both slash styles.
@@ -11,7 +11,7 @@ if(MSVC)
 endif()
 
 # The C++ runtime is built in (/MT), so Flatline needs no Visual C++ Redistributable. With the shared msvcp140.dll,
-# a PC with an older one (or Wine's) locks std::mutex wrongly: the window froze in the random-click run (1.80).
+# a PC with an older one (or Wine's) locks std::mutex wrongly: the window froze in the random-click run (1.82).
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 option(SPIKEBUSTER_BUILD_TESTS "Build the Flatline unit tests" ON)
@@ -35,6 +35,8 @@ add_library(spikebuster_core STATIC
     src/core/frame_analysis.cpp
     src/core/frame_pacer.cpp
     src/core/game_filter.cpp
+    src/core/game_join.cpp
+    src/core/ingame_keys.cpp
     src/core/gsync.cpp
     src/core/latency.cpp
     src/core/limiter_store.cpp
@@ -99,6 +101,7 @@ if(WIN32)
         src/pacer/gpu_fence.cpp
         src/pacer/color_space.cpp
         src/pacer/sdr_hdr.cpp
+        src/pacer/dxgi_join.cpp
         src/core/hdr.cpp
         src/core/hdr_fix.cpp
         ${MINHOOK_ROOT}/src/buffer.c
@@ -282,6 +285,8 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/test_switches_tests.cpp
         tests/feedback_tests.cpp
         tests/limiter_tests.cpp
+        tests/game_join_tests.cpp
+        tests/ingame_keys_tests.cpp
         tests/osd_tests.cpp
         tests/shortcut_tests.cpp
         tests/text_size_tests.cpp

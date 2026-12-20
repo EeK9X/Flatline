@@ -138,8 +138,8 @@ jobs:
           if (-not $proc.WaitForExit(600000)) { $proc.Kill(); Write-Error "UI tests timed out"; exit 1 }
           if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) UI check(s) failed"; exit 1 }
 
-      # Random-click run (1.80): clicks, keys, scrolls and resizes at random for a minute per seed; a crash or a
-      # window that stops answering fails the build. Seeds 2 and 3 froze Flatline before 1.80 (shared C runtime);
+      # Random-click run (1.82): clicks, keys, scrolls and resizes at random for a minute per seed; a crash or a
+      # window that stops answering fails the build. Seeds 2 and 3 froze Flatline before 1.82 (shared C runtime);
       # the run number adds a new seed each time. A failure prints its seed: add it to the list below once fixed.
       - name: Random-click run
         if: env.RUN_UI == 'True'
@@ -259,6 +259,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      # 1.81: a game whose swap chains another tool wraps (ReShade's way): no throwaway swap chain of Flatline's.
+      - name: Probe self-test
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "probe-selftest"
+          $proc = Start-Process -FilePath "build/Release/Flatline.exe" -ArgumentList @("--probe-selftest", "`"$out`"") -PassThru
+          if (-not $proc.WaitForExit(90000)) { $proc.Kill(); Write-Error "Probe self-test timed out"; exit 1 }
+          Get-Content (Join-Path $out "results.txt") -ErrorAction SilentlyContinue | Write-Host
+          if ($proc.ExitCode -ne 0) { Write-Error "Probe self-test failed (exit $($proc.ExitCode))"; exit 1 }
+
       - name: Check embedded manifest
         shell: pwsh
         run: |
@@ -285,7 +295,7 @@ jobs:
           }
 
       # The live limiter must load in any game: no C runtime DLLs, and no
-      # Direct3D imports (they are loaded at run time). Flatline.exe needs no C runtime DLL either (1.80).
+      # Direct3D imports (they are loaded at run time). Flatline.exe needs no C runtime DLL either (1.82).
       - name: Check FlatlinePacer.dll imports
         shell: pwsh
         run: |

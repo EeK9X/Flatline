@@ -86,6 +86,10 @@ struct GameRule {
     // up from 1.51 on), 1 Normal, 2 Bright colors. Games that had SDR to HDR on
     // before 1.51 keep Normal.
     int sdrHdrHighlights = 0;
+    // 1.81: another tool in the game (ReShade, Luma) wraps new swap chains, so
+    // Flatline's limiter joins this game as it starts (core/game_join.h). Set by
+    // Flatline when it finds that, never by the user.
+    bool joinAtStart = false;
 };
 
 // Per-app profile file (Profiles\Apps\<exe>.ini), one key per line:
@@ -95,6 +99,7 @@ struct GameRule {
 //   hdr-fix=0|1  hdr-black-floor=0|1  hdr-tonemap=0|1  hdr-peak=0  hdr-brightness=100 (1.42)
 //   hdr-game-peak=0 (1.50)
 //   sdr-hdr=0|1  sdr-hdr-peak=0  sdr-hdr-limit=0|1  sdr-hdr-srgb=0|1 (1.43)
+//   join-at-start=0|1 (1.81)
 //   sdr-hdr-highlights=off|normal|bright-colors (1.51)
 std::wstring WriteAppProfile(const std::wstring& exe, const GameRule& rule);
 // False when the text names no exe.

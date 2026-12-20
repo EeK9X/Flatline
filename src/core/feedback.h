@@ -1,4 +1,4 @@
-// "Send feedback" in Settings > About (1.80): opens a new GitHub issue with the app, its version and the Windows
+// "Send feedback" in Settings > About (1.82): opens a new GitHub issue with the app, its version and the Windows
 // version filled in. Flatline sends nothing; the person reads the page and submits it on GitHub, or doesn't.
 #pragma once
 
