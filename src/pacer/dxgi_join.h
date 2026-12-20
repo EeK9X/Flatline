@@ -11,6 +11,8 @@
 
 #include <cstddef>
 
+struct IDXGIFactory1;
+
 namespace flatline::dxgijoin {
 
 // True when another tool in the game wraps every new DXGI swap chain: a module
@@ -20,5 +22,9 @@ namespace flatline::dxgijoin {
 // characters) gets the tool's name for the report: "ReShade" or the module's file name.
 // Makes a DXGI factory (no device, no swap chain) for the second check.
 bool CreationWrapped(wchar_t* name, size_t size);
+
+// A factory from the game's own dxgi.dll (no device, no swap chain); nullptr if
+// it can't be made. The caller releases it.
+IDXGIFactory1* NewFactory();
 
 } // namespace flatline::dxgijoin

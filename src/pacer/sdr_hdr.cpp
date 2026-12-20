@@ -1,5 +1,4 @@
 #include "pacer/sdr_hdr.h"
-#include "pacer/dxgi_join.h"
 
 #include <d3d11_1.h>
 #include <d3d12.h>
@@ -1499,7 +1498,7 @@ bool Install(AddHookFn addHook) {
     const bool want12 = !g_d3d12Hooked && GetModuleHandleW(L"d3d12.dll");
     const bool want11 = !g_d3d11Hooked && GetModuleHandleW(L"d3d11.dll");
     if (!want12 && !want11) return false;
-    if (flatline::dxgijoin::CreationWrapped(nullptr, 0)) {
+    if (g_block && g_block->dxgiJoin != core::kDxgiJoinProbe) {   // Decided as DXGI was hooked (pacer_dll.cpp, HookGraphics).
         g_wrapped = true;
         WriteState(core::kSdrHdrBlocked, core::kSdrHdrReasonWrapper);
         return false;

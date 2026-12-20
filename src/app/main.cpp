@@ -4691,6 +4691,7 @@ bool ExpOn(const wchar_t* key) { return ExpValue(key) == L"1"; }
 // 1.81 (Experimental): in-game shortcuts for the cap and pacing (core/ingame_keys.h).
 // Each is an "exp." key: missing means the default, "none" means cleared.
 struct InGameKey { const wchar_t* setting; const wchar_t* fallback; const wchar_t* label; bool repeats; };
+enum InGameKeySlot : size_t { kCapUpKey, kCapDownKey, kCapToggleKey, kPacingKey };   // Order of kInGameKeys.
 constexpr InGameKey kInGameKeys[4]{
     {L"exp.ingamekeys.capup", core::kCapUpShortcut, L"Cap up", true},
     {L"exp.ingamekeys.capdown", core::kCapDownShortcut, L"Cap down", true},
@@ -10139,14 +10140,14 @@ void InGameKeyPressed(size_t i) {
     if (!InGameKeysOn() || i >= std::size(kInGameKeys)) return;
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     if (!LimiterHasGame()) { ShowToast(L"Flatline: start a game first", monitor); return; }
-    if (i == 3) {
+    if (i == kPacingKey) {
         SetPacingPoint(EffectivePacing() == 1 ? 0 : 1);
         ShowToast(core::PacingShortcutText(EffectivePacing(), UsingLive()), monitor);
         return;
     }
     if (UsingGameLimiter()) { ShowToast(L"This game uses its own limiter: set the cap in the game", monitor); return; }
     const bool driverCap = !UsingLive() && ChosenEngine() == core::LimiterEngine::Driver;
-    if (i == 2) {
+    if (i == kCapToggleKey) {
         CommitCapEdit(false);
         if (g_capPreviewFps > 0) CommitManualCap(g_capPreviewFps);   // A step still waiting.
         const auto change = core::ToggleCap(RuleFor(g_limiterExe));
@@ -10162,7 +10163,7 @@ void InGameKeyPressed(size_t i) {
     }
     const bool manual = CurrentLimiterMode() == core::LimiterMode::Manual;
     const int from = manual && g_capPreviewFps > 0 ? g_capPreviewFps : DesiredCapFps();
-    const auto change = core::StepCap(from, RecommendedFps(), i == 0 ? core::kCapStepFps : -core::kCapStepFps);
+    const auto change = core::StepCap(from, RecommendedFps(), i == kCapUpKey ? core::kCapStepFps : -core::kCapStepFps);
     if (!manual) SwitchToManualCap(change.manualFps);
     g_capPreviewFps = change.manualFps;
     ApplyLiveCap();

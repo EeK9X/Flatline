@@ -53,14 +53,20 @@ bool ExportsReShade() {
 
 } // namespace
 
-bool CreationWrapped(wchar_t* name, size_t size) {
-    Copy(name, size, L"");
-    if (ExportsReShade()) { Copy(name, size, L"ReShade"); return true; }
+IDXGIFactory1* NewFactory() {
     HMODULE dxgi = GetModuleHandleW(L"dxgi.dll");
     using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
     auto create = dxgi ? reinterpret_cast<CreateFactoryFn>(GetProcAddress(dxgi, "CreateDXGIFactory1")) : nullptr;
     IDXGIFactory1* factory = nullptr;
-    if (!create || FAILED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory) return false;
+    if (!create || FAILED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory)))) return nullptr;
+    return factory;
+}
+
+bool CreationWrapped(wchar_t* name, size_t size) {
+    Copy(name, size, L"");
+    if (ExportsReShade()) { Copy(name, size, L"ReShade"); return true; }
+    IDXGIFactory1* factory = NewFactory();
+    if (!factory) return false;
     bool wrapped = false;
     // A table entry pointing outside the module that holds the table, and outside Windows: a replaced entry.
     auto check = [&](IUnknown* object, std::initializer_list<int> slots) {
