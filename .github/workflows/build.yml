@@ -243,6 +243,16 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
+      # 1.81: a game whose swap chains another tool wraps (ReShade's way): no throwaway swap chain of Flatline's.
+      - name: Probe self-test
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "probe-selftest"
+          $proc = Start-Process -FilePath "build/Release/Flatline.exe" -ArgumentList @("--probe-selftest", "`"$out`"") -PassThru
+          if (-not $proc.WaitForExit(90000)) { $proc.Kill(); Write-Error "Probe self-test timed out"; exit 1 }
+          Get-Content (Join-Path $out "results.txt") -ErrorAction SilentlyContinue | Write-Host
+          if ($proc.ExitCode -ne 0) { Write-Error "Probe self-test failed (exit $($proc.ExitCode))"; exit 1 }
+
       - name: Check embedded manifest
         shell: pwsh
         run: |

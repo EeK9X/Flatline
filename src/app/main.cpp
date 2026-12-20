@@ -53,6 +53,7 @@
 #include "background_apps.h"
 #include "../core/frame_analysis.h"
 #include "../core/game_filter.h"
+#include "../core/game_join.h"
 #include "../core/gsync.h"
 #include "../core/hdr.h"
 #include "../core/text_size.h"
@@ -6384,6 +6385,9 @@ std::wstring LiveFallbackReason(const pc::HostStatus& status, std::wstring* shor
     if (!pc::DllAvailable()) return give(L"limiter file missing", L"FlatlinePacer.dll is missing. Keep it in the same folder as Flatline.exe.");
     if (status.state == pc::HostState::Blocked) return give(L"anti-cheat found", status.reason);   // Running with the override is not a fallback.
     if (status.state == pc::HostState::Failed) return give(L"Flatline limiter failed", status.reason);
+    // 1.81: ReShade or another tool wraps the game's swap chains; the limiter waits for a new one (a restart).
+    if (status.state == pc::HostState::Running && status.dxgiJoin == core::kDxgiJoinWaiting && status.presents == 0)
+        return give(L"restart the game", core::WrapperWaitText(status.dxgiWrapper));
     if (g_liveUnsupported) return give(L"API not supported", L"No frame reached Flatline's limiter. The game may draw with an older API it doesn't hook, such as DirectDraw or Direct3D 8.");
     return {};
 }
@@ -6486,6 +6490,7 @@ DWORD RunningCappedGame(std::wstring& exe) {
 bool AnyMotionRule() {
     for (const auto& [name, rule] : g_gameRules.All())
         if ((MotionModeFor(name) != core::MotionMode::Off) || rule.hdrFix || rule.sdrHdr) return true;   // 1.42: HDR fixes join Vulkan games early too; 1.43: SDR to HDR before the swap chain.
+        else if (core::JoinsLiveAtStart(rule, static_cast<core::LimiterEngine>(g_settings.defaultEngine))) return true;   // 1.81: swap chains wrapped (ReShade).
     return false;
 }
 
@@ -6508,12 +6513,14 @@ void OnGameStart(DWORD pid) {
     if (exe.empty() || IsExcluded(exe) || !pc::DllAvailable()) return;
     // 1.42: fixes for HDR games (Vulkan needs the DLL before the game's swap chain); 1.43: SDR to HDR, likewise.
     const bool hdrFix = RuleFor(exe).hdrFix || RuleFor(exe).sdrHdr;
-    if (MotionModeFor(exe) == core::MotionMode::Off && !hdrFix) return;
+    // 1.81: and the limiter, in games whose swap chains another tool wraps (ReShade, Luma).
+    const bool liveAtStart = core::JoinsLiveAtStart(RuleFor(exe), static_cast<core::LimiterEngine>(g_settings.defaultEngine));
+    if (MotionModeFor(exe) == core::MotionMode::Off && !hdrFix && !liveAtStart) return;
     // One game at a time: leave a game the limiter is working in alone.
     const DWORD attached = pc::AttachedProcess();
     if (attached && attached != pid && IsProcessAlive(attached)) return;
     const auto request = MotionRequestFor(exe);
-    if (request.mode == core::MotionMode::Off && !hdrFix) return;
+    if (request.mode == core::MotionMode::Off && !hdrFix && !liveAtStart) return;
     // 60 fps at 120 Hz: switch the display before the game sets up its own.
     if (request.mode != core::MotionMode::Off) SwitchMotionDisplayAtStart(pid, exe);
     pc::Attach(pid, RuleFor(exe).antiCheatOverride, &request);
@@ -6590,7 +6597,14 @@ void LimiterTick() {
         // Loaded and hooked, but no frame came through the hooks while the game
         // renders: it uses an API the limiter doesn't hook (DirectDraw, DirectX 8 or older).
         if (!g_liveReadySince) { g_liveReadySince = now; g_livePresentsAtReady = live.presents; }
-        else if (!g_liveUnsupported && live.presents == g_livePresentsAtReady && g_limiterRecentFps > 10 && now - g_liveReadySince >= 4000) g_liveUnsupported = true;
+        else if (!g_liveUnsupported && live.dxgiJoin != core::kDxgiJoinWaiting && live.presents == g_livePresentsAtReady && g_limiterRecentFps > 10 && now - g_liveReadySince >= 4000) g_liveUnsupported = true;
+        // 1.81: the game's swap chains are wrapped (ReShade, Luma): join it as it starts from now on.
+        if (live.dxgiJoin != core::kDxgiJoinProbe && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
+            auto rule = RuleFor(g_limiterExe);
+            rule.joinAtStart = true;
+            g_gameRules.Set(g_limiterExe, rule);
+            SaveGameRules();
+        }
     }
     const bool useLive = liveChosen && LiveFallbackReason(live, nullptr).empty();
     ApplyLiveCap();
@@ -7109,6 +7123,7 @@ std::wstring LimiterReport() {
                 << L", last present via " << (live.lastHook.empty() ? std::wstring(L"none yet") : live.lastHook)
                 << L", presents " << live.presents << L", paced " << live.pacedFrames << L", late " << live.lateFrames
                 << L", interval " << FormatNumber(live.appliedIntervalUs / 1000.0, 3) << L" ms, average wait " << FormatNumber(live.avgWaitUs / 1000.0, 3) << L" ms";
+            if (live.apis & core::kPacerApiDxgi) out << L", DXGI " << core::DxgiJoinText(live.dxgiJoin, live.dxgiWrapper);
         }
         out << L", pacing " << (EffectivePacing() == 1 ? L"low latency" : L"smooth") << L"\n";
         if (EffectivePacing() == 1 && live.state == pc::HostState::Running) {
@@ -10973,6 +10988,7 @@ std::wstring SdrHdrStatusText() {
         case core::kSdrHdrReasonVkd3d: return L"Not available: this game runs DirectX 12 through Vulkan (vkd3d-proton).";
         case core::kSdrHdrReasonDxvk: return L"Not available: this game runs DirectX 11 through Vulkan (DXVK).";
         case core::kSdrHdrReasonPhosphor: return L"Off: Phosphor's HDR switch already makes this game HDR. Turn one of them off.";
+        case core::kSdrHdrReasonWrapper: return L"Off: ReShade or another tool in this game wraps its picture, and SDR to HDR can't set up safely beside it. Use a ReShade HDR add-on instead.";
         default: return L"Off because of another tool in this game.";
         }
     case core::kSdrHdrDisplaySdr:
@@ -16006,6 +16022,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     if (commandLine.find(L"--uninstall") != std::wstring::npos)
         return RunUninstall(commandLine.find(L"--from-setup") != std::wstring::npos, commandLine.find(L"--silent") != std::wstring::npos);
     // The motion clarity test pattern and the build's self-test (1.24): windows of their own, no settings.
+    if (commandLine.find(L"--probe-selftest-run") != std::wstring::npos) return flatline::motiontest::RunProbeSelfTestChild(instance, commandLine);
+    if (commandLine.find(L"--probe-selftest") != std::wstring::npos) return flatline::motiontest::RunProbeSelfTest(commandLine);
     if (commandLine.find(L"--latency-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLatencySelfTestChild(instance, commandLine);
     if (commandLine.find(L"--latency-selftest") != std::wstring::npos) return flatline::motiontest::RunLatencySelfTest(commandLine);
     if (commandLine.find(L"--motion-selftest-run") != std::wstring::npos) return flatline::motiontest::RunSelfTestChild(instance, commandLine);

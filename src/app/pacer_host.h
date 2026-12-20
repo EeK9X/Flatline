@@ -108,6 +108,10 @@ struct HostStatus {
     uint32_t motionLeadLates = 0;
     int32_t motionPresentPath = 0, motionDwmTimed = 0;   // 1.78 (DLL 1.78 and later).
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
+    // 1.81 (DLL 1.81 and later): how the DLL found the game's DXGI Present (core::DxgiJoin),
+    // and the tool that wraps new swap chains ("ReShade" or a file name) when that is why.
+    int32_t dxgiJoin = 0;
+    std::wstring dxgiWrapper;
     // Low latency pacing (DLL 1.39 and later; core/low_latency.h).
     core::GpuCutState gpuCutState = core::GpuCutState::Off;
     int32_t leadUs = 0;

@@ -1,4 +1,5 @@
 #include "pacer/sdr_hdr.h"
+#include "pacer/dxgi_join.h"
 
 #include <d3d11_1.h>
 #include <d3d12.h>
@@ -1482,7 +1483,11 @@ bool Wanted() {
     return b && b->sdrHdrOn != 0;
 }
 
+// 1.81: another tool wraps new swap chains (ReShade, Luma): the throwaway ones below would be wrapped too.
+bool g_wrapped = false;
+
 bool Installed() {
+    if (g_wrapped) return true;
     if (!GetModuleHandleW(L"dxgi.dll")) return true;   // Nothing to hook yet.
     return (g_d3d12Hooked || !GetModuleHandleW(L"d3d12.dll")) && (g_d3d11Hooked || !GetModuleHandleW(L"d3d11.dll"));
 }
@@ -1494,6 +1499,11 @@ bool Install(AddHookFn addHook) {
     const bool want12 = !g_d3d12Hooked && GetModuleHandleW(L"d3d12.dll");
     const bool want11 = !g_d3d11Hooked && GetModuleHandleW(L"d3d11.dll");
     if (!want12 && !want11) return false;
+    if (flatline::dxgijoin::CreationWrapped(nullptr, 0)) {
+        g_wrapped = true;
+        WriteState(core::kSdrHdrBlocked, core::kSdrHdrReasonWrapper);
+        return false;
+    }
     HWND window = ProbeWindow();
     if (!window) return false;
     bool added = false;
@@ -1508,7 +1518,8 @@ bool Install(AddHookFn addHook) {
 
 void BeforePresent(IDXGISwapChain* swapChain) {
     if (!g_d3d12Hooked && !g_d3d11Hooked) {
-        if (g_block && g_block->sdrHdrState != core::kSdrHdrOff && !Wanted()) WriteState(core::kSdrHdrOff);
+        if (g_wrapped && Wanted()) WriteState(core::kSdrHdrBlocked, core::kSdrHdrReasonWrapper);
+        else if (g_block && g_block->sdrHdrState != core::kSdrHdrOff && !Wanted()) WriteState(core::kSdrHdrOff);
         return;
     }
     if (Chain* c = FindConverted(swapChain)) {

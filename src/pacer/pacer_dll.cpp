@@ -49,6 +49,7 @@
 #include "pacer/motion_presenter.h"
 #include "pacer/motion_d3d9.h"
 #include "pacer/motion_vulkan.h"
+#include "pacer/dxgi_join.h"
 
 #include <algorithm>
 #include <array>
@@ -864,6 +865,81 @@ bool HookDxgiThroughD3D12() {
 
 bool HookNow(void* target, void* detour, void** original);
 
+// 1.81: when another tool wraps every new swap chain (ReShade, and its add-ons
+// such as Luma; dxgijoin::CreationWrapped), no throwaway device or swap chain
+// is made: it would be wrapped too, and Luma 3.1 crashed on it. The factory's
+// swap chain functions are hooked instead, so the next swap chain the game
+// makes brings its Present. A game that has its swap chain already keeps it:
+// Flatline asks for a restart and joins the game as it starts next time.
+using CreateSwapChainFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**);
+using CreateForHwndFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*,
+                                                    const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*, IDXGIOutput*, IDXGISwapChain1**);
+using CreateForCoreWindowFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, IUnknown*, const DXGI_SWAP_CHAIN_DESC1*, IDXGIOutput*, IDXGISwapChain1**);
+CreateSwapChainFn g_joinCreate{};
+CreateForHwndFn g_joinCreateForHwnd{};
+CreateForCoreWindowFn g_joinCreateForCoreWindow{};
+
+// The game made a swap chain: hook its Present (and what the probe would have hooked) and turn the hooks on.
+void JoinSwapChain(IUnknown* device, IUnknown* swapChain) {
+    if (!swapChain) return;
+    bool ok = AddHook(VTable(swapChain)[8], kPresentDetours, g_presentTarget, reinterpret_cast<void**>(g_present));
+    IDXGISwapChain1* swapChain1{};
+    if (SUCCEEDED(swapChain->QueryInterface(__uuidof(IDXGISwapChain1), reinterpret_cast<void**>(&swapChain1))) && swapChain1) {
+        AddHook(VTable(swapChain1)[22], kPresent1Detours, g_present1Target, reinterpret_cast<void**>(g_present1));
+        swapChain1->Release();
+    }
+    HookSetColorSpace(swapChain);
+    AcquireSRWLockExclusive(&g_hookLock);
+    ID3D12CommandQueue* queue{};
+    if (device && !g_executeCommandLists && SUCCEEDED(device->QueryInterface(__uuidof(ID3D12CommandQueue), reinterpret_cast<void**>(&queue))) && queue) {
+        // ExecuteCommandLists is slot 10 of ID3D12CommandQueue.
+        if (MH_CreateHook(VTable(queue)[10], reinterpret_cast<void*>(&HookExecuteCommandLists), reinterpret_cast<void**>(&g_executeCommandLists)) != MH_OK)
+            g_executeCommandLists = nullptr;
+        queue->Release();
+    }
+    const MH_STATUS enabled = MH_EnableHook(MH_ALL_HOOKS);
+    ReleaseSRWLockExclusive(&g_hookLock);
+    if (ok && enabled == MH_OK && g_block) g_block->dxgiJoin = core::kDxgiJoinFound;
+}
+
+HRESULT STDMETHODCALLTYPE JoinCreateSwapChain(IDXGIFactory* factory, IUnknown* device, DXGI_SWAP_CHAIN_DESC* desc, IDXGISwapChain** out) {
+    const HRESULT hr = g_joinCreate(factory, device, desc, out);
+    if (SUCCEEDED(hr) && out) JoinSwapChain(device, *out);
+    return hr;
+}
+
+HRESULT STDMETHODCALLTYPE JoinCreateForHwnd(IDXGIFactory2* factory, IUnknown* device, HWND window, const DXGI_SWAP_CHAIN_DESC1* desc,
+                                            const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fullscreen, IDXGIOutput* output, IDXGISwapChain1** out) {
+    const HRESULT hr = g_joinCreateForHwnd(factory, device, window, desc, fullscreen, output, out);
+    if (SUCCEEDED(hr) && out) JoinSwapChain(device, *out);
+    return hr;
+}
+
+HRESULT STDMETHODCALLTYPE JoinCreateForCoreWindow(IDXGIFactory2* factory, IUnknown* device, IUnknown* window, const DXGI_SWAP_CHAIN_DESC1* desc,
+                                                  IDXGIOutput* output, IDXGISwapChain1** out) {
+    const HRESULT hr = g_joinCreateForCoreWindow(factory, device, window, desc, output, out);
+    if (SUCCEEDED(hr) && out) JoinSwapChain(device, *out);
+    return hr;
+}
+
+// A DXGI factory of the game's own dxgi.dll (no device, no swap chain): its swap chain functions.
+bool HookDxgiFactory() {
+    HMODULE dxgi = GetModuleHandleW(L"dxgi.dll");
+    using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
+    auto create = dxgi ? reinterpret_cast<CreateFactoryFn>(GetProcAddress(dxgi, "CreateDXGIFactory1")) : nullptr;
+    IDXGIFactory1* factory{};
+    if (!create || FAILED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory) return false;
+    bool ok = HookNow(VTable(factory)[10], reinterpret_cast<void*>(&JoinCreateSwapChain), reinterpret_cast<void**>(&g_joinCreate));
+    IDXGIFactory2* factory2{};
+    if (SUCCEEDED(factory->QueryInterface(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory2))) && factory2) {
+        ok = HookNow(VTable(factory2)[15], reinterpret_cast<void*>(&JoinCreateForHwnd), reinterpret_cast<void**>(&g_joinCreateForHwnd)) && ok;
+        HookNow(VTable(factory2)[16], reinterpret_cast<void*>(&JoinCreateForCoreWindow), reinterpret_cast<void**>(&g_joinCreateForCoreWindow));
+        factory2->Release();
+    }
+    factory->Release();
+    return ok;
+}
+
 // Direct3D 9: a throwaway device of each kind (plain and Ex), whose Present
 // functions are the ones every Direct3D 9 device in the process uses.
 bool HookD3D9() {
@@ -1366,9 +1442,18 @@ void HookGraphics() {
     if (!g_hooksReady) return;
     uint32_t added = 0;
     if (!(g_apis & core::kPacerApiDxgi) && GetModuleHandleW(L"dxgi.dll")) {
-        const bool viaD3D11 = HookDxgiThroughD3D11();
-        const bool viaD3D12 = HookDxgiThroughD3D12();
-        if (viaD3D11 || viaD3D12) added |= core::kPacerApiDxgi;
+        wchar_t wrapper[32]{};
+        if (flatline::dxgijoin::CreationWrapped(wrapper, std::size(wrapper))) {
+            if (g_block) {
+                wcsncpy_s(g_block->dxgiWrapper, wrapper, _TRUNCATE);
+                g_block->dxgiJoin = core::kDxgiJoinWaiting;
+            }
+            if (HookDxgiFactory()) added |= core::kPacerApiDxgi;
+        } else {
+            const bool viaD3D11 = HookDxgiThroughD3D11();
+            const bool viaD3D12 = HookDxgiThroughD3D12();
+            if (viaD3D11 || viaD3D12) added |= core::kPacerApiDxgi;
+        }
     }
     if (!(g_apis & core::kPacerApiD3D9) && HookD3D9()) added |= core::kPacerApiD3D9;
     if (!(g_apis & core::kPacerApiOpenGl) && HookOpenGl()) added |= core::kPacerApiOpenGl;

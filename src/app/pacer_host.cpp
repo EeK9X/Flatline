@@ -7,7 +7,9 @@
 #include <tlhelp32.h>
 #include <psapi.h>
 
+#include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <mutex>
 #include <thread>
 #include <vector>
@@ -453,6 +455,12 @@ HostStatus Status() {
             copy.motionPeakNits = b->motionPeakNits;
         }
         if (b->dllVersion >= 12900) copy.presentApi = b->presentApi;
+        if (b->dllVersion >= 18100) {   // 1.81: how the DLL found the game's DXGI Present.
+            copy.dxgiJoin = b->dxgiJoin;
+            wchar_t wrapper[std::size(b->dxgiWrapper)]{};
+            std::copy(std::begin(b->dxgiWrapper), std::end(b->dxgiWrapper) - 1, wrapper);
+            copy.dxgiWrapper = wrapper;
+        }
         if (b->dllVersion >= 13300) {
             copy.motionAblBudgetNits = b->motionAblBudgetNits;
             copy.motionAblLimitNits = b->motionAblLimitNits;

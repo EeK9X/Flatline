@@ -269,6 +269,18 @@ struct PacerBlock {
     // and 1 where its timing came from Windows' compositor (a copied window has none of its own).
     int32_t motionPresentPath;
     int32_t motionDwmTimed;
+    // 1.81 (DLL 1.81 and later): how the DLL found the game's DXGI Present
+    // (DxgiJoin), and the tool that wraps new swap chains when there is one
+    // ("ReShade" or a file name). Written by the DLL.
+    int32_t dxgiJoin;
+    wchar_t dxgiWrapper[32];
+};
+
+// How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
+enum DxgiJoin : int32_t {
+    kDxgiJoinProbe = 0,     // Through a throwaway device and swap chain (or not a DXGI game).
+    kDxgiJoinWaiting = 1,   // Another tool wraps new swap chains (ReShade, Luma): no throwaway one; waiting for the game to make one.
+    kDxgiJoinFound = 2,     // ... and the game made one: its Present is hooked.
 };
 
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
@@ -298,6 +310,7 @@ enum SdrHdrReason : int32_t {
     kSdrHdrReasonVkd3d = 7,            // Direct3D 12 on Vulkan (vkd3d-proton).
     kSdrHdrReasonDxvk = 8,             // Direct3D 11 on Vulkan (DXVK).
     kSdrHdrReasonPhosphor = 9,         // 1.58: Phosphor's HDR switch makes this swap chain HDR.
+    kSdrHdrReasonWrapper = 10,         // 1.81: ReShade (or another tool) wraps new swap chains: no throwaway one is made to set up.
 };
 
 // What FlatlinePacer.dll does with the HDR fixes (PacerBlock::hdrFixState).
