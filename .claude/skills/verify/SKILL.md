@@ -22,6 +22,8 @@ Proves the golden paths in `docs/golden-paths.md` still hold. It adds to the tes
    - Before a release, or after a change to the window or its controls, add a random-click run:
      `tools/wine-ui.sh -- --random <seed> 60` (any new seed). A failure prints its seed and last steps; once
      fixed, add the seed to the Random-click run step in `.github/workflows/build.yml`.
+     Windows CI decides: under Wine, seed 3 spins forever inside Wine's own dialog keyboard code
+     (`IsDialogMessageW` > `DIALOG_IsAccelerator`, seen with `winedbg`), and the same seed passes on Windows.
 3. Report: which steps ran, the pass and fail counts, and anything skipped.
 4. Ask: does this change need a new line in `docs/golden-paths.md`? A feature or bug fix does; add it with the
    test that proves it.
