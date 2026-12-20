@@ -31,6 +31,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/frame_analysis.h"
@@ -138,8 +139,22 @@ constexpr MotionFixedAction MotionFixedActionFor(bool want, bool chosen, bool fi
     if (want) return !fixedNow && (chosen || !declined) ? MotionFixedAction::Set : MotionFixedAction::None;
     return listed ? MotionFixedAction::Clear : MotionFixedAction::None;
 }
+// 1.84: the Motion tab's line on what Flatline changed in the NVIDIA driver for the game
+// in front (EeK: it must say exactly what it changes). `on`: motion clarity on for it;
+// `fixed`: Fixed Refresh in its profile; `byMotion`: set by motion clarity. Empty without NVIDIA.
+std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool needsRestart, const std::wstring& exe);
+// 1.84: the games with motion clarity on, "game.exe (Black frames), other.exe (CRT beam)"
+// in name order; "none" when there are none.
+std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstring>>& gameAndMode);
 // Added to motion clarity's in-game notice while MotionNeedsGameRestart.
-constexpr const wchar_t* kMotionRestartNotice = L" Restart the game once so G-SYNC stays off in it (fixed refresh).";
+// 1.84: it names the driver change (EeK: say exactly what it changes).
+constexpr const wchar_t* kMotionRestartNotice = L" Flatline turned G-SYNC off for this game in the NVIDIA driver (Fixed Refresh): restart the game once so it applies.";
+// 1.84: a pause worth a notice: the game stopped drawing, or its window is hidden or has no
+// size, for 3 s or more (not another window in front: that is the player's own doing).
+constexpr bool MotionPauseWorthTelling(int32_t wait, uint64_t pausedMs) {
+    return (wait == static_cast<int32_t>(MotionWait::NotDrawing) || wait == static_cast<int32_t>(MotionWait::Hidden) ||
+            wait == static_cast<int32_t>(MotionWait::NoSize)) && pausedMs >= 3000;
+}
 // The report's line: `fixed` set in the game's profile now (or asked for), `byMotion` set by
 // Flatline for motion clarity (else from "Apps that flicker").
 std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, int64_t gsyncAppAtStart);

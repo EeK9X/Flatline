@@ -194,6 +194,7 @@ enum : int {
     kIdMotionRateInfo, kIdMotionGainInfo,   // 1.31
     kIdMotionPanelLabel, kIdMotionPanel,    // 1.34
     kIdMotionScanLabel, kIdMotionScan, kIdMotionScanInfo,   // 1.49
+    kIdMotionDriver, kIdMotionGames, kIdMotionGamesOff,     // 1.84
     // Overlay > Frames: which latencies show (1.30): Automatic, then one per core::LatencyMetric.
     kIdLatencyShowFirst = 1790,
     // Settings > General: text size (1.36): label. 1.73: a slider with 7 stops (70% to 200%) and its readout.
@@ -463,6 +464,7 @@ struct Controls {
     HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
     HWND expHint{}, expOverlayBlock{}, expOverlayChoose{}, expBgApps{}, expBgChoose{}, expCompare{};
     // Motion tab (1.24).
+    HWND motionDriver{}, motionGames{}, motionGamesOff{};   // 1.84: what it changed in the driver; the games it is on in.
     HWND motionHint{}, motionWarning{}, motionGame{}, motionModeLabel{}, motionMode{}, motionModeInfo{}, motionRateLabel{}, motionRate{};
     HWND motionGainLabel{}, motionGain{}, motionGainReadout{}, motionGammaLabel{}, motionGamma{}, motionCompare{}, motionStatus{};
     HWND motionPanelLabel{}, motionPanel{};   // 1.34
@@ -4034,8 +4036,10 @@ void RenderOverlayNow() {
     ReleaseDC(nullptr, screen);
     // Stay on top of the game: on a move or show, and once a second.
     const ULONGLONG now = GetTickCount64();
-    if (moved || !IsWindowVisible(g_overlayWindow) || now - canvas.topmostAt >= 1000) {
-        SetWindowPos(g_overlayWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    // 1.84: only when something covers it (core::OsdNeedsRaise).
+    const bool visible = IsWindowVisible(g_overlayWindow) != FALSE;
+    if (core::OsdNeedsRaise(moved, visible, GetWindow(g_overlayWindow, GW_HWNDPREV) == nullptr, now - canvas.topmostAt)) {
+        SetWindowPos(g_overlayWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | (visible ? 0u : SWP_SHOWWINDOW));
         canvas.topmostAt = now;
     }
     canvas.position = position;
@@ -10087,6 +10091,20 @@ void SaveMotionRule(const std::function<void(core::GameRule&)>& change) {
     SaveGameRules();
 }
 
+// 1.84: every game with a motion clarity mode saved, by exe name.
+std::vector<std::pair<std::wstring, core::MotionMode>> MotionGamesOn() {
+    std::vector<std::pair<std::wstring, core::MotionMode>> on;
+    for (const auto& [exe, rule] : g_gameRules.All())
+        if (rule.motionMode != 0) on.emplace_back(exe, static_cast<core::MotionMode>(rule.motionMode));
+    return on;
+}
+
+// "Alt+M", or where to find it when the shortcut is cleared.
+std::wstring MotionKeysText() {
+    const auto keys = Trim(g_settings.motionHotkey);
+    return keys.empty() ? std::wstring(L"its shortcut (Motion tab)") : keys;
+}
+
 int64_t GsyncAppAtStart() { return g_gsyncAppPid == g_limiterPid ? g_gsyncAppAtStart : -1; }
 
 // 1.80: G-SYNC off while motion clarity runs in a game (core::MotionNeedsGameRestart says why):
@@ -10239,6 +10257,32 @@ void ToggleInGameKeys() {
     LayoutSettingsControls(g_settingsWindow);
 }
 
+// 1.84: "Turn off in a game…": the games with motion clarity on; the one picked is turned
+// off (and gets G-SYNC back if motion clarity turned it off), running or not.
+void MotionGamesOffMenu() {
+    const auto on = MotionGamesOn();
+    if (on.empty()) return;
+    HMENU menu = CreatePopupMenu();
+    for (size_t i = 0; i < on.size() && i < 60; ++i) {
+        std::wstring text = on[i].first + L"\t" + MotionModeLabel(on[i].second);
+        for (size_t at = text.find(L'&'); at != std::wstring::npos; at = text.find(L'&', at + 2)) text.insert(at, 1, L'&');
+        AppendMenuW(menu, MF_STRING, 100 + i, text.c_str());
+    }
+    RECT r{}; GetWindowRect(g_controls.motionGamesOff, &r);
+    const int chosen = static_cast<int>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY, r.left, r.bottom, 0, g_settingsWindow, nullptr));
+    DestroyMenu(menu);
+    if (chosen < 100 || chosen - 100 >= static_cast<int>(on.size())) return;
+    const auto exe = on[static_cast<size_t>(chosen - 100)].first;
+    if (LimiterHasGame() && core::LowerName(g_limiterExe) == core::LowerName(exe)) { SetMotionMode(core::MotionMode::Off); return; }
+    auto rule = g_gameRules.Get(exe);
+    rule.motionMode = 0;
+    g_gameRules.Set(exe, rule);
+    SaveGameRules();
+    if (InList(g_settings.motionFixedApps, core::LowerName(exe))) SetFlickerFix(exe, false);
+    SyncMotionControls();
+    if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
+}
+
 // Auto frame rate (1.31): a game that can't hold the full rate but runs at
 // about 60 fps gets 60 fps at 120 Hz, saved for the game. 1.60: the presenter
 // counts the cycles that had to show the frame before again (motionLate); more
@@ -10252,21 +10296,32 @@ ULONGLONG g_motionAutoSlowSince = 0;
 // said so: the game just ran as usual.
 DWORD g_motionToldPid = 0;
 int32_t g_motionToldState = 0;
+ULONGLONG g_motionPausedSince = 0;   // 1.84: when the presenter paused (0: not paused).
+bool g_motionPauseTold = false;
 
 void MotionNoticeTick(const pc::HostStatus& live) {
     const auto mode = CurrentMotionMode();
     if (!LimiterGameRunning() || mode == core::MotionMode::Off || live.state != pc::HostState::Running || live.processId != g_limiterPid) return;
-    if (g_motionToldPid != g_limiterPid) { g_motionToldPid = g_limiterPid; g_motionToldState = 0; }
+    if (g_motionToldPid != g_limiterPid) { g_motionToldPid = g_limiterPid; g_motionToldState = 0; g_motionPausedSince = 0; g_motionPauseTold = false; }
+    HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     const auto state = static_cast<int32_t>(live.motionState);
+    // 1.84: a pause it didn't choose is told once per game run (core::MotionPauseWorthTelling).
+    const ULONGLONG now = GetTickCount64();
+    if (live.motionState != core::MotionState::Paused) g_motionPausedSince = 0;
+    else if (!g_motionPausedSince) g_motionPausedSince = now;
+    if (!g_motionPauseTold && g_motionPausedSince && core::MotionPauseWorthTelling(static_cast<int32_t>(live.motionWait), now - g_motionPausedSince)) {
+        g_motionPauseTold = true;
+        ShowToast(L"Motion clarity paused: the game stopped showing frames (a loading screen, or its window is hidden). It comes back by itself.", monitor);
+    }
     const auto notice = core::MotionNoticeFor(state, g_motionToldState);
     if (notice == core::MotionNotice::None) return;
     g_motionToldState = state;
-    HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     const std::wstring restart = core::MotionNeedsGameRestart(GsyncAppAtStart(), FlickerChecked(core::LowerName(g_limiterExe))) ? core::kMotionRestartNotice : L"";
+    const std::wstring off = L" " + MotionKeysText() + L" turns it off.";
     if (notice == core::MotionNotice::Showing)
-        ShowToast(std::wstring(L"Motion clarity is showing: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, CurrentMotionRate()) + L"." + restart, monitor);
+        ShowToast(std::wstring(L"Motion clarity is on for this game: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, CurrentMotionRate()) + L"." + restart + off, monitor);
     else if (notice == core::MotionNotice::Checking)
-        ShowToast(L"Motion clarity: check only. The picture is unchanged and nothing flickers." + restart +
+        ShowToast(L"Motion clarity is on for this game, check only: the picture is unchanged and nothing flickers." + restart + off +
                   (Trim(g_settings.reportHotkey).empty() ? std::wstring() : L" " + Trim(g_settings.reportHotkey) + L" saves the report."), monitor);
     else
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
@@ -10312,7 +10367,7 @@ std::wstring MotionHintText() {
                                  L"So this version only checks the timing: Flatline shows the game's picture unchanged, with nothing darkened and no flicker, "
                                  L"and measures whether the display takes one picture per refresh. The strobing comes back only after a report from a real PC proves that.";
         if (!MotionClarityAvailable())
-            return L"Motion clarity is off. It is an experimental feature: check the box above to try it.\n\n" + why + L" Your choices for each game are kept.";
+            return L"Motion clarity is off. It is an experimental feature: check the box above, then turn it on for each game here or with its shortcut in the game.\n\n" + why + L" Your choices for each game are kept.";
         const auto keys = Trim(g_settings.reportHotkey);
         return L"Check only in this version: nothing is darkened and nothing flickers.\n\n" + why + L"\n\n"
                L"\u2022 To run the check: pick a mode, play for a minute, then " + (keys.empty() ? std::wstring(L"export the report (Settings tab)") : L"press " + keys + L" in the game") + L" and send the report.\n"
@@ -10671,7 +10726,22 @@ void SyncMotionControls() {
     const bool game = LimiterHasGame();
     const auto mode = CurrentMotionMode();
     const double hz = MotionDisplayHz();
-    SetTextIfChanged(c.motionGame, game ? L"Game: " + g_limiterExe : std::wstring(L"Game: none yet"));
+    // 1.84: the game by its window title when it is the one in front.
+    const std::wstring title = game && g_snapshot.valid && g_snapshot.processId == g_limiterPid ? g_snapshot.title : std::wstring();
+    SetTextIfChanged(c.motionGame, !game ? std::wstring(L"This game: none yet. Start a game, then choose its mode here or press ") + MotionKeysText() + L" in it."
+                                         : L"This game: " + (title.empty() ? g_limiterExe : title + L" (" + g_limiterExe + L")"));
+    {
+        const auto exe = core::LowerName(g_limiterExe);
+        const bool fixed = game && FlickerChecked(exe);
+        SetTextIfChanged(c.motionDriver, game ? core::MotionDriverText(FlickerAvailable(), mode != core::MotionMode::Off, fixed, InList(g_settings.motionFixedApps, exe),
+                                                                       core::MotionNeedsGameRestart(GsyncAppAtStart(), fixed), g_limiterExe)
+                                              : std::wstring());
+        const auto on = MotionGamesOn();
+        std::vector<std::pair<std::wstring, std::wstring>> list;
+        for (const auto& [name, m] : on) list.emplace_back(name, MotionModeLabel(m));
+        SetTextIfChanged(c.motionGames, L"Motion clarity is on in: " + core::MotionGamesText(list));
+        EnableControl(c.motionGamesOff, !on.empty());
+    }
     const int modeIndex = static_cast<int>(std::find(kMotionModes.begin(), kMotionModes.end(), mode) - kMotionModes.begin());
     SetComboSelIfChanged(c.motionMode, modeIndex);
     enable(c.motionMode, game);
@@ -10795,7 +10865,8 @@ int LayoutMotionPage(int w) {
         return y + h + Ui(8) + g_scroll[kMotionTab];
     }
     SetVisible({c.motionWarning, c.motionGame, c.motionModeLabel, c.motionMode, c.motionModeInfo, c.motionHotkeyLabel, c.motionHotkey,
-                c.motionStatus, c.motionTest, c.motionTipsHeader, c.motionTips}, true);
+                c.motionStatus, c.motionTest, c.motionTipsHeader, c.motionTips, c.motionGames, c.motionGamesOff}, true);
+    SetVisible(c.motionDriver, !ControlText(c.motionDriver).empty());
     const auto mode = CurrentMotionMode();
     const bool on = mode != core::MotionMode::Off;
     auto text = [&](HWND control, int gap) {
@@ -10803,12 +10874,11 @@ int LayoutMotionPage(int w) {
         Place(control, 0, y, w, h);
         y += h + gap;
     };
-    text(c.motionHint, Ui(8));
-    text(c.motionWarning, Ui(12));
+    // 1.84 (EeK): the game and its own choice first, then what Flatline changed for it and
+    // the games it is on in; the explanation below them (it used to fill the first screen).
     Place(c.motionGame, 0, y, w, line + Ui(4));
     y += line + Ui(6);
-    // 1.63: the status right under the game, with its label. It sat unlabeled below
-    // every setting, out of sight without scrolling once a mode was on.
+    // 1.63: the status right under the game, with its label, above its settings.
     text(c.motionStatus, Ui(12));
     // Label and control side by side when they fit, else the control under its label.
     // The frame rate list changes with the mode (and is empty when off), so its width
@@ -10834,7 +10904,11 @@ int LayoutMotionPage(int w) {
         y += row + Ui(6);
     };
     pair(c.motionModeLabel, c.motionMode, true);
-    y -= Ui(2);
+    if (!ControlText(c.motionDriver).empty()) text(c.motionDriver, Ui(10));
+    text(c.motionGames, Ui(6));
+    y = FlowButtons({c.motionGamesOff}, y, w) + Ui(14);
+    text(c.motionHint, Ui(8));
+    text(c.motionWarning, Ui(12));
     text(c.motionModeInfo, Ui(14));
     {
         const int fieldW = std::min(stacked ? w : w - labelW, std::max(Ui(150), UiTextWidth(L"Ctrl+Shift+F10") + Ui(24)));
@@ -12879,13 +12953,17 @@ void CreateSettingsControls(HWND window) {
     // Motion (1.24).
     {
         HWND p = c.pages[kMotionTab];
-        if (kExperimentalBuild) c.expMotion = AddButton(p, kIdExpMotion, L"Motion clarity (experimental)");
-        c.motionHint = AddText(p, kIdMotionHint, MotionHintText().c_str(), true);
-        c.motionWarning = AddText(p, kIdMotionWarning, MotionWarningText().c_str(), false);
-        c.motionGame = AddLabel(p, kIdMotionGame, L"");
+        // 1.84 (EeK): the box only makes motion clarity available; it is turned on per game, right under it.
+        if (kExperimentalBuild) c.expMotion = AddButton(p, kIdExpMotion, L"Allow motion clarity in games (experimental)");
+        c.motionGame = AddLabel(p, kIdMotionGame, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
         c.motionModeLabel = AddLabel(p, kIdMotionModeLabel, L"Mode");
         c.motionMode = AddCombo(p, kIdMotionMode);
         for (auto mode : kMotionModes) SendMessageW(c.motionMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(MotionModeLabel(mode)));
+        c.motionDriver = AddText(p, kIdMotionDriver, L"", false);
+        c.motionGames = AddText(p, kIdMotionGames, L"", false);
+        c.motionGamesOff = AddButton(p, kIdMotionGamesOff, L"Turn off in a game\u2026");
+        c.motionHint = AddText(p, kIdMotionHint, MotionHintText().c_str(), true);
+        c.motionWarning = AddText(p, kIdMotionWarning, MotionWarningText().c_str(), false);
         c.motionModeInfo = AddText(p, kIdMotionModeInfo, L"", true);
         c.motionRateLabel = AddLabel(p, kIdMotionRateLabel, L"Frame rate");
         c.motionRate = AddCombo(p, kIdMotionRate);
@@ -13044,9 +13122,15 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.marginSlider, L"Distance from the screen edge.");
     AddTooltip(c.gameName, L"Choose the app the limiter controls.");
     AddTooltip(c.capNewGames, L"Games without their own setting start at NVIDIA recommended.");
-    if (c.expMotion) AddTooltip(c.expMotion, core::kMotionStrobeReleased
-        ? L"Black frames and CRT beam, rebuilt in 1.60: Flatline shows every refresh itself, in step with the display.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n\u2022 It flickers on purpose. Don't use it if you are sensitive to flicker.\n\u2022 Nothing is changed outside the game: unchecking it, closing the game or going back to Stable ends it."
-        : L"Black frames and CRT beam. This version only checks the timing: the picture is unchanged and nothing flickers.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n\u2022 Nothing is changed outside the game: unchecking it, closing the game or going back to Stable ends it.");
+    if (c.expMotion) {
+        // 1.84: it does change something outside the game now (G-SYNC off in the NVIDIA driver).
+        const std::wstring driver = L"\u2022 On NVIDIA graphics cards, Flatline turns G-SYNC off (Fixed Refresh) in the driver for each game it is on in. "
+                                    L"Turning it off for the game, unchecking this box or uninstalling Flatline puts it back.";
+        const std::wstring tip = core::kMotionStrobeReleased
+            ? L"Makes Black frames and CRT beam available. Turn them on for each game below or with the shortcut in the game.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n\u2022 It flickers on purpose. Don't use it if you are sensitive to flicker.\n" + driver
+            : L"Makes motion clarity available. Turn it on for each game below or with the shortcut in the game. This version only checks the timing: the picture is unchanged and nothing flickers.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n" + driver;
+        AddTooltip(c.expMotion, tip.c_str());
+    }
     if (c.expDriverPacing) AddTooltip(c.expDriverPacing, L"Low latency pacing only, NVIDIA graphics cards, 64-bit DirectX 11 and 12 games.\nThe NVIDIA driver caps the frame rate and starts each frame just in time, as RTSS's NVIDIA Reflex mode does.\n\u2022 Games with NVIDIA Reflex of their own are left alone: turn it on in the game instead.\n\u2022 Nothing is saved in the driver: unchecking it, closing the game or going back to Stable ends it.");
     AddTooltip(c.gpuCut, L"Low latency pacing only.\nFrames no longer wait in line for the GPU, so your input shows up sooner.\n\u2022 Costs a few % fps.\n\u2022 Can rarely cause small stutters.");
     AddTooltip(c.powerYellow, L"Overlay POWER value turns yellow at or above this. Color only, no alert.");
@@ -15654,6 +15738,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         return true;
     case kIdMotionCompare: if (click) { g_settings.motionCompare = !g_settings.motionCompare; InvalidateRect(control, nullptr, FALSE); ScheduleSave(); ApplyMotion(); } return true;
     case kIdMotionTest: if (click) OpenMotionTest(); return true;
+    case kIdMotionGamesOff: if (click) MotionGamesOffMenu(); return true;
     case kIdHdrCalibrate: if (click) spikebuster::hdr::OpenCalibrationApp(window); return true;
     case kIdHdrWindowsSettings: if (click) ShellExecuteW(window, L"open", L"ms-settings:display-hdr", nullptr, nullptr, SW_SHOWNORMAL); return true;
     case kIdHdrFind: if (click) FindHdrMods(); return true;
