@@ -892,6 +892,14 @@ TEST(MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile) {
     CHECK(!MotionNeedsGameRestart(4, true));    // Started with Fixed Refresh.
     CHECK(!MotionNeedsGameRestart(-1, true));   // Not read (not NVIDIA): nothing to say.
     CHECK(!MotionNeedsGameRestart(0, false));   // Fixed refresh not set (motion clarity off).
+    // 1.83 (EeK's 1.81 report): motion clarity on since before 1.80, never turned on again: set when the game starts.
+    CHECK(MotionFixedActionFor(true, false, false, false, false) == MotionFixedAction::Set);
+    CHECK(MotionFixedActionFor(true, true, false, false, false) == MotionFixedAction::Set);    // Turned on now.
+    CHECK(MotionFixedActionFor(true, false, false, false, true) == MotionFixedAction::None);   // Unchecked in Apps that flicker: stays off...
+    CHECK(MotionFixedActionFor(true, true, false, false, true) == MotionFixedAction::Set);     // ...until turned on again.
+    CHECK(MotionFixedActionFor(true, false, true, false, false) == MotionFixedAction::None);   // Already set (also by the user).
+    CHECK(MotionFixedActionFor(false, false, true, true, false) == MotionFixedAction::Clear);  // Off: Flatline's own setting goes.
+    CHECK(MotionFixedActionFor(false, false, true, false, false) == MotionFixedAction::None);  // Off: the user's own stays.
     CHECK(MotionFixedRefreshText(false, false, false, -1) == L"Fixed refresh: not set (needs an NVIDIA graphics card and driver)");
     CHECK(MotionFixedRefreshText(true, false, false, 0).find(L"not set in this game's NVIDIA profile, so G-SYNC can set the refresh") != std::wstring::npos);
     CHECK(MotionFixedRefreshText(true, true, true, 0) ==

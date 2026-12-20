@@ -129,6 +129,15 @@ constexpr bool kMotionStrobeReleased = false;
 // profile when the game starts: the game needs a restart if it started with G-SYNC
 // allowed (`gsyncAppAtStart` 0, core::DriverSync::gsyncApp; -1: not read).
 constexpr bool MotionNeedsGameRestart(int64_t gsyncAppAtStart, bool fixedSetNow) { return fixedSetNow && gsyncAppAtStart == 0; }
+// 1.83: what to do with fixed refresh for the game in front. `want`: motion clarity is on for
+// it; `chosen`: turned on just now; `fixedNow`: set in its profile (by anyone); `listed`: set by
+// motion clarity (motionFixedApps); `declined`: unchecked in "Apps that flicker" since then. A game
+// that had motion clarity on before 1.80 is set when it starts (1.80 only set it when turned on).
+enum class MotionFixedAction { None, Set, Clear };
+constexpr MotionFixedAction MotionFixedActionFor(bool want, bool chosen, bool fixedNow, bool listed, bool declined) {
+    if (want) return !fixedNow && (chosen || !declined) ? MotionFixedAction::Set : MotionFixedAction::None;
+    return listed ? MotionFixedAction::Clear : MotionFixedAction::None;
+}
 // Added to motion clarity's in-game notice while MotionNeedsGameRestart.
 constexpr const wchar_t* kMotionRestartNotice = L" Restart the game once so G-SYNC stays off in it (fixed refresh).";
 // The report's line: `fixed` set in the game's profile now (or asked for), `byMotion` set by
