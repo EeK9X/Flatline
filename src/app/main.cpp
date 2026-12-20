@@ -322,6 +322,7 @@ struct Settings {
     std::wstring exclusions;
     std::wstring alwaysGames;
     std::wstring flickerHidden;   // 1.69: common apps the user removed from that list.
+    std::wstring motionFixedApps; // 1.80: games Flatline set fixed refresh for because motion clarity is on in them.
     std::wstring flickerApps;     // 1.38: apps added to the G-SYNC tab's flicker list (exe names), beyond the common ones.
     // Motion clarity (1.24). The mode and frame rate are per game (GameRule); these apply to all.
     std::wstring motionHotkey = core::kMotionShortcut;
@@ -485,6 +486,9 @@ int g_dlssRrPresetOverride = -1;   // The same for Ray Reconstruction.
 int g_dlssFgPresetOverride = -1;   // The same for Frame Generation.
 int g_rtxHdr = -1;                 // 1.41: RTX HDR on for the game in its driver profile (1/0), -1 not read (no NVIDIA card).
 core::DriverSync g_driverSync;      // 1.68: the game's Vertical sync and G-SYNC settings (motion clarity's report); -1: not read.
+// 1.80: the game's G-SYNC setting (VRR_APP_OVERRIDE) as first read for this process: the one it started with.
+int64_t g_gsyncAppAtStart = -1;
+DWORD g_gsyncAppPid = 0;
 // The driver's DLSS override state for the measured game (nvidia_drs NgxState),
 // asked when the game's DLLs change and a few times after, until each part in use is created.
 struct NgxWatch {
@@ -917,6 +921,7 @@ void LoadSettings() {
             else if (key == L"alwaysgames") g_settings.alwaysGames = value;
             else if (key == L"flickerapps") g_settings.flickerApps = value;
             else if (key == L"flickerhidden") g_settings.flickerHidden = value;
+            else if (key == L"motionfixedapps") g_settings.motionFixedApps = value;
             else if (key == L"updatechannel") g_settings.updateChannel = std::clamp(std::stoi(value), -1, 1);
             else if (key == L"autoupdatecheck") g_settings.autoUpdateCheck = std::stoi(value) != 0;
             else if (key == L"lastupdatecheck") g_settings.lastUpdateCheck = std::max(0LL, std::stoll(value));
@@ -1048,7 +1053,8 @@ bool SaveSettings() {
          << L"exclusions=" << g_settings.exclusions << L"\n"
          << L"alwaysGames=" << g_settings.alwaysGames << L"\n"
          << L"flickerApps=" << g_settings.flickerApps << L"\n"
-         << L"flickerHidden=" << g_settings.flickerHidden << L"\n";
+         << L"flickerHidden=" << g_settings.flickerHidden << L"\n"
+         << L"motionFixedApps=" << g_settings.motionFixedApps << L"\n";
     if (g_settings.updateChannel >= 0) file << L"updateChannel=" << g_settings.updateChannel << L"\n";
     if (!g_settings.autoUpdateCheck) file << L"autoUpdateCheck=0\n";   // On is the default: no line.
     if (g_settings.lastUpdateCheck > 0) file << L"lastUpdateCheck=" << g_settings.lastUpdateCheck << L"\n";
@@ -4640,6 +4646,9 @@ int GroupAllState(int group) {
 }
 
 bool FlickerChecked(const std::wstring& exe);
+bool FlickerAvailable();
+void SetFlickerFix(const std::wstring& exe, bool on);
+void SyncMotionFixedRefresh(bool chosen);
 std::wstring FlickerExeAt(int index);
 bool FlickerRemovable();
 
@@ -6547,6 +6556,7 @@ void LimiterTick() {
         g_limiterNeedsRestart = false;
         g_limiterOverSince = 0;
         if (!g_limiterExe.empty()) nv::RequestRead(g_limiterExe);
+        SyncMotionFixedRefresh(false);   // 1.80: undoes fixed refresh left from motion clarity turned off elsewhere (Stable build).
     } else if (!targetPid && g_limiterPid && !IsProcessAlive(g_limiterPid)) {
         if (pc::AttachedProcess() == g_limiterPid) pc::Detach();   // Not a game that is starting now.
         g_limiterPid = 0;   // The game closed; a driver cap stays in the profile.
@@ -6726,6 +6736,7 @@ void HandleDrsResults() {
                 g_rtxHdr = r.rtxHdr;
                 g_driverSync.vsync = r.vsync; g_driverSync.vsyncFrom = r.vsyncFrom;
                 g_driverSync.gsyncApp = r.gsyncApp; g_driverSync.gsyncAppFrom = r.gsyncAppFrom;
+                if (g_gsyncAppPid != g_limiterPid) { g_gsyncAppPid = g_limiterPid; g_gsyncAppAtStart = r.gsyncApp; }
                 g_driverSync.gsyncGlobal = r.gsyncGlobal; g_driverSync.gsyncGlobalFrom = r.gsyncGlobalFrom;
                 if (!r.profileName.empty()) g_limiterProfile = r.profileName;
             } else {
@@ -9943,11 +9954,38 @@ void SaveMotionRule(const std::function<void(core::GameRule&)>& change) {
     SaveGameRules();
 }
 
+int64_t GsyncAppAtStart() { return g_gsyncAppPid == g_limiterPid ? g_gsyncAppAtStart : -1; }
+
+// 1.80: G-SYNC off while motion clarity runs in a game (core::MotionNeedsGameRestart says why):
+// fixed refresh in its NVIDIA profile, like "Apps that flicker", and listed in motionFixedApps so
+// it comes back out when motion clarity is turned off for it. Only a choice made now (`chosen`)
+// sets it; unchecking the game in "Apps that flicker" takes it out until the next such choice.
+void SyncMotionFixedRefresh(bool chosen) {
+    if (!LimiterHasGame()) return;
+    const auto exe = core::LowerName(g_limiterExe);
+    const bool want = MotionClarityAvailable() && CurrentMotionMode() != core::MotionMode::Off;
+    const auto ours = SplitList(g_settings.motionFixedApps);
+    const bool listed = std::find(ours.begin(), ours.end(), exe) != ours.end();
+    if (want && chosen && FlickerAvailable() && !FlickerChecked(exe)) {
+        g_settings.motionFixedApps += (g_settings.motionFixedApps.empty() ? L"" : L", ") + exe;
+        SaveSettings();
+        SetFlickerFix(exe, true);
+    } else if (!want && listed) {
+        SetFlickerFix(exe, false);   // Takes it off motionFixedApps too.
+    }
+}
+
+// The Experimental switch went off: every game Flatline set fixed refresh for gets G-SYNC back.
+void MotionFixedRefreshOffAll() {
+    for (const auto& exe : SplitList(g_settings.motionFixedApps)) SetFlickerFix(exe, false);
+}
+
 void SetMotionMode(core::MotionMode mode) {
     if (!LimiterHasGame()) { SyncMotionControls(); return; }
     if (mode != core::MotionMode::Off && !ConfirmMotionFlicker()) { SyncMotionControls(); return; }
     SaveMotionRule([&](core::GameRule& rule) { rule.motionMode = static_cast<int>(mode); });
     if (mode != core::MotionMode::Off) { g_settings.motionLastMode = static_cast<int>(mode); ScheduleSave(); }
+    SyncMotionFixedRefresh(true);
     ApplyMotion();
     SyncMotionDisplay();
     SyncMotionControls();
@@ -9996,6 +10034,7 @@ void ToggleMotionInGame() {
         }
         ShowToast(std::wstring(L"Motion clarity: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, rate), monitor);
     }
+    SyncMotionFixedRefresh(true);
     ApplyMotion();
     SyncMotionDisplay();
     SyncMotionControls();
@@ -10026,10 +10065,11 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     if (notice == core::MotionNotice::None) return;
     g_motionToldState = state;
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
+    const std::wstring restart = core::MotionNeedsGameRestart(GsyncAppAtStart(), FlickerChecked(core::LowerName(g_limiterExe))) ? core::kMotionRestartNotice : L"";
     if (notice == core::MotionNotice::Showing)
-        ShowToast(std::wstring(L"Motion clarity is showing: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, CurrentMotionRate()), monitor);
+        ShowToast(std::wstring(L"Motion clarity is showing: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, CurrentMotionRate()) + L"." + restart, monitor);
     else if (notice == core::MotionNotice::Checking)
-        ShowToast(L"Motion clarity: check only. The picture is unchanged and nothing flickers." +
+        ShowToast(L"Motion clarity: check only. The picture is unchanged and nothing flickers." + restart +
                   (Trim(g_settings.reportHotkey).empty() ? std::wstring() : L" " + Trim(g_settings.reportHotkey) + L" saves the report."), monitor);
     else
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
@@ -10081,6 +10121,8 @@ std::wstring MotionHintText() {
                L"\u2022 To run the check: pick a mode, play for a minute, then " + (keys.empty() ? std::wstring(L"export the report (Settings tab)") : L"press " + keys + L" in the game") + L" and send the report.\n"
                L"\u2022 For single-player games on DirectX 11 or 12, in borderless or windowed mode (not exclusive fullscreen).\n"
                L"\u2022 Not in games with anti-cheat: it runs inside the game, like Flatline's limiter.\n"
+               L"\u2022 G-SYNC stays off in each game it is on for: Flatline sets fixed refresh in the game's NVIDIA profile "
+               L"(listed under G-SYNC > Apps that flicker) and takes it out when you turn it off. The first time, restart the game.\n"
                L"\u2022 It measures while the game's window is in front. Unchecking the box above ends it at once.";
     }
     if (!MotionClarityAvailable())
@@ -10317,13 +10359,18 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.ageSamples = live.motionAgeSamples; r.ageMinMicros = live.motionAgeMinMicros;
     r.ageMaxMicros = live.motionAgeMaxMicros; r.ageAvgMicros = live.motionAgeAvgMicros;
     r.leadMicros = live.motionLeadMicros; r.leadLates = live.motionLeadLates;
-    r.presentPath = live.motionPresentPath; r.dwmTimed = live.motionDwmTimed != 0;
     if (r.loaded && core::MotionPresenterShows(static_cast<core::MotionState>(r.state))) {
         const auto etw = spikebuster::ReadPresentationEtw();
         r.ownModel = etw.ownModel;
         r.gameModel = etw.presentationModel;
     }
     if (r.game) r.driver = core::DriverSyncText(g_driverSync);
+    if (r.game && CurrentMotionMode() != core::MotionMode::Off) {
+        const auto exe = core::LowerName(g_limiterExe);
+        const auto ours = SplitList(g_settings.motionFixedApps);
+        r.fixedRefresh = core::MotionFixedRefreshText(FlickerAvailable(), FlickerChecked(exe), std::find(ours.begin(), ours.end(), exe) != ours.end(),
+                                                      GsyncAppAtStart());
+    }
     return core::MotionReportText(r);
 }
 
@@ -10522,6 +10569,8 @@ void ToggleExpMotion() {
     if (!kExperimentalBuild) return;
     SetExpValue(kExpMotionOn, ExpOn(kExpMotionOn) ? L"" : L"1");
     SaveSettings();
+    if (ExpOn(kExpMotionOn)) SyncMotionFixedRefresh(true);
+    else MotionFixedRefreshOffAll();
     RegisterMotionHotkey(false);   // Its shortcut is held only while the setting is on.
     MarkExperimentalChange();
     if (g_controls.expMotion) InvalidateRect(g_controls.expMotion, nullptr, FALSE);
@@ -11619,6 +11668,10 @@ void ReadFlickerApps() {
 
 void SetFlickerFix(const std::wstring& exe, bool on) {
     const auto lower = core::LowerName(exe);
+    if (!on && !g_settings.motionFixedApps.empty()) {   // 1.80: no longer one motion clarity set (SyncMotionFixedRefresh).
+        const auto left = core::RemoveFromList(g_settings.motionFixedApps, lower);
+        if (left != g_settings.motionFixedApps) { g_settings.motionFixedApps = left; SaveSettings(); }
+    }
     if (lower.empty() || FlickerChecked(lower) == on) return;
     g_flickerPending[lower] = on;   // The driver worker takes requests in order, so the last one wins.
     g_flickerMessage.clear();

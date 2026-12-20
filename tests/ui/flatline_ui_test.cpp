@@ -793,6 +793,9 @@ int wmain(int argc, wchar_t** argv) {
         // 1.69: a built-in app the user removed from the list stays off it.
         const auto hidden = bytes.find("flickerHidden=");
         if (hidden != std::string::npos) bytes.insert(hidden + 14, "discord.exe");
+        // 1.80: a game motion clarity set fixed refresh for is remembered while it isn't running.
+        const auto motionFixed = bytes.find("motionFixedApps=");
+        if (motionFixed != std::string::npos) bytes.insert(motionFixed + 16, "screamer.exe");
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
@@ -836,6 +839,8 @@ int wmain(int argc, wchar_t** argv) {
     Kill(process);
     CloseHandle(process);
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=2"), L"CRT beam's sharper rolling scan is read and saved again");
+    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionFixedApps=screamer.exe"),
+          L"motion clarity's fixed refresh games are read and saved again (so turning it off can undo them)");
     fs::remove(app / L"Data" / L"fixed-refresh-backup.ini", ec);   // Made up for the check above: no driver change to undo.
 
     // --- Uninstall: Cancel -----------------------------------------------------------------------------------

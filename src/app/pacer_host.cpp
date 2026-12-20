@@ -523,10 +523,6 @@ HostStatus Status() {
             copy.motionLeadMicros = b->motionLeadMicros;
             copy.motionLeadLates = b->motionLeadLates;
         }
-        if (b->dllVersion >= core::kMotionCopyDll) {
-            copy.motionPresentPath = b->motionPresentPath;
-            copy.motionDwmTimed = b->motionDwmTimed;
-        }
         if (b->dllVersion >= 13900) {
             copy.gpuCutState = static_cast<core::GpuCutState>(b->gpuCutState);
             copy.leadUs = b->leadUs;

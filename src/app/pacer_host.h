@@ -106,7 +106,6 @@ struct HostStatus {
     int32_t motionAgeMinMicros = 0, motionAgeMaxMicros = 0, motionAgeAvgMicros = 0;
     int32_t motionLeadMicros = 0;
     uint32_t motionLeadLates = 0;
-    int32_t motionPresentPath = 0, motionDwmTimed = 0;   // 1.78 (DLL 1.78 and later).
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
     // Low latency pacing (DLL 1.39 and later; core/low_latency.h).
     core::GpuCutState gpuCutState = core::GpuCutState::Off;
