@@ -17,7 +17,7 @@ cd "$(dirname "$0")/.."
 root=$PWD
 work=$root/build-wine
 out=$work/ui
-mode=head run= folder=
+mode=head run= runs= folder=
 extra=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -44,16 +44,20 @@ known=(
 repo=$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null || git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')
 if [ "$mode" != folder ]; then
   case "$mode" in
-    head) sha=$(git rev-parse HEAD)
-          run=$(gh api "repos/$repo/actions/runs?head_sha=$sha&status=success&per_page=20" \
-                  --jq '[.workflow_runs[] | select(.name=="Build and test")][0].id // empty') ;;
-    main) run=$(gh api "repos/$repo/actions/runs?branch=main&event=push&status=success&per_page=10" \
-                  --jq '[.workflow_runs[] | select(.name=="Build and test")][0].id // empty') ;;
+    head) runs=$(gh api "repos/$repo/actions/runs?head_sha=$(git rev-parse HEAD)&status=success&per_page=20" \
+                   --jq '.workflow_runs[] | select(.name=="Build and test") | .id') ;;
+    main) runs=$(gh api "repos/$repo/actions/runs?branch=main&event=push&status=success&per_page=10" \
+                   --jq '.workflow_runs[] | select(.name=="Build and test") | .id') ;;
+    run)  runs=$run ;;
   esac
   artifact=
-  [ -n "$run" ] && artifact=$(gh api "repos/$repo/actions/runs/$run/artifacts" \
-                                --jq '[.artifacts[] | select(.name | test("^Flatline-[0-9.]+-portable$"))][0] | "\(.id) \(.name)"' 2>/dev/null)
-  if [ -z "$artifact" ] || [ "$artifact" = "null null" ]; then
+  for run in $runs; do   # draft pull request runs build no Windows exe: take the newest run that has one
+    artifact=$(gh api "repos/$repo/actions/runs/$run/artifacts" \
+                 --jq '[.artifacts[] | select(.name | test("^Flatline-[0-9.]+-portable$"))][0] | "\(.id) \(.name)"' 2>/dev/null)
+    [ -n "$artifact" ] && [ "$artifact" != "null null" ] && break
+    artifact=
+  done
+  if [ -z "$artifact" ]; then
     echo "No Windows build of this commit yet. Mark the pull request ready, or start Actions > Build and test > Run workflow" >&2
     echo "on this branch, then run this again (or use --main for the newest build of main)." >&2
     exit 100
