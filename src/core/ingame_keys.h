@@ -27,8 +27,8 @@ struct CapChange {
 // display is unknown). The result is always a cap of the user's own (Manual).
 CapChange StepCap(int currentFps, int recommendedFps, int step);
 
-// Off when a cap is on (the chosen fps is kept for later); when off, back to
-// the game's own number if it has one, else the recommended cap.
+// Off when a cap is on; the next toggle brings back the same cap: the user's own
+// number (kept while off), or the recommended cap.
 CapChange ToggleCap(const GameRule& rule);
 
 // The overlay message. `fps`: the cap now in use (0 for off). `driverCap`: the

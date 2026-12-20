@@ -4720,7 +4720,7 @@ bool RegisterInGameKey(size_t i, bool showError) {
     if (!InGameKeysOn() || text.empty()) return true;
     UINT modifiers = 0, virtualKey = 0;
     if (!ParseHotkey(text, modifiers, virtualKey) ||
-        !RegisterHotKey(g_settingsWindow, id, modifiers | (kInGameKeys[i].repeats ? 0u : static_cast<UINT>(MOD_NOREPEAT)), virtualKey)) {
+        !RegisterHotKey(g_settingsWindow, id, kInGameKeys[i].repeats ? modifiers & ~static_cast<UINT>(MOD_NOREPEAT) : modifiers, virtualKey)) {
         if (showError) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow,
             (std::wstring(L"The ") + kInGameKeys[i].label + L" shortcut (" + text + L") is invalid or already used by another application.\n\nExamples: Alt+P, Ctrl+Shift+F11").c_str(),
             L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
@@ -6464,6 +6464,14 @@ core::LimiterEngine ChosenEngine() {
 
 bool LiveChosen() { return ChosenEngine() == core::LimiterEngine::Live; }
 
+// 1.81: Flatline waits for the game's next swap chain (ReShade or Luma wraps
+// them) while the game already shows frames: it made its swap chain before
+// Flatline came, so only a restart brings it. While a game joined at start sets
+// itself up, nothing renders yet, and that is not a miss.
+bool DxgiJoinMissed(const pc::HostStatus& status) {
+    return status.state == pc::HostState::Running && status.dxgiJoin == core::kDxgiJoinWaiting && status.presents == 0 && g_limiterRecentFps > 10;
+}
+
 // Why the live limiter can't run in this game (empty when it can). `shortText`
 // gets a few words for the Overview line.
 std::wstring LiveFallbackReason(const pc::HostStatus& status, std::wstring* shortText) {
@@ -6472,8 +6480,7 @@ std::wstring LiveFallbackReason(const pc::HostStatus& status, std::wstring* shor
     if (status.state == pc::HostState::Blocked) return give(L"anti-cheat found", status.reason);   // Running with the override is not a fallback.
     if (status.state == pc::HostState::Failed) return give(L"Flatline limiter failed", status.reason);
     // 1.81: ReShade or another tool wraps the game's swap chains; the limiter waits for a new one (a restart).
-    if (status.state == pc::HostState::Running && status.dxgiJoin == core::kDxgiJoinWaiting && status.presents == 0)
-        return give(L"restart the game", core::WrapperWaitText(status.dxgiWrapper));
+    if (DxgiJoinMissed(status)) return give(L"restart the game", core::WrapperWaitText(status.dxgiWrapper));
     if (g_liveUnsupported) return give(L"API not supported", L"No frame reached Flatline's limiter. The game may draw with an older API it doesn't hook, such as DirectDraw or Direct3D 8.");
     return {};
 }
@@ -6684,8 +6691,10 @@ void LimiterTick() {
         // renders: it uses an API the limiter doesn't hook (DirectDraw, DirectX 8 or older).
         if (!g_liveReadySince) { g_liveReadySince = now; g_livePresentsAtReady = live.presents; }
         else if (!g_liveUnsupported && live.dxgiJoin != core::kDxgiJoinWaiting && live.presents == g_livePresentsAtReady && g_limiterRecentFps > 10 && now - g_liveReadySince >= 4000) g_liveUnsupported = true;
-        // 1.81: the game's swap chains are wrapped (ReShade, Luma): join it as it starts from now on.
-        if (live.dxgiJoin != core::kDxgiJoinProbe && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
+        // 1.81: a DirectX 10-12 game whose swap chains are wrapped (ReShade, Luma): join it as it starts from now on.
+        const bool dxgiGame = live.presentApi == core::kMotionApiD3D10 || live.presentApi == core::kMotionApiD3D11 || live.presentApi == core::kMotionApiD3D12;
+        const bool wrapped = DxgiJoinMissed(live) || (live.dxgiJoin == core::kDxgiJoinFound && dxgiGame);
+        if (wrapped && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
             auto rule = RuleFor(g_limiterExe);
             rule.joinAtStart = true;
             g_gameRules.Set(g_limiterExe, rule);
@@ -10142,7 +10151,12 @@ void InGameKeyPressed(size_t i) {
         if (g_capPreviewFps > 0) CommitManualCap(g_capPreviewFps);   // A step still waiting.
         const auto change = core::ToggleCap(RuleFor(g_limiterExe));
         if (change.mode == core::LimiterMode::Manual) SwitchToManualCap(change.manualFps);
-        else SetLimiterMode(change.mode);
+        else {
+            auto rule = RuleFor(g_limiterExe);
+            rule.manualFps = change.manualFps;   // Off from recommended forgets an older number.
+            g_gameRules.Set(g_limiterExe, rule);
+            SetLimiterMode(change.mode);
+        }
         ShowToast(core::CapShortcutText(change.mode, DesiredCapFps(), driverCap), monitor);
         return;
     }

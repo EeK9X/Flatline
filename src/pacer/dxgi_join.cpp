@@ -20,13 +20,14 @@ HMODULE ModuleOf(const void* address) {
     return module;
 }
 
-// Windows' own DLLs can be spread over several modules; none of them is another tool.
-bool InSystemFolder(HMODULE module) {
-    wchar_t path[MAX_PATH]{}, system[MAX_PATH]{};
+// Windows' own DLLs can be spread over several modules; none of them is another
+// tool. The Windows folder, not System32: 32-bit games load them from SysWOW64.
+bool InWindowsFolder(HMODULE module) {
+    wchar_t path[MAX_PATH]{}, windows[MAX_PATH]{};
     const DWORD length = GetModuleFileNameW(module, path, MAX_PATH);
-    const UINT systemLength = GetSystemDirectoryW(system, MAX_PATH);
-    if (!length || length >= MAX_PATH || !systemLength || systemLength >= MAX_PATH || length <= systemLength) return false;
-    return CompareStringOrdinal(path, static_cast<int>(systemLength), system, static_cast<int>(systemLength), TRUE) == CSTR_EQUAL && path[systemLength] == L'\\';
+    const UINT windowsLength = GetSystemWindowsDirectoryW(windows, MAX_PATH);
+    if (!length || length >= MAX_PATH || !windowsLength || windowsLength >= MAX_PATH || length <= windowsLength) return false;
+    return CompareStringOrdinal(path, static_cast<int>(windowsLength), windows, static_cast<int>(windowsLength), TRUE) == CSTR_EQUAL && path[windowsLength] == L'\\';
 }
 
 void Copy(wchar_t* name, size_t size, const wchar_t* text) {
@@ -68,7 +69,7 @@ bool CreationWrapped(wchar_t* name, size_t size) {
         if (!home) return;
         for (int slot : slots) {
             const HMODULE owner = ModuleOf(table[slot]);
-            if (wrapped || !owner || owner == home || InSystemFolder(owner)) continue;
+            if (wrapped || !owner || owner == home || InWindowsFolder(owner)) continue;
             wrapped = true;
             CopyModuleName(name, size, owner);
         }

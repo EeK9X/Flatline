@@ -30,8 +30,14 @@ TEST(CapToggleKeepsTheUsersNumber) {
     CHECK_EQ(on.manualFps, 90);
     GameRule fresh;   // Never capped: the recommended cap.
     CHECK(ToggleCap(fresh).mode == LimiterMode::Recommended);
-    fresh.mode = LimiterMode::Recommended;
-    CHECK(ToggleCap(fresh).mode == LimiterMode::Off);
+    GameRule recommended;   // Recommended with an older number of the user's own: back to recommended.
+    recommended.mode = LimiterMode::Recommended;
+    recommended.manualFps = 60;
+    auto recOff = ToggleCap(recommended);
+    CHECK(recOff.mode == LimiterMode::Off);
+    recommended.mode = recOff.mode;
+    recommended.manualFps = recOff.manualFps;
+    CHECK(ToggleCap(recommended).mode == LimiterMode::Recommended);
 }
 
 TEST(InGameShortcutTextsSayWhatChanged) {

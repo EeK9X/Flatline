@@ -10,7 +10,9 @@ CapChange StepCap(int currentFps, int recommendedFps, int step) {
 }
 
 CapChange ToggleCap(const GameRule& rule) {
-    if (rule.mode != LimiterMode::Off) return {LimiterMode::Off, rule.manualFps};
+    // Off from the recommended cap forgets an older number of the user's own, so
+    // the cap comes back as it was: recommended.
+    if (rule.mode != LimiterMode::Off) return {LimiterMode::Off, rule.mode == LimiterMode::Manual ? rule.manualFps : 0};
     return {rule.manualFps > 0 ? LimiterMode::Manual : LimiterMode::Recommended, rule.manualFps};
 }
 

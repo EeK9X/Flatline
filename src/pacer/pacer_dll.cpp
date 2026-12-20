@@ -922,22 +922,23 @@ HRESULT STDMETHODCALLTYPE JoinCreateForCoreWindow(IDXGIFactory2* factory, IUnkno
     return hr;
 }
 
-// A DXGI factory of the game's own dxgi.dll (no device, no swap chain): its swap chain functions.
+// A DXGI factory of the game's own dxgi.dll (no device, no swap chain): its swap
+// chain functions. Each is hooked once; a later call tries only the ones that failed.
 bool HookDxgiFactory() {
     HMODULE dxgi = GetModuleHandleW(L"dxgi.dll");
     using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
     auto create = dxgi ? reinterpret_cast<CreateFactoryFn>(GetProcAddress(dxgi, "CreateDXGIFactory1")) : nullptr;
     IDXGIFactory1* factory{};
     if (!create || FAILED(create(__uuidof(IDXGIFactory1), reinterpret_cast<void**>(&factory))) || !factory) return false;
-    bool ok = HookNow(VTable(factory)[10], reinterpret_cast<void*>(&JoinCreateSwapChain), reinterpret_cast<void**>(&g_joinCreate));
+    if (!g_joinCreate) HookNow(VTable(factory)[10], reinterpret_cast<void*>(&JoinCreateSwapChain), reinterpret_cast<void**>(&g_joinCreate));
     IDXGIFactory2* factory2{};
     if (SUCCEEDED(factory->QueryInterface(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory2))) && factory2) {
-        ok = HookNow(VTable(factory2)[15], reinterpret_cast<void*>(&JoinCreateForHwnd), reinterpret_cast<void**>(&g_joinCreateForHwnd)) && ok;
-        HookNow(VTable(factory2)[16], reinterpret_cast<void*>(&JoinCreateForCoreWindow), reinterpret_cast<void**>(&g_joinCreateForCoreWindow));
+        if (!g_joinCreateForHwnd) HookNow(VTable(factory2)[15], reinterpret_cast<void*>(&JoinCreateForHwnd), reinterpret_cast<void**>(&g_joinCreateForHwnd));
+        if (!g_joinCreateForCoreWindow) HookNow(VTable(factory2)[16], reinterpret_cast<void*>(&JoinCreateForCoreWindow), reinterpret_cast<void**>(&g_joinCreateForCoreWindow));
         factory2->Release();
     }
     factory->Release();
-    return ok;
+    return g_joinCreate || g_joinCreateForHwnd;
 }
 
 // Direct3D 9: a throwaway device of each kind (plain and Ex), whose Present
