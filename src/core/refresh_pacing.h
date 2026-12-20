@@ -247,7 +247,7 @@ private:
     void Judge(double period, double nominal);
 };
 
-// 1.77: when to hand each picture over. Composed by Windows (MotionPresentPath),
+// 1.77: when to hand each picture over. Composed by Windows,
 // a picture goes up one refresh after the compositor takes it, and the compositor
 // takes what was presented before its turn, shortly after a vblank. Presenting
 // right after a vblank (1.64 to 1.76) shows a game frame that is up to a refresh
