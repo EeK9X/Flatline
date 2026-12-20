@@ -32,6 +32,7 @@ add_library(spikebuster_core STATIC
     src/core/frame_pacer.cpp
     src/core/game_filter.cpp
     src/core/game_join.cpp
+    src/core/ingame_keys.cpp
     src/core/gsync.cpp
     src/core/latency.cpp
     src/core/limiter_store.cpp
@@ -278,6 +279,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/update_tests.cpp
         tests/limiter_tests.cpp
         tests/game_join_tests.cpp
+        tests/ingame_keys_tests.cpp
         tests/osd_tests.cpp
         tests/shortcut_tests.cpp
         tests/text_size_tests.cpp

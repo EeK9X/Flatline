@@ -54,6 +54,7 @@
 #include "../core/frame_analysis.h"
 #include "../core/game_filter.h"
 #include "../core/game_join.h"
+#include "../core/ingame_keys.h"
 #include "../core/gsync.h"
 #include "../core/hdr.h"
 #include "../core/text_size.h"
@@ -109,6 +110,7 @@ constexpr int kOverviewTab = 0, kOverlayTab = 1, kAnalyzerTab = 2, kGsyncTab = 3
 constexpr int kHotkeyId = 0x5249;            // Alt+F (1.63; before: Ctrl+Alt+R): the overlay, held only while a game is in front.
 constexpr int kDiagnosticsHotkeyId = 0x5250; // Ctrl+Alt+D
 constexpr int kNotGameHotkeyId = 0x5251;     // Ctrl+Alt+N (1.21)
+constexpr int kInGameKeyIdFirst = 0x5253;    // 1.81 (Experimental): cap up, cap down, cap on and off, pacing (0x5253-0x5256), held only while a game is in front.
 constexpr int kMotionHotkeyId = 0x5252;      // Alt+M (1.63; before: Ctrl+Alt+M): motion clarity on and off in the game, held only while a game is in front.
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kForegroundChangedMessage = WM_APP + 2;
@@ -222,6 +224,8 @@ enum : int {
     kIdExpDriverPacing = 2170,
     // Motion tab: motion clarity itself (1.60, Experimental build only).
     kIdExpMotion = 2180,
+    // Settings > Shortcuts: in-game shortcuts (1.81, Experimental build only).
+    kIdExpInGameKeys = 2190, kIdInGameKeyLabelFirst = 2191, kIdInGameKeyFirst = 2195,   // 4 labels, 4 fields
 };
 constexpr int kMaxFlickerApps = 24;
 constexpr int kHdrModLinks = 3;
@@ -441,6 +445,8 @@ struct Controls {
     HWND reportFolderLabel{}, reportFolder{}, reportBrowse{}, reportOpen{}, reportDelete{};
     HWND driverHint{}, removeCaps{}, openProfiles{}, capNewGames{}, gpuCut{};
     HWND expDriverPacing{};   // 1.57, Experimental build only.
+    HWND expInGameKeys{};     // 1.81, Experimental build only: the check box, then the 4 shortcuts.
+    HWND inGameKeyLabels[4]{}, inGameKeys[4]{};
     HWND expMotion{};         // 1.60, Experimental build only.
     HWND notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
     HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{};
@@ -3503,15 +3509,20 @@ bool g_motionHotkeyRegistered = false;
 
 // `retry` (once a second): a shortcut that couldn't be taken when the game came
 // to the front (another program held the keys just then) is tried again.
+void RegisterInGameKeys(bool showError);
+void RetryInGameKeys();
+
 void SyncGameHotkeys(bool retry = false) {
     if (!g_settingsWindow) return;
     if (g_gameForeground != g_gameHotkeysHeld) {
         g_gameHotkeysHeld = g_gameForeground;
         RegisterConfiguredHotkey(false);
         RegisterMotionHotkey(false);
+        RegisterInGameKeys(false);
     } else if (retry && g_gameHotkeysHeld) {
         if (!g_hotkeyRegistered && !Trim(g_settings.hotkey).empty()) RegisterConfiguredHotkey(false);
         if (!g_motionHotkeyRegistered && MotionClarityAvailable() && !Trim(g_settings.motionHotkey).empty()) RegisterMotionHotkey(false);
+        RetryInGameKeys();
     }
 }
 
@@ -4094,6 +4105,8 @@ bool ParseHotkey(const std::wstring& text, UINT& modifiers, UINT& virtualKey) {
         else if (token == L"win" || token == L"windows") modifiers |= MOD_WIN;
         else if (token.size() == 1 && ((token[0] >= L'a' && token[0] <= L'z') || (token[0] >= L'0' && token[0] <= L'9')))
             virtualKey = static_cast<UINT>(towupper(token[0]));
+        else if (token == L"plus") virtualKey = VK_OEM_PLUS;     // 1.81: the = / + key (cap up).
+        else if (token == L"minus") virtualKey = VK_OEM_MINUS;
         else if (token.size() >= 2 && token[0] == L'f') {
             try { const int number = std::stoi(token.substr(1)); if (number >= 1 && number <= 24) virtualKey = VK_F1 + number - 1; else return false; }
             catch (...) { return false; }
@@ -4361,7 +4374,7 @@ bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlicker
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
-    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdExpPresent || id == kIdExpDriverPacing || id == kIdExpMotion || id == kIdAboutAuto; }
+    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdExpPresent || id == kIdExpDriverPacing || id == kIdExpMotion || id == kIdExpInGameKeys || id == kIdAboutAuto; }
 
 int OverviewMinHeight();
 
@@ -4425,7 +4438,8 @@ void RecreateUiFont() {
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM font) -> BOOL {
         SendMessageW(child, WM_SETFONT, font, TRUE); return TRUE;
     }, reinterpret_cast<LPARAM>(g_uiFont));
-    for (HWND field : {g_controls.hotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow})
+    for (HWND field : {g_controls.hotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow,
+                       g_controls.inGameKeys[0], g_controls.inGameKeys[1], g_controls.inGameKeys[2], g_controls.inGameKeys[3]})
         if (field) SendMessageW(field, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(Ui(8), Ui(8)));
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
     for (HWND link : {g_controls.notGame, g_controls.aboutSupport})
@@ -4656,6 +4670,7 @@ constexpr wchar_t kExpBgAppsNote[] = L"exp.bgapps.state";
 constexpr wchar_t kExpCompareSince[] = L"exp.compare.since";
 constexpr wchar_t kExpPresentOn[] = L"exp.presentmethod.on";   // 1.53
 constexpr wchar_t kExpDriverPacingOn[] = L"exp.driverpacing.on";   // 1.57: NVIDIA driver low latency.
+constexpr wchar_t kExpInGameKeysOn[] = L"exp.ingamekeys.on";      // 1.81: in-game shortcuts for the cap and pacing.
 constexpr wchar_t kExpMotionOn[] = L"exp.motion.on";               // 1.60: motion clarity, rebuilt.
 
 // Vulkan/OpenGL present method (1.53): the driver's global value (core::PresentMethod), -1 not read yet.
@@ -4672,6 +4687,72 @@ void SetExpValue(const wchar_t* key, const std::wstring& value) {
     else g_settings.experimental[key] = value;
 }
 bool ExpOn(const wchar_t* key) { return ExpValue(key) == L"1"; }
+
+// 1.81 (Experimental): in-game shortcuts for the cap and pacing (core/ingame_keys.h).
+// Each is an "exp." key: missing means the default, "none" means cleared.
+struct InGameKey { const wchar_t* setting; const wchar_t* fallback; const wchar_t* label; bool repeats; };
+constexpr InGameKey kInGameKeys[4]{
+    {L"exp.ingamekeys.capup", core::kCapUpShortcut, L"Cap up", true},
+    {L"exp.ingamekeys.capdown", core::kCapDownShortcut, L"Cap down", true},
+    {L"exp.ingamekeys.captoggle", core::kCapToggleShortcut, L"Cap on and off", false},
+    {L"exp.ingamekeys.pacing", core::kPacingShortcut, L"Pacing", false},
+};
+bool g_inGameKeyHeld[4]{};
+bool InGameKeysOn() { return kExperimentalBuild && ExpOn(kExpInGameKeysOn); }
+std::wstring InGameKeyText(size_t i) {
+    const auto it = g_settings.experimental.find(kInGameKeys[i].setting);
+    if (it == g_settings.experimental.end()) return kInGameKeys[i].fallback;
+    return it->second == L"none" ? std::wstring() : it->second;
+}
+void SetInGameKeyText(size_t i, const std::wstring& text) { SetExpValue(kInGameKeys[i].setting, text.empty() ? L"none" : text); }
+int InGameKeyIndex(HWND field) {
+    for (int i = 0; i < 4; ++i) if (field && field == g_controls.inGameKeys[i]) return i;
+    return -1;
+}
+
+// Held only while a game is in front, like the overlay shortcut, and only while
+// the setting is on. The cap up and down keys repeat while held.
+bool RegisterInGameKey(size_t i, bool showError) {
+    const int id = kInGameKeyIdFirst + static_cast<int>(i);
+    UnregisterHotKey(g_settingsWindow, id);
+    g_inGameKeyHeld[i] = false;
+    const std::wstring text = Trim(InGameKeyText(i));
+    if (!InGameKeysOn() || text.empty()) return true;
+    UINT modifiers = 0, virtualKey = 0;
+    if (!ParseHotkey(text, modifiers, virtualKey) ||
+        !RegisterHotKey(g_settingsWindow, id, modifiers | (kInGameKeys[i].repeats ? 0u : static_cast<UINT>(MOD_NOREPEAT)), virtualKey)) {
+        if (showError) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow,
+            (std::wstring(L"The ") + kInGameKeys[i].label + L" shortcut (" + text + L") is invalid or already used by another application.\n\nExamples: Alt+P, Ctrl+Shift+F11").c_str(),
+            L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
+        return false;
+    }
+    if (g_gameHotkeysHeld) g_inGameKeyHeld[i] = true;
+    else UnregisterHotKey(g_settingsWindow, id);
+    return true;
+}
+void RegisterInGameKeys(bool showError) {
+    for (size_t i = 0; i < std::size(kInGameKeys); ++i)
+        if (!RegisterInGameKey(i, showError)) showError = false;   // One message at most.
+}
+void RetryInGameKeys() {
+    for (size_t i = 0; i < std::size(kInGameKeys); ++i)
+        if (!g_inGameKeyHeld[i] && InGameKeysOn() && !Trim(InGameKeyText(i)).empty()) RegisterInGameKey(i, false);
+}
+
+// Which other Flatline shortcut already uses these keys (nullptr: none).
+const wchar_t* ShortcutTakenBy(HWND field, const std::wstring& text) {
+    if (text.empty()) return nullptr;
+    const auto key = Lower(text);
+    auto uses = [&](HWND other, const std::wstring& keys) { return field != other && key == Lower(Trim(keys)); };
+    if (uses(g_controls.hotkey, g_settings.hotkey)) return L"That's the overlay shortcut. Pick another.";
+    if (uses(g_controls.reportHotkey, g_settings.reportHotkey)) return L"That's the report shortcut. Pick another.";
+    if (uses(g_controls.notGameHotkey, g_settings.notGameHotkey)) return L"That's the Not a game shortcut. Pick another.";
+    if (uses(g_controls.motionHotkey, g_settings.motionHotkey)) return L"That's the motion clarity shortcut. Pick another.";
+    if (InGameKeysOn())
+        for (size_t i = 0; i < std::size(kInGameKeys); ++i)
+            if (uses(g_controls.inGameKeys[i], InGameKeyText(i))) return L"That's one of the in-game shortcuts. Pick another.";
+    return nullptr;
+}
 
 bool CheckState(int id) {
     if (IsFlickerAppId(id)) return FlickerChecked(FlickerExeAt(id - kIdFlickerAppFirst));
@@ -4707,6 +4788,7 @@ bool CheckState(int id) {
     case kIdExpPresent: return ExpOn(kExpPresentOn);
     case kIdExpDriverPacing: return ExpOn(kExpDriverPacingOn);
     case kIdExpMotion: return ExpOn(kExpMotionOn);
+    case kIdExpInGameKeys: return ExpOn(kExpInGameKeysOn);
     default: return false;
     }
 }
@@ -4984,8 +5066,10 @@ LRESULT CALLBACK HotkeySubclassProc(HWND window, UINT message, WPARAM wParam, LP
         const UINT key = static_cast<UINT>(wParam);
         if (key == VK_F4 && GetKeyState(VK_MENU) < 0) return DefSubclassProc(window, message, wParam, lParam);  // Alt+F4 still closes.
         if (key == VK_ESCAPE) {
-            const std::wstring& saved = window == g_controls.reportHotkey ? g_settings.reportHotkey : window == g_controls.notGameHotkey ? g_settings.notGameHotkey :
-                                         window == g_controls.motionHotkey ? g_settings.motionHotkey : g_settings.hotkey;
+            const int inGame = InGameKeyIndex(window);
+            const std::wstring saved = inGame >= 0 ? InGameKeyText(static_cast<size_t>(inGame))
+                                     : window == g_controls.reportHotkey ? g_settings.reportHotkey : window == g_controls.notGameHotkey ? g_settings.notGameHotkey :
+                                       window == g_controls.motionHotkey ? g_settings.motionHotkey : g_settings.hotkey;
             SetWindowTextW(window, saved.c_str());
             SetFocus(GetParent(window));
             return 0;
@@ -4997,9 +5081,11 @@ LRESULT CALLBACK HotkeySubclassProc(HWND window, UINT message, WPARAM wParam, LP
         if (key >= 'A' && key <= 'Z') name = std::wstring(1, static_cast<wchar_t>(key));
         else if (key >= '0' && key <= '9') name = std::wstring(1, static_cast<wchar_t>(key));
         else if (key >= VK_F1 && key <= VK_F24) name = L"F" + std::to_wstring(key - VK_F1 + 1);
+        else if (key == VK_OEM_PLUS) name = L"Plus";     // 1.81
+        else if (key == VK_OEM_MINUS) name = L"Minus";
         if (name.empty()) return 0;   // Modifiers alone, Esc, arrows: wait for a real key.
-        // A bare letter or F1-F12 would take that key away from every game; Win+ keys belong to Windows.
-        if ((!ctrl && !alt && !win && key < VK_F13) || win || key == VK_F12) { MessageBeep(MB_ICONWARNING); return 0; }
+        // A bare key other than F13-F24 would take that key away from every game; Win+ keys belong to Windows.
+        if ((!ctrl && !alt && !win && !(key >= VK_F13 && key <= VK_F24)) || win || key == VK_F12) { MessageBeep(MB_ICONWARNING); return 0; }
         std::wstring text;
         if (ctrl) text += L"Ctrl+";
         if (alt) text += L"Alt+";
@@ -7147,6 +7233,13 @@ std::wstring LimiterReport() {
     std::wstring line, tip;
     LimiterStatusText(line, tip);
     out << L"Status: " << line << L"\n";
+    if (kExperimentalBuild) {   // 1.81
+        out << L"In-game shortcuts (experimental): ";
+        if (!InGameKeysOn()) out << L"off\n";
+        else for (size_t i = 0; i < std::size(kInGameKeys); ++i)
+            out << kInGameKeys[i].label << L" " << (InGameKeyText(i).empty() ? std::wstring(L"none") : InGameKeyText(i)) << (g_inGameKeyHeld[i] ? L" (held)" : L"")
+                << (i + 1 < std::size(kInGameKeys) ? L", " : L"\n");
+    }
     {
         const auto advice = GsyncCapAdvice(DesiredCapFps());
         if (!advice.empty()) out << L"Frame doubling: " << advice << L"\n";
@@ -9400,6 +9493,10 @@ int LayoutSettingsPage(int w) {
     }
     open = header(1);
     SetVisible({c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction}, open);
+    if (c.expInGameKeys) {   // 1.81, Experimental build: the 4 fields show while the box is checked.
+        SetVisible(c.expInGameKeys, open);
+        for (size_t i = 0; i < std::size(kInGameKeys); ++i) SetVisible({c.inGameKeyLabels[i], c.inGameKeys[i]}, open && InGameKeysOn());
+    }
     if (open) {
         const int fieldH = std::min(row, UiTextHeight() + Ui(10));
         labelRow(c.hotkeyLabel, c.hotkey, fieldW, fieldH);
@@ -9408,6 +9505,14 @@ int LayoutSettingsPage(int w) {
         Place(c.reportActionLabel, 0, y, labelW, row);
         PlaceCombo(c.reportAction, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.reportAction))), row);
         y += row + Ui(8);
+        if (c.expInGameKeys) {
+            Place(c.expInGameKeys, 0, y, w, row);
+            y += row + Ui(4);
+            if (InGameKeysOn()) {
+                for (size_t i = 0; i < std::size(kInGameKeys); ++i) labelRow(c.inGameKeyLabels[i], c.inGameKeys[i], fieldW, fieldH);
+                y += Ui(4);
+            }
+        }
     }
     open = header(2);
     SetVisible({c.vrrLabel, c.vrrSlider, c.vrrReadout, c.vrrHint}, open);
@@ -10016,6 +10121,49 @@ void ToggleMotionInGame() {
     SyncMotionControls();
     UpdateLimiterUi();
     if (g_settingsWindow && g_activeTab == kMotionTab) LayoutSettingsControls(g_settingsWindow);
+}
+
+// 1.81 (Experimental): an in-game shortcut. Cap steps wait 400 ms before they are
+// saved and sent to the driver (as the Overview's slider), so holding the key is
+// cheap; Flatline's own limiter follows each step at once.
+void InGameKeyPressed(size_t i) {
+    if (!InGameKeysOn() || i >= std::size(kInGameKeys)) return;
+    HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
+    if (!LimiterHasGame()) { ShowToast(L"Flatline: start a game first", monitor); return; }
+    if (i == 3) {
+        SetPacingPoint(EffectivePacing() == 1 ? 0 : 1);
+        ShowToast(core::PacingShortcutText(EffectivePacing(), UsingLive()), monitor);
+        return;
+    }
+    if (UsingGameLimiter()) { ShowToast(L"This game uses its own limiter: set the cap in the game", monitor); return; }
+    const bool driverCap = !UsingLive() && ChosenEngine() == core::LimiterEngine::Driver;
+    if (i == 2) {
+        CommitCapEdit(false);
+        if (g_capPreviewFps > 0) CommitManualCap(g_capPreviewFps);   // A step still waiting.
+        const auto change = core::ToggleCap(RuleFor(g_limiterExe));
+        if (change.mode == core::LimiterMode::Manual) SwitchToManualCap(change.manualFps);
+        else SetLimiterMode(change.mode);
+        ShowToast(core::CapShortcutText(change.mode, DesiredCapFps(), driverCap), monitor);
+        return;
+    }
+    const bool manual = CurrentLimiterMode() == core::LimiterMode::Manual;
+    const int from = manual && g_capPreviewFps > 0 ? g_capPreviewFps : DesiredCapFps();
+    const auto change = core::StepCap(from, RecommendedFps(), i == 0 ? core::kCapStepFps : -core::kCapStepFps);
+    if (!manual) SwitchToManualCap(change.manualFps);
+    g_capPreviewFps = change.manualFps;
+    ApplyLiveCap();
+    SetTimer(g_settingsWindow, kCapCommitTimer, 400, nullptr);
+    UpdateLimiterUi();
+    ShowToast(core::CapShortcutText(core::LimiterMode::Manual, change.manualFps, driverCap), monitor);
+}
+
+void ToggleInGameKeys() {
+    SetExpValue(kExpInGameKeysOn, ExpOn(kExpInGameKeysOn) ? L"" : L"1");
+    if (g_controls.expInGameKeys) InvalidateRect(g_controls.expInGameKeys, nullptr, FALSE);
+    RegisterInGameKeys(InGameKeysOn());   // Turning it on says if a key is taken by another app.
+    SaveSettings();
+    MarkExperimentalChange();
+    LayoutSettingsControls(g_settingsWindow);
 }
 
 // Auto frame rate (1.31): a game that can't hold the full rate but runs at
@@ -12490,6 +12638,13 @@ void CreateSettingsControls(HWND window) {
         c.reportAction = AddCombo(p, kIdReportAction);
         for (const auto* item : {L"Copy", L"Save to folder", L"Copy and save"}) SendMessageW(c.reportAction, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.reportAction, CB_SETCURSEL, static_cast<WPARAM>(std::clamp(g_settings.reportGameAction, 0, 2)), 0);
+        if (kExperimentalBuild) {
+            c.expInGameKeys = AddButton(p, kIdExpInGameKeys, L"In-game shortcuts for the cap and pacing (experimental)");
+            for (size_t i = 0; i < std::size(kInGameKeys); ++i) {
+                c.inGameKeyLabels[i] = AddLabel(p, kIdInGameKeyLabelFirst + static_cast<int>(i), kInGameKeys[i].label);
+                c.inGameKeys[i] = AddHotkeyField(p, kIdInGameKeyFirst + static_cast<int>(i), InGameKeyText(i));
+            }
+        }
         section(2);
         c.vrrLabel = AddLabel(p, kIdVrrLabel, L"VRR minimum");
         c.vrrSlider = AddSlider(p, kIdVrrSlider, 30, 90, g_settings.vrrMinHz, 1);
@@ -12836,6 +12991,15 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.analyzerReset, L"Log this session and start a new one.");
     AddTooltip(c.hotkey, L"Works while a game is in front; in other apps the keys stay theirs.\nClick, then press keys. Backspace clears.");
     AddTooltip(c.reportHotkey, L"Click, then press keys. Backspace clears.");
+    if (c.expInGameKeys) {
+        AddTooltip(c.expInGameKeys, L"Change this game's cap and pacing without leaving the game; the overlay says what changed.\n"
+                                    L"Works while a game is in front; in other apps the keys stay theirs.\nUnchecking it frees the keys.");
+        const wchar_t* tips[]{L"Raises this game's cap by 1 fps. Hold to keep going.\nClick, then press keys. Backspace clears.",
+                              L"Lowers this game's cap by 1 fps. Hold to keep going.\nClick, then press keys. Backspace clears.",
+                              L"Turns this game's cap off, and back on at the same number.\nClick, then press keys. Backspace clears.",
+                              L"Switches this game between Smooth and Low latency pacing.\nClick, then press keys. Backspace clears."};
+        for (size_t i = 0; i < std::size(kInGameKeys); ++i) AddTooltip(c.inGameKeys[i], tips[i]);
+    }
     AddTooltip(c.reportAction, L"What the report shortcut does.");
     AddTooltip(c.notGameHotkey, L"Stops treating the app in front as a game, or undoes it.\nClick, then press keys. Backspace clears.");
     AddTooltip(c.antiCheatEngine, L"What games with anti-cheat use (Flatline's own limiter can't load into them):\n\u2022 Driver cap: the NVIDIA driver holds the cap.\n\u2022 Game's own limiter: Flatline sets no cap and shows the target to set in the game.");
@@ -12878,33 +13042,31 @@ bool RegisterNotGameHotkey(bool showError);
 bool RegisterMotionHotkey(bool showError);
 
 void CommitHotkey(HWND field, const std::wstring& text) {
+    const int inGame = InGameKeyIndex(field);
     const bool report = field == g_controls.reportHotkey;
     const bool notGame = field == g_controls.notGameHotkey;
     const bool motion = field == g_controls.motionHotkey;
-    std::wstring& setting = report ? g_settings.reportHotkey : notGame ? g_settings.notGameHotkey : motion ? g_settings.motionHotkey : g_settings.hotkey;
-    const std::wstring previous = setting;
+    std::wstring* setting = inGame >= 0 ? nullptr : &(report ? g_settings.reportHotkey : notGame ? g_settings.notGameHotkey : motion ? g_settings.motionHotkey : g_settings.hotkey);
+    auto current = [&] { return setting ? *setting : InGameKeyText(static_cast<size_t>(inGame)); };
+    auto store = [&](const std::wstring& keys) { if (setting) *setting = keys; else SetInGameKeyText(static_cast<size_t>(inGame), keys); };
+    const std::wstring previous = current();
     auto registerIt = [&](bool showError) {
-        return report ? RegisterReportHotkey(showError) : notGame ? RegisterNotGameHotkey(showError) : motion ? RegisterMotionHotkey(showError) : RegisterConfiguredHotkey(showError);
+        return inGame >= 0 ? RegisterInGameKey(static_cast<size_t>(inGame), showError)
+             : report ? RegisterReportHotkey(showError) : notGame ? RegisterNotGameHotkey(showError) : motion ? RegisterMotionHotkey(showError) : RegisterConfiguredHotkey(showError);
     };
     if (text != previous) {
-        const wchar_t* taken = nullptr;
-        if (!text.empty()) {
-            if (!(field == g_controls.hotkey) && Lower(text) == Lower(Trim(g_settings.hotkey))) taken = L"That's the overlay shortcut. Pick another.";
-            else if (!report && Lower(text) == Lower(Trim(g_settings.reportHotkey))) taken = L"That's the report shortcut. Pick another.";
-            else if (!notGame && Lower(text) == Lower(Trim(g_settings.notGameHotkey))) taken = L"That's the Not a game shortcut. Pick another.";
-            else if (!motion && Lower(text) == Lower(Trim(g_settings.motionHotkey))) taken = L"That's the motion clarity shortcut. Pick another.";
-        }
-        if (taken) {
+        if (const wchar_t* taken = ShortcutTakenBy(field, text)) {
             spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, taken, L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
         } else {
-            setting = text;
+            store(text);
             const bool ok = registerIt(true);
-            if (!ok) { setting = previous; registerIt(false); }
+            if (!ok) { store(previous); registerIt(false); }
             SaveSettings();
         }
     }
-    SetWindowTextW(field, setting.c_str());
-    SendMessageW(field, EM_SETSEL, setting.size(), setting.size());
+    const std::wstring shown = current();
+    SetWindowTextW(field, shown.c_str());
+    SendMessageW(field, EM_SETSEL, shown.size(), shown.size());
     if (motion) {
         SyncMotionControls();
         if (g_settingsWindow && g_activeTab == kMotionTab) LayoutSettingsControls(g_settingsWindow);
@@ -15542,6 +15704,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         }
         return true;
     case kIdExpMotion: if (click) ToggleExpMotion(); return true;
+    case kIdExpInGameKeys: if (click) ToggleInGameKeys(); return true;
     case kIdExpBgChoose: if (click) ChooseBackgroundApps(); return true;
     case kIdExpCompare: if (click) ShowBeforeAfter(); return true;
     case kIdAboutChannel: if (code == CBN_SELCHANGE) ChangeUpdateChannel(static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0))); return true;
@@ -15861,7 +16024,8 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (wParam == kAnalyzerTimer && g_monitoring) { AnalyzerTick(); return 0; }
         if (wParam == kCapCommitTimer) {
             KillTimer(window, kCapCommitTimer);
-            if (GetCapture() != g_controls.capSlider) CommitManualCap(static_cast<int>(SendMessageW(g_controls.capSlider, TBM_GETPOS, 0, 0)));
+            // The value waiting: from the slider, or from the in-game cap keys (1.81).
+            if (GetCapture() != g_controls.capSlider) CommitManualCap(g_capPreviewFps > 0 ? g_capPreviewFps : static_cast<int>(SendMessageW(g_controls.capSlider, TBM_GETPOS, 0, 0)));
             return 0;
         }
         if (wParam == kSaveTimer) { KillTimer(window, kSaveTimer); SaveSettings(); return 0; }
@@ -15876,6 +16040,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (wParam == kDiagnosticsHotkeyId) { ExportReport(g_settings.reportGameAction, false); return 0; }
         if (wParam == kNotGameHotkeyId) { ToggleNotAGameInFront(); return 0; }
         if (wParam == kMotionHotkeyId) { ToggleMotionInGame(); return 0; }
+        if (wParam >= kInGameKeyIdFirst && wParam < kInGameKeyIdFirst + std::size(kInGameKeys)) { InGameKeyPressed(wParam - kInGameKeyIdFirst); return 0; }
         if (wParam == kHotkeyId) { if (!CancelPowerSafeguard()) ToggleOverlayShown(); return 0; }
         break;
     case WM_DISPLAYCHANGE:
@@ -16002,6 +16167,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         UnregisterHotKey(window, kDiagnosticsHotkeyId);
         UnregisterHotKey(window, kNotGameHotkeyId);
         UnregisterHotKey(window, kMotionHotkeyId);
+        for (size_t i = 0; i < std::size(kInGameKeys); ++i) UnregisterHotKey(window, kInGameKeyIdFirst + static_cast<int>(i));
         RestoreMotionDisplay();
         if (g_foregroundEventHook) { UnhookWinEvent(g_foregroundEventHook); g_foregroundEventHook = nullptr; }
         PostQuitMessage(0); return 0;
@@ -16104,6 +16270,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     RegisterReportHotkey(false);
     RegisterNotGameHotkey(false);
     RegisterMotionHotkey(false);
+    RegisterInGameKeys(false);
     UpdateHeader();
     g_foregroundEventHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
         ForegroundEventProc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
