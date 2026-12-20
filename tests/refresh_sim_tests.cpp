@@ -1107,6 +1107,26 @@ TEST(PresentLeadNeverGoesPastTheRefresh) {
     CHECK(lead.lates == 0 && std::fabs(lead.lead - PresentLead::kStartMs) < 1e-9);
 }
 
+TEST(PresentLeadStaysWithinAQuarterOfTheRefresh) {
+    // 1.83: EeK's 1.81 run: 9 slips that weren't late pictures pushed the lead to 9.4 ms of an
+    // 8.3 ms refresh, which only added lag. Now it stops at a quarter of the refresh.
+    PresentLead lead;
+    lead.Reset(1.0);
+    const double period = 1000.0 / 120.0;
+    for (int i = 0; i < 30 * PresentLead::kCleanToStep; ++i) lead.Landed(false, period);   // Down to the minimum first.
+    CHECK(std::fabs(lead.lead - PresentLead::kMinMs) < 1e-9);
+    for (int i = 0; i < 9; ++i) lead.Landed(true, period);
+    CHECK(lead.lead > PresentLead::kMinMs);
+    CHECK(lead.lead <= period * PresentLead::kMaxShare + 1e-9);
+    CHECK(lead.Floor() <= period * PresentLead::kMaxShare + 1e-9);
+    CHECK(lead.Offset(period) >= period * (1 - PresentLead::kMaxShare) - 1e-9);
+    CHECK(lead.lates == 9);
+    // A late picture never shortens it, even where the start lead is above the cap (a fast display).
+    lead.Reset(1.0);
+    for (int i = 0; i < 9; ++i) lead.Landed(true, 4.0);
+    CHECK(std::fabs(lead.lead - PresentLead::kStartMs) < 1e-9);
+}
+
 TEST(LandingCheckTimesGameFramesToTheScreen) {
     LandingCheck land;
     CHECK(land.AgeAverage() == 0.0);

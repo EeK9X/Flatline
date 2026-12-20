@@ -658,7 +658,7 @@ int Presenter::Missed(int64_t wake) {
                     g_landing.Observe(presents, refreshes);
                     // 1.77: a late picture moves the next ones earlier (only pictures that went out by the lead count).
                     const PresentCall& last = m_calls[st.PresentCount % std::size(m_calls)];
-                    if (last.count == st.PresentCount && last.latched) m_lead.Landed(presents != refreshes);
+                    if (last.count == st.PresentCount && last.latched) m_lead.Landed(presents != refreshes, m_clock.period);
                 }
                 if (auto* b = HostInfo().block) {
                     b->motionStatPresents = b->motionStatPresents + static_cast<uint64_t>(presents);
