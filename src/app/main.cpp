@@ -56,6 +56,7 @@
 #include "../core/gsync.h"
 #include "../core/hdr.h"
 #include "../core/text_size.h"
+#include "../core/test_switches.h"
 #include "../core/hdr_fix.h"
 #include "../core/sdr_hdr.h"
 #include "../core/reshade_preset.h"
@@ -8650,7 +8651,11 @@ constexpr UINT kAutoUpdateCheckedMessage = WM_APP + 13;   // lParam: new updater
 std::wstring g_updateNoticeVersion;                        // Set when the check at start found a newer build.
 void SetTrayTip();
 
-long long UnixNow() { return static_cast<long long>(std::time(nullptr)); }
+// FLATLINE_TEST_NOW (tests only, core/test_switches.h) sets this clock, so a test can step through days.
+long long UnixNow() {
+    static const auto testNow = core::ParseTestClock(updater::TestSwitch(L"FLATLINE_TEST_NOW"));
+    return testNow ? *testNow : static_cast<long long>(std::time(nullptr));
+}
 
 // Tests that don't test this set FLATLINE_TEST_NO_AUTO_CHECK, so no test reaches GitHub.
 bool AutoCheckAllowedHere() { return GetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", nullptr, 0) == 0; }
@@ -15995,6 +16000,16 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 
 } // namespace
 
+
+// FLATLINE_TEST_OPEN (tests only, core/test_switches.h): opens a tab, and a Settings section, the way clicks do.
+void OpenForTest(const core::TestOpenTarget& target) {
+    HandleCommand(g_settingsWindow, kIdTabFirst + target.tab, BN_CLICKED, nullptr);
+    if (target.section < 0) return;
+    g_sectionOpen = {};
+    HandleCommand(g_settingsWindow, kIdSectionFirst + target.section, BN_CLICKED, g_controls.sections[static_cast<size_t>(target.section)]);
+    if (target.section == kAboutSection) SyncAboutControls();
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     g_instance = instance;
     g_uiThread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentThreadId());
@@ -16097,6 +16112,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 #if FLATLINE_SCREENSHOTS
     if (screenshotTab >= 0) ShowScreenshotDemo(screenshotTab);
 #endif
+    if (const auto open = core::ParseTestOpen(updater::TestSwitch(L"FLATLINE_TEST_OPEN"))) OpenForTest(*open);
     if (updated) ShowUpdatedNotice();
     StartExperimentalFeatures();   // 1.48.
     ScheduleAutoUpdateCheck();     // 1.79: once a day, after a short wait.

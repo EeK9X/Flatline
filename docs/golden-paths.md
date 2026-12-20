@@ -44,7 +44,8 @@ release checks in `.github/workflows/build.yml`.
 16. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of
     zip. Unit: update_tests, PropertyStableUpdateOffersExactlyNewerVersions, PropertyVersionOrderIsATotalOrder.
 17. Check at startup is on by default, runs at most once a day, never downloads, and off is saved.
-    Unit: StartUpCheckRunsOncePerDayAndOnlyWhenOn. UI: Check at startup.
+    Unit: StartUpCheckRunsOncePerDayAndOnlyWhenOn. UI: Check at startup; Check at start, on a test clock
+    (finds a newer build, not again within a day, again after a day, downloads nothing).
 18. Choosing Experimental warns first, and Stay on Stable keeps Stable. An empty Experimental channel gives
     Stable. UI: Update channel. Unit: EmptyExperimentalChannelFallsBackToStable.
 

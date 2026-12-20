@@ -36,7 +36,7 @@ constexpr int kSettingsTab = 6;
 constexpr int kIdCloseToTray = 1401;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
-constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664;
+constexpr int kIdAboutText = 1650, kIdAboutStatus = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
@@ -842,6 +842,61 @@ int wmain(int argc, wchar_t** argv) {
     CloseHandle(process);
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=2"), L"CRT beam's sharper rolling scan is read and saved again");
     fs::remove(app / L"Data" / L"fixed-refresh-backup.ini", ec);   // Made up for the check above: no driver change to undo.
+
+    // --- Check at start, on a test clock -------------------------------------------------------------------------
+    // Test switches (src/core/test_switches.h): FLATLINE_TEST_NOW sets the clock, FLATLINE_TEST_BUILDS gives the
+    // update information from a folder instead of GitHub, FLATLINE_TEST_OPEN opens Settings > About.
+    {
+        const fs::path builds = g_out / L"builds";
+        fs::create_directories(builds);
+        const auto publish = [&](const std::string& v) {
+            for (const bool exp : {false, true}) {
+                if (exp && !experimental) continue;
+                std::ofstream(builds / (exp ? L"latest-experimental.json" : L"latest.json"), std::ios::binary | std::ios::trunc)
+                    << "{\"version\":\"" << v << "\",\"notes\":\"Test build\",\"zip\":\"Flatline-" << v
+                    << (exp ? "-experimental" : "") << "-portable.zip\",\"sha256\":\"\"}";
+            }
+        };
+        // Starts Flatline at that time and returns About's status line once the check had time to run (it waits 10 s).
+        const auto statusAt = [&](long long now, const std::wstring& expect) {
+            SetEnvironmentVariableW(L"FLATLINE_TEST_NOW", std::to_wstring(now).c_str());
+            HANDLE proc = Start(exe, L"");
+            HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+            std::wstring line;
+            if (win) {
+                HWND aboutText = Control(win, kIdAboutText);
+                Check(aboutText && IsWindowVisible(aboutText), L"FLATLINE_TEST_OPEN=settings/about opens About");
+                for (int waited = 0; waited < 16000 && !Contains(line, expect); waited += 500) {
+                    Pause(500);
+                    line = Text(Control(win, kIdAboutStatus));
+                }
+                PostMessageW(win, WM_CLOSE, 0, 0);
+                if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+            }
+            Check(win && WaitExit(proc, 20000), L"Flatline starts and quits on the test clock");
+            Kill(proc);
+            CloseHandle(proc);
+            Log(L"  About status: " + line);
+            return line;
+        };
+        SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", nullptr);
+        SetEnvironmentVariableW(L"FLATLINE_TEST_BUILDS", builds.c_str());
+        SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", L"settings/about");
+        const long long day = 24 * 60 * 60, start = 1900000000;
+        const fs::path ini = app / L"Profiles" / L"Flatline.ini";
+
+        publish("99.0.1");
+        Check(Contains(statusAt(start, L"99.0.1"), L"Flatline 99.0.1"), L"Check at start finds a newer build and says so in About");
+        Check(Contains(ReadFileText(ini), L"lastUpdateCheck=" + std::to_wstring(start)), L"Check at start saves when it checked");
+        publish("99.0.2");
+        Check(!Contains(statusAt(start + 3600, L"99.0.2"), L"99.0.2"), L"Check at start doesn't check again within a day");
+        Check(Contains(ReadFileText(ini), L"lastUpdateCheck=" + std::to_wstring(start)), L"the time of the day's check is kept");
+        Check(Contains(statusAt(start + day, L"99.0.2"), L"Flatline 99.0.2"), L"Check at start checks again after a day");
+        Check(!fs::exists(app / L"Data" / L"update"), L"Check at start downloads nothing");
+
+        for (const wchar_t* name : {L"FLATLINE_TEST_NOW", L"FLATLINE_TEST_BUILDS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
+        SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", L"1");
+    }
 
     // --- Uninstall: Cancel -----------------------------------------------------------------------------------
     process = Start(exe, L"--uninstall");
