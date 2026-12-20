@@ -10728,7 +10728,7 @@ void SyncMotionControls() {
     const double hz = MotionDisplayHz();
     // 1.84: the game by its window title when it is the one in front.
     const std::wstring title = game && g_snapshot.valid && g_snapshot.processId == g_limiterPid ? g_snapshot.title : std::wstring();
-    SetTextIfChanged(c.motionGame, !game ? std::wstring(L"This game: none yet. Start a game, then choose its mode here or press ") + MotionKeysText() + L" in it."
+    SetTextIfChanged(c.motionGame, !game ? std::wstring(L"This game: none yet")
                                          : L"This game: " + (title.empty() ? g_limiterExe : title + L" (" + g_limiterExe + L")"));
     {
         const auto exe = core::LowerName(g_limiterExe);
