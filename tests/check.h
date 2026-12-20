@@ -45,8 +45,16 @@ inline std::string Show(bool value) { return value ? "true" : "false"; }
 // The seed for generated inputs (property tests): fixed, so a failure repeats; FLATLINE_TEST_SEED=<n> tries others.
 inline unsigned Seed() {
     static const unsigned seed = [] {
-        const char* text = std::getenv("FLATLINE_TEST_SEED");
-        return text && *text ? static_cast<unsigned>(std::strtoul(text, nullptr, 10)) : 20261207u;
+        std::string text;
+#ifdef _WIN32
+        char* value = nullptr;
+        size_t size = 0;
+        if (_dupenv_s(&value, &size, "FLATLINE_TEST_SEED") == 0 && value) text = value;
+        std::free(value);
+#else
+        if (const char* value = std::getenv("FLATLINE_TEST_SEED")) text = value;
+#endif
+        return text.empty() ? 20261207u : static_cast<unsigned>(std::strtoul(text.c_str(), nullptr, 10));
     }();
     return seed;
 }
