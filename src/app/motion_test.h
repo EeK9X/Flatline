@@ -30,4 +30,13 @@ int RunLatencySelfTest(const std::wstring& commandLine);
 // --latency-selftest-run <folder> <d3d11|d3d12> <cut 0|1>: one run.
 int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine);
 
+// --probe-selftest <folder> (1.81): a running game whose swap chains another tool
+// wraps the way ReShade does (the DXGI factory's function table entries replaced).
+// FlatlinePacer.dll must make no device or swap chain of its own there (Luma 3.1
+// crashed on Flatline's), say it waits, and pace the next swap chain the game makes.
+// Writes results.txt in <folder>; exit code 0 when it passes.
+int RunProbeSelfTest(const std::wstring& commandLine);
+// --probe-selftest-run <folder>: one run of it, in its own process.
+int RunProbeSelfTestChild(HINSTANCE instance, const std::wstring& commandLine);
+
 } // namespace flatline::motiontest
