@@ -1182,6 +1182,144 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
     return failures ? 1 : 0;
 }
 
+namespace {
+// The stand-in for ReShade in the probe self-test: it replaces the DXGI factory's
+// swap chain entries in the factory's function table, and counts every swap chain made.
+using ProbeCreateFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory*, IUnknown*, DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**);
+using ProbeCreateForHwndFn = HRESULT(STDMETHODCALLTYPE*)(IDXGIFactory2*, IUnknown*, HWND, const DXGI_SWAP_CHAIN_DESC1*,
+                                                         const DXGI_SWAP_CHAIN_FULLSCREEN_DESC*, IDXGIOutput*, IDXGISwapChain1**);
+ProbeCreateFn g_probeRealCreate{};
+ProbeCreateForHwndFn g_probeRealCreateForHwnd{};
+volatile LONG g_probeCreates = 0;
+
+HRESULT STDMETHODCALLTYPE ProbeCountCreate(IDXGIFactory* factory, IUnknown* device, DXGI_SWAP_CHAIN_DESC* desc, IDXGISwapChain** out) {
+    InterlockedIncrement(&g_probeCreates);
+    return g_probeRealCreate(factory, device, desc, out);
+}
+HRESULT STDMETHODCALLTYPE ProbeCountCreateForHwnd(IDXGIFactory2* factory, IUnknown* device, HWND window, const DXGI_SWAP_CHAIN_DESC1* desc,
+                                                  const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fullscreen, IDXGIOutput* output, IDXGISwapChain1** out) {
+    InterlockedIncrement(&g_probeCreates);
+    return g_probeRealCreateForHwnd(factory, device, window, desc, fullscreen, output, out);
+}
+
+bool ReplaceTableEntry(void* object, int slot, void* with, void** original) {
+    void** table = *static_cast<void***>(object);
+    DWORD old = 0;
+    if (!VirtualProtect(&table[slot], sizeof(void*), PAGE_READWRITE, &old)) return false;
+    *original = table[slot];
+    table[slot] = with;
+    VirtualProtect(&table[slot], sizeof(void*), old, &old);
+    return true;
+}
+} // namespace
+
+int RunProbeSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
+    const auto args = ArgsAfter(commandLine, L"--probe-selftest-run");
+    if (args.empty()) return 2;
+    std::wofstream out(std::filesystem::path(args[0]) / L"result.txt");
+    // Direct3D 12 loaded too: before 1.81 the DLL then made a throwaway swap chain for each.
+    HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
+    LoadLibraryW(L"d3d12.dll");
+    HMODULE d3d11 = LoadLibraryW(L"d3d11.dll");
+    auto createDevice = d3d11 ? reinterpret_cast<PFN_D3D11_CREATE_DEVICE>(GetProcAddress(d3d11, "D3D11CreateDevice")) : nullptr;
+    ID3D11Device* device{};
+    if (!createDevice || FAILED(createDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)) || !device) {
+        out << L"skipped=no Direct3D 11\n";
+        return 10;
+    }
+    IDXGIFactory2* factory{};
+    using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
+    auto createFactory = dxgi ? reinterpret_cast<CreateFactoryFn>(GetProcAddress(dxgi, "CreateDXGIFactory1")) : nullptr;
+    if (!createFactory || FAILED(createFactory(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory))) || !factory) { out << L"error=no DXGI factory\n"; return 3; }
+    const int w = 640, h = 360;
+    HWND window = MakeWindow(instance, RECT{60, 60, 60 + w, 60 + h}, false, L"Flatline probe self-test");
+    auto makeChain = [&]() -> IDXGISwapChain1* {
+        DXGI_SWAP_CHAIN_DESC1 desc{};
+        desc.Width = w;
+        desc.Height = h;
+        desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        desc.BufferCount = 2;
+        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        IDXGISwapChain1* chain{};
+        factory->CreateSwapChainForHwnd(device, window, &desc, nullptr, nullptr, &chain);
+        return chain;
+    };
+    // The game's swap chain, made before the tool and before Flatline joins.
+    IDXGISwapChain1* chain = makeChain();
+    if (!chain) { out << L"error=no swap chain\n"; return 3; }
+    // The tool: ReShade's way of wrapping every new swap chain.
+    if (!ReplaceTableEntry(factory, 10, reinterpret_cast<void*>(&ProbeCountCreate), reinterpret_cast<void**>(&g_probeRealCreate)) ||
+        !ReplaceTableEntry(factory, 15, reinterpret_cast<void*>(&ProbeCountCreateForHwnd), reinterpret_cast<void**>(&g_probeRealCreateForHwnd))) {
+        out << L"error=could not replace the factory's entries\n";
+        return 3;
+    }
+    auto present = [&](int frames) { for (int i = 0; i < frames && Pump(); ++i) chain->Present(0, 0); };
+    present(20);
+    // Flatline joins the running game, with a 30 fps cap.
+    std::wstring error;
+    core::PacerBlock* block = LoadPacer(error);
+    if (!block) { out << L"error=" << error << L"\n"; return 3; }
+    block->ramp = 0;
+    block->pacingPoint = static_cast<int32_t>(core::PacingPoint::Smooth);
+    block->targetMilliFps = 30 * 1000;
+    block->appSequence = block->appSequence + 1;
+    present(30);
+    const LONG madeByFlatline = g_probeCreates;
+    const uint64_t presentsOnOldChain = block->presents;
+    const int32_t joinBefore = block->dxgiJoin;
+    wchar_t wrapper[std::size(block->dxgiWrapper)]{};
+    std::copy(std::begin(block->dxgiWrapper), std::end(block->dxgiWrapper) - 1, wrapper);
+    // The game makes a new swap chain (as after a restart): Flatline paces that one.
+    chain->Release();
+    chain = makeChain();
+    if (!chain) { out << L"error=no second swap chain\n"; return 3; }
+    present(5);
+    LARGE_INTEGER freq{}, start{}, end{};
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&start);
+    present(31);
+    QueryPerformanceCounter(&end);
+    const double seconds = static_cast<double>(end.QuadPart - start.QuadPart) / static_cast<double>(freq.QuadPart);
+    const double fps = seconds > 0 ? 30 / seconds : 0;
+    out << L"madeByFlatline=" << madeByFlatline << L"\npresentsOnOldChain=" << presentsOnOldChain << L"\njoinBefore=" << joinBefore
+        << L"\nwrapper=" << wrapper << L"\njoinAfter=" << block->dxgiJoin << L"\npresentsAfter=" << block->presents << L"\nfps=" << fps << L"\n";
+    // No swap chain of Flatline's own; it said it waits; then it paced the game's new one at the cap.
+    const bool ok = madeByFlatline == 0 && presentsOnOldChain == 0 && joinBefore == core::kDxgiJoinWaiting && wrapper[0] != 0 &&
+                    block->dxgiJoin == core::kDxgiJoinFound && block->presents >= 30 && fps > 20 && fps < 36;
+    out << L"pass=" << (ok ? 1 : 0) << L"\n";
+    chain->Release();
+    DestroyWindow(window);
+    return ok ? 0 : 5;
+}
+
+int RunProbeSelfTest(const std::wstring& commandLine) {
+    const auto args = ArgsAfter(commandLine, L"--probe-selftest");
+    if (args.empty()) return 2;
+    const std::filesystem::path folder = args[0];
+    std::error_code ec;
+    std::filesystem::create_directories(folder, ec);
+    wchar_t self[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    std::wstring cmd = L"\"" + std::wstring(self) + L"\" --probe-selftest-run \"" + folder.wstring() + L"\"";
+    STARTUPINFOW si{sizeof(si)};
+    PROCESS_INFORMATION pi{};
+    DWORD code = 99;
+    if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+        if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 98); code = 98; }
+        else GetExitCodeProcess(pi.hProcess, &code);
+        CloseHandle(pi.hThread);
+        CloseHandle(pi.hProcess);
+    }
+    std::wofstream summary(folder / L"results.txt");
+    summary << L"exit " << code << L"\n";
+    std::wifstream in(folder / L"result.txt");
+    std::wstring line;
+    while (std::getline(in, line)) summary << L"  " << line << L"\n";
+    return code == 0 ? 0 : 1;   // Direct3D 11 on WARP is on every Windows: a skip fails too.
+}
+
 int RunSelfTest(const std::wstring& commandLine) {
     const auto args = ArgsAfter(commandLine, L"--motion-selftest");
     if (args.empty()) return 2;
