@@ -6,7 +6,7 @@
 //                                          sections: general shortcuts display detection reports limiter
 //                                          gpu-power about experimental)
 //   FLATLINE_TEST_NOW=<unix seconds>       the clock the once-a-day update check reads
-//   FLATLINE_TEST_BUILDS=<folder>          the update check reads latest*.json from this folder, not GitHub
+//   FLATLINE_TEST_BUILDS=<folder>          the update check reads latest*.json from this folder and never GitHub
 //   FLATLINE_TEST_NO_AUTO_CHECK=1          no update check at start (1.79)
 #pragma once
 
@@ -26,7 +26,7 @@ std::optional<TestOpenTarget> ParseTestOpen(const std::wstring& text);
 // Whole seconds since 1970, nullopt for anything else (empty, signs, letters, out of range).
 std::optional<long long> ParseTestClock(const std::wstring& text);
 
-// The update check may read only these file names from a test builds folder: never a zip or an exe.
+// The only files a test builds folder gives; any other (a zip) is "not found" and GitHub is never asked.
 bool TestBuildsFileAllowed(const std::wstring& name);
 
 }  // namespace spikebuster::core

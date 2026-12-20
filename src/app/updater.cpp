@@ -91,11 +91,13 @@ Response Get(const std::wstring& url, const wchar_t* accept) {
 
 // A file on the builds branch, raw. Follows the redirect to GitHub's file host.
 Response GetBuildsFile(const std::wstring& name) {
-    // Tests only: FLATLINE_TEST_BUILDS gives the update information from a folder (never a download).
+    // Tests only: FLATLINE_TEST_BUILDS gives the update information from a folder and nothing else: any other file
+    // (a zip) is "not found", so a test never reaches GitHub or downloads a build.
     const std::wstring testFolder = TestSwitch(L"FLATLINE_TEST_BUILDS");
-    if (!testFolder.empty() && core::TestBuildsFileAllowed(name)) {
+    if (!testFolder.empty()) {
         Response local;
-        std::ifstream in(std::filesystem::path(testFolder) / name, std::ios::binary);
+        std::ifstream in;
+        if (core::TestBuildsFileAllowed(name)) in.open(std::filesystem::path(testFolder) / name, std::ios::binary);
         local.status = in.is_open() ? 200 : 404;
         std::ostringstream text;
         if (in.is_open()) { text << in.rdbuf(); local.body = text.str(); }
