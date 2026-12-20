@@ -225,8 +225,13 @@ std::vector<uint32_t> Capture(HWND hwnd, int& w, int& h) {
     if (bitmap && bits) {
         HGDIOBJ old = SelectObject(dc, bitmap);
         PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT);
-        SelectObject(dc, old);
         pixels.assign(static_cast<uint32_t*>(bits), static_cast<uint32_t*>(bits) + static_cast<size_t>(w) * h);
+        // Wine draws nothing for PW_RENDERFULLCONTENT: copy the window from the screen instead.
+        if (std::all_of(pixels.begin(), pixels.end(), [](uint32_t p) { return (p & 0xFFFFFF) == 0; })) {
+            BitBlt(dc, 0, 0, w, h, screen, r.left, r.top, SRCCOPY);
+            pixels.assign(static_cast<uint32_t*>(bits), static_cast<uint32_t*>(bits) + static_cast<size_t>(w) * h);
+        }
+        SelectObject(dc, old);
     }
     if (bitmap) DeleteObject(bitmap);
     DeleteDC(dc);
