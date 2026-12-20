@@ -1,7 +1,7 @@
 {
-  "version": "1.80.202",
-  "zip": "Flatline-1.80.202-experimental-portable.zip",
-  "sha256": "8e6bad54611aed2bba5a571a5ff4175f89058cb6736b9620ee24cf32a396f442",
+  "version": "1.81.204",
+  "zip": "Flatline-1.81.204-experimental-portable.zip",
+  "sha256": "7edaa4156f8e9ed8d9b7242e8809781de09ab192d5b7980b3c30a9fb51724a37",
   "channel": "experimental",
-  "notes": "- Motion clarity (still check only, nothing flickers): each game you turn it on for gets fixed refresh (G-SYNC off) in its NVIDIA profile, shown under G-SYNC > Apps that flicker. Turning it off for the game takes it back out\n- The first time, restart the game once; the in-game message says so, and the report shows whether fixed refresh applies\n- Flatline's motion clarity window goes straight to the display again, for the lowest lag\n- Includes everything in Stable 1.79"
+  "notes": "- New, off by default: in-game shortcuts (Settings > Shortcuts > In-game shortcuts for the cap and pacing). Alt+Plus and Alt+Minus change the game's cap by 1 fps (hold to repeat), Alt+0 turns the cap off and on, Alt+P switches Smooth and Low latency; the overlay shows each change\n- Still here: motion clarity, check only (Motion tab), each game you turn it on for gets fixed refresh (G-SYNC off) in its NVIDIA profile\n- Still here: game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter)\n- Games with ReShade or a ReShade add-on such as Luma no longer crash when Flatline joins them: Flatline makes no hidden test swap chain there and joins the game's own next one\n- If such a game was already running, the Overview says to restart it once; after that Flatline joins it as it starts\n- SDR to HDR stays off in those games and says why\n- Includes everything in Stable 1.81"
 }
