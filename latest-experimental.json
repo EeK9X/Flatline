@@ -1,7 +1,7 @@
 {
-  "version": "1.79.159",
-  "zip": "Flatline-1.79.159-experimental-portable.zip",
-  "sha256": "c83fc52da49faeef91d4351ce0dc95793bc512072847f79db195c138cb54a7ca",
+  "version": "1.80.202",
+  "zip": "Flatline-1.80.202-experimental-portable.zip",
+  "sha256": "8e6bad54611aed2bba5a571a5ff4175f89058cb6736b9620ee24cf32a396f442",
   "channel": "experimental",
-  "notes": "- Same as Stable 1.79, no new experimental changes\n- Flatline looks for a newer version when it starts, at most once a day. If one exists, Settings > About and the tray icon say so; nothing is downloaded or installed until you click Check for updates\n- Settings > About > Check at startup turns it off\n- It reads one small file from GitHub on your own channel (Stable or Experimental), waits about 10 seconds after start, and stays silent when you are offline"
+  "notes": "- Motion clarity (still check only, nothing flickers): each game you turn it on for gets fixed refresh (G-SYNC off) in its NVIDIA profile, shown under G-SYNC > Apps that flicker. Turning it off for the game takes it back out\n- The first time, restart the game once; the in-game message says so, and the report shows whether fixed refresh applies\n- Flatline's motion clarity window goes straight to the display again, for the lowest lag\n- Includes everything in Stable 1.79"
 }
