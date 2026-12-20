@@ -10176,8 +10176,8 @@ void ToggleInGameKeys() {
     SetExpValue(kExpInGameKeysOn, ExpOn(kExpInGameKeysOn) ? L"" : L"1");
     if (g_controls.expInGameKeys) InvalidateRect(g_controls.expInGameKeys, nullptr, FALSE);
     RegisterInGameKeys(InGameKeysOn());   // Turning it on says if a key is taken by another app.
+    // Not a change for Before and after: the keys alone don't change how a game runs.
     SaveSettings();
-    MarkExperimentalChange();
     LayoutSettingsControls(g_settingsWindow);
 }
 
