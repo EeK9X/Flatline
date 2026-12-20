@@ -12,7 +12,6 @@
 #include <d3d11_4.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
-#include <dwmapi.h>   // DWM_TIMING_INFO only: DwmGetCompositionTimingInfo is loaded at run time (CI checks the DLL's imports).
 
 #include <algorithm>
 #include <atomic>
@@ -199,8 +198,6 @@ private:
     void Replan();
     bool Reconfigure();
     int Missed(int64_t wake);
-    bool DwmLook(int& missed);
-    bool MakeWindow();
     void SleepUntil(int64_t deadline);
     bool WaitForRefresh(int64_t turnStart);   // True: by the display's vblank signal.
     Params BuildParams(const core::RefreshPlan& plan, int64_t now);
@@ -292,16 +289,6 @@ private:
     IDXGIOutput* m_output = nullptr;
     int64_t m_outputRetryAt = 0, m_lastOwnWait = 0;
     HANDLE m_timer = nullptr;
-    // 1.78: a copied window (core::MotionPresentPath::Copy) has no frame statistics of
-    // its own: its timing comes from Windows' compositor (DwmGetCompositionTimingInfo).
-    core::MotionPresentPath m_path = core::MotionPresentPath::Unknown;
-    using DwmTimingFn = HRESULT(WINAPI*)(HWND, DWM_TIMING_INFO*);
-    DwmTimingFn m_dwmTiming = nullptr;
-    bool m_dwmTimed = false;
-    uint64_t m_presents = 0;                          // Pictures handed over (successful presents).
-    uint64_t m_dwmSyncCount = 0, m_dwmSyncTime = 0;   // The compositor's last vblank, for the period.
-    uint64_t m_dwmLookRefresh = 0, m_dwmLookPresents = 0;   // Where the last landing look ended.
-    struct LastPresent { int64_t at = 0; double arrival = 0; bool latched = false; bool fresh = false; } m_lastPresent;
 
     // Self-test captures.
     wchar_t m_captureFolder[MAX_PATH]{};
@@ -402,12 +389,18 @@ bool Presenter::Init() {
     RegisterClassExW(&wc);   // Already registered after a restart: fine.
     // Topmost, never active, out of the taskbar and Alt+Tab; layered and
     // transparent so that every click and the pointer go to the game below.
-    if (!MakeWindow()) {
+    m_step = core::MotionStep::OwnWindow;
+    m_window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT, kWindowClass, L"", WS_POPUP,
+                               0, 0, 16, 16, nullptr, nullptr, wc.hInstance, nullptr);
+    if (!m_window) {
+        const DWORD code = GetLastError();
         if (fenceHandle) CloseHandle(fenceHandle);
-        return false;
+        return Fail(HRESULT_FROM_WIN32(code));
     }
-    if (HMODULE dwm = LoadLibraryExW(L"dwmapi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32))
-        m_dwmTiming = reinterpret_cast<DwmTimingFn>(GetProcAddress(dwm, "DwmGetCompositionTimingInfo"));
+    // Opaque: the game below stays hidden. 1.77's see-through window let the game go to the
+    // display by independent flip, and G-SYNC followed it. Since 1.80 fixed refresh in the
+    // game's driver profile keeps G-SYNC off instead (core::MotionNeedsGameRestart).
+    SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA);
 
     m_clock.Reset(static_cast<double>(host.qpcFrequency) / 120.0);
     m_lead.Reset(static_cast<double>(host.qpcFrequency) / 1000.0);
@@ -418,19 +411,6 @@ bool Presenter::Init() {
         g.device->AddRef();
         g.fenceHandle = fenceHandle;
     }
-    return true;
-}
-
-bool Presenter::MakeWindow() {
-    m_step = core::MotionStep::OwnWindow;
-    HINSTANCE instance = nullptr;
-    GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, reinterpret_cast<LPCWSTR>(&WindowProc), &instance);
-    m_window = CreateWindowExW(WS_EX_TOPMOST | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_TRANSPARENT, kWindowClass, L"", WS_POPUP,
-                               0, 0, 16, 16, nullptr, nullptr, instance, nullptr);
-    if (!m_window) return Fail(HRESULT_FROM_WIN32(GetLastError()));
-    // Opaque (1.78): the game below stays hidden, so Windows composes it instead of handing it to the display.
-    SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA);
-    m_shown = false;
     return true;
 }
 
@@ -478,7 +458,6 @@ void Presenter::Show() {
     // over three window switches), and the first pictures land wherever they can.
     m_haveStats = false;
     m_lastSyncTime = 0;
-    m_dwmSyncCount = m_dwmLookRefresh = 0;
     m_landSettle = kLandSettle;
     g_landing.PeriodGap();
     if (auto* b = HostInfo().block) b->motionShows = b->motionShows + 1;
@@ -613,31 +592,18 @@ bool Presenter::Reconfigure() {
     SafeRelease(m_rtv);
     SafeRelease(m_back);
     HRESULT hr = S_OK;
-    // 1.78: a copied window for an SDR game, flip model for HDR. A window that had one
-    // kind of swap chain doesn't take the other: a change of kind makes a new window.
-    const core::MotionPresentPath path = core::MotionPathFor(m_encoding);
-    if (m_swap && path != m_path) {
-        SafeRelease(m_swap);
-        SafeRelease(m_output);
-        DestroyWindow(m_window);
-        m_window = nullptr;
-        if (!MakeWindow()) return false;
-        m_step = core::MotionStep::OwnSwapChain;
-    }
     if (!m_swap) {
-        const bool copy = path == core::MotionPresentPath::Copy;
         DXGI_SWAP_CHAIN_DESC1 d{};
         d.Width = m_width; d.Height = m_height; d.Format = m_format;
         d.SampleDesc.Count = 1;
         d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        d.BufferCount = copy ? 1 : 3;
+        d.BufferCount = 3;
         d.Scaling = DXGI_SCALING_STRETCH;   // The game's picture at its own size, stretched to its window as its own swap chain does.
-        d.SwapEffect = copy ? DXGI_SWAP_EFFECT_DISCARD : DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         d.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
         // No waitable swap chain: on some drivers its presents stop waiting for V-SYNC.
         hr = m_factory->CreateSwapChainForHwnd(m_dev, m_window, &d, nullptr, nullptr, &m_swap);
         if (FAILED(hr) || !m_swap) return Fail(hr);
-        m_path = path;
         m_factory->MakeWindowAssociation(m_window, DXGI_MWA_NO_ALT_ENTER | DXGI_MWA_NO_WINDOW_CHANGES);
     } else if (FAILED(hr = m_swap->ResizeBuffers(0, m_width, m_height, m_format, 0))) {
         return Fail(hr);
@@ -715,8 +681,6 @@ int Presenter::Missed(int64_t wake) {
             m_seenPresent = st.PresentCount;
             m_seenPresentRefresh = st.PresentRefreshCount;
         }
-    } else if (m_path == core::MotionPresentPath::Copy && DwmLook(missed)) {
-        // 1.78: a copied window, timed by Windows' compositor.
     } else {
         if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) { m_haveStats = false; m_lastSyncTime = 0; g_landing.PeriodGap(); }
         if (!m_timed && m_lastWake && m_clock.period > 0) {
@@ -726,59 +690,6 @@ int Presenter::Missed(int64_t wake) {
     }
     m_lastWake = wake;
     return missed;
-}
-
-// 1.78: a copied window has no frame statistics of its own. Windows' compositor
-// counts and times every vblank; it composes the newest picture at a vblank and
-// shows it one refresh later. One look per picture: the presents since the last
-// look against the vblanks since then (as with the display's own count), the
-// period from vblanks one apart, and the last picture's way to the screen,
-// estimated as the vblank after its present call plus one refresh.
-bool Presenter::DwmLook(int& missed) {
-    if (!m_dwmTiming) return false;
-    DWM_TIMING_INFO ti{};
-    ti.cbSize = sizeof(ti);
-    if (FAILED(m_dwmTiming(nullptr, &ti)) || !ti.qpcVBlank || !ti.cRefresh) return false;
-    m_timed = m_dwmTimed = true;
-    m_clock.Observe(ti.cRefresh, static_cast<double>(ti.qpcVBlank));
-    if (m_dwmSyncCount && ti.cRefresh == m_dwmSyncCount + 1 && ti.qpcVBlank > m_dwmSyncTime)
-        g_landing.ObservePeriod(static_cast<double>(ti.qpcVBlank - m_dwmSyncTime), m_clock.period);
-    else if (ti.cRefresh != m_dwmSyncCount) g_landing.PeriodGap();
-    m_dwmSyncCount = ti.cRefresh;
-    m_dwmSyncTime = ti.qpcVBlank;
-    if (!m_dwmLookRefresh || ti.cRefresh < m_dwmLookRefresh) {
-        m_dwmLookRefresh = ti.cRefresh;
-        m_dwmLookPresents = m_presents;
-    } else if (m_presents > m_dwmLookPresents) {
-        const uint64_t presents = m_presents - m_dwmLookPresents, refreshes = ti.cRefresh - m_dwmLookRefresh;
-        m_dwmLookRefresh = ti.cRefresh;
-        m_dwmLookPresents = m_presents;
-        if (presents < 100000 && refreshes < 100000) {
-            const int p = static_cast<int>(presents), r = static_cast<int>(refreshes);
-            if (r > p) missed = r - p;
-            if (p > r) m_surplus += p - r;
-            if (m_landSettle > 0) --m_landSettle;
-            else {
-                g_landing.Observe(p, r);
-                if (m_lastPresent.latched) m_lead.Landed(p != r);
-            }
-            if (auto* b = HostInfo().block) {
-                b->motionStatPresents = b->motionStatPresents + presents;
-                b->motionStatRefreshes = b->motionStatRefreshes + refreshes;
-            }
-        }
-    }
-    const double period = m_clock.period;
-    if (m_lastPresent.fresh && period > 0) {
-        m_lastPresent.fresh = false;
-        const double vblank = static_cast<double>(ti.qpcVBlank), at = static_cast<double>(m_lastPresent.at);
-        const double upAt = vblank + std::ceil((at - vblank) / period) * period + period;
-        const double delay = upAt - at;
-        if (delay > 0 && delay < 16.0 * period) g_landing.ObserveScreen(delay);
-        if (m_lastPresent.arrival > 0 && upAt > m_lastPresent.arrival && upAt - m_lastPresent.arrival < 16.0 * period)
-            g_landing.ObserveAge(upAt - m_lastPresent.arrival);
-    }
-    return true;
 }
 
 void Presenter::SleepUntil(int64_t deadline) {
@@ -1028,8 +939,6 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionAgeAvgMicros = micros(g_landing.AgeAverage());
     b->motionLeadMicros = m_latching ? micros(m_lead.lead) : 0;
     b->motionLeadLates = static_cast<uint32_t>(m_lead.lates);
-    b->motionPresentPath = static_cast<int32_t>(m_path);
-    b->motionDwmTimed = m_dwmTimed ? 1 : 0;
     // Check only: the regular limiter keeps pacing the game (GamePacing).
     SetState(m_checkOnly ? core::MotionState::Checking : core::MotionState::Running);
 }
@@ -1138,13 +1047,9 @@ void Presenter::Run() {
         // waits for the refresh itself and the proof is gone.
         const int64_t turnStart = m_wake;
         const int64_t presentAt = Qpc();
-        // 1.78: a copied window is paced by this thread alone (below): Windows copies the
-        // picture at once and composes the newest at the vblank, so nothing queues up.
-        const bool ownPace = m_path == core::MotionPresentPath::Copy;
-        const HRESULT hr = m_swap->Present(m_noSync || ownPace ? 0 : 1, 0);
+        const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, 0);
         const int64_t done = Qpc();
         if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival, m_latching};
-        if (SUCCEEDED(hr)) { ++m_presents; m_lastPresent = {presentAt, arrival, m_latching, true}; }
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         if (hr != S_OK) {
@@ -1157,7 +1062,7 @@ void Presenter::Run() {
         const bool notHeld = m_lock.Update(static_cast<double>(done), busy, m_clock.period, m_surplus);
         m_surplus = 0;
         m_latching = false;
-        if (notHeld || ownPace) {
+        if (notHeld) {
             // 1.77: by the vblank signal and the display's own times, the next picture
             // goes out m_lead before the next vblank, with the game's newest frame
             // (core::PresentLead). Its turn starts after that wait.
@@ -1166,9 +1071,7 @@ void Presenter::Run() {
                 const double offset = m_lead.Offset(m_clock.period);
                 if (offset > 0) SleepUntil(m_lastOwnWait + static_cast<int64_t>(offset));
             }
-            // The proof's own count goes on as before: a copied window's present never holds,
-            // so it is never proven by the present call (strobing would need the compositor's count).
-            if (notHeld) m_lock.Waited();
+            m_lock.Waited();
             m_wake = Qpc();
         }
         g_readsDone.store(m_readFence ? m_readFence->GetCompletedValue() : m_picture, std::memory_order_relaxed);
