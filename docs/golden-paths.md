@@ -51,18 +51,22 @@ release checks in `.github/workflows/build.yml`.
 19. Choosing Experimental warns first, and Stay on Stable keeps Stable. An empty Experimental channel gives
     Stable. UI: Update channel. Unit: EmptyExperimentalChannelFallsBackToStable.
 
+20. Settings > About > Send feedback opens a new GitHub issue that names only the Flatline version and edition
+    and the Windows version; Flatline itself sends nothing. Unit: FeedbackUrlHoldsTheAppVersionAndWindowsOnly.
+    UI: About, Send feedback.
+
 ## Experimental and release builds
 
-20. The Stable build shows no Experimental section and no motion clarity line. UI: Experimental section.
-21. Each Experimental feature is off by default, and turning it off puts back what it changed.
+21. The Stable build shows no Experimental section and no motion clarity line. UI: Experimental section.
+22. Each Experimental feature is off by default, and turning it off puts back what it changed.
     Unit: experimental_tests, overlay_block_tests. UI: Experimental section (Experimental build).
-22. Motion clarity (Experimental) shows every strobed cycle whole and in order, one picture per refresh.
+23. Motion clarity (Experimental) shows every strobed cycle whole and in order, one picture per refresh.
     Self-test: `--motion-selftest` (fails the build).
-23. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
+24. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
 
 ## Uninstall
 
-24. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
-25. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
+25. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
+26. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
     folder, and shows no console window (bug fixed in 1.74). UI: Uninstall and delete everything.

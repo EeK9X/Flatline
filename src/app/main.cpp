@@ -57,6 +57,7 @@
 #include "../core/hdr.h"
 #include "../core/text_size.h"
 #include "../core/test_switches.h"
+#include "../core/feedback.h"
 #include "../core/hdr_fix.h"
 #include "../core/sdr_hdr.h"
 #include "../core/reshade_preset.h"
@@ -176,6 +177,7 @@ enum : int {
     kIdAboutChannelLabel, kIdAboutChannel,   // 1.48: update channel, Stable or Experimental.
     kIdAboutAdmin,                       // 1.56: why Flatline asks for administrator rights.
     kIdAboutAuto,                        // 1.79: Check at startup.
+    kIdAboutFeedback,                    // 1.80: Send feedback (a GitHub issue filled in with the versions).
     // Settings > Detection (1.20)
     kIdExclusionsHint = 1670, kIdShowBuiltIn, kIdAllowLabel, kIdAllow, kIdBrowseAllow, kIdAllowHint,
     // 1.21: "Not a game" shortcut; what anti-cheat games use.
@@ -452,7 +454,7 @@ struct Controls {
     HWND presentHeader{}, presentStatus{}, expPresent{};                  // 1.53
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
-    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
+    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutFeedback{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
     HWND expHint{}, expOverlayBlock{}, expOverlayChoose{}, expBgApps{}, expBgChoose{}, expCompare{};
     // Motion tab (1.24).
     HWND motionHint{}, motionWarning{}, motionGame{}, motionModeLabel{}, motionMode{}, motionModeInfo{}, motionRateLabel{}, motionRate{};
@@ -4306,6 +4308,7 @@ int UiTextWidth(const wchar_t* text) { return TextWidth(text, g_uiFont); }
 // Settings > About: the support link (text and the page it opens).
 constexpr const wchar_t* kSupportText = L"Support me on Ko-fi: ko-fi.com/eek9x";
 constexpr const wchar_t* kSupportUrl = L"https://ko-fi.com/eek9x";
+constexpr const wchar_t* kFeedbackText = L"Send feedback";
 
 int UiTextHeight() {
     if (!g_settingsWindow || !g_uiFont) return Ui(16);
@@ -4428,7 +4431,7 @@ void RecreateUiFont() {
     for (HWND field : {g_controls.hotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow})
         if (field) SendMessageW(field, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(Ui(8), Ui(8)));
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
-    for (HWND link : {g_controls.notGame, g_controls.aboutSupport})
+    for (HWND link : {g_controls.notGame, g_controls.aboutSupport, g_controls.aboutFeedback})
         if (link) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), TRUE);
     for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.itemsHeader, g_controls.styleHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
                       g_controls.motionGame, g_controls.motionTipsHeader, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
@@ -9549,12 +9552,14 @@ int LayoutSettingsPage(int w) {
         y += row + Ui(8);
     }
     open = header(kAboutSection);
-    SetVisible({c.aboutText, c.aboutSupport, c.aboutChannelLabel, c.aboutChannel, c.aboutAuto, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutCredits}, open);
+    SetVisible({c.aboutText, c.aboutSupport, c.aboutFeedback, c.aboutChannelLabel, c.aboutChannel, c.aboutAuto, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutCredits}, open);
     if (open) {
         const int textH = UiWrappedTextHeight(ControlText(c.aboutText), w);
         Place(c.aboutText, 0, y, w, textH);
         y += textH + Ui(6);
         Place(c.aboutSupport, 0, y, std::min(w, UiTextWidth(kSupportText) + Ui(4)), line + Ui(4));
+        y += line + Ui(8);
+        Place(c.aboutFeedback, 0, y, std::min(w, UiTextWidth(kFeedbackText) + Ui(4)), line + Ui(4));   // 1.80
         y += line + Ui(14);
         {
             // 1.48: Update channel, next to Check for updates.
@@ -12581,6 +12586,8 @@ void CreateSettingsControls(HWND window) {
         c.aboutText = AddText(p, kIdAboutText, FLATLINE_TITLE_W L"\nDeveloped by EeK9X\nLicense: GPL-3.0 \u00B7 \u00A9 2026 EeK9X", false);
         c.aboutSupport = AddLabel(p, kIdAboutSupport, kSupportText, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
         SetWindowSubclass(c.aboutSupport, HandCursorSubclassProc, 1, 0);
+        c.aboutFeedback = AddLabel(p, kIdAboutFeedback, kFeedbackText, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
+        SetWindowSubclass(c.aboutFeedback, HandCursorSubclassProc, 1, 0);
         c.aboutChannelLabel = AddLabel(p, kIdAboutChannelLabel, L"Update channel");
         c.aboutChannel = AddCombo(p, kIdAboutChannel);
         for (const auto* item : {L"Stable", L"Experimental"}) SendMessageW(c.aboutChannel, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
@@ -12734,6 +12741,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.engines[1], L"NVIDIA driver cap. Safe with anti-cheat.\nApplies on the next game start.");
     AddTooltip(c.engines[2], L"Flatline sets no cap: set the target in the game's own settings.\nFlatline checks that the game holds it.\nSwitching back restores Flatline's cap.");
     AddTooltip(c.aboutSupport, L"Opens ko-fi.com/eek9x in your browser.");
+    AddTooltip(c.aboutFeedback, L"Opens a new GitHub issue in your browser, with your Flatline and Windows versions filled in.\nNothing is sent until you submit it there.");
     AddTooltip(c.notGame, L"Stop treating this app as a game: no overlay, no measuring, no cap.\nAlso with your Not a game shortcut.\nUndo in Settings > Detection.");
     AddTooltip(c.capSlider, L"Drag to set your own cap. Switches Limiter to Manual.");
     AddTooltip(c.capReadout, L"In Manual, click to type a cap.");
@@ -13115,6 +13123,18 @@ std::wstring WindowsVersionText() {
     RegGetValueW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion", L"UBR", RRF_RT_REG_DWORD, nullptr, &ubr, &size);
     return std::to_wstring(version.dwMajorVersion) + L"." + std::to_wstring(version.dwMinorVersion) + L"." +
         std::to_wstring(version.dwBuildNumber) + L"." + std::to_wstring(ubr);
+}
+
+// A web page in the browser. FLATLINE_TEST_LINKS (tests only): the address is added to that file instead.
+void OpenLink(const std::wstring& url) {
+    const std::wstring testFile = updater::TestSwitch(L"FLATLINE_TEST_LINKS");
+    if (!testFile.empty()) { std::wofstream(std::filesystem::path(testFile), std::ios::app) << url << L"\n"; return; }
+    ShellExecuteW(g_settingsWindow, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+// 1.80: Settings > About > Send feedback. Only the Flatline and Windows versions; nothing is sent from here.
+std::wstring FeedbackLink() {
+    return Widen(core::FeedbackUrl(Utf8(updater::kRepo), SPIKEBUSTER_VERSION, kExperimentalBuild, core::WindowsName(Utf8(WindowsVersionText()))));
 }
 
 BOOL CALLBACK AppendMonitorInfo(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
@@ -15534,7 +15554,8 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdExpBgChoose: if (click) ChooseBackgroundApps(); return true;
     case kIdExpCompare: if (click) ShowBeforeAfter(); return true;
     case kIdAboutChannel: if (code == CBN_SELCHANGE) ChangeUpdateChannel(static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0))); return true;
-    case kIdAboutSupport: if (code == STN_CLICKED) ShellExecuteW(g_settingsWindow, L"open", kSupportUrl, nullptr, nullptr, SW_SHOWNORMAL); return true;
+    case kIdAboutSupport: if (code == STN_CLICKED) OpenLink(kSupportUrl); return true;
+    case kIdAboutFeedback: if (code == STN_CLICKED) OpenLink(FeedbackLink()); return true;
     case kIdAboutLicense: if (click) ShellExecuteW(g_settingsWindow, L"open", (ExeFolder() / L"Flatline-LICENSE.txt").c_str(), nullptr, nullptr, SW_SHOWNORMAL); return true;
     case 2006: CheckForUpdates(); return true;
     case 2007: NotAGameFromApp(); return true;
@@ -15655,7 +15676,7 @@ HBRUSH ColorStatic(HDC dc, HWND control) {
                 grade == PresentationGrade::Good ? FlickerRiskColorOnPage(core::FlickerRisk::Moderate) :
                 grade == PresentationGrade::Poor ? FlickerRiskColorOnPage(core::FlickerRisk::High) : MutedColor();
     } else if (control == c.gameName && !g_snapshot.valid) color = MutedColor();
-    else if (control == c.notGame || control == c.aboutSupport) color = AccentColor();
+    else if (control == c.notGame || control == c.aboutSupport || control == c.aboutFeedback) color = AccentColor();
     else if (control == c.motionWarning || control == c.hdrWarnings || control == c.hdrModsWarnings) color = FlickerRiskColorOnPage(core::FlickerRisk::Moderate);
     else if (control == c.motionStatus) {
         const auto live = pc::Status();

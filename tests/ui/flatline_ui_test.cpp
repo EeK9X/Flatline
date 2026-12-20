@@ -40,7 +40,7 @@ constexpr int kSettingsTab = 6;
 constexpr int kIdCloseToTray = 1401;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
-constexpr int kIdAboutText = 1650, kIdAboutStatus = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664;
+constexpr int kIdAboutText = 1650, kIdAboutStatus = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
@@ -809,6 +809,12 @@ int wmain(int argc, wchar_t** argv) {
         Log(L"  Ko-fi link " + std::to_wstring(link.right - link.left) + L" px wide, text needs at least " + std::to_wstring(need));
         Check(link.top >= text.bottom && link.right - link.left >= need && link.right <= client.right,
               L"the Ko-fi link fits under the About text");
+        // 1.80: Send feedback, under the Ko-fi link.
+        HWND feedback = Control(main, kIdAboutFeedback);
+        RECT fb{};
+        if (feedback) GetWindowRect(feedback, &fb);
+        Check(feedback && IsWindowVisible(feedback) && Text(feedback) == L"Send feedback" && fb.top >= link.bottom &&
+              fb.right - fb.left >= MinTextWidth(feedback) && fb.right <= client.right, L"About shows Send feedback under the Ko-fi link, not cut off");
     }
     Shot(main, L"07-about");
 
@@ -1071,6 +1077,35 @@ int wmain(int argc, wchar_t** argv) {
 
         for (const wchar_t* name : {L"FLATLINE_TEST_NOW", L"FLATLINE_TEST_BUILDS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
         SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", L"1");
+    }
+
+    // --- Send feedback (1.80) ----------------------------------------------------------------------------------
+    // FLATLINE_TEST_LINKS writes the address to a file instead of opening the browser.
+    {
+        const fs::path links = g_out / L"links.txt";
+        SetEnvironmentVariableW(L"FLATLINE_TEST_LINKS", links.c_str());
+        SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", L"settings/about");
+        HANDLE proc = Start(exe, L"");
+        HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        if (win) {
+            Pause(1000);
+            HWND feedback = Control(win, kIdAboutFeedback);
+            if (feedback) SendMessageW(GetParent(feedback), WM_COMMAND, MAKEWPARAM(kIdAboutFeedback, STN_CLICKED), reinterpret_cast<LPARAM>(feedback));
+            Pause(500);
+            PostMessageW(win, WM_CLOSE, 0, 0);
+            if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+        }
+        WaitExit(proc, 20000);
+        Kill(proc);
+        CloseHandle(proc);
+        const std::wstring url = ReadFileText(links);
+        Log(L"  feedback link: " + url.substr(0, 300));
+        const std::wstring number = version.substr(0, version.find(L' '));
+        Check(Contains(url, L"https://github.com/EeK9X/Flatline/issues/new?body="), L"Send feedback opens a new Flatline issue on GitHub");
+        Check(Contains(url, L"Flatline%20" + number + (Contains(version, L"Experimental") ? L"%20%28Experimental%29" : L"%20%28Stable%29")),
+              L"the issue names this Flatline version and edition");
+        Check(Contains(url, L"%0AWindows"), L"the issue names the Windows version");
+        for (const wchar_t* name : {L"FLATLINE_TEST_LINKS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
     }
 
     // --- Uninstall: Cancel -----------------------------------------------------------------------------------

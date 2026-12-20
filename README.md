@@ -78,4 +78,6 @@ Copyright © 2026 EeK9X. Licensed under the GNU General Public License v3.0 (GPL
 
 Developed by EeK9X. Support: [ko-fi.com/eek9x](https://ko-fi.com/eek9x).
 
+Found a bug or have an idea? **Settings > About > Send feedback** opens a new GitHub issue with your Flatline and Windows versions filled in. You can edit it before you submit, and nothing is sent until you do (it needs a free GitHub account).
+
 Third-party code (PresentMon, cereal, concurrentqueue, MinHook, NVAPI, Vulkan-Headers) and ported formulas (CapFrameX, Blur Busters CRT beam simulator, Timothy Lottes' rolling black frames) are listed with their licenses in [third_party/README.md](third_party/README.md).
