@@ -441,6 +441,12 @@ void MouseAt(POINT screen, DWORD flags, DWORD data = 0) {
 
 int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
     Log(L"Random-click run: seed " + std::to_wstring(seed) + L", " + std::to_wstring(seconds) + L" s");
+    // A test machine only: on a PC with an NVIDIA driver, a random pick in a G-SYNC list would change its settings.
+    if (HMODULE nvapi = LoadLibraryExW(L"nvapi64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
+        FreeLibrary(nvapi);
+        Check(false, L"random-click: refused, this PC has an NVIDIA driver (run it on CI or under Wine)");
+        return g_failed;
+    }
     std::mt19937 rng(seed);
     const auto pick = [&](int n) { return n > 0 ? std::uniform_int_distribution<int>(0, n - 1)(rng) : 0; };
     HANDLE process = Start(exe, L"");
@@ -505,11 +511,11 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
             note(step, L"click id " + std::to_wstring(GetDlgCtrlID(target)) + L" \"" + Text(target).substr(0, 30) + L"\"");
             MouseAt(at, MOUSEEVENTF_LEFTDOWN);
             MouseAt(at, MOUSEEVENTF_LEFTUP);
-        } else if (action < 65) {   // keys (never Enter or Escape on the main window, never on a forbidden control)
+        } else if (action < 65) {   // keys (never Enter or Escape on the main window, never while a forbidden control has focus)
             static const WORD kKeys[] = {VK_TAB, VK_TAB, VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_SPACE, VK_HOME, VK_END, VK_PRIOR, VK_NEXT};
             const WORD key = kKeys[pick(static_cast<int>(std::size(kKeys)))];
             GUITHREADINFO gui{sizeof(gui)};
-            if (key == VK_SPACE && GetGUIThreadInfo(GetWindowThreadProcessId(main, nullptr), &gui) && gui.hwndFocus && Forbidden(gui.hwndFocus)) continue;
+            if (GetGUIThreadInfo(GetWindowThreadProcessId(main, nullptr), &gui) && gui.hwndFocus && Forbidden(gui.hwndFocus)) continue;
             const bool shift = pick(4) == 0;
             note(step, L"key " + std::to_wstring(key) + (shift ? L" with Shift" : L""));
             SendKey(key, shift);
