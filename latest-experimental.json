@@ -1,7 +1,7 @@
 {
-  "version": "1.84.219",
-  "zip": "Flatline-1.84.219-experimental-portable.zip",
-  "sha256": "ad2bfe7d5c72dcc3b29d59862044db84c053c52cb323438cee4bcbfb5a1d2bee",
+  "version": "1.85.226",
+  "zip": "Flatline-1.85.226-experimental-portable.zip",
+  "sha256": "a36fec47a60fce0488ddb4d3bcc45f44066d9057db020d885413c58020673436",
   "channel": "experimental",
-  "notes": "- Motion clarity is now clearly per game: the Motion tab starts with the game in front, its status and its mode, then what Flatline changed in the NVIDIA driver for it and how it is undone, the games it is on in, and Turn off in a game\u2026\n- The box at the top reads Allow motion clarity in games: it only makes motion clarity available\n- In the game, the message names the driver change and the shortcut that turns it off, and says when motion clarity pauses by itself\n- Motion clarity no longer loses a refresh about once a second while Flatline's overlay is shown\n- Still here: a game that already had motion clarity on gets G-SYNC off (Fixed Refresh) when it starts; less lag\n- Still here, off by default: in-game shortcuts (Settings > Shortcuts > In-game shortcuts for the cap and pacing)\n- Includes everything in Stable 1.84"
+  "notes": "- Flatline's overlay is drawn inside motion clarity's picture instead of a window on top. Each overlay redraw over that window cost a refresh (1.84 didn't fix it after all)\n- The Motion tab counts how the display takes the pictures while you play (\"So far in this game: no slips in 12 min.\"), so no test run or report is needed\n- \"Status: Ready.\" has one colon, and the yellow line under the Motion tab is gone while motion clarity only measures\n- Still here: motion clarity per game, G-SYNC off for it in the NVIDIA driver (Fixed Refresh), and it only measures: nothing is darkened or strobed\n- Still here, off by default: in-game shortcuts (Settings > Shortcuts > In-game shortcuts for the cap and pacing)\n- Includes everything in Stable 1.84"
 }
