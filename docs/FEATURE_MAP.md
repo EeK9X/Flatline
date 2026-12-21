@@ -1,7 +1,8 @@
 # Feature map and test coverage
 
 Each feature, what checks it automatically, and what only a real gaming PC can check.
-Unit tests: `tests/*.cpp` (Linux and Windows). UI tests: `tests/ui/flatline_ui_test.cpp` (Windows CI).
+Unit tests: `tests/*.cpp` (Linux and Windows). UI tests: `tests/ui/flatline_ui_test.cpp` (Windows CI, and under Wine with `tools/wine-ui.sh`).
+What must always work, one test per line: `docs/golden-paths.md`.
 Self-tests: `Flatline.exe --osd-preview`, `--motion-selftest`, `--latency-selftest` (Windows CI).
 
 | Feature | Checked automatically | Only on a real PC |
