@@ -1,6 +1,6 @@
 {
-  "version": "1.84.219",
-  "zip": "Flatline-1.84.219-portable.zip",
-  "sha256": "215d92553dca6e7f5c9371e5362f93c3f35a96d38b5efeaa0722a15f301bb293",
-  "notes": "- Flatline's overlay no longer disturbs other windows drawn over the game: it is put back on top only when something covers it, not once a second"
+  "version": "1.86.234",
+  "zip": "Flatline-1.86.234-portable.zip",
+  "sha256": "d644042780ab7ea721587231936479a26c74f41b80ac6d4dccf80e8bdfc3d216",
+  "notes": "- Settings > About > Send feedback opens a new GitHub issue with your Flatline and Windows versions filled in. Nothing is sent until you submit it there\n- Flatline no longer needs the Visual C++ Redistributable. This also fixes a freeze on PCs with an older copy of it"
 }

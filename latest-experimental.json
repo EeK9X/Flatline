@@ -1,7 +1,7 @@
 {
-  "version": "1.85.226",
-  "zip": "Flatline-1.85.226-experimental-portable.zip",
-  "sha256": "a36fec47a60fce0488ddb4d3bcc45f44066d9057db020d885413c58020673436",
+  "version": "1.86.234",
+  "zip": "Flatline-1.86.234-experimental-portable.zip",
+  "sha256": "3274e0542719865c1b3170eadffb765c1aef9f00ec8be671e8c5fc3df0bd4bbf",
   "channel": "experimental",
-  "notes": "- Flatline's overlay is drawn inside motion clarity's picture instead of a window on top. Each overlay redraw over that window cost a refresh (1.84 didn't fix it after all)\n- The Motion tab counts how the display takes the pictures while you play (\"So far in this game: no slips in 12 min.\"), so no test run or report is needed\n- \"Status: Ready.\" has one colon, and the yellow line under the Motion tab is gone while motion clarity only measures\n- Still here: motion clarity per game, G-SYNC off for it in the NVIDIA driver (Fixed Refresh), and it only measures: nothing is darkened or strobed\n- Still here, off by default: in-game shortcuts (Settings > Shortcuts > In-game shortcuts for the cap and pacing)\n- Includes everything in Stable 1.84"
+  "notes": "- Still here: the overlay is drawn inside motion clarity's picture, and the Motion tab counts how the display takes the pictures while you play\n- Still here: motion clarity per game, G-SYNC off for it in the NVIDIA driver (Fixed Refresh), and it only measures: nothing is darkened or strobed\n- Still here, off by default: in-game shortcuts (Settings > Shortcuts > In-game shortcuts for the cap and pacing)\n- Includes everything in Stable 1.86"
 }
