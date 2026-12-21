@@ -53,28 +53,32 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 20. Choosing Experimental warns first, and Stay on Stable keeps Stable. An empty Experimental channel gives
     Stable. UI: Update channel. Unit: EmptyExperimentalChannelFallsBackToStable.
 
+21. Settings > About > Send feedback opens a new GitHub issue that names only the Flatline version and edition
+    and the Windows version; Flatline itself sends nothing. Unit: FeedbackUrlHoldsTheAppVersionAndWindowsOnly.
+    UI: About, Send feedback.
+
 ## Experimental and release builds
 
-21. The Stable build shows no Experimental section and no motion clarity line. UI: Experimental section.
-22. Each Experimental feature is off by default, and turning it off puts back what it changed.
+22. The Stable build shows no Experimental section and no motion clarity line. UI: Experimental section.
+23. Each Experimental feature is off by default, and turning it off puts back what it changed.
     Unit: experimental_tests, overlay_block_tests. UI: Experimental section (Experimental build).
-23. Motion clarity (Experimental) shows every strobed cycle whole and in order, one picture per refresh.
+24. Motion clarity (Experimental) shows every strobed cycle whole and in order, one picture per refresh.
     Self-test: `--motion-selftest` (fails the build).
-24. Motion clarity on for a game sets fixed refresh in its NVIDIA profile, and off takes it out (1.80).
+25. Motion clarity on for a game sets fixed refresh in its NVIDIA profile, and off takes it out (1.80).
     Unit: MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile. UI: Close, drag-size not kept
     (motionFixedApps saved). The driver change itself: EeK's report (no NVIDIA card on CI).
-25. In-game shortcuts (Experimental, off by default): on, they show 4 free keys, are saved, and stay free while
+26. In-game shortcuts (Experimental, off by default): on, they show 4 free keys, are saved, and stay free while
     no game is in front (1.81). Unit: ingame_keys_tests. UI: Experimental section (Shortcuts checks).
-26. The Motion tab names the game in front, what Flatline changed for it in the driver, and the games it is on
+27. The Motion tab names the game in front, what Flatline changed for it in the driver, and the games it is on
     in (1.84). Unit: MotionTabSaysWhatFlatlineChangedInTheDriver. UI: Experimental section (Motion checks).
-27. The overlay never costs motion clarity a refresh: it is raised only when something covers it, and drawn inside
+28. The overlay never costs motion clarity a refresh: it is raised only when something covers it, and drawn inside
     motion clarity's picture when it fits (1.84, 1.85). Unit: OsdIsRaisedOnlyWhenSomethingCoversIt,
     OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly, MotionTabTalliesTheLockWhileYouPlay.
-28. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
+29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
 
 ## Uninstall
 
-29. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
-30. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
+30. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
+31. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
     folder, and shows no console window (bug fixed in 1.74). UI: Uninstall and delete everything.

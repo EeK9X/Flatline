@@ -59,6 +59,7 @@ add_library(spikebuster_core STATIC
     src/core/text.cpp
     src/core/update.cpp
     src/core/test_switches.cpp
+    src/core/feedback.cpp
     src/core/upscaler.cpp
 )
 target_include_directories(spikebuster_core PUBLIC src)
@@ -282,6 +283,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/gsync_tests.cpp
         tests/update_tests.cpp
         tests/test_switches_tests.cpp
+        tests/feedback_tests.cpp
         tests/limiter_tests.cpp
         tests/game_join_tests.cpp
         tests/ingame_keys_tests.cpp
