@@ -46,6 +46,7 @@ constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
+constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1759;   // 1.84: per game, first.
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
@@ -816,7 +817,7 @@ int wmain(int argc, wchar_t** argv) {
         Log(L"  Ko-fi link " + std::to_wstring(link.right - link.left) + L" px wide, text needs at least " + std::to_wstring(need));
         Check(link.top >= text.bottom && link.right - link.left >= need && link.right <= client.right,
               L"the Ko-fi link fits under the About text");
-        // 1.82: Send feedback, under the Ko-fi link.
+        // 1.86: Send feedback, under the Ko-fi link.
         HWND feedback = Control(main, kIdAboutFeedback);
         RECT fb{};
         if (feedback) GetWindowRect(feedback, &fb);
@@ -958,6 +959,19 @@ int wmain(int argc, wchar_t** argv) {
         Check(motionStatus && IsWindowVisible(motionStatus) && Text(motionStatus).rfind(L"Status: ", 0) == 0, L"Motion: the status line is labeled \"Status:\"");
         Check(motionStatus && motionMode && statusRect.bottom <= modeRect.top, L"Motion: the status line is above the settings");
         Check(motionHint && Contains(Text(motionHint), L"DirectX 11 or 12") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
+        // 1.84 (EeK): motion clarity is per game, and that shows first: the game and its mode
+        // above the explanation, the games it is on in, and a way to turn it off in each.
+        {
+            HWND gameLine = Control(main, kIdMotionGame), games = Control(main, kIdMotionGames), gamesOff = Control(main, kIdMotionGamesOff);
+            RECT gameRect{}, hintRect{};
+            if (gameLine) GetWindowRect(gameLine, &gameRect);
+            if (motionHint) GetWindowRect(motionHint, &hintRect);
+            Check(gameLine && Text(gameLine).rfind(L"This game: none yet", 0) == 0, L"Motion: with no game it says to start one (is \"" + (gameLine ? Text(gameLine) : std::wstring()) + L"\")");
+            Check(gameLine && motionHint && motionMode && gameRect.bottom <= modeRect.top && modeRect.bottom <= hintRect.top,
+                  L"Motion: the game and its mode come before the explanation");
+            Check(games && IsWindowVisible(games) && Text(games) == L"Motion clarity is on in: none", L"Motion: lists the games it is on in");
+            Check(gamesOff && IsWindowVisible(gamesOff) && !IsWindowEnabled(gamesOff), L"Motion: Turn off in a game… waits for a game to turn off");
+        }
         {
             HWND keys = Control(main, kIdMotionHotkey);
             Check(keys && Text(keys) == L"Alt+M", L"Motion: its shortcut is Alt+M by default (is \"" + (keys ? Text(keys) : std::wstring()) + L"\")");
@@ -1022,6 +1036,8 @@ int wmain(int argc, wchar_t** argv) {
         // 1.80: a game motion clarity set fixed refresh for is remembered while it isn't running.
         const auto motionFixed = bytes.find("motionFixedApps=");
         if (motionFixed != std::string::npos) bytes.insert(motionFixed + 16, "screamer.exe");
+        const auto motionFixedOff = bytes.find("motionFixedOff=");
+        if (motionFixedOff != std::string::npos) bytes.insert(motionFixedOff + 15, "screamer.exe");
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
@@ -1067,6 +1083,8 @@ int wmain(int argc, wchar_t** argv) {
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=2"), L"CRT beam's sharper rolling scan is read and saved again");
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionFixedApps=screamer.exe"),
           L"motion clarity's fixed refresh games are read and saved again (so turning it off can undo them)");
+    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionFixedOff=screamer.exe"),
+          L"games unchecked in Apps that flicker are read and saved again (not set again when they start)");
     fs::remove(app / L"Data" / L"fixed-refresh-backup.ini", ec);   // Made up for the check above: no driver change to undo.
 
     // --- Check at start, on a test clock -------------------------------------------------------------------------
@@ -1125,7 +1143,7 @@ int wmain(int argc, wchar_t** argv) {
         SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", L"1");
     }
 
-    // --- Send feedback (1.82) ----------------------------------------------------------------------------------
+    // --- Send feedback (1.86) ----------------------------------------------------------------------------------
     // FLATLINE_TEST_LINKS writes the address to a file instead of opening the browser.
     {
         const fs::path links = g_out / L"links.txt";

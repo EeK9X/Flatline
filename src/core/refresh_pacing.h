@@ -268,6 +268,11 @@ struct PresentLead {
     static constexpr double kBackOffMs = 1.0;   // Longer by this after a late picture.
     static constexpr double kMarginMs = 0.25;   // The floor: this much above a lead that was late.
     static constexpr double kMaxMs = 20.0;      // Longer than any refresh: presents right after the vblank.
+    // 1.83: and no more than this share of the refresh. EeK's 1.81 run (fixed refresh, Flatline's
+    // window straight to the display): 9 slips in 193 s pushed the lead to 9.4 ms, more than the
+    // 8.3 ms refresh, and the slips kept coming: they weren't late pictures, and the longer lead
+    // only added lag (game frame to screen 16.4 ms on average, 12.3 ms the run before).
+    static constexpr double kMaxShare = 0.25;
     static constexpr int kFloorHold = 36000;    // Pictures on time (5 min at 120 Hz) before the floor comes down a step:
                                                 // a stray late picture (a hitch elsewhere) doesn't cost the gain for good.
     double lead = 0;      // In the caller's time unit.
@@ -276,7 +281,8 @@ struct PresentLead {
     void Reset(double oneMs);
     // How long after a vblank to present, for a refresh `period` long (0: at once).
     double Offset(double period) const;
-    void Landed(bool late);
+    // `period`: the refresh, for the kMaxShare cap (0: not known, kMaxMs only).
+    void Landed(bool late, double period = 0);
     double Floor() const { return m_floor; }
 
 private:

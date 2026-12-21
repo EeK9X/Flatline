@@ -41,7 +41,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 16. When ReShade or another tool wraps a game's swap chains, Flatline makes no test swap chain of its own and
     joins the game's next one (the Luma crash, 1.81). Unit: game_join_tests. Self-test: `--probe-selftest`.
 17. A minute of random clicks, keys, scrolls and resizes never crashes or freezes Flatline (seeds 2 and 3
-    froze it before 1.82, through the shared C++ runtime). CI: Random-click run. Wine: `tools/wine-ui.sh -- --random <seed> 60`.
+    froze it before 1.86, through the shared C++ runtime). CI: Random-click run. Wine: `tools/wine-ui.sh -- --random <seed> 60`.
 
 ## Updates
 
@@ -69,11 +69,16 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     (motionFixedApps saved). The driver change itself: EeK's report (no NVIDIA card on CI).
 26. In-game shortcuts (Experimental, off by default): on, they show 4 free keys, are saved, and stay free while
     no game is in front (1.81). Unit: ingame_keys_tests. UI: Experimental section (Shortcuts checks).
-27. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
+27. The Motion tab names the game in front, what Flatline changed for it in the driver, and the games it is on
+    in (1.84). Unit: MotionTabSaysWhatFlatlineChangedInTheDriver. UI: Experimental section (Motion checks).
+28. The overlay never costs motion clarity a refresh: it is raised only when something covers it, and drawn inside
+    motion clarity's picture when it fits (1.84, 1.85). Unit: OsdIsRaisedOnlyWhenSomethingCoversIt,
+    OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly, MotionTabTalliesTheLockWhileYouPlay.
+29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
 
 ## Uninstall
 
-28. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
-29. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
+30. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
+31. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
     folder, and shows no console window (bug fixed in 1.74). UI: Uninstall and delete everything.

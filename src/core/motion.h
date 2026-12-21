@@ -31,6 +31,7 @@
 
 #include <cstdint>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "core/frame_analysis.h"
@@ -129,8 +130,31 @@ constexpr bool kMotionStrobeReleased = false;
 // profile when the game starts: the game needs a restart if it started with G-SYNC
 // allowed (`gsyncAppAtStart` 0, core::DriverSync::gsyncApp; -1: not read).
 constexpr bool MotionNeedsGameRestart(int64_t gsyncAppAtStart, bool fixedSetNow) { return fixedSetNow && gsyncAppAtStart == 0; }
+// 1.83: what to do with fixed refresh for the game in front. `want`: motion clarity is on for
+// it; `chosen`: turned on just now; `fixedNow`: set in its profile (by anyone); `listed`: set by
+// motion clarity (motionFixedApps); `declined`: unchecked in "Apps that flicker" since then. A game
+// that had motion clarity on before 1.80 is set when it starts (1.80 only set it when turned on).
+enum class MotionFixedAction { None, Set, Clear };
+constexpr MotionFixedAction MotionFixedActionFor(bool want, bool chosen, bool fixedNow, bool listed, bool declined) {
+    if (want) return !fixedNow && (chosen || !declined) ? MotionFixedAction::Set : MotionFixedAction::None;
+    return listed ? MotionFixedAction::Clear : MotionFixedAction::None;
+}
+// 1.84: the Motion tab's line on what Flatline changed in the NVIDIA driver for the game
+// in front (EeK: it must say exactly what it changes). `on`: motion clarity on for it;
+// `fixed`: Fixed Refresh in its profile; `byMotion`: set by motion clarity. Empty without NVIDIA.
+std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool needsRestart, const std::wstring& exe);
+// 1.84: the games with motion clarity on, "game.exe (Black frames), other.exe (CRT beam)"
+// in name order; "none" when there are none.
+std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstring>>& gameAndMode);
 // Added to motion clarity's in-game notice while MotionNeedsGameRestart.
-constexpr const wchar_t* kMotionRestartNotice = L" Restart the game once so G-SYNC stays off in it (fixed refresh).";
+// 1.84: it names the driver change (EeK: say exactly what it changes).
+constexpr const wchar_t* kMotionRestartNotice = L" Flatline turned G-SYNC off for this game in the NVIDIA driver (Fixed Refresh): restart the game once so it applies.";
+// 1.84: a pause worth a notice: the game stopped drawing, or its window is hidden or has no
+// size, for 3 s or more (not another window in front: that is the player's own doing).
+constexpr bool MotionPauseWorthTelling(int32_t wait, uint64_t pausedMs) {
+    return (wait == static_cast<int32_t>(MotionWait::NotDrawing) || wait == static_cast<int32_t>(MotionWait::Hidden) ||
+            wait == static_cast<int32_t>(MotionWait::NoSize)) && pausedMs >= 3000;
+}
 // The report's line: `fixed` set in the game's profile now (or asked for), `byMotion` set by
 // Flatline for motion clarity (else from "Apps that flicker").
 std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, int64_t gsyncAppAtStart);
@@ -234,8 +258,14 @@ std::wstring DriverSyncText(const DriverSync& d);
 // "NOT locked: the display counted 6000 presents on 120 refreshes", "not proven
 // yet", "nothing measured yet".
 std::wstring MotionLockVerdict(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes);
-// The Motion tab's status in check mode.
-std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes);
+// 1.85: how the display took the pictures in this game so far, by its own count
+// (EeK: no test runs, Flatline measures during normal play): "So far in this game:
+// no slips in 12 min." / "So far in this game: 3 slips in 8 min; the longest clean
+// stretch was 4 min." Empty when the display reports no timing.
+std::wstring MotionLockTallyText(uint64_t landPictures, uint64_t slips, uint64_t longest, double hz);
+// The Motion tab's status in check mode (`tally`: MotionLockTallyText).
+std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes,
+                                   const std::wstring& tally = {});
 
 // "72 fps · 2 refreshes each", "60 fps · 2.4 refreshes each", "Up to 72 fps",
 // "60 fps · display at 120 Hz", "Up to 60 fps · display at 120 Hz".

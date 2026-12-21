@@ -430,10 +430,12 @@ double PresentLead::Offset(double period) const {
     return period > lead ? period - lead : 0.0;
 }
 
-void PresentLead::Landed(bool late) {
+void PresentLead::Landed(bool late, double period) {
     if (late) {
-        m_floor = std::min(std::max(m_floor, lead + kMarginMs * m_ms), kMaxMs * m_ms);
-        lead = std::min(lead + kBackOffMs * m_ms, kMaxMs * m_ms);
+        const double most = std::max(kMinMs * m_ms, std::min(kMaxMs * m_ms, period > 0 ? period * kMaxShare : kMaxMs * m_ms));
+        // Never shorter for a late picture (the start lead can be above the cap).
+        m_floor = std::max(m_floor, std::min(lead + kMarginMs * m_ms, most));
+        lead = std::max(lead, std::min(lead + kBackOffMs * m_ms, most));
         ++lates;
         m_clean = m_sinceLate = 0;
         return;
