@@ -62,11 +62,16 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     (motionFixedApps saved). The driver change itself: EeK's report (no NVIDIA card on CI).
 24. In-game shortcuts (Experimental, off by default): on, they show 4 free keys, are saved, and stay free while
     no game is in front (1.81). Unit: ingame_keys_tests. UI: Experimental section (Shortcuts checks).
-25. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
+25. The Motion tab names the game in front, what Flatline changed for it in the driver, and the games it is on
+    in (1.84). Unit: MotionTabSaysWhatFlatlineChangedInTheDriver. UI: Experimental section (Motion checks).
+26. The overlay never costs motion clarity a refresh: it is raised only when something covers it, and drawn inside
+    motion clarity's picture when it fits (1.84, 1.85). Unit: OsdIsRaisedOnlyWhenSomethingCoversIt,
+    OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly, MotionTabTalliesTheLockWhileYouPlay.
+27. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
 
 ## Uninstall
 
-26. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
-27. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
+28. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
+29. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
     folder, and shows no console window (bug fixed in 1.74). UI: Uninstall and delete everything.
