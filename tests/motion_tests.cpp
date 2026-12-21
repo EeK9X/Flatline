@@ -919,6 +919,29 @@ TEST(MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile) {
     CHECK(PresentModeVrrText(L"", L"").empty());
 }
 
+TEST(MotionTellsAPauseOnlyWhenItLastsAndIsntThePlayers) {
+    CHECK(MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::NotDrawing), 3000));
+    CHECK(!MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::NotDrawing), 2999));
+    CHECK(MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::Hidden), 5000));
+    CHECK(!MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::OtherApp), 60000));   // Alt+Tab: the player's own doing.
+    CHECK(!MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::Starting), 60000));
+}
+
+TEST(MotionTabSaysWhatFlatlineChangedInTheDriver) {
+    // 1.84 (EeK): motion clarity must say exactly what it changes, and where.
+    const auto set = MotionDriverText(true, true, true, true, true, L"Game.exe");
+    CHECK(set.find(L"Flatline turned G-SYNC off for this game in the NVIDIA driver (Monitor Technology: Fixed Refresh, in the profile for Game.exe)") != std::wstring::npos);
+    CHECK(set.find(L"Turning motion clarity off for this game puts it back.") != std::wstring::npos);
+    CHECK(set.find(L"Restart the game once") != std::wstring::npos);
+    CHECK(MotionDriverText(true, true, true, true, false, L"Game.exe").find(L"Restart") == std::wstring::npos);
+    CHECK(MotionDriverText(true, true, true, false, false, L"Game.exe").find(L"from G-SYNC > Apps that flicker") != std::wstring::npos);
+    CHECK(MotionDriverText(true, true, false, false, false, L"Game.exe").find(L"G-SYNC is still on for this game") != std::wstring::npos);
+    CHECK(MotionDriverText(true, false, false, false, false, L"Game.exe").find(L"nothing changed for this game") != std::wstring::npos);
+    CHECK(MotionDriverText(false, true, false, false, false, L"Game.exe").empty());   // No NVIDIA: nothing to say.
+    CHECK(MotionGamesText({}) == L"none");
+    CHECK(MotionGamesText({{L"screamer.exe", L"CRT beam"}, {L"game.exe", L"Black frames"}}) == L"game.exe (Black frames), screamer.exe (CRT beam)");
+}
+
 TEST(MotionReportTellsTheLatencyMotionClarityAdds) {
     // 1.77: game frame to screen, and how long before the vblank pictures go out.
     MotionReport r;

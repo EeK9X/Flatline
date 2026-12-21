@@ -350,6 +350,27 @@ std::wstring MotionReportText(const MotionReport& r) {
     return out;
 }
 
+std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool needsRestart, const std::wstring& exe) {
+    if (!nvidia) return L"";
+    const std::wstring where = L" in the NVIDIA driver (Monitor Technology: Fixed Refresh, in the profile for " + exe + L")";
+    if (fixed && byMotion)
+        return L"NVIDIA driver: Flatline turned G-SYNC off for this game" + where + L". Turning motion clarity off for this game puts it back." +
+               (needsRestart ? L" Restart the game once so it applies." : L"");
+    if (fixed) return L"NVIDIA driver: G-SYNC is off for this game" + where + L", from G-SYNC > Apps that flicker.";
+    if (on) return L"NVIDIA driver: G-SYNC is still on for this game (it was unchecked in G-SYNC > Apps that flicker), so the display may change its refresh. "
+                   L"Turn motion clarity off and on again to turn G-SYNC off for it.";
+    return L"NVIDIA driver: nothing changed for this game. When you turn motion clarity on, Flatline turns G-SYNC off for it" + where +
+           L", and puts it back when you turn it off.";
+}
+
+std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstring>>& gameAndMode) {
+    auto sorted = gameAndMode;
+    std::sort(sorted.begin(), sorted.end());
+    std::wstring out;
+    for (const auto& [game, mode] : sorted) out += (out.empty() ? L"" : L", ") + game + L" (" + mode + L")";
+    return out.empty() ? L"none" : out;
+}
+
 std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, int64_t gsyncAppAtStart) {
     if (!nvidia) return L"Fixed refresh: not set (needs an NVIDIA graphics card and driver)";
     if (!fixed) return L"Fixed refresh: not set in this game's NVIDIA profile, so G-SYNC can set the refresh. Turn motion clarity off and on for this game to set it";

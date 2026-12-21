@@ -10,6 +10,15 @@
 
 using namespace spikebuster::core;
 
+TEST(OsdIsRaisedOnlyWhenSomethingCoversIt) {
+    // 1.84: EeK's report: a raise once a second gave about one slip a second in motion clarity's window.
+    CHECK(!OsdNeedsRaise(false, true, true, 5000));   // On top already: left alone, however long since.
+    CHECK(OsdNeedsRaise(false, true, false, 1000));   // Covered by another window: raised, at most once a second.
+    CHECK(!OsdNeedsRaise(false, true, false, 999));
+    CHECK(OsdNeedsRaise(true, true, true, 0));        // Moved.
+    CHECK(OsdNeedsRaise(false, false, true, 0));      // Shown again.
+}
+
 TEST(OsdDefaultsAreTheShortSet) {
     CHECK(OsdShows(kOsdDefaultItems, OsdItem::Fps));
     CHECK(OsdShows(kOsdDefaultItems, OsdItem::Graph));

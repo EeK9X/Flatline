@@ -42,6 +42,7 @@ constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
+constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1759;   // 1.84: per game, first.
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
@@ -766,6 +767,19 @@ int wmain(int argc, wchar_t** argv) {
         Check(motionStatus && IsWindowVisible(motionStatus) && Text(motionStatus).rfind(L"Status: ", 0) == 0, L"Motion: the status line is labeled \"Status:\"");
         Check(motionStatus && motionMode && statusRect.bottom <= modeRect.top, L"Motion: the status line is above the settings");
         Check(motionHint && Contains(Text(motionHint), L"DirectX 11 or 12") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
+        // 1.84 (EeK): motion clarity is per game, and that shows first: the game and its mode
+        // above the explanation, the games it is on in, and a way to turn it off in each.
+        {
+            HWND gameLine = Control(main, kIdMotionGame), games = Control(main, kIdMotionGames), gamesOff = Control(main, kIdMotionGamesOff);
+            RECT gameRect{}, hintRect{};
+            if (gameLine) GetWindowRect(gameLine, &gameRect);
+            if (motionHint) GetWindowRect(motionHint, &hintRect);
+            Check(gameLine && Text(gameLine).rfind(L"This game: none yet", 0) == 0, L"Motion: with no game it says to start one (is \"" + (gameLine ? Text(gameLine) : std::wstring()) + L"\")");
+            Check(gameLine && motionHint && motionMode && gameRect.bottom <= modeRect.top && modeRect.bottom <= hintRect.top,
+                  L"Motion: the game and its mode come before the explanation");
+            Check(games && IsWindowVisible(games) && Text(games) == L"Motion clarity is on in: none", L"Motion: lists the games it is on in");
+            Check(gamesOff && IsWindowVisible(gamesOff) && !IsWindowEnabled(gamesOff), L"Motion: Turn off in a game… waits for a game to turn off");
+        }
         {
             HWND keys = Control(main, kIdMotionHotkey);
             Check(keys && Text(keys) == L"Alt+M", L"Motion: its shortcut is Alt+M by default (is \"" + (keys ? Text(keys) : std::wstring()) + L"\")");
