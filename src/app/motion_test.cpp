@@ -775,7 +775,15 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         osdLatest = core::OsdShareWrite(osdSection, core::OsdPicture{origin.x + 8, origin.y + 8, 64, 24, true}, osdPixels.data());
         if (!osdFirst) osdFirst = osdLatest;
     };
-    for (int frame = 0; frame < frames && Pump(); ++frame) {
+    // 1.85: the run ends by its frame count only once the presenter has run for a while (up to 8 s):
+    // covered by the presenter's window, a game's presents may stop waiting for the display, and
+    // a slow start (HDR on CI's WARP) then saw the game finish its frames first ("never started").
+    auto ranEnough = [&] {
+        LARGE_INTEGER now{};
+        QueryPerformanceCounter(&now);
+        return (running && runFrames >= 60) || ms(start, now) > 8000.0;
+    };
+    for (int frame = 0; (frame < frames || !ranEnough()) && Pump(); ++frame) {
         x += 6.0;
         if (frame % 5 == 0) shareOsd();
         // Halfway: what a game does on alt-tab (Direct3D 9 Reset, which fails if
