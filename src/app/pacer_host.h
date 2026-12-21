@@ -13,6 +13,7 @@
 
 #include "core/driver_pacing.h"
 #include "core/hdr.h"
+#include "core/osd_share.h"
 #include "core/pacer_protocol.h"
 
 namespace spikebuster::pacer {
@@ -202,6 +203,12 @@ void SetHdrFix(const HdrFixRequest& request);
 void SetSdrHdr(const SdrHdrRequest& request);
 
 HostStatus Status();
+
+// 1.85: hands the overlay's picture (top-down premultiplied BGRA, screen position)
+// to the attached game's motion clarity, which draws it inside its own picture.
+// True while it does: Flatline's own overlay window can stay hidden. Ten times a
+// second is fine; it writes nothing unless motion clarity is on for the game.
+bool ShareOverlay(const core::OsdPicture& picture, const uint32_t* pixels);
 #if FLATLINE_SCREENSHOTS
 // Screenshot build only: what Status() reports while no game is attached (sample data for the README pictures).
 void SetSampleStatus(const HostStatus& status);

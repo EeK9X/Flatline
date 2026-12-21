@@ -1,6 +1,7 @@
 #include "check.h"
 
 #include "core/osd.h"
+#include "core/osd_share.h"
 
 #include <algorithm>
 #include <cmath>
@@ -17,6 +18,51 @@ TEST(OsdIsRaisedOnlyWhenSomethingCoversIt) {
     CHECK(!OsdNeedsRaise(false, true, false, 999));
     CHECK(OsdNeedsRaise(true, true, true, 0));        // Moved.
     CHECK(OsdNeedsRaise(false, false, true, 0));      // Shown again.
+}
+
+TEST(OsdShareHandsOverWholePicturesOnly) {
+    // 1.85: the overlay drawn inside motion clarity's picture (core/osd_share.h).
+    std::vector<uint8_t> section(sizeof(OsdShareHeader) + 4 * 3 * 4, 0);
+    void* base = section.data();
+    OsdPicture out;
+    std::vector<uint32_t> got;
+    CHECK_EQ(OsdShareRead(base, 0, out, got), 0u);   // Nothing written yet.
+    const std::vector<uint32_t> pixels = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12};
+    const uint32_t first = OsdShareWrite(base, OsdPicture{100, 50, 4, 3, true}, pixels.data());
+    CHECK(first != 0 && (first & 1u) == 0);
+    CHECK_EQ(OsdShareRead(base, 0, out, got), first);
+    CHECK(out.visible && out.left == 100 && out.top == 50 && out.width == 4 && out.height == 3);
+    CHECK(got == pixels);
+    CHECK_EQ(OsdShareRead(base, first, out, got), 0u);   // Unchanged since the last copy.
+    // Being written (odd): not taken.
+    auto* h = static_cast<OsdShareHeader*>(base);
+    h->seq = first + 1;
+    CHECK_EQ(OsdShareRead(base, first, out, got), 0u);
+    // A writer that died mid-way doesn't stop the next one.
+    const uint32_t hidden = OsdShareWrite(base, OsdPicture{100, 50, 4, 3, false}, nullptr);
+    CHECK(hidden > first && (hidden & 1u) == 0);
+    CHECK_EQ(OsdShareRead(base, first, out, got), hidden);
+    CHECK(!out.visible);
+    // Too large: written as hidden, never past the section.
+    const uint32_t big = OsdShareWrite(base, OsdPicture{0, 0, kOsdShareMaxSide + 1, 2, true}, pixels.data());
+    CHECK_EQ(OsdShareRead(base, hidden, out, got), big);
+    CHECK(!out.visible);
+}
+
+TEST(OsdWindowHidesOnlyOnceMotionClarityTookAPictureOfThisSession) {
+    CHECK(!OsdSharedPictureShown(0, 10, 14));     // Not drawn (not running, or it doesn't fit).
+    CHECK(OsdSharedPictureShown(10, 10, 14));     // The first one, while newer ones wait for the next refresh.
+    CHECK(OsdSharedPictureShown(14, 10, 14));
+    CHECK(!OsdSharedPictureShown(8, 10, 14));     // From before the app opened the section again.
+    CHECK(OsdSharedPictureShown(2, 0xFFFFFFFEu, 4));   // Across the wrap.
+}
+
+TEST(OsdIsDrawnInsideMotionClarityOnlyWhenItFits) {
+    const OsdPicture p{3780, 40, 300, 200, true};
+    CHECK(OsdPictureFits(p, 0, 0, 3840, 2160) == false);   // Runs off the right edge.
+    CHECK(OsdPictureFits(OsdPicture{3500, 40, 300, 200, true}, 0, 0, 3840, 2160));
+    CHECK(!OsdPictureFits(OsdPicture{-10, 40, 300, 200, true}, 0, 0, 3840, 2160));   // A windowed game: overlay outside it.
+    CHECK(!OsdPictureFits(OsdPicture{0, 0, 0, 200, true}, 0, 0, 3840, 2160));
 }
 
 TEST(OsdDefaultsAreTheShortSet) {

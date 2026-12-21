@@ -3438,6 +3438,7 @@ struct OsdCanvas {
     std::vector<OsdDraw> drawn;
     POINT position{LONG_MIN, LONG_MIN};
     ULONGLONG topmostAt = 0;
+    bool composited = false;   // 1.85: motion clarity draws it inside its picture; this window is hidden.
 } g_osdCanvas;
 
 void ReleaseOsdCanvas() {
@@ -3639,6 +3640,14 @@ void RenderOverlayNow() {
     // The overlay is off or no game is in front (it was just marked Not a game): the message alone.
     if (toastOnly) blocks = OsdNoticeOnly(g_toast);
     auto& canvasNow = g_osdCanvas;
+    // 1.85: while motion clarity shows, it draws the overlay inside its own picture
+    // (core/osd_share.h): a window redrawn over it cost a refresh each time.
+    if (blocks.empty() && g_monitoring && g_gameForeground && spikebuster::pacer::ShareOverlay(core::OsdPicture{}, nullptr)) {
+        if (IsWindowVisible(g_overlayWindow)) ShowWindow(g_overlayWindow, SW_HIDE);
+        ReleaseOsdCanvas();
+        g_osdCanvas.composited = true;
+        return;
+    }
     if (blocks.empty()) {
         // Hidden while the game stays in front (shortcut, Show overlay, no items): over
         // a game on its own plane, empty the window instead of removing it.
@@ -4010,7 +4019,12 @@ void RenderOverlayNow() {
             }
     }
 
-    if (!IsRectEmpty(&dirty) || moved || !IsWindowVisible(g_overlayWindow)) {
+    const bool wasComposited = canvas.composited;
+    canvas.composited = g_monitoring && g_gameForeground &&
+                        spikebuster::pacer::ShareOverlay(core::OsdPicture{position.x, position.y, width, height, true}, pixel);
+    if (canvas.composited) {
+        if (IsWindowVisible(g_overlayWindow)) ShowWindow(g_overlayWindow, SW_HIDE);
+    } else if (!IsRectEmpty(&dirty) || moved || wasComposited || !IsWindowVisible(g_overlayWindow)) {
         // Hand only the changed part to the compositor.
         HGDIOBJ oldBitmap = SelectObject(dc, canvas.result);
         SIZE windowSize{width, height};
@@ -4024,7 +4038,7 @@ void RenderOverlayNow() {
         update.pptSrc = &source;
         update.pblend = &blend;
         update.dwFlags = ULW_ALPHA;
-        update.prcDirty = (IsRectEmpty(&dirty) || moved) ? nullptr : &dirty;
+        update.prcDirty = (IsRectEmpty(&dirty) || moved || wasComposited) ? nullptr : &dirty;
         if (!UpdateLayeredWindowIndirect(g_overlayWindow, &update)) {
             update.prcDirty = nullptr;
             UpdateLayeredWindowIndirect(g_overlayWindow, &update);
@@ -4038,7 +4052,7 @@ void RenderOverlayNow() {
     const ULONGLONG now = GetTickCount64();
     // 1.84: only when something covers it (core::OsdNeedsRaise).
     const bool visible = IsWindowVisible(g_overlayWindow) != FALSE;
-    if (core::OsdNeedsRaise(moved, visible, GetWindow(g_overlayWindow, GW_HWNDPREV) == nullptr, now - canvas.topmostAt)) {
+    if (!canvas.composited && core::OsdNeedsRaise(moved, visible, GetWindow(g_overlayWindow, GW_HWNDPREV) == nullptr, now - canvas.topmostAt)) {
         SetWindowPos(g_overlayWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | (visible ? 0u : SWP_SHOWWINDOW));
         canvas.topmostAt = now;
     }
@@ -10321,8 +10335,8 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     if (notice == core::MotionNotice::Showing)
         ShowToast(std::wstring(L"Motion clarity is on for this game: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, CurrentMotionRate()) + L"." + restart + off, monitor);
     else if (notice == core::MotionNotice::Checking)
-        ShowToast(L"Motion clarity is on for this game, check only: the picture is unchanged and nothing flickers." + restart + off +
-                  (Trim(g_settings.reportHotkey).empty() ? std::wstring() : L" " + Trim(g_settings.reportHotkey) + L" saves the report."), monitor);
+        // 1.85 (EeK): it measures while you play; no report to save.
+        ShowToast(L"Motion clarity is on for this game, check only: the picture is unchanged and nothing flickers. It measures while you play." + restart + off, monitor);
     else
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
 }
@@ -10391,9 +10405,9 @@ std::wstring MotionHintText() {
 }
 
 std::wstring MotionWarningText() {
-    std::wstring text = core::kMotionStrobeReleased
-        ? L"Flicker warning: these modes flicker 55 to 72 times a second. Don't use them if you have photosensitive epilepsy or are sensitive to flicker. Off by default."
-        : L"No flicker in this version: both modes only measure, and the picture stays as the game draws it. Off by default.";
+    // 1.85 (EeK): nothing to warn about while every mode only measures; the status says "Check only".
+    if (!core::kMotionStrobeReleased) return {};
+    std::wstring text = L"Flicker warning: these modes flicker 55 to 72 times a second. Don't use them if you have photosensitive epilepsy or are sensitive to flicker. Off by default.";
     const auto keys = Trim(g_settings.motionHotkey);
     if (!keys.empty()) text += L" " + keys + L" turns it off at once.";
     return text;
@@ -10668,7 +10682,8 @@ std::wstring MotionStatusText() {
         return core::MotionReadyText(live.motionReasons, live.motionFrames, live.motionWaitSeen);
     case core::MotionState::Checking:
         // 1.64: this version only measures.
-        return core::MotionCheckStatusText(live.motionLocked, live.motionSubframes, live.motionFast, live.motionStatPresents, live.motionStatRefreshes);
+        return core::MotionCheckStatusText(live.motionLocked, live.motionSubframes, live.motionFast, live.motionStatPresents, live.motionStatRefreshes,
+                                           core::MotionLockTallyText(live.motionLandPictures, live.motionLandSlips, live.motionLandLongest, live.motionRefreshHz));
     case core::MotionState::Running: {
         if (g_motionDriverCapped && g_motionCheckedPid == g_limiterPid)
             return L"Restart the game once.\n\nIt started with an NVIDIA driver cap below your refresh rate, which holds motion clarity back. Flatline has removed its cap for this game.";
@@ -10864,9 +10879,10 @@ int LayoutMotionPage(int w) {
         Place(c.motionHint, 0, y, w, h);
         return y + h + Ui(8) + g_scroll[kMotionTab];
     }
-    SetVisible({c.motionWarning, c.motionGame, c.motionModeLabel, c.motionMode, c.motionModeInfo, c.motionHotkeyLabel, c.motionHotkey,
+    SetVisible({c.motionGame, c.motionModeLabel, c.motionMode, c.motionModeInfo, c.motionHotkeyLabel, c.motionHotkey,
                 c.motionStatus, c.motionTest, c.motionTipsHeader, c.motionTips, c.motionGames, c.motionGamesOff}, true);
     SetVisible(c.motionDriver, !ControlText(c.motionDriver).empty());
+    SetVisible(c.motionWarning, !ControlText(c.motionWarning).empty());   // 1.85: empty while every mode only measures.
     const auto mode = CurrentMotionMode();
     const bool on = mode != core::MotionMode::Off;
     auto text = [&](HWND control, int gap) {
@@ -10908,7 +10924,7 @@ int LayoutMotionPage(int w) {
     text(c.motionGames, Ui(6));
     y = FlowButtons({c.motionGamesOff}, y, w) + Ui(14);
     text(c.motionHint, Ui(8));
-    text(c.motionWarning, Ui(12));
+    if (!ControlText(c.motionWarning).empty()) text(c.motionWarning, Ui(12));
     text(c.motionModeInfo, Ui(14));
     {
         const int fieldW = std::min(stacked ? w : w - labelW, std::max(Ui(150), UiTextWidth(L"Ctrl+Shift+F10") + Ui(24)));

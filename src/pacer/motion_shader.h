@@ -214,6 +214,30 @@ float2 MS(float4 pos : SV_Position) : SV_Target {
     }
     return float2(count, sum);
 }
+
+// 1.85: Flatline's overlay inside the picture (core/osd_share.h), drawn over it
+// with premultiplied blending (ONE, INV_SRC_ALPHA). The overlay is premultiplied
+// sRGB; SDR white in HDR is Windows' SDR content brightness (osdWhite, a fraction
+// of the display's peak), as Windows itself shows SDR windows there.
+cbuffer Osd : register(b1) {
+    float2 osdOrigin;   // The overlay's top left in the picture, pixels.
+    float osdWhite;
+    float osdReserved;
+};
+Texture2D<float4> osd : register(t3);
+
+float LinearFromSrgb(float c) { return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4); }
+
+float4 OsdPS(float4 pos : SV_Position) : SV_Target {
+    float4 c = osd.Load(int3(int2(pos.xy - osdOrigin), 0));
+    if (c.a <= 0) return float4(0, 0, 0, 0);
+    float3 s = saturate(c.rgb / c.a);
+    if (encoding < 0.5 && srgbView < 0.5) return c;   // SDR as the overlay window shows it.
+    float3 l = float3(LinearFromSrgb(s.r), LinearFromSrgb(s.g), LinearFromSrgb(s.b));
+    if (encoding < 0.5) return float4(l * c.a, c.a);
+    if (encoding > 1.5) l = float3(dot(l, float3(0.627404, 0.329283, 0.043313)), dot(l, float3(0.069097, 0.919540, 0.011362)), dot(l, float3(0.016391, 0.088013, 0.895595)));
+    return float4(Encode(l * osdWhite) * c.a, c.a);
+}
 )HLSL";
 
 } // namespace flatline::motion

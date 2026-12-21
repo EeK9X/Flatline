@@ -151,7 +151,7 @@ std::wstring MotionHaveText(uint32_t have) {
 }
 
 std::wstring MotionReadyText(bool reasons, uint64_t gameFrames, uint32_t waitSeen) {
-    std::wstring text = L"Ready: it shows while the game's window is in front and the game is drawing.";
+    std::wstring text = L"Ready. It shows while the game's window is in front and the game is drawing.";   // 1.85: one colon after "Status:" (EeK).
     if (!reasons) return text;
     if (gameFrames > 0) return text + L" In this game it has shown " + std::to_wstring(gameFrames) + (gameFrames == 1 ? L" frame so far." : L" frames so far.");
     text += L" It has not shown in this game yet.";
@@ -205,10 +205,23 @@ std::wstring MotionLockVerdict(bool locked, uint64_t pictures, uint64_t fast, ui
     return locked ? L"proven: one picture per refresh" : L"not proven yet";
 }
 
-std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes) {
-    return L"Check only. Flatline shows the game's picture unchanged and measures whether the display takes one picture per refresh. "
-           L"Nothing is darkened or strobed in this version. Lock: " + MotionLockVerdict(locked, pictures, fast, statPresents, statRefreshes) +
-           L". Press the report shortcut in the game to save what it measured.";
+std::wstring MotionLockTallyText(uint64_t landPictures, uint64_t slips, uint64_t longest, double hz) {
+    if (!landPictures || hz <= 0) return {};
+    const auto span = [&](uint64_t pictures) {
+        const double seconds = static_cast<double>(pictures) / hz;
+        return seconds < 90 ? Number(std::round(seconds)) + L" s" : Number(std::round(seconds / 60)) + L" min";
+    };
+    std::wstring text = L"So far in this game: " + (slips ? std::to_wstring(slips) + (slips == 1 ? L" slip" : L" slips") : std::wstring(L"no slips")) +
+                        L" in " + span(landPictures);
+    if (slips) text += L"; the longest clean stretch was " + span(std::min(longest, landPictures));
+    return text + L".";
+}
+
+std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes, const std::wstring& tally) {
+    std::wstring text = L"Check only. Flatline shows the game's picture unchanged and measures whether the display takes one picture per refresh, "
+                        L"while you play. Nothing is darkened or strobed in this version.";
+    if (!tally.empty()) return text + L" " + tally;
+    return text + L" Lock: " + MotionLockVerdict(locked, pictures, fast, statPresents, statRefreshes) + L".";
 }
 
 std::wstring PresentModeVrrText(const std::wstring& ownModel, const std::wstring& gameModel) {
