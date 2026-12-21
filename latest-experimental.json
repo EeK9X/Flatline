@@ -1,7 +1,7 @@
 {
-  "version": "1.83.214",
-  "zip": "Flatline-1.83.214-experimental-portable.zip",
-  "sha256": "7d1a3dd07ef875f1709aaab6aab2ac269ff1b5b3c25700f9d5cdd49bf7a9b900",
+  "version": "1.84.219",
+  "zip": "Flatline-1.84.219-experimental-portable.zip",
+  "sha256": "ad2bfe7d5c72dcc3b29d59862044db84c053c52cb323438cee4bcbfb5a1d2bee",
   "channel": "experimental",
-  "notes": "- Motion clarity (check only, nothing flickers): a game that already had motion clarity on now also gets fixed refresh (G-SYNC off) in its NVIDIA profile when it starts. Before, only turning motion clarity on set it\n- Unchecking such a game under G-SYNC > Apps that flicker keeps G-SYNC on for it until you turn motion clarity on for it again\n- Motion clarity adds less lag: Flatline hands each picture over at most a quarter of a refresh early\n- Still here, off by default: in-game shortcuts (Settings > Shortcuts > In-game shortcuts for the cap and pacing): Alt+Plus and Alt+Minus change the cap by 1 fps, Alt+0 turns the cap off and on, Alt+P switches Smooth and Low latency\n- Still here: game-time cleanup (Settings > Experimental), Prefer layered on DXGI swapchain (G-SYNC tab), NVIDIA driver low latency (Settings > Limiter)\n- Includes everything in Stable 1.81"
+  "notes": "- Motion clarity is now clearly per game: the Motion tab starts with the game in front, its status and its mode, then what Flatline changed in the NVIDIA driver for it and how it is undone, the games it is on in, and Turn off in a game\u2026\n- The box at the top reads Allow motion clarity in games: it only makes motion clarity available\n- In the game, the message names the driver change and the shortcut that turns it off, and says when motion clarity pauses by itself\n- Motion clarity no longer loses a refresh about once a second while Flatline's overlay is shown\n- Still here: a game that already had motion clarity on gets G-SYNC off (Fixed Refresh) when it starts; less lag\n- Still here, off by default: in-game shortcuts (Settings > Shortcuts > In-game shortcuts for the cap and pacing)\n- Includes everything in Stable 1.84"
 }

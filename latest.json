@@ -1,6 +1,6 @@
 {
-  "version": "1.81.204",
-  "zip": "Flatline-1.81.204-portable.zip",
-  "sha256": "3f08af9d1526a1e5eeb587c8a7ce16fe749035cedea4d60ec3c077f52d77b506",
-  "notes": "- Games with ReShade or a ReShade add-on such as Luma no longer crash when Flatline joins them: Flatline makes no hidden test swap chain there and joins the game's own next one\n- If such a game was already running, the Overview says to restart it once; after that Flatline joins it as it starts\n- SDR to HDR stays off in those games and says why"
+  "version": "1.84.219",
+  "zip": "Flatline-1.84.219-portable.zip",
+  "sha256": "215d92553dca6e7f5c9371e5362f93c3f35a96d38b5efeaa0722a15f301bb293",
+  "notes": "- Flatline's overlay no longer disturbs other windows drawn over the game: it is put back on top only when something covers it, not once a second"
 }
