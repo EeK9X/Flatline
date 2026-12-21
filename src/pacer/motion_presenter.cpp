@@ -211,6 +211,7 @@ private:
     void Show();
     void Hide(core::MotionState state);
     void OpenOsd();
+    bool MakeOsdDrawing();
     void TakeOsd();
     bool DrawOsd();
 
@@ -304,6 +305,7 @@ private:
     ID3D11Texture2D* m_osdTexture = nullptr;
     ID3D11ShaderResourceView* m_osdSrv = nullptr;
     core::OsdPicture m_osd;
+    bool m_osdFailed = false;       // The overlay's shader couldn't be made: Flatline.exe keeps its window.
     uint32_t m_osdSeq = 0;          // The picture in m_osdTexture.
     ULONGLONG m_osdAt = 0;          // When it came.
     std::vector<uint32_t> m_osdPixels;
@@ -472,13 +474,20 @@ void Presenter::Hide(core::MotionState state) {
     if (auto* b = HostInfo().block) { b->motionHold = 0; b->motionOsdShown = 0; }   // Flatline shows its own overlay window again.
 }
 
-// 1.85: the section Flatline.exe writes its overlay into, and what draws it.
-// Optional: without it the overlay stays a window of its own over the picture.
+// 1.85: the section Flatline.exe writes its overlay into. Optional: without it the
+// overlay stays a window of its own over the picture. What draws it is made with
+// the first overlay picture (MakeOsdDrawing), so a start without one costs nothing.
 void Presenter::OpenOsd() {
     wchar_t name[64]{};
     swprintf_s(name, L"%ls%lu", core::kOsdSharePrefix, GetCurrentProcessId());
     m_osdMapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(core::kOsdShareBytes), name);
     if (m_osdMapping) m_osdSection = MapViewOfFile(m_osdMapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, core::kOsdShareBytes);
+}
+
+bool Presenter::MakeOsdDrawing() {
+    if (m_osdPs) return true;
+    if (m_osdFailed) return false;
+    m_osdFailed = true;   // Tried once.
     ID3DBlob* blob = nullptr;
     if (SUCCEEDED(CompileMotionShader("OsdPS", "ps_4_0", &blob)) && blob) m_dev->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &m_osdPs);
     SafeRelease(blob);
@@ -496,10 +505,9 @@ void Presenter::OpenOsd() {
     cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     m_dev->CreateBuffer(&cb, nullptr, &m_osdCb);
-    if (!m_osdPs || !m_osdBlend || !m_osdCb) {   // Not drawn: Flatline.exe keeps its window.
-        if (m_osdSection) { UnmapViewOfFile(m_osdSection); m_osdSection = nullptr; }
-        if (m_osdMapping) { CloseHandle(m_osdMapping); m_osdMapping = nullptr; }
-    }
+    if (!m_osdPs || !m_osdBlend || !m_osdCb) { SafeRelease(m_osdPs); return false; }   // Not drawn: Flatline.exe keeps its window.
+    m_osdFailed = false;
+    return true;
 }
 
 // A new overlay picture, once a refresh, after the present (off the picture's turn).
@@ -516,7 +524,7 @@ void Presenter::TakeOsd() {
     m_osdSeq = seq;
     m_osdAt = now;
     m_osd = picture;
-    if (!picture.visible) return;
+    if (!picture.visible || !MakeOsdDrawing()) return;
     D3D11_TEXTURE2D_DESC have{};
     if (m_osdTexture) m_osdTexture->GetDesc(&have);
     if (!m_osdTexture || have.Width != static_cast<UINT>(picture.width) || have.Height != static_cast<UINT>(picture.height)) {
