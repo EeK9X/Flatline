@@ -138,6 +138,22 @@ jobs:
           if (-not $proc.WaitForExit(600000)) { $proc.Kill(); Write-Error "UI tests timed out"; exit 1 }
           if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) UI check(s) failed"; exit 1 }
 
+      # Random-click run (1.86): clicks, keys, scrolls and resizes at random for a minute per seed; a crash or a
+      # window that stops answering fails the build. Seeds 2 and 3 froze Flatline before 1.86 (shared C runtime);
+      # the run number adds a new seed each time. A failure prints its seed: add it to the list below once fixed.
+      - name: Random-click run
+        if: env.RUN_UI == 'True'
+        shell: pwsh
+        run: |
+          $failed = 0
+          foreach ($seed in @(2, 3, ${{ github.run_number }})) {
+            $out = Join-Path $PWD "random-click-$seed"
+            $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$PWD\build\Release`"", $env:SPIKEBUSTER_VERSION, "`"$out`"", "--random", $seed, 60) -PassThru -NoNewWindow
+            if (-not $proc.WaitForExit(300000)) { $proc.Kill(); Write-Error "Random-click run (seed $seed) timed out"; $failed++ }
+            elseif ($proc.ExitCode -ne 0) { Write-Error "Random-click run failed with seed $seed"; $failed++ }
+          }
+          exit $failed
+
       - name: Upload UI test pictures
         if: always() && env.RUN_UI == 'True'
         continue-on-error: true
@@ -279,12 +295,16 @@ jobs:
           }
 
       # The live limiter must load in any game: no C runtime DLLs, and no
-      # Direct3D imports (they are loaded at run time).
+      # Direct3D imports (they are loaded at run time). Flatline.exe needs no C runtime DLL either (1.86).
       - name: Check FlatlinePacer.dll imports
         shell: pwsh
         run: |
           $vs = & "${env:ProgramFiles(x86)}/Microsoft Visual Studio/Installer/vswhere.exe" -latest -property installationPath
           $dumpbin = Get-ChildItem "$vs/VC/Tools/MSVC" -Recurse -Filter dumpbin.exe | Where-Object { $_.FullName -match 'Hostx64\\x64' } | Select-Object -First 1
+          $exe = & $dumpbin.FullName /dependents build/Release/Flatline.exe
+          $runtime = $exe | Where-Object { $_ -match '^\s+(msvcp|vcruntime|api-ms-win-crt-)\S*\.dll\s*$' }
+          if ($runtime) { Write-Error "Flatline.exe needs C runtime DLLs: $($runtime.Trim() -join ', ')"; exit 1 }
+          Write-Host "Flatline.exe needs no C runtime DLL"
           foreach ($dll in @("build/Release/FlatlinePacer.dll", "build32/Release/FlatlinePacer32.dll")) {
             $imports = & $dumpbin.FullName /dependents $dll
             $imports | Write-Host
