@@ -16,5 +16,6 @@ int main() {
         std::cout << (passed ? "[ PASS ] " : "[ FAIL ] ") << test.name << "\n";
     }
     std::cout << sbtest::Registry().size() - failedTests << "/" << sbtest::Registry().size() << " tests passed\n";
+    if (failedTests) std::cout << "Generated inputs came from seed " << sbtest::Seed() << "; FLATLINE_TEST_SEED=" << sbtest::Seed() << " repeats them.\n";
     return failedTests == 0 && !sbtest::Registry().empty() ? 0 : 1;
 }

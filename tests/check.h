@@ -3,6 +3,7 @@
 // compiler are available.
 #pragma once
 
+#include <cstdlib>
 #include <functional>
 #include <iostream>
 #include <sstream>
@@ -40,6 +41,23 @@ template <class T> std::string Show(const T& value) { std::ostringstream s; s <<
 inline std::string Show(const std::wstring& value) { return "L\"" + Narrow(value) + "\""; }
 inline std::string Show(const wchar_t* value) { return Show(std::wstring(value)); }
 inline std::string Show(bool value) { return value ? "true" : "false"; }
+
+// The seed for generated inputs (property tests): fixed, so a failure repeats; FLATLINE_TEST_SEED=<n> tries others.
+inline unsigned Seed() {
+    static const unsigned seed = [] {
+        std::string text;
+#ifdef _WIN32
+        char* value = nullptr;
+        size_t size = 0;
+        if (_dupenv_s(&value, &size, "FLATLINE_TEST_SEED") == 0 && value) text = value;
+        std::free(value);
+#else
+        if (const char* value = std::getenv("FLATLINE_TEST_SEED")) text = value;
+#endif
+        return text.empty() ? 20261207u : static_cast<unsigned>(std::strtoul(text.c_str(), nullptr, 10));
+    }();
+    return seed;
+}
 
 inline void Fail(const char* file, int line, const std::string& message) {
     ++FailureCount();

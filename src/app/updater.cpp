@@ -1,5 +1,7 @@
 #include "updater.h"
 
+#include "../core/test_switches.h"
+
 #include <winhttp.h>
 #include <bcrypt.h>
 #include <restartmanager.h>
@@ -89,6 +91,18 @@ Response Get(const std::wstring& url, const wchar_t* accept) {
 
 // A file on the builds branch, raw. Follows the redirect to GitHub's file host.
 Response GetBuildsFile(const std::wstring& name) {
+    // Tests only: FLATLINE_TEST_BUILDS gives the update information from a folder and nothing else: any other file
+    // (a zip) is "not found", so a test never reaches GitHub or downloads a build.
+    const std::wstring testFolder = TestSwitch(L"FLATLINE_TEST_BUILDS");
+    if (!testFolder.empty()) {
+        Response local;
+        std::ifstream in;
+        if (core::TestBuildsFileAllowed(name)) in.open(std::filesystem::path(testFolder) / name, std::ios::binary);
+        local.status = in.is_open() ? 200 : 404;
+        std::ostringstream text;
+        if (in.is_open()) { text << in.rdbuf(); local.body = text.str(); }
+        return local;
+    }
     const std::wstring url = std::wstring(L"https://api.github.com/repos/") + kRepo + L"/contents/" + name + L"?ref=builds";
     Response response = Get(url, L"application/vnd.github.raw+json");
     for (int hop = 0; hop < 3 && (response.status == 301 || response.status == 302 || response.status == 307) && !response.location.empty(); ++hop)
@@ -187,6 +201,12 @@ std::wstring WhoHolds(const std::filesystem::path& file) {
 }
 
 } // namespace
+
+std::wstring TestSwitch(const wchar_t* name) {
+    std::array<wchar_t, 1024> value{};
+    const DWORD length = GetEnvironmentVariableW(name, value.data(), static_cast<DWORD>(value.size()));
+    return length && length < value.size() ? std::wstring(value.data(), length) : std::wstring();
+}
 
 void SetDataFolder(std::filesystem::path folder) { g_data = std::move(folder); }
 

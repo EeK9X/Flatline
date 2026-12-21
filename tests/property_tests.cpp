@@ -1,5 +1,6 @@
 // Property tests: the same rule checked on thousands of generated inputs (fixed
-// seed, so a failure repeats). They guard the pure logic that past bugs touched:
+// seed, so a failure repeats; FLATLINE_TEST_SEED=<n> tries another, and a failed
+// run prints its seed). They guard the pure logic that past bugs touched:
 // version order for updates, settings files that must read back what was saved,
 // and the NVIDIA recommended cap.
 #include "check.h"
@@ -16,7 +17,7 @@ using namespace spikebuster::core;
 namespace {
 
 std::mt19937& Rng() {
-    static std::mt19937 rng(20261207);
+    static std::mt19937 rng(sbtest::Seed());
     return rng;
 }
 int Pick(int lo, int hi) { return std::uniform_int_distribution<int>(lo, hi)(Rng()); }
