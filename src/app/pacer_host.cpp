@@ -3,6 +3,7 @@
 #include "core/anticheat.h"
 #include "core/limiter_store.h"
 #include "core/motion.h"
+#include "core/osd_share.h"
 
 #include <tlhelp32.h>
 #include <psapi.h>
@@ -281,7 +282,26 @@ void Worker(uint64_t generation, DWORD processId, bool allowAntiCheat, bool earl
     Finish(generation, HostState::Running, {}, antiCheat, mapping, block);
 }
 
+// 1.85: the overlay's pixels for motion clarity's picture (core/osd_share.h).
+struct OsdShare {
+    DWORD processId = 0;
+    HANDLE mapping{};
+    void* view{};
+    uint32_t first = 0;          // The first picture written to this section: older answers are from before.
+    ULONGLONG retryAt = 0;
+} g_osdShare;
+
+void CloseOsdShareLocked() {
+    if (g_osdShare.view) {
+        core::OsdShareWrite(g_osdShare.view, core::OsdPicture{}, nullptr);   // Nothing left over in the game's picture.
+        UnmapViewOfFile(g_osdShare.view);
+    }
+    if (g_osdShare.mapping) CloseHandle(g_osdShare.mapping);
+    g_osdShare = OsdShare{};
+}
+
 void CloseLocked(bool keepCap = false) {
+    CloseOsdShareLocked();
     if (g_block) {
         if (!keepCap) {
             g_block->targetMilliFps = 0;   // Pass frames through; the DLL stays until the game closes.
@@ -410,6 +430,29 @@ void SetSampleStatus(const HostStatus& status) {
     g_status = status;
 }
 #endif
+
+bool ShareOverlay(const core::OsdPicture& picture, const uint32_t* pixels) {
+    std::lock_guard lock(g_mutex);
+    const auto* b = g_block;
+    // Only a 1.85 DLL with motion clarity on for this game draws it.
+    if (!b || b->dllVersion < core::kMotionOsdDll || !b->motionMode) { CloseOsdShareLocked(); return false; }
+    if (g_osdShare.processId != g_status.processId) CloseOsdShareLocked();
+    if (!g_osdShare.view) {
+        // The DLL makes the section when motion clarity first shows; until then, a look a second.
+        const ULONGLONG now = GetTickCount64();
+        if (now < g_osdShare.retryAt) return false;
+        g_osdShare.retryAt = now + 1000;
+        const std::wstring name = std::wstring(core::kOsdSharePrefix) + std::to_wstring(g_status.processId);
+        g_osdShare.mapping = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, name.c_str());
+        if (g_osdShare.mapping) g_osdShare.view = MapViewOfFile(g_osdShare.mapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, core::kOsdShareBytes);
+        if (!g_osdShare.view) { CloseOsdShareLocked(); g_osdShare.retryAt = now + 1000; return false; }
+        g_osdShare.processId = g_status.processId;
+    }
+    const uint32_t seq = core::OsdShareWrite(g_osdShare.view, picture, pixels);
+    if (!g_osdShare.first) g_osdShare.first = seq;
+    const uint32_t shown = b->motionOsdShown;
+    return core::OsdSharedPictureShown(shown, g_osdShare.first, seq);
+}
 
 HostStatus Status() {
     std::lock_guard lock(g_mutex);

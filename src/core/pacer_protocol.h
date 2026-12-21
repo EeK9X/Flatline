@@ -273,6 +273,12 @@ struct PacerBlock {
     // ("ReShade" or a file name). Written by the DLL.
     int32_t dxgiJoin;
     wchar_t dxgiWrapper[32];
+    // 1.85 (DLL 1.85 and later): the sequence number of the overlay picture
+    // (core/osd_share.h) motion clarity's picture shows in full; 0 while it shows
+    // none (not running, no overlay, or the overlay doesn't fit inside it).
+    // Flatline.exe hides its own overlay window while this is its latest picture or one before.
+    uint32_t motionOsdShown;
+    uint32_t motionOsdReserved;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -347,6 +353,8 @@ constexpr uint32_t kMotionPeriodDll = 17200;
 constexpr uint32_t kMotionWholeDll = 17500;
 // 1.77: from here on the DLL presents late in the refresh and times game frames to the screen (motionAge*, motionLead*).
 constexpr uint32_t kMotionLatchDll = 17700;
+// 1.85: from here on the DLL draws Flatline's overlay inside motion clarity's picture (core/osd_share.h, motionOsdShown).
+constexpr uint32_t kMotionOsdDll = 18500;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar
