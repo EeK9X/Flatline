@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.82 LANGUAGES C CXX)
+project(Flatline VERSION 1.86 LANGUAGES C CXX)
 
 # Builds must not reveal the build machine: trim the source folder from __FILE__
 # (PresentMon's asserts and logs use it), in both slash styles.
@@ -11,7 +11,7 @@ if(MSVC)
 endif()
 
 # The C++ runtime is built in (/MT), so Flatline needs no Visual C++ Redistributable. With the shared msvcp140.dll,
-# a PC with an older one (or Wine's) locks std::mutex wrongly: the window froze in the random-click run (1.82).
+# a PC with an older one (or Wine's) locks std::mutex wrongly: the window froze in the random-click run (1.86).
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
 
 option(SPIKEBUSTER_BUILD_TESTS "Build the Flatline unit tests" ON)

@@ -138,8 +138,8 @@ jobs:
           if (-not $proc.WaitForExit(600000)) { $proc.Kill(); Write-Error "UI tests timed out"; exit 1 }
           if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) UI check(s) failed"; exit 1 }
 
-      # Random-click run (1.82): clicks, keys, scrolls and resizes at random for a minute per seed; a crash or a
-      # window that stops answering fails the build. Seeds 2 and 3 froze Flatline before 1.82 (shared C runtime);
+      # Random-click run (1.86): clicks, keys, scrolls and resizes at random for a minute per seed; a crash or a
+      # window that stops answering fails the build. Seeds 2 and 3 froze Flatline before 1.86 (shared C runtime);
       # the run number adds a new seed each time. A failure prints its seed: add it to the list below once fixed.
       - name: Random-click run
         if: env.RUN_UI == 'True'
@@ -295,7 +295,7 @@ jobs:
           }
 
       # The live limiter must load in any game: no C runtime DLLs, and no
-      # Direct3D imports (they are loaded at run time). Flatline.exe needs no C runtime DLL either (1.82).
+      # Direct3D imports (they are loaded at run time). Flatline.exe needs no C runtime DLL either (1.86).
       - name: Check FlatlinePacer.dll imports
         shell: pwsh
         run: |

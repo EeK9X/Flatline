@@ -34,6 +34,15 @@ enum class OsdItem : int {
 
 constexpr int kOsdItemCount = static_cast<int>(OsdItem::Count);
 
+// 1.84: whether the overlay window is put back on top of the game. Once a second it
+// was raised even when nothing covered it: EeK's report with the overlay on had about
+// one slip a second in motion clarity's window under it (1,304 in 545 s, 3 with the
+// overlay off), as each raise reorders the windows over a picture going straight to
+// the display. Now only when moved, just shown, or when another window covers it.
+constexpr bool OsdNeedsRaise(bool moved, bool visible, bool onTop, uint64_t sinceRaiseMs) {
+    return moved || !visible || (!onTop && sinceRaiseMs >= 1000);
+}
+
 // Checkbox labels on the Overlay tab, in overlay order.
 const wchar_t* OsdItemName(OsdItem item);
 // Short label drawn in the overlay ("FPS", "1% LOW", ...); empty for the graph.

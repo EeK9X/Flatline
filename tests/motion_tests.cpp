@@ -665,7 +665,8 @@ TEST(MotionReportWithAnOlderLimiterInTheGame) {
 }
 
 TEST(MotionReadyTextSaysWhetherItHasShownAtAll) {
-    const std::wstring ready = L"Ready: it shows while the game's window is in front and the game is drawing.";
+    const std::wstring ready = L"Ready. It shows while the game's window is in front and the game is drawing.";
+    CHECK(ready.find(L':') == std::wstring::npos);   // 1.85 (EeK): "Status: Ready: ..." read as a double colon.
     CHECK(MotionReadyText(false, 0, 0) == ready);   // An older limiter in the game: nothing more is known.
     CHECK(MotionReadyText(true, 0, 0) == ready + L" It has not shown in this game yet.");
     CHECK(MotionReadyText(true, 1, 0) == ready + L" In this game it has shown 1 frame so far.");
@@ -744,6 +745,18 @@ TEST(MotionCheckOnlyReadsAsCheckOnlyEverywhere) {
     const auto status = MotionCheckStatusText(false, 0, 0, 0, 0);
     CHECK(status.find(L"Nothing is darkened or strobed") != std::wstring::npos);
     CHECK(status.find(L"nothing measured yet") != std::wstring::npos);
+    CHECK(status.find(L"report") == std::wstring::npos);   // 1.85 (EeK): no test runs or reports asked for.
+}
+
+TEST(MotionTabTalliesTheLockWhileYouPlay) {
+    // 1.85: the display's own count, kept for the whole time in the game.
+    CHECK(MotionLockTallyText(0, 0, 0, 120).empty());            // No timing from the display.
+    CHECK(MotionLockTallyText(120 * 30, 0, 120 * 30, 120) == L"So far in this game: no slips in 30 s.");
+    CHECK(MotionLockTallyText(120 * 480, 3, 120 * 240, 120) == L"So far in this game: 3 slips in 8 min; the longest clean stretch was 4 min.");
+    CHECK(MotionLockTallyText(120 * 60, 1, 120 * 45, 120) == L"So far in this game: 1 slip in 60 s; the longest clean stretch was 45 s.");
+    const auto status = MotionCheckStatusText(false, 10, 0, 0, 0, MotionLockTallyText(120 * 30, 0, 120 * 30, 120));
+    CHECK(status.find(L"no slips in 30 s") != std::wstring::npos);
+    CHECK(status.find(L"Lock:") == std::wstring::npos);   // The tally says it in plain words.
 }
 
 TEST(MotionPresenterShowsWhileItStrobesOrChecks) {
@@ -892,6 +905,14 @@ TEST(MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile) {
     CHECK(!MotionNeedsGameRestart(4, true));    // Started with Fixed Refresh.
     CHECK(!MotionNeedsGameRestart(-1, true));   // Not read (not NVIDIA): nothing to say.
     CHECK(!MotionNeedsGameRestart(0, false));   // Fixed refresh not set (motion clarity off).
+    // 1.83 (EeK's 1.81 report): motion clarity on since before 1.80, never turned on again: set when the game starts.
+    CHECK(MotionFixedActionFor(true, false, false, false, false) == MotionFixedAction::Set);
+    CHECK(MotionFixedActionFor(true, true, false, false, false) == MotionFixedAction::Set);    // Turned on now.
+    CHECK(MotionFixedActionFor(true, false, false, false, true) == MotionFixedAction::None);   // Unchecked in Apps that flicker: stays off...
+    CHECK(MotionFixedActionFor(true, true, false, false, true) == MotionFixedAction::Set);     // ...until turned on again.
+    CHECK(MotionFixedActionFor(true, false, true, false, false) == MotionFixedAction::None);   // Already set (also by the user).
+    CHECK(MotionFixedActionFor(false, false, true, true, false) == MotionFixedAction::Clear);  // Off: Flatline's own setting goes.
+    CHECK(MotionFixedActionFor(false, false, true, false, false) == MotionFixedAction::None);  // Off: the user's own stays.
     CHECK(MotionFixedRefreshText(false, false, false, -1) == L"Fixed refresh: not set (needs an NVIDIA graphics card and driver)");
     CHECK(MotionFixedRefreshText(true, false, false, 0).find(L"not set in this game's NVIDIA profile, so G-SYNC can set the refresh") != std::wstring::npos);
     CHECK(MotionFixedRefreshText(true, true, true, 0) ==
@@ -909,6 +930,29 @@ TEST(MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile) {
     CHECK(PresentModeVrrText(L"Composed: Copy with GPU", L"Composed: Flip") ==
           L". Windows composes Flatline's window and the game is hidden, so G-SYNC for full screen only can't set the refresh");
     CHECK(PresentModeVrrText(L"", L"").empty());
+}
+
+TEST(MotionTellsAPauseOnlyWhenItLastsAndIsntThePlayers) {
+    CHECK(MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::NotDrawing), 3000));
+    CHECK(!MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::NotDrawing), 2999));
+    CHECK(MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::Hidden), 5000));
+    CHECK(!MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::OtherApp), 60000));   // Alt+Tab: the player's own doing.
+    CHECK(!MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::Starting), 60000));
+}
+
+TEST(MotionTabSaysWhatFlatlineChangedInTheDriver) {
+    // 1.84 (EeK): motion clarity must say exactly what it changes, and where.
+    const auto set = MotionDriverText(true, true, true, true, true, L"Game.exe");
+    CHECK(set.find(L"Flatline turned G-SYNC off for this game in the NVIDIA driver (Monitor Technology: Fixed Refresh, in the profile for Game.exe)") != std::wstring::npos);
+    CHECK(set.find(L"Turning motion clarity off for this game puts it back.") != std::wstring::npos);
+    CHECK(set.find(L"Restart the game once") != std::wstring::npos);
+    CHECK(MotionDriverText(true, true, true, true, false, L"Game.exe").find(L"Restart") == std::wstring::npos);
+    CHECK(MotionDriverText(true, true, true, false, false, L"Game.exe").find(L"from G-SYNC > Apps that flicker") != std::wstring::npos);
+    CHECK(MotionDriverText(true, true, false, false, false, L"Game.exe").find(L"G-SYNC is still on for this game") != std::wstring::npos);
+    CHECK(MotionDriverText(true, false, false, false, false, L"Game.exe").find(L"nothing changed for this game") != std::wstring::npos);
+    CHECK(MotionDriverText(false, true, false, false, false, L"Game.exe").empty());   // No NVIDIA: nothing to say.
+    CHECK(MotionGamesText({}) == L"none");
+    CHECK(MotionGamesText({{L"screamer.exe", L"CRT beam"}, {L"game.exe", L"Black frames"}}) == L"game.exe (Black frames), screamer.exe (CRT beam)");
 }
 
 TEST(MotionReportTellsTheLatencyMotionClarityAdds) {
