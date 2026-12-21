@@ -665,7 +665,8 @@ TEST(MotionReportWithAnOlderLimiterInTheGame) {
 }
 
 TEST(MotionReadyTextSaysWhetherItHasShownAtAll) {
-    const std::wstring ready = L"Ready: it shows while the game's window is in front and the game is drawing.";
+    const std::wstring ready = L"Ready. It shows while the game's window is in front and the game is drawing.";
+    CHECK(ready.find(L':') == std::wstring::npos);   // 1.85 (EeK): "Status: Ready: ..." read as a double colon.
     CHECK(MotionReadyText(false, 0, 0) == ready);   // An older limiter in the game: nothing more is known.
     CHECK(MotionReadyText(true, 0, 0) == ready + L" It has not shown in this game yet.");
     CHECK(MotionReadyText(true, 1, 0) == ready + L" In this game it has shown 1 frame so far.");
@@ -744,6 +745,18 @@ TEST(MotionCheckOnlyReadsAsCheckOnlyEverywhere) {
     const auto status = MotionCheckStatusText(false, 0, 0, 0, 0);
     CHECK(status.find(L"Nothing is darkened or strobed") != std::wstring::npos);
     CHECK(status.find(L"nothing measured yet") != std::wstring::npos);
+    CHECK(status.find(L"report") == std::wstring::npos);   // 1.85 (EeK): no test runs or reports asked for.
+}
+
+TEST(MotionTabTalliesTheLockWhileYouPlay) {
+    // 1.85: the display's own count, kept for the whole time in the game.
+    CHECK(MotionLockTallyText(0, 0, 0, 120).empty());            // No timing from the display.
+    CHECK(MotionLockTallyText(120 * 30, 0, 120 * 30, 120) == L"So far in this game: no slips in 30 s.");
+    CHECK(MotionLockTallyText(120 * 480, 3, 120 * 240, 120) == L"So far in this game: 3 slips in 8 min; the longest clean stretch was 4 min.");
+    CHECK(MotionLockTallyText(120 * 60, 1, 120 * 45, 120) == L"So far in this game: 1 slip in 60 s; the longest clean stretch was 45 s.");
+    const auto status = MotionCheckStatusText(false, 10, 0, 0, 0, MotionLockTallyText(120 * 30, 0, 120 * 30, 120));
+    CHECK(status.find(L"no slips in 30 s") != std::wstring::npos);
+    CHECK(status.find(L"Lock:") == std::wstring::npos);   // The tally says it in plain words.
 }
 
 TEST(MotionPresenterShowsWhileItStrobesOrChecks) {

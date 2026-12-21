@@ -258,8 +258,14 @@ std::wstring DriverSyncText(const DriverSync& d);
 // "NOT locked: the display counted 6000 presents on 120 refreshes", "not proven
 // yet", "nothing measured yet".
 std::wstring MotionLockVerdict(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes);
-// The Motion tab's status in check mode.
-std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes);
+// 1.85: how the display took the pictures in this game so far, by its own count
+// (EeK: no test runs, Flatline measures during normal play): "So far in this game:
+// no slips in 12 min." / "So far in this game: 3 slips in 8 min; the longest clean
+// stretch was 4 min." Empty when the display reports no timing.
+std::wstring MotionLockTallyText(uint64_t landPictures, uint64_t slips, uint64_t longest, double hz);
+// The Motion tab's status in check mode (`tally`: MotionLockTallyText).
+std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes,
+                                   const std::wstring& tally = {});
 
 // "72 fps · 2 refreshes each", "60 fps · 2.4 refreshes each", "Up to 72 fps",
 // "60 fps · display at 120 Hz", "Up to 60 fps · display at 120 Hz".

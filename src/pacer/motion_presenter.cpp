@@ -20,10 +20,13 @@
 #include <cstring>
 #include <cwchar>
 #include <iterator>
+#include <thread>
+#include <vector>
 
 #include "core/hdr.h"
 #include "core/hdr_fix.h"
 #include "core/motion.h"
+#include "core/osd_share.h"
 #include "core/refresh_pacing.h"
 #include "pacer/color_space.h"
 #include "pacer/motion_loop.h"
@@ -208,6 +211,10 @@ private:
     void WriteBlock(const core::RefreshPlan& plan);
     void Show();
     void Hide(core::MotionState state);
+    void OpenOsd();
+    bool MakeOsdDrawing();
+    void TakeOsd();
+    bool DrawOsd();
 
     IDXGIFactory2* m_factory = nullptr;
     ID3D11Device* m_dev = nullptr;
@@ -290,6 +297,21 @@ private:
     int64_t m_outputRetryAt = 0, m_lastOwnWait = 0;
     HANDLE m_timer = nullptr;
 
+    // 1.85: Flatline's overlay inside the picture (core/osd_share.h).
+    HANDLE m_osdMapping = nullptr;
+    const void* m_osdSection = nullptr;
+    ID3D11PixelShader* m_osdPs = nullptr;
+    ID3D11BlendState* m_osdBlend = nullptr;
+    ID3D11Buffer* m_osdCb = nullptr;
+    ID3D11Texture2D* m_osdTexture = nullptr;
+    ID3D11ShaderResourceView* m_osdSrv = nullptr;
+    core::OsdPicture m_osd;
+    std::thread m_osdBuild;         // Makes m_osdPs, m_osdBlend and m_osdCb; m_osdReady once they are there.
+    std::atomic<bool> m_osdReady{false};
+    uint32_t m_osdSeq = 0;          // The picture in m_osdTexture.
+    ULONGLONG m_osdAt = 0;          // When it came.
+    std::vector<uint32_t> m_osdPixels;
+
     // Self-test captures.
     wchar_t m_captureFolder[MAX_PATH]{};
     int m_captureCount = 0, m_captureTaken = 0, m_captureLines = 0;
@@ -364,6 +386,7 @@ bool Presenter::Init() {
     cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
     cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
     if (FAILED(hr = m_dev->CreateBuffer(&cb, nullptr, &m_cb))) return Fail(hr);
+    OpenOsd();
 
     // Fences (Windows 10 1703 and later): the game's device signals one when a
     // frame's copy is finished, so a frame is never shown half copied and nobody
@@ -415,6 +438,7 @@ bool Presenter::Init() {
 }
 
 void Presenter::Destroy() {
+    if (m_osdBuild.joinable()) m_osdBuild.join();
     if (m_captureLog) { fclose(m_captureLog); m_captureLog = nullptr; }
     {
         Lock lock;
@@ -430,9 +454,12 @@ void Presenter::Destroy() {
     SafeRelease(m_measureRtv); SafeRelease(m_measure);
     for (auto*& r : m_measureRead) SafeRelease(r);
     SafeRelease(m_cb); SafeRelease(m_ms); SafeRelease(m_ps); SafeRelease(m_vs);
+    SafeRelease(m_osdSrv); SafeRelease(m_osdTexture); SafeRelease(m_osdCb); SafeRelease(m_osdBlend); SafeRelease(m_osdPs);
+    if (m_osdSection) { UnmapViewOfFile(m_osdSection); m_osdSection = nullptr; }
+    if (m_osdMapping) { CloseHandle(m_osdMapping); m_osdMapping = nullptr; }
     SafeRelease(m_readFence); SafeRelease(m_copyFence);
     SafeRelease(m_dxgiDevice); SafeRelease(m_ctx4); SafeRelease(m_ctx); SafeRelease(m_dev); SafeRelease(m_factory);
-    if (auto* b = HostInfo().block) { b->motionOverlayChain = 0; b->motionHold = 0; }
+    if (auto* b = HostInfo().block) { b->motionOverlayChain = 0; b->motionHold = 0; b->motionOsdShown = 0; }
 }
 
 void Presenter::Pump() {
@@ -447,7 +474,109 @@ void Presenter::Hide(core::MotionState state) {
         g_active.store(false);
     }
     SetState(state);
-    if (auto* b = HostInfo().block) b->motionHold = 0;
+    if (auto* b = HostInfo().block) { b->motionHold = 0; b->motionOsdShown = 0; }   // Flatline shows its own overlay window again.
+}
+
+// 1.85: the section Flatline.exe writes its overlay into. Optional: without it the
+// overlay stays a window of its own over the picture. What draws it is made on a
+// thread of its own (MakeOsdDrawing compiles a shader, up to a few hundred ms on a
+// cold start): on the presenter's start it held back the first pictures, and on
+// this thread it would cost refreshes.
+void Presenter::OpenOsd() {
+    wchar_t name[64]{};
+    swprintf_s(name, L"%ls%lu", core::kOsdSharePrefix, GetCurrentProcessId());
+    m_osdMapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(core::kOsdShareBytes), name);
+    if (m_osdMapping) m_osdSection = MapViewOfFile(m_osdMapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, core::kOsdShareBytes);
+    if (m_osdSection) m_osdBuild = std::thread([this] { m_osdReady.store(MakeOsdDrawing(), std::memory_order_release); });
+}
+
+bool Presenter::MakeOsdDrawing() {
+    ID3DBlob* blob = nullptr;
+    if (SUCCEEDED(CompileMotionShader("OsdPS", "ps_4_0", &blob)) && blob) m_dev->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &m_osdPs);
+    SafeRelease(blob);
+    D3D11_BLEND_DESC blend{};
+    auto& t = blend.RenderTarget[0];
+    t.BlendEnable = TRUE;
+    t.SrcBlend = t.SrcBlendAlpha = D3D11_BLEND_ONE;
+    t.DestBlend = t.DestBlendAlpha = D3D11_BLEND_INV_SRC_ALPHA;
+    t.BlendOp = t.BlendOpAlpha = D3D11_BLEND_OP_ADD;
+    t.RenderTargetWriteMask = D3D11_COLOR_WRITE_ENABLE_ALL;
+    m_dev->CreateBlendState(&blend, &m_osdBlend);
+    D3D11_BUFFER_DESC cb{};
+    cb.ByteWidth = 16;
+    cb.Usage = D3D11_USAGE_DYNAMIC;
+    cb.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+    cb.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+    m_dev->CreateBuffer(&cb, nullptr, &m_osdCb);
+    return m_osdPs && m_osdBlend && m_osdCb;   // Else not drawn: Flatline.exe keeps its window.
+}
+
+// A new overlay picture, once a refresh, after the present (off the picture's turn).
+void Presenter::TakeOsd() {
+    if (!m_osdSection) return;
+    const ULONGLONG now = GetTickCount64();
+    core::OsdPicture picture;
+    const uint32_t seq = core::OsdShareRead(m_osdSection, m_osdSeq, picture, m_osdPixels);
+    if (!seq) {
+        // Not renewed: Flatline.exe closed or hangs, so nothing of it stays in the picture.
+        if (m_osd.visible && now - m_osdAt > core::kOsdShareStaleMs) m_osd.visible = false;
+        return;
+    }
+    m_osdSeq = seq;
+    m_osdAt = now;
+    m_osd = picture;
+    if (!picture.visible || !m_osdReady.load(std::memory_order_acquire)) return;
+    D3D11_TEXTURE2D_DESC have{};
+    if (m_osdTexture) m_osdTexture->GetDesc(&have);
+    if (!m_osdTexture || have.Width != static_cast<UINT>(picture.width) || have.Height != static_cast<UINT>(picture.height)) {
+        SafeRelease(m_osdSrv);
+        SafeRelease(m_osdTexture);
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = static_cast<UINT>(picture.width); d.Height = static_cast<UINT>(picture.height); d.MipLevels = 1; d.ArraySize = 1;
+        d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_DEFAULT; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        if (FAILED(m_dev->CreateTexture2D(&d, nullptr, &m_osdTexture)) || FAILED(m_dev->CreateShaderResourceView(m_osdTexture, nullptr, &m_osdSrv))) {
+            SafeRelease(m_osdSrv);
+            SafeRelease(m_osdTexture);
+            m_osd.visible = false;
+            return;
+        }
+    }
+    m_ctx->UpdateSubresource(m_osdTexture, 0, nullptr, m_osdPixels.data(), static_cast<UINT>(picture.width) * 4, 0);
+}
+
+// After the picture: the overlay over it. True when the picture carries what
+// Flatline.exe last wrote (the overlay, or nothing because it is hidden).
+bool Presenter::DrawOsd() {
+    if (!m_osdSection || !m_osdSeq) return false;
+    if (!m_osd.visible) return true;
+    // Pixel for pixel only: a picture the display stretches (the game's frame isn't its
+    // window's size) would stretch the overlay too, so it keeps its own window then.
+    const bool oneToOne = m_rect.right - m_rect.left == static_cast<LONG>(m_width) && m_rect.bottom - m_rect.top == static_cast<LONG>(m_height);
+    if (!m_osdSrv || !oneToOne || !core::OsdPictureFits(m_osd, m_rect.left, m_rect.top, m_rect.right, m_rect.bottom)) return false;
+    const float x = static_cast<float>(m_osd.left - m_rect.left), y = static_cast<float>(m_osd.top - m_rect.top);
+    auto* b = HostInfo().block;
+    const double peak = m_peakNits > 0 ? m_peakNits : 800.0;
+    const double white = b && b->sdrHdrWhiteNits >= 80 ? b->sdrHdrWhiteNits : 200.0;
+    const float constants[4]{x, y, static_cast<float>(std::min(white, peak) / peak), 0};
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(m_ctx->Map(m_osdCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
+    memcpy(mapped.pData, constants, sizeof(constants));
+    m_ctx->Unmap(m_osdCb, 0);
+    // The picture's own state from Draw stays (target, shaders, its constants in b0).
+    const D3D11_VIEWPORT viewport{x, y, static_cast<float>(m_osd.width), static_cast<float>(m_osd.height), 0, 1};
+    m_ctx->RSSetViewports(1, &viewport);
+    m_ctx->OMSetRenderTargets(1, &m_rtv, nullptr);
+    m_ctx->OMSetBlendState(m_osdBlend, nullptr, 0xFFFFFFFFu);
+    m_ctx->VSSetShader(m_vs, nullptr, 0);
+    m_ctx->PSSetShader(m_osdPs, nullptr, 0);
+    m_ctx->PSSetConstantBuffers(0, 1, &m_cb);
+    m_ctx->PSSetConstantBuffers(1, 1, &m_osdCb);
+    m_ctx->PSSetShaderResources(3, 1, &m_osdSrv);
+    m_ctx->Draw(3, 0);
+    ID3D11ShaderResourceView* none = nullptr;
+    m_ctx->PSSetShaderResources(3, 1, &none);
+    m_ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
+    return true;
 }
 
 void Presenter::Show() {
@@ -1039,6 +1168,7 @@ void Presenter::Run() {
 
         Draw(params, views);
         for (auto*& v : views) SafeRelease(v);
+        b->motionOsdShown = DrawOsd() ? m_osdSeq : 0;   // 1.85: Flatline.exe hides its own overlay window while this holds.
         if (m_readFence && m_ctx4) m_ctx4->Signal(m_readFence, m_picture);
         if (m_selfTest) Capture(plan, missed);
         Show();
@@ -1052,6 +1182,7 @@ void Presenter::Run() {
         if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival, m_latching};
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
+        TakeOsd();
         if (hr != S_OK) {
             // Not a failure, but not a shown picture either (the window is covered, for one).
             b->motionPresentStatus = static_cast<int32_t>(hr);

@@ -26,6 +26,7 @@
 
 #include "../core/motion.h"
 #include "../core/motion_capture_check.h"
+#include "../core/osd_share.h"
 #include "../core/pacer_protocol.h"
 #include "../core/refresh_pacing.h"
 #include "themed_dialog.h"
@@ -755,8 +756,36 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     uint32_t random = 12345;
     // Check only: the game isn't held to half the display's rate, so more frames for the same few seconds.
     const int frames = stalls ? 220 : check ? 320 : 160;
-    for (int frame = 0; frame < frames && Pump(); ++frame) {
+    // 1.85: Flatline's overlay inside the picture (core/osd_share.h), handed over as Flatline.exe
+    // does. See-through, so every picture checked below stays the game's own.
+    HANDLE osdMapping = nullptr;
+    void* osdSection = nullptr;
+    uint32_t osdFirst = 0, osdLatest = 0;
+    const std::vector<uint32_t> osdPixels(64 * 24, 0u);
+    auto shareOsd = [&] {
+        if (!osdSection) {   // The presenter makes the section when it starts.
+            wchar_t name[64]{};
+            swprintf(name, std::size(name), L"%ls%lu", core::kOsdSharePrefix, GetCurrentProcessId());
+            if (!osdMapping) osdMapping = OpenFileMappingW(FILE_MAP_READ | FILE_MAP_WRITE, FALSE, name);
+            if (osdMapping) osdSection = MapViewOfFile(osdMapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, core::kOsdShareBytes);
+            if (!osdSection) return;
+        }
+        POINT origin{0, 0};
+        ClientToScreen(window, &origin);
+        osdLatest = core::OsdShareWrite(osdSection, core::OsdPicture{origin.x + 8, origin.y + 8, 64, 24, true}, osdPixels.data());
+        if (!osdFirst) osdFirst = osdLatest;
+    };
+    // 1.85: the run ends by its frame count only once the presenter has run for a while (up to 8 s):
+    // covered by the presenter's window, a game's presents may stop waiting for the display, and
+    // a slow start (HDR on CI's WARP) then saw the game finish its frames first ("never started").
+    auto ranEnough = [&] {
+        LARGE_INTEGER now{};
+        QueryPerformanceCounter(&now);
+        return (running && runFrames >= 60) || ms(start, now) > 8000.0;
+    };
+    for (int frame = 0; (frame < frames || !ranEnough()) && Pump(); ++frame) {
         x += 6.0;
+        if (frame % 5 == 0) shareOsd();
         // Halfway: what a game does on alt-tab (Direct3D 9 Reset, which fails if
         // Flatline still holds video memory on the device).
         if (frame == 75) resetResult = renderer->ResetDevice();
@@ -799,6 +828,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const int32_t endState = block->motionState;
     const int32_t endError = block->motionError;
     const uint64_t overlayChain = block->motionOverlayChain;
+    const bool osdShown = core::OsdSharedPictureShown(block->motionOsdShown, osdFirst, osdLatest);
     out << L"api=" << ApiArg(api) << L"\nrenderer=" << renderer->name << L"\nmode=" << static_cast<int>(mode) << L"\nvariant=" << variant
         << L"\ndisplayHz=" << hz << L"\nstate=" << endState << L"\nerror=0x" << std::hex << static_cast<unsigned>(endError) << std::dec
         << L"\nmotionApi=" << block->motionApi << L"\nformat=" << block->motionFormat << L"\nratio=" << ratio
@@ -836,7 +866,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L"\nperiodWhole=" << block->motionPeriodWhole
         // 1.77: game frame to screen, and the present lead before the vblank.
         << L"\nageSamples=" << block->motionAgeSamples << L"\nageMicros=" << block->motionAgeMinMicros << L" to " << block->motionAgeMaxMicros
-        << L" average " << block->motionAgeAvgMicros << L"\nleadMicros=" << block->motionLeadMicros << L"\nleadLates=" << block->motionLeadLates;
+        << L" average " << block->motionAgeAvgMicros << L"\nleadMicros=" << block->motionLeadMicros << L"\nleadLates=" << block->motionLeadLates
+        << L"\nosdShown=" << (osdShown ? 1 : 0) << L" (" << block->motionOsdShown << L" of " << osdFirst << L" to " << osdLatest << L")";
     const bool wholeOk = block->motionPeriodWhole <= block->motionPeriodLong;   // 1.75
     // 1.77: a lead is only reported while the presenter paces itself, and never under the minimum.
     const bool leadOk = block->motionLeadMicros == 0 ||
@@ -888,6 +919,9 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     out << L"\nstateAfterOff=" << block->motionState << L"\noverlayAfterOff=" << (block->motionOverlayChain ? 1 : 0) << L"\npresentAfterOff=0x" << std::hex << static_cast<unsigned>(afterOff) << std::dec;
     need(afterOff >= 0, L"the game's present call failed after motion clarity was turned off");
     need(block->motionOverlayChain == 0 && block->motionState == static_cast<int32_t>(core::MotionState::Off), L"motion clarity was still there after it was turned off");
+    need(block->motionOsdShown == 0, L"motion clarity still said it showed Flatline's overlay after it was turned off");
+    if (osdSection) UnmapViewOfFile(osdSection);
+    if (osdMapping) CloseHandle(osdMapping);
 
     if (!supported) {
         // Not Direct3D 11 or 12 (or a mode that isn't offered): it must say so, and not touch the game.
@@ -908,6 +942,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(endCheckOnly == 0, L"the test game ran in check mode without being asked to");
         }
         need(running && overlayChain != 0, L"the presenter never started");
+        need(osdShown, L"Flatline's overlay wasn't drawn inside motion clarity's picture");   // 1.85
         // 1.63: what the Motion tab and the report tell from must be true while it runs.
         need(endWait == static_cast<int32_t>(core::MotionWait::None), L"a reason for not showing was given while it showed");
         need((endWaitSeen & (1u << static_cast<uint32_t>(core::MotionWait::Starting))) != 0, L"the start of the presenter wasn't noted");
