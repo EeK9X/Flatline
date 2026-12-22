@@ -1,6 +1,6 @@
 {
-  "version": "1.86.234",
-  "zip": "Flatline-1.86.234-portable.zip",
-  "sha256": "d644042780ab7ea721587231936479a26c74f41b80ac6d4dccf80e8bdfc3d216",
-  "notes": "- Settings > About > Send feedback opens a new GitHub issue with your Flatline and Windows versions filled in. Nothing is sent until you submit it there\n- Flatline no longer needs the Visual C++ Redistributable. This also fixes a freeze on PCs with an older copy of it"
+  "version": "1.87.237",
+  "zip": "Flatline-1.87.237-portable.zip",
+  "sha256": "7e351dd7dc633279dc557fbadf2e3dcb52d56fc6df42ed55ad8964bbccc585d1",
+  "notes": "- The Analyzer warns when Windows dropped frame data on a busy PC, because the gap can look like a stutter. The report has the count\n- Analyzer > Presentation now finds both registry settings that turn off MPO (it missed one) and says where to delete it when the game's frames are being copied. Flatline only reads them"
 }

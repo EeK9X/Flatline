@@ -1,7 +1,7 @@
 {
-  "version": "1.86.234",
-  "zip": "Flatline-1.86.234-experimental-portable.zip",
-  "sha256": "3274e0542719865c1b3170eadffb765c1aef9f00ec8be671e8c5fc3df0bd4bbf",
+  "version": "1.87.237",
+  "zip": "Flatline-1.87.237-experimental-portable.zip",
+  "sha256": "23bc7283a6e5071119de49a187522512020d17df6d903f61920f5c3d24f8aabf",
   "channel": "experimental",
-  "notes": "- Still here: the overlay is drawn inside motion clarity's picture, and the Motion tab counts how the display takes the pictures while you play\n- Still here: motion clarity per game, G-SYNC off for it in the NVIDIA driver (Fixed Refresh), and it only measures: nothing is darkened or strobed\n- Still here, off by default: in-game shortcuts (Settings > Shortcuts > In-game shortcuts for the cap and pacing)\n- Includes everything in Stable 1.86"
+  "notes": "- Still here: the overlay is drawn inside motion clarity's picture, and the Motion tab counts how the display takes the pictures while you play\n- Still here: motion clarity per game, G-SYNC off for it in the NVIDIA driver (Fixed Refresh), and it only measures: nothing is darkened or strobed\n- Still here, off by default: in-game shortcuts (Settings > Shortcuts > In-game shortcuts for the cap and pacing)\n- Includes everything in Stable 1.87"
 }
