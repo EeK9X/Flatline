@@ -23,7 +23,7 @@ Flatline at 4K, Dark theme, with sample data (made-up game and values). Click a 
 
 ## Download
 
-Get `Flatline-<version>-portable.zip` from the [`builds` branch](https://github.com/EeK9X/Flatline/tree/builds). `latest.json` there lists the current version and its SHA-256, if you want to check the download.
+Get `Flatline-<version>-portable.zip` from the [latest release](https://github.com/EeK9X/Flatline/releases/latest). The Experimental build is there too (`Flatline-<version>-experimental-portable.zip`), and each release lists the SHA-256 of its zips if you want to check the download.
 
 ## First run on Windows
 
