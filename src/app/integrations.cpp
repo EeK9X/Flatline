@@ -1,5 +1,6 @@
 #include "integrations.h"
 
+#include "../core/presentation.h"
 #include "../core/text.h"
 
 #include <algorithm>
@@ -9,6 +10,7 @@
 #include <cwctype>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <vector>
 
@@ -38,16 +40,22 @@ TelemetryValues ReadAdapterTelemetry(DWORD processId) {
     return core::ParseAdapterTelemetry(text.str(), processId);
 }
 
-MpoPolicy ReadMpoPolicy() {
-    HKEY key{};
-    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\Windows\\Dwm", 0, KEY_QUERY_VALUE, &key) != ERROR_SUCCESS)
-        return MpoPolicy::Enabled; // No override: Windows and the display driver control MPO normally.
-    DWORD value{}, type{}, size = sizeof(value);
-    const LONG status = RegQueryValueExW(key, L"OverlayTestMode", nullptr, &type, reinterpret_cast<BYTE*>(&value), &size);
-    RegCloseKey(key);
-    if (status == ERROR_FILE_NOT_FOUND) return MpoPolicy::Enabled;
-    if (status != ERROR_SUCCESS || type != REG_DWORD) return MpoPolicy::Unknown;
-    return value == 5 ? MpoPolicy::Disabled : MpoPolicy::Enabled;
+// Read only. With neither value there, Windows and the display driver control MPO.
+MpoSetting ReadMpoPolicy() {
+    bool unreadable = false;
+    const auto read = [&](const wchar_t* key, const wchar_t* name) -> std::optional<uint32_t> {
+        DWORD value{}, size = sizeof(value);
+        const LONG status = RegGetValueW(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_DWORD, nullptr, &value, &size);
+        if (status == ERROR_SUCCESS) return value;
+        if (status != ERROR_FILE_NOT_FOUND) unreadable = true;
+        return std::nullopt;
+    };
+    const auto disableOverlays = read(L"SYSTEM\\CurrentControlSet\\Control\\GraphicsDrivers", L"DisableOverlays");
+    const auto overlayTestMode = read(L"SOFTWARE\\Microsoft\\Windows\\Dwm", L"OverlayTestMode");
+    MpoSetting result;
+    result.offSetting = core::MpoOffSetting(disableOverlays, overlayTestMode);
+    result.policy = !result.offSetting.empty() ? MpoPolicy::Disabled : unreadable ? MpoPolicy::Unknown : MpoPolicy::Enabled;
+    return result;
 }
 
 std::wstring JsonEscape(const std::wstring& value) {
