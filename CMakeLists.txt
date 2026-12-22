@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.86 LANGUAGES C CXX)
+project(Flatline VERSION 1.87 LANGUAGES C CXX)
 
 # Builds must not reveal the build machine: trim the source folder from __FILE__
 # (PresentMon's asserts and logs use it), in both slash styles.
@@ -57,6 +57,7 @@ add_library(spikebuster_core STATIC
     src/core/sdr_hdr.cpp
     src/core/reshade_preset.cpp
     src/core/text.cpp
+    src/core/trace_loss.cpp
     src/core/update.cpp
     src/core/test_switches.cpp
     src/core/feedback.cpp
@@ -278,6 +279,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
     add_executable(spikebuster_tests
         tests/test_main.cpp
         tests/presentation_tests.cpp
+        tests/trace_loss_tests.cpp
         tests/adapter_and_text_tests.cpp
         tests/frame_analysis_tests.cpp
         tests/gsync_tests.cpp

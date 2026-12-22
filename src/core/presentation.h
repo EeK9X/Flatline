@@ -5,6 +5,7 @@
 
 #include <cstdint>
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -19,7 +20,7 @@ struct PresentationInfo {
     bool likelyExclusive = false;     // Window classified as likely exclusive fullscreen.
     bool mpoReported = false;
     bool mpoActive = false;
-    bool mpoPolicyDisabled = false;   // MPO disabled by the OverlayTestMode registry override.
+    std::wstring mpoOffSetting;       // Registry setting that turns MPO off (MpoOffSetting); empty: none.
     std::wstring presentRuntime;      // e.g. "DXGI"
     std::wstring collector;           // Short collector state, e.g. "ETW"
 };
@@ -48,6 +49,14 @@ std::wstring PresentationSummary(const PresentationInfo& info);
 // DXVK; empty means any folder named Windows. Empty when nothing points to an API.
 std::wstring GraphicsApiLabel(const std::vector<std::wstring>& modules, const std::wstring& runtime, uint32_t presentApi = 0,
                               const std::wstring& windowsDir = L"");
+
+// The registry settings that turn MPO (the hardware overlay path) off, by name: "DisableOverlays",
+// "OverlayTestMode", or both; empty when neither does. Guides and tools set them against flicker.
+// nullopt: the value isn't there. OverlayTestMode turns MPO off only at 5; DisableOverlays at anything but 0.
+std::wstring MpoOffSetting(std::optional<uint32_t> disableOverlays, std::optional<uint32_t> overlayTestMode);
+
+// The Analyzer's "MPO policy" value. mpoActive: Windows shows the game through MPO all the same.
+std::wstring MpoPolicyText(const std::wstring& offSetting, bool mpoActive);
 
 // The overlay "PATH" line.
 std::wstring PresentationPathText(const PresentationInfo& info);

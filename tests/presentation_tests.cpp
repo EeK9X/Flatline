@@ -109,6 +109,31 @@ TEST(SummaryCoversStates) {
     CHECK(PresentationSummary(info).find(L"can't grade yet") != std::wstring::npos);
 }
 
+TEST(MpoOffSettingFindsBothRegistrySettings) {
+    CHECK_EQ(MpoOffSetting(std::nullopt, std::nullopt), std::wstring());
+    CHECK_EQ(MpoOffSetting(1, std::nullopt), std::wstring(L"DisableOverlays"));   // Missed before 1.87.
+    CHECK_EQ(MpoOffSetting(std::nullopt, 5), std::wstring(L"OverlayTestMode"));
+    CHECK_EQ(MpoOffSetting(1, 5), std::wstring(L"DisableOverlays and OverlayTestMode"));
+    CHECK_EQ(MpoOffSetting(0, 0), std::wstring());
+    CHECK_EQ(MpoOffSetting(std::nullopt, 1), std::wstring());
+
+    CHECK_EQ(MpoPolicyText(L"", false), std::wstring(L"Driver controlled"));
+    CHECK_EQ(MpoPolicyText(L"DisableOverlays", false), std::wstring(L"Off in the registry (DisableOverlays)"));
+    CHECK_EQ(MpoPolicyText(L"OverlayTestMode", true), std::wstring(L"On (Windows ignores OverlayTestMode)"));
+}
+
+TEST(SummaryNamesTheMpoSettingOnlyWhenFramesAreCopied) {
+    PresentationInfo info;
+    info.valid = true;
+    info.presentationModel = kComposedFlip;
+    CHECK(PresentationSummary(info).find(L"registry") == std::wstring::npos);
+    info.mpoOffSetting = L"DisableOverlays";
+    CHECK(PresentationSummary(info).find(L"DisableOverlays in HKLM") != std::wstring::npos);
+    CHECK(PresentationSummary(info).find(L"OverlayTestMode") == std::wstring::npos);
+    info.presentationModel = kIndependentFlip;   // Already the best path: nothing to fix.
+    CHECK(PresentationSummary(info).find(L"registry") == std::wstring::npos);
+}
+
 TEST(PathTextFormatting) {
     PresentationInfo info;
     info.valid = true;
@@ -125,7 +150,7 @@ TEST(PathTextFormatting) {
 
     info.presentationModel = kComposedFlip;
     info.mpoActive = false;
-    info.mpoPolicyDisabled = true;
+    info.mpoOffSetting = L"OverlayTestMode";
     info.presentRuntime.clear();
     info.collector = L"ETW denied";
     CHECK_EQ(PresentationPathText(info),

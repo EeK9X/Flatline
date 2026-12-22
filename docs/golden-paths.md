@@ -43,6 +43,12 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 17. A minute of random clicks, keys, scrolls and resizes never crashes or freezes Flatline (seeds 2 and 3
     froze it before 1.86, through the shared C++ runtime). CI: Random-click run. Wine: `tools/wine-ui.sh -- --random <seed> 60`.
 
+32. When Windows drops frame events, the Analyzer says that spikes may be gaps in the data, and the report has the
+    count (1.87). Unit: trace_loss_tests.
+33. A registry setting that turns MPO off is named, whichever of the two it is, with where to remove it when frames
+    are being copied; Flatline only reads it (1.87). Unit: MpoOffSettingFindsBothRegistrySettings,
+    SummaryNamesTheMpoSettingOnlyWhenFramesAreCopied.
+
 ## Updates
 
 18. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of

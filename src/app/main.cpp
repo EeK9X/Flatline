@@ -393,7 +393,7 @@ struct Snapshot {
     std::wstring presentationModel;
     bool mpoActive = false;
     bool mpoReported = false;
-    spikebuster::MpoPolicy mpoPolicy = spikebuster::MpoPolicy::Unknown;
+    spikebuster::MpoSetting mpo;
     spikebuster::EtwCollectorState etwState = spikebuster::EtwCollectorState::Stopped;
     DWORD etwError = 0;
     UINT dpi = 96;
@@ -1954,7 +1954,7 @@ Snapshot Measure(HWND window) {
     s.presentationModel = !etw.presentationModel.empty() ? etw.presentationModel : telemetry.presentationModel;
     s.mpoActive = etw.mpoReported ? etw.mpoActive : telemetry.mpoActive;
     s.mpoReported = etw.mpoReported || telemetry.mpoReported;
-    s.mpoPolicy = spikebuster::ReadMpoPolicy();
+    s.mpo = spikebuster::ReadMpoPolicy();
     s.etwState = etw.state;
     s.etwError = etw.errorCode;
     if (s.renderNative && s.presentReported) {
@@ -1991,7 +1991,7 @@ bool Equivalent(const Snapshot& a, const Snapshot& b) {
         a.renderWidth == b.renderWidth && a.renderHeight == b.renderHeight && a.outputWidth == b.outputWidth && a.outputHeight == b.outputHeight &&
         a.upscaler == b.upscaler && a.upscalerMode == b.upscalerMode && a.upscalerQuality == b.upscalerQuality && a.upscalerPreset == b.upscalerPreset &&
         a.presentRuntime == b.presentRuntime && a.presentationModel == b.presentationModel &&
-        a.mpoActive == b.mpoActive && a.mpoReported == b.mpoReported && a.mpoPolicy == b.mpoPolicy &&
+        a.mpoActive == b.mpoActive && a.mpoReported == b.mpoReported && a.mpo.policy == b.mpo.policy && a.mpo.offSetting == b.mpo.offSetting &&
         a.etwState == b.etwState && a.etwError == b.etwError;
 }
 
@@ -2020,7 +2020,7 @@ core::PresentationInfo PresentationInfoOf(const Snapshot& s) {
     info.likelyExclusive = s.mode == WindowMode::LikelyExclusive;
     info.mpoReported = s.mpoReported;
     info.mpoActive = s.mpoActive;
-    info.mpoPolicyDisabled = s.mpoPolicy == spikebuster::MpoPolicy::Disabled;
+    info.mpoOffSetting = s.mpo.offSetting;
     info.presentRuntime = s.presentRuntime;
     info.collector = CollectorShortName(s);
     return info;
@@ -2452,7 +2452,7 @@ std::wstring SnapshotJson(const Snapshot& s) {
     if (!s.presentRuntime.empty()) out << L",\"presentRuntime\":\"" << spikebuster::JsonEscape(s.presentRuntime) << L"\"";
     if (s.mpoReported) out << L",\"mpoActive\":" << (s.mpoActive ? L"true" : L"false");
     out << L",\"presentationGrade\":\"" << PresentationGradeName(GradePresentation(s)) << L"\"";
-    out << L",\"mpoPolicy\":\"" << (s.mpoPolicy == spikebuster::MpoPolicy::Disabled ? L"Disabled" : s.mpoPolicy == spikebuster::MpoPolicy::Enabled ? L"Enabled" : L"Unknown") << L"\"";
+    out << L",\"mpoPolicy\":\"" << (s.mpo.policy == spikebuster::MpoPolicy::Disabled ? L"Disabled" : s.mpo.policy == spikebuster::MpoPolicy::Enabled ? L"Enabled" : L"Unknown") << L"\"";
     out << L",\"collector\":\"" << spikebuster::JsonEscape(CollectorShortName(s)) << L"\"";
     if (s.processId == g_sessionPid && g_liveStats.frames > 0) {
         out << L",\"frames\":{\"avgFps\":" << g_liveStats.avgFps << L",\"low1Fps\":" << g_liveStats.low1Fps
@@ -5504,6 +5504,8 @@ std::wstring LatencyReport() {
     return out.str();
 }
 
+core::TraceLoss g_traceLoss;   // 1.87: frame events Windows dropped in this session.
+
 void EndSession() {
     if (g_sessionPid && g_analyzer.SessionSeconds() >= 5.0) AppendSessionLog(g_analyzer.Stats());
     g_analyzer = core::FrameAnalyzer(AnalyzerConfigFromSettings());
@@ -5512,6 +5514,7 @@ void EndSession() {
     g_sessionPid = 0;
     g_sessionProcess.clear();
     g_sessionStarted.clear();
+    g_traceLoss = {};
     ResetLatencySession();
 }
 
@@ -5777,6 +5780,7 @@ void UpdateAnalyzerPage(bool includeSession) {
     else {
         status = L"Measuring " + g_sessionProcess + L" with PresentMon 2.6.1 timing.";
         if (g_analyzer.Truncated()) status += L" Oldest frames dropped to save memory.";
+        if (g_traceLoss.Any()) status += L"\n" + core::TraceLossWarning(g_traceLoss);
     }
     if (!g_analyzerMessage.empty()) status = g_analyzerMessage;
     const bool relayout = ControlText(g_controls.analyzerStatus) != status;
@@ -5869,6 +5873,7 @@ void AnalyzerTick() {
     if (batch.qpcFrequency) g_analyzer.SetQpcFrequency(batch.qpcFrequency);
     // LFC is rated with the driver's own doubling rule for this display (0: refresh unknown).
     g_analyzer.SetLfcModel(g_snapshot.valid && g_snapshot.processId == g_sessionPid ? GsyncDisplayHz() : 0, GsyncFrameSplit());
+    g_traceLoss.Add(batch.loss);
     AddMeasuredFrames(batch.processId, batch.frames);
     NoteReflexMarkers(batch.processId, batch.reflexMarkers);
     ++g_analyzerTicks;
@@ -7984,8 +7989,8 @@ void UpdatePresentationPage() {
     const std::wstring model = PresentationModelDisplay(g_snapshot);
     const std::wstring runtime = g_snapshot.presentRuntime.empty() ? L"Unavailable" : g_snapshot.presentRuntime;
     const std::wstring mpo = g_snapshot.mpoReported ? (g_snapshot.mpoActive ? L"Active" : L"Inactive") : L"Unavailable";
-    const std::wstring policy = g_snapshot.mpoPolicy == spikebuster::MpoPolicy::Disabled ? L"Disabled by registry" :
-        g_snapshot.mpoPolicy == spikebuster::MpoPolicy::Enabled ? L"Driver controlled" : L"Unknown";
+    const std::wstring policy = g_snapshot.mpo.policy == spikebuster::MpoPolicy::Unknown ? std::wstring(L"Unknown") :
+        core::MpoPolicyText(g_snapshot.mpo.offSetting, g_snapshot.mpoReported && g_snapshot.mpoActive);
     std::wstring collector;
     if (g_snapshot.etwState == spikebuster::EtwCollectorState::Running) collector = L"ETW running";
     else if (g_snapshot.etwState == spikebuster::EtwCollectorState::AccessDenied) collector = L"Access denied: run as administrator";
@@ -13589,6 +13594,7 @@ std::wstring DiagnosticsReport() {
     out << L"\n== Frame analysis ==\n";
     out << L"Session: " << (g_sessionPid ? g_sessionProcess + L" (PID " + std::to_wstring(g_sessionPid) + L"), started " + Widen(g_sessionStarted) : L"none") << L"\n";
     out << L"VRR minimum: " << g_settings.vrrMinHz << L" Hz" << (g_analyzer.Truncated() ? L", oldest frames dropped" : L"") << L"\n";
+    out << core::TraceLossReport(g_traceLoss) << L"\n";
     if (g_gsync.nvidia) {
         out << L"G-SYNC driver values:";
         const auto& tweaks = core::GsyncTweaks();
