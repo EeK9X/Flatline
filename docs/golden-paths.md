@@ -82,6 +82,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly, MotionTabTalliesTheLockWhileYouPlay.
 29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
+    Flatline.exe and both limiter DLLs name their maker and version.
+    CI: Check every Flatline file names its maker and version.
 
 ## Uninstall
 
