@@ -108,6 +108,7 @@ struct HostStatus {
     int32_t motionAgeMinMicros = 0, motionAgeMaxMicros = 0, motionAgeAvgMicros = 0;
     int32_t motionLeadMicros = 0;
     uint32_t motionLeadLates = 0;
+    bool wow64 = false;             // 1.91: the game is a 32-bit program.
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
     // 1.81 (DLL 1.81 and later): how the DLL found the game's DXGI Present (core::DxgiJoin),
     // and the tool that wraps new swap chains ("ReShade" or a file name) when that is why.

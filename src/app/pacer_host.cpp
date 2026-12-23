@@ -260,6 +260,10 @@ void Worker(uint64_t generation, DWORD processId, bool allowAntiCheat, bool earl
     USHORT processMachine = IMAGE_FILE_MACHINE_UNKNOWN, nativeMachine = IMAGE_FILE_MACHINE_UNKNOWN;
     const bool wow64 = IsWow64Process2(process, &processMachine, &nativeMachine) && processMachine != IMAGE_FILE_MACHINE_UNKNOWN;
     CloseHandle(process);
+    {
+        std::lock_guard lock(g_mutex);
+        if (generation == g_generation) g_status.wow64 = wow64;
+    }
 
     if (early && !WaitForLoader(processId, wow64)) { Finish(generation, HostState::Failed, L"The game didn't finish starting.", {}, nullptr, nullptr); return; }
     const std::wstring antiCheat = core::DetectAntiCheat(exePath, LoadedModules(processId), NearbyEntries(exePath));
