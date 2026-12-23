@@ -1,7 +1,7 @@
 {
-  "version": "1.94.347",
-  "zip": "Flatline-1.94.347-experimental-portable.zip",
-  "sha256": "fe0ef1b52e7dde430695735802d0be54ac964b5469c264872aa977275b21643e",
+  "version": "1.95.351",
+  "zip": "Flatline-1.95.351-experimental-portable.zip",
+  "sha256": "21473f697993a9ca829d345631df9563f47eb68805ccf9480c4c2a9b3c8c30a2",
   "channel": "experimental",
-  "notes": "- Nothing new to test\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Apps that flicker and Cap with Radeon Chill for AMD cards (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed\n- Includes everything in Stable 1.94"
+  "notes": "- Lower the cap in heavy scenes now also works in DirectX 9 and 10, OpenGL 3.2 or newer, and Vulkan. A Vulkan game that was already running needs one restart. Not yet tried in real games, so reports are welcome (Settings > About > Send feedback)\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed. The report (Ctrl+Alt+D) says whether strobing would be safe on your display\n- Includes everything in Stable 1.95"
 }

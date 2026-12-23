@@ -1,6 +1,6 @@
 {
-  "version": "1.94.347",
-  "zip": "Flatline-1.94.347-portable.zip",
-  "sha256": "fb79c9be011880e7d250e7ffa4a57a05a847164d4ee151202dcd2be747c0872b",
-  "notes": "- Start with Windows now offers to move Flatline to Program Files first, with its settings, logs and reports. Only an administrator can change files there. If you already use Start with Windows, Flatline asks once, when you open it\n- Links, the license and Windows settings pages open without Flatline's administrator rights\n- Restore from a folder leaves out a reports folder on another computer, unless it's the one you already use\n- Smaller checks on the files Flatline loads and reads"
+  "version": "1.95.351",
+  "zip": "Flatline-1.95.351-portable.zip",
+  "sha256": "edeec86f29579f9e818062790a92c3cfbdf5b3ef292ae78a8a2476f61c28e809",
+  "notes": "- Fixed: Low latency pacing could hold DirectX 10 games to a low frame rate. Flatline took them for DirectX 11 games and waited for an answer from the graphics card that never came. The overlay now says DirectX 10 for them as well\n- The text size slider is now a plain line with the circle, without dots at each step. The five sizes are the same"
 }
