@@ -128,6 +128,12 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     and their checksums. An Experimental-only version leaves Stable alone. Script tests: `tests/publish_test.sh`,
     `tests/release_files_test.sh` (Linux CI).
 
+## Linux (docs/LINUX.md, not released)
+
+41. `flatline --cap 100 <game>` holds a Vulkan game at 100 fps, remembers the cap, takes a new one while the game runs,
+    stays out of games with anti-cheat, writes a report even when the game is killed, and nothing outside its folder.
+    Test: `tests/linux/layer_test.sh` (Linux CI; a Windows game under Wine in the session). Unit: `tests/linux/launch_tests.cpp`.
+
 ## Uninstall
 
 30. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.

@@ -515,8 +515,13 @@ jobs:
       - name: Publishing tests
         run: bash tests/publish_test.sh && bash tests/release_files_test.sh
 
+      # Flatline for Linux (docs/LINUX.md): the Vulkan loader and Mesa's software driver run its layer test, and
+      # g++-multilib builds the layer for 32-bit games.
+      - name: Vulkan for the Linux layer
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends g++-multilib libvulkan1 mesa-vulkan-drivers >/dev/null
+
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLATLINE_LINUX_32=ON
 
       - name: Build
         run: cmake --build build --parallel
