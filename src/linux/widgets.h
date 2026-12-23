@@ -48,6 +48,13 @@ private:
     double m_gap;
 };
 
+// A button that is bold while it is the chosen one, and wide enough for that.
+class ChoiceButton : public QPushButton {
+public:
+    ChoiceButton(const QString& text, const char* kind, QWidget* parent);
+    QSize sizeHint() const override;
+};
+
 // One choice out of a few, side by side.
 class Segments : public QWidget {
 public:

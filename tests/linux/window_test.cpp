@@ -141,6 +141,18 @@ QString CutOff(QWidget* page) {
     return {};
 }
 
+// A chosen tab or segment is bold, which is wider than its own size hint says.
+QString BoldCutOff(const QWidget& window) {
+    for (const auto* button : window.findChildren<QPushButton*>()) {
+        const auto kind = button->property("kind").toString();
+        if (!button->isVisible() || (kind != "tab" && kind != "segment")) continue;
+        QFont bold = button->font();
+        bold.setWeight(QFont::DemiBold);
+        if (button->width() < QFontMetrics(bold).horizontalAdvance(button->text()) + 2 * TheLook().Px(kind == "tab" ? 10 : 7)) return "cut off when bold: " + button->text();
+    }
+    return {};
+}
+
 } // namespace
 
 TEST(WindowFirstStartGivesTheLineForSteam) {
@@ -199,11 +211,11 @@ TEST(WindowFollowsACapChangedElsewhereAndANewScreen) {
 TEST(WindowShowsAReportThatComesLateAndItsDecimalsInAnyLanguage) {
     App app;
     app.Games();
-    const std::string old = std::setlocale(LC_ALL, nullptr);
-    if (!std::setlocale(LC_ALL, "de_DE.UTF-8")) std::cout << "    no German here: the decimals are checked with the system's own language\n";
     app.Open();
     CHECK(app.TextOf("fps") == "–");
-    app.Report("2026-12-23 20.14.05", "Game.exe");
+    app.Report("2026-12-23 20.14.05", "Game.exe");   // Written by `flatline`, always with a decimal point.
+    const std::string old = std::setlocale(LC_ALL, nullptr);
+    if (!std::setlocale(LC_ALL, "de_DE.UTF-8")) std::cout << "    no German here: the decimals are checked with the system's own language\n";
     app.window->Refresh();
     CHECK(app.TextOf("fps") == "138");
     std::setlocale(LC_ALL, old.c_str());
@@ -399,7 +411,7 @@ TEST(WindowNothingIsCutOffAtAnyTextSize) {
                 app.Click(names[i]);
                 if (i == 2) app.Click("sectionAbout");
                 App::Settle();
-                const auto wrong = CutOff(pages[i]->widget());
+                const auto wrong = CutOff(pages[i]->widget()) + BoldCutOff(*app.window);
                 if (!wrong.isEmpty()) std::cerr << "    " << names[i] << " " << theme << " " << size << "% width " << width << ": " << wrong.toStdString() << "\n";
                 CHECK(wrong.isEmpty());
                 const int wide = pages[i]->widget()->width() - pages[i]->viewport()->width();

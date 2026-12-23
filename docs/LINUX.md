@@ -60,7 +60,8 @@ frame in a file that `flatline` turns into the report. Code: `src/linux`.
 `tools/linux/build-qt.sh` builds Qt 6.12.1 for the window from qt.io's source, in about 10 minutes. Without `FLATLINE_QT` you
 get everything but the window. The result is `build/linux`, and `tools/linux/package.sh build ~/flatline-qt Flatline` makes
 the folder to share. Leave out `FLATLINE_LINUX_32` if you have no `g++-multilib`; 32-bit games then run without the
-limiter. A build runs on systems with the same glibc or a newer one, so build on an old system (Debian 12) to share it.
+limiter. A build runs on systems with the same glibc or a newer one, so the one to share comes from `tools/linux/release.sh`,
+which does all of this in Debian 12 with Docker.
 
 `tests/linux/layer_test.sh` runs the real command, the Vulkan loader, the layer and a small game. It also takes that game
 built as a Windows program, to run it under Wine. `tests/linux/window_test.cpp` uses the window as a person would and saves

@@ -162,6 +162,20 @@ int WrapLayout::Arrange(const QRect& whole, bool place) const {
     return y - area.y() + margins.top() + margins.bottom();
 }
 
+// ---- ChoiceButton --------------------------------------------------------------------------------------------------
+
+ChoiceButton::ChoiceButton(const QString& text, const char* kind, QWidget* parent) : QPushButton(text, parent) {
+    setProperty("kind", kind);
+    setCheckable(true);
+    setFocusPolicy(Qt::TabFocus);
+}
+QSize ChoiceButton::sizeHint() const {
+    QFont bold = font();
+    bold.setWeight(QFont::DemiBold);
+    const int more = QFontMetrics(bold).horizontalAdvance(text()) - fontMetrics().horizontalAdvance(text());
+    return QPushButton::sizeHint() + QSize(std::max(0, more), 0);
+}
+
 // ---- Segments ------------------------------------------------------------------------------------------------------
 
 Segments::Segments(const QString& name, const QStringList& choices, QWidget* parent) : QWidget(parent) {
@@ -169,10 +183,7 @@ Segments::Segments(const QString& name, const QStringList& choices, QWidget* par
     auto* row = new WrapLayout(this, WrapLayout::Fill::Stretch, -1);
     auto* group = new QButtonGroup(this);
     for (const auto& choice : choices) {
-        auto* button = new QPushButton(choice, this);
-        button->setProperty("kind", "segment");
-        button->setCheckable(true);
-        button->setFocusPolicy(Qt::TabFocus);
+        auto* button = new ChoiceButton(choice, "segment", this);
         const int index = static_cast<int>(m_buttons.size());
         connect(button, &QPushButton::clicked, this, [this, index] { if (chosen) chosen(index); });
         group->addButton(button);

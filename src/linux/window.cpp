@@ -76,9 +76,8 @@ Window::Window(Host host) : m_host(std::move(host)) {
     auto* tabs = new QWidget(this);
     auto* tabRow = new WrapLayout(tabs, WrapLayout::Fill::None, 4);
     for (const char* name : {"Overview", "Reports", "Settings"}) {
-        auto* tab = Button(QString("tab%1").arg(name), name, tabs);
-        tab->setProperty("kind", "tab");
-        tab->setCheckable(true);
+        auto* tab = new ChoiceButton(name, "tab", tabs);
+        tab->setObjectName(QString("tab%1").arg(name));
         tab->setAutoExclusive(true);
         const int index = static_cast<int>(m_tabs.size());
         connect(tab, &QPushButton::clicked, this, [this, index] { ShowTab(index); });
@@ -156,7 +155,7 @@ QWidget* Window::Row(const QString& label, QWidget* control, double labelWidth, 
     line->addWidget(name);
     line->addWidget(control, 1);
     control->setAccessibleName(label);
-    m_onLook.push_back([line, name, labelWidth] { line->setSpacing(TheLook().Px(8)); name->setFixedWidth(TheLook().Px(labelWidth)); });
+    m_onLook.push_back([line, name, labelWidth] { line->setSpacing(TheLook().Px(8)); name->setFixedWidth(std::max(TheLook().Px(labelWidth), name->sizeHint().width())); });
     return row;
 }
 QVBoxLayout* Window::AddPage() {
@@ -739,7 +738,7 @@ void Window::BuildSettings() {
     auto* channel = new Segments("channel", {"Stable", "Experimental"}, body);
     const bool experimental = Setting("channel", "stable") == "experimental";
     channel->SetChoice(experimental ? 1 : 0);
-    about->addWidget(Row("Update channel", channel, 110, body));
+    about->addWidget(Row("Channel", channel, 80, body));
     auto* nothing = Text("No experimental features right now, so this channel gives you Stable.", "note", body);
     nothing->setVisible(experimental);
     channel->chosen = [this, nothing](int choice) { SetSetting("channel", choice ? "experimental" : "stable"); nothing->setVisible(choice == 1); };
