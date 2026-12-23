@@ -1271,7 +1271,8 @@ int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     if (!renderer) { out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n"; return 10; }
     // Heavy frames: many clears of the whole window (WARP fills them on the CPU's other cores).
     std::vector<Layer> layers;
-    for (int i = 0; i < 48; ++i) {
+    // Direct3D 10: light frames, so a wait for the GPU that never ends (20 ms at least) shows in the frame rate.
+    for (int i = 0; i < (api == Api::D3D10 ? 4 : 48); ++i) {
         Layer layer;
         layer.color = Color{0.1f + 0.015f * static_cast<float>(i), 0.2f, 0.3f};
         layer.rects.push_back(RECT{0, 0, w, h});
@@ -1301,10 +1302,12 @@ int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     out << L"api=" << ApiArg(api) << L"\nrenderer=" << renderer->name << L"\ncut=" << (cut ? 1 : 0) << L"\nfps=" << fps
         << L"\nqueued=" << queued << L"\ncuttingFrames=" << cuttingFrames << L"\ngpuCutState=" << block->gpuCutState
         << L"\ngpuCutFrames=" << block->gpuCutFrames << L"\ngpuFrameMs=" << block->gpuFrameUs / 1000.0 << L"\nleadMs=" << block->leadUs / 1000.0
-        << L"\ncutWaitMs=" << block->gpuCutWaitUs / 1000.0 << L"\nlate=" << block->lateFrames << L"\npresentsSeen=" << block->presents << L"\n";
+        << L"\ncutWaitMs=" << block->gpuCutWaitUs / 1000.0 << L"\npresentApi=" << block->presentApi << L"\nlate=" << block->lateFrames << L"\npresentsSeen=" << block->presents << L"\n";
     // The fence works in both runs: the DLL could read how many frames wait for the GPU.
     bool ok = queued >= 0 && block->gpuCutState != static_cast<int32_t>(core::GpuCutState::NoFence);
     if (cut) ok = ok && block->gpuCutState != static_cast<int32_t>(core::GpuCutState::Off);
+    // 1.95: Direct3D 10 has no fence. The cut has to say so and leave the game alone.
+    if (api == Api::D3D10) ok = block->presentApi == core::kMotionApiD3D10 && block->gpuCutState == static_cast<int32_t>(core::GpuCutState::NoFence) && fps > 60;
     renderer.reset();
     DestroyWindow(window);
     return ok ? 0 : 5;
@@ -1455,6 +1458,7 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     int faults = 0;
     auto need = [&](bool ok, const wchar_t* what) { if (!ok) { ++faults; out << L"FAIL: " << what << L"\n"; } };
     need(easyFps == top && easyDrops == 0, L"the cap moved while the game held it easily");
+    need(block->presentApi == renderer->motionApi, L"the wrong graphics API is reported for the game");
     need(mediumMs > 3 && mediumMs < 30, L"the GPU's part of a frame wasn't seen (about 8 ms of work)");
     need(downAfter >= 0 && heavyFps < top, L"the cap didn't go down in a heavy scene");
     need(upAfter >= 10, L"the cap didn't come back after the heavy scene, or came back too soon");
@@ -1507,7 +1511,7 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     struct Run { const wchar_t* api; int cut; };
-    const Run runs[]{{L"d3d11", 0}, {L"d3d11", 1}, {L"d3d12", 0}, {L"d3d12", 1}};
+    const Run runs[]{{L"d3d11", 0}, {L"d3d11", 1}, {L"d3d12", 0}, {L"d3d12", 1}, {L"d3d10", 1}};
     std::wofstream summary(folder / L"results.txt");
     int failures = 0;
     std::map<std::wstring, std::map<std::wstring, double>> results;
@@ -1548,6 +1552,9 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
     // Vulkan and full OpenGL have no driver on the runner: tools/wine-loadcap.sh runs those.
     for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d12", 1}, Run{L"d3d10", 0}, Run{L"d3d9", 0}, Run{L"d3d9ex", 1}, Run{L"opengl", 0}}) loadCap(run);
     // Direct3D 11 (WARP runs frames ahead): the cut must leave fewer frames waiting.
+    SetEnvironmentVariableW(L"FLATLINE_DIAG_OLD", L"1");   // DIAGNOSTIC (not to be merged)
+    runOne(runs[4], L"DIAG-d3d10-cut-old");
+    SetEnvironmentVariableW(L"FLATLINE_DIAG_OLD", nullptr);
     auto& off = results[L"d3d11-nocut"];
     auto& on = results[L"d3d11-cut"];
     // WARP shares the runner's CPU with other jobs, so one run's frame rate can swing by 20% on its own.

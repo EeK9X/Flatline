@@ -1,4 +1,5 @@
 #include "pacer/gpu_fence.h"
+#include "pacer/d3d_device.h"
 #include "pacer/motion_dxgi.h"
 #include "pacer/motion_vulkan.h"
 
@@ -172,7 +173,7 @@ uint64_t CompletedLocked() {
 IUnknown* DeviceOf(IDXGISwapChain* swapChain, bool& d3d12) {
     IUnknown* device = nullptr;
     d3d12 = false;
-    if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&device))) && device) return device;
+    if (ID3D11Device* d3d11 = Direct3D11Device(swapChain)) return d3d11;
     if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D12CommandQueue), reinterpret_cast<void**>(&device))) && device) { d3d12 = true; return device; }
     // Most Direct3D 12 swap chains don't hand out their queue: use the last
     // queue this thread submitted work to (the hooked ExecuteCommandLists).
@@ -228,9 +229,8 @@ void SetUpLocked(IDXGISwapChain* swapChain, IUnknown* device, bool d3d12) {
 bool MarkFrame(IDXGISwapChain* swapChain, bool submit) {
     if (!swapChain) return false;
     // Direct3D 10 (1.95). Asked after Direct3D 11, as in DxgiApi (pacer_dll.cpp).
-    ID3D11Device* d3d11 = nullptr;
     ID3D10Device* d3d10 = nullptr;
-    if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&d3d11))) && d3d11) d3d11->Release();
+    if (ID3D11Device* d3d11 = Direct3D11Device(swapChain)) d3d11->Release();
     else if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D10Device), reinterpret_cast<void**>(&d3d10))) && d3d10) {
         AcquireSRWLockExclusive(&g_lock);
         ReleaseLocked();
