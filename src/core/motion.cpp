@@ -177,13 +177,19 @@ MotionNotice MotionNoticeFor(int32_t state, int32_t told) {
     }
 }
 
-MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state) {
+MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state, MotionStage stage) {
     if (mode == MotionMode::Off) return {};
     const std::wstring name = mode == MotionMode::CrtBeam ? L"CRT beam" : mode == MotionMode::Pulsar ? L"Pulsar-style" : mode == MotionMode::Steady ? L"Steady motion" : L"Black frames";
     if (contentMilliHz <= 0) return {name + L" · display too slow", MotionOsdTone::CantRun};
     if (!inGame) return {name + L" · starting", MotionOsdTone::Waiting};
     switch (static_cast<MotionState>(state)) {
-    case MotionState::Running: return {name + (MotionStrobes(mode) ? L" · " + Number(contentMilliHz / 1000.0) + L" fps" : std::wstring(L" · on")), MotionOsdTone::Showing};
+    case MotionState::Running:
+        if (MotionStrobes(mode) && stage != MotionStage::Strobing) {   // 1.98: the picture is still the game's own.
+            if (stage == MotionStage::Checking) return {name + L" · checking", MotionOsdTone::Waiting};
+            if (stage == MotionStage::Starting) return {name + L" · starting", MotionOsdTone::Waiting};
+            return {name + L" · off here", MotionOsdTone::CantRun};
+        }
+        return {name + (MotionStrobes(mode) ? L" · " + Number(contentMilliHz / 1000.0) + L" fps" : std::wstring(L" · on")), MotionOsdTone::Showing};
     case MotionState::Checking: return {name + L" · check only", MotionOsdTone::Showing};   // 1.64: measuring, the picture unchanged.
     case MotionState::Unsupported:
     case MotionState::Failed: return {name + L" · can't run", MotionOsdTone::CantRun};
@@ -220,9 +226,35 @@ std::wstring MotionLockTallyText(uint64_t landPictures, uint64_t slips, uint64_t
     return text + L".";
 }
 
+MotionStage MotionStageOf(const MotionProof& p) {
+    if (p.checkOnly) return MotionStage::NotAllowed;
+    if (p.strobing) return MotionStage::Strobing;
+    if (p.state == StrobeProof::GaveUp) return MotionStage::GaveUp;
+    if (p.state == StrobeProof::Proven) return p.standby ? MotionStage::Starting : MotionStage::NoStandby;
+    return p.last == StrobeFault::NoTiming && !p.clean ? MotionStage::NoTiming : MotionStage::Checking;
+}
+
+std::wstring MotionStageText(MotionStage stage, const MotionProof& p, bool anyRate, const std::wstring& tally) {
+    const std::wstring stays = anyRate ? L"The picture stays at its normal brightness, with movement as in Steady motion." : L"The picture stays as the game draws it.";
+    std::wstring text;
+    switch (stage) {
+    case MotionStage::Checking:
+        text = p.failures ? L"Stopped: your display missed a refresh, which would have flickered. Checking again while you play: "
+                          : L"Checking your display while you play: ";
+        text += std::to_wstring(p.clean) + L" of " + std::to_wstring(p.needed) + L" seconds without a miss. After that it starts by itself. " + stays;
+        break;
+    case MotionStage::Starting: return L"The check has passed. It starts now.";
+    case MotionStage::NoTiming: text = L"Not possible on this display: it doesn't report when it shows each picture, so Flatline can't check that it is safe. " + stays; break;
+    case MotionStage::NoStandby: text = L"Not possible on this display: Flatline can't keep a normal picture ready behind each one, in case the PC stops for a moment. " + stays; break;
+    case MotionStage::GaveUp: text = L"Off until the game restarts: your display missed a refresh three times. " + stays; break;
+    default: return {};
+    }
+    return tally.empty() ? text : text + L" " + tally;
+}
+
 std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes, const std::wstring& tally) {
     std::wstring text = L"Check only. Flatline shows the game's picture unchanged and measures whether the display takes one picture per refresh, "
-                        L"while you play. Nothing is darkened or strobed in this version.";
+                        L"while you play. Nothing is darkened until you accept the flicker warning: pick Off, then the mode again.";
     if (!tally.empty()) return text + L" " + tally;
     return text + L" Lock: " + MotionLockVerdict(locked, pictures, fast, statPresents, statRefreshes) + L".";
 }
@@ -330,7 +362,7 @@ std::wstring MotionReportText(const MotionReport& r) {
     if (r.dllVersion >= kMotionLockDll) {
         // 1.64: the proof that nothing may strobe without.
         out += L"  Lock check: " + (r.steady ? std::wstring(L"not made, steady motion sets its own pace") : MotionLockVerdict(r.locked, r.pictures, r.fast, r.statPresents, r.statRefreshes)) +
-               L". Strobing in this version: " + (r.steady ? L"none, steady motion darkens nothing" : r.checkOnly ? L"off (check only, the picture is shown unchanged)" : L"only while the lock is proven") + L"\n";
+               L". Strobing in this game: " + (r.steady ? L"none, steady motion darkens nothing" : r.checkOnly ? L"off (check only, the picture is shown unchanged)" : L"only while the proof below stands") + L"\n";
         out += L"  Pictures the display did not hold: " + std::to_wstring(r.fast) + L" of " + std::to_wstring(r.pictures) +
                L"; the display's own count: " + (r.statRefreshes ? std::to_wstring(r.statPresents) + L" presents on " + std::to_wstring(r.statRefreshes) + L" refreshes" : std::wstring(L"none")) +
                L"; Flatline waited for the refresh itself " + std::to_wstring(r.ownWaits) + L" times (" + std::to_wstring(r.vblankWaits) + L" by the display's vblank signal)" +

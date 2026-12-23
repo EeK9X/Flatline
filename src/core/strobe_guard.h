@@ -22,6 +22,8 @@
 // simulation in tests/strobe_sim.h runs this class. No Windows headers.
 #pragma once
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 namespace spikebuster::core {
@@ -108,6 +110,31 @@ public:
 
 private:
     double m_off = 0;             // Light given so far beyond the strobe's middle, in steady pictures.
+};
+
+// Strobing on and off, and how bright the picture is while it is off (1.98). Strobing
+// gives off less light than the game's own picture, so a check that ran at that light
+// would darken the game for minutes. It runs at the game's own brightness instead: once
+// the proof stands the picture dims over two seconds, and only then does it strobe.
+// After a stop, which is at once, the picture comes back up the same way.
+class StrobeSwitch {
+public:
+    static constexpr double kGlideSeconds = 2.0;
+    // Once per picture, before it is drawn; true when it strobes. `may`: the proof stands. `seconds`: how long a
+    // picture is up. `atOnce`: no dimming first (the build's own test of the strobing itself).
+    bool Next(bool may, bool newCycle, double seconds, bool atOnce = false) {
+        m_at = atOnce ? 1.0 : std::clamp(m_at + (may ? seconds : -seconds) / kGlideSeconds, 0.0, 1.0);
+        if (!may) m_on = false;
+        else if (newCycle && m_at >= 1) m_on = true;   // At a cycle's start only.
+        return m_on;
+    }
+    bool On() const { return m_on; }
+    // The light of a steady picture, `gain` being the strobing's: even steps to the eye.
+    double SteadyGain(double gain) const { return gain > 0 ? std::pow(gain, m_at) : gain; }
+
+private:
+    double m_at = 0;              // 0: as the game draws it; 1: as bright as the strobing.
+    bool m_on = false;
 };
 
 // Whether the steady pictures in waiting work here (1.89). One goes up when the PC

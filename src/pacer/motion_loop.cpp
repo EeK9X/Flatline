@@ -46,6 +46,7 @@ void SetState(core::MotionState state, int32_t error) {
     auto* b = g_host.block;
     if (!b) return;
     b->motionState = static_cast<int32_t>(state);
+    if (state != core::MotionState::Running) b->motionStrobing = 0;
     if (state == core::MotionState::Failed || (state == core::MotionState::Unsupported && error)) b->motionError = error;
 }
 
@@ -115,14 +116,14 @@ bool CaptureConfig(wchar_t* folder, size_t size, int& count, uint32_t* flags) {
 }
 
 bool CheckOnly() {
-    static const bool value = [] {
+    // The self-test decides for itself. In a game it is the app's word (core::MotionStrobeAllowed), which can change while it runs.
+    static const int test = [] {
         wchar_t folder[MAX_PATH]{};
         int count = 0;
         uint32_t flags = 0;
-        const bool selfTest = CaptureConfig(folder, std::size(folder), count, &flags);
-        return (selfTest && (flags & kCaptureCheck)) || !(core::kMotionStrobeReleased || selfTest);
+        return !CaptureConfig(folder, std::size(folder), count, &flags) ? 0 : (flags & kCaptureCheck) ? 1 : 2;
     }();
-    return value;
+    return test ? test == 1 : !g_host.block || g_host.block->motionMayStrobe == 0;
 }
 
 void Init(const Host& host) { g_host = host; }

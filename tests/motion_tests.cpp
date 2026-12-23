@@ -94,7 +94,7 @@ TEST(SteadyMotionIsInTheReportAndTheProfile) {
     const auto text = MotionReportText(r);
     CHECK(text.find(L"1200 pictures moved on to their refresh, 3 game frames that were the one before again, 2 shown as they were") != std::wstring::npos);
     CHECK(text.find(L"1.40 ms per game frame and 0.60 ms per refresh") != std::wstring::npos);
-    CHECK(text.find(L"Lock check: not made, steady motion sets its own pace. Strobing in this version: none") != std::wstring::npos);
+    CHECK(text.find(L"Lock check: not made, steady motion sets its own pace. Strobing in this game: none") != std::wstring::npos);
     r.steady = false;
     CHECK(MotionReportText(r).find(L"  Steady motion:") == std::wstring::npos);
     CHECK(SteadyCostText(0, 0).empty());
@@ -775,9 +775,49 @@ TEST(MotionCheckOnlyReadsAsCheckOnlyEverywhere) {
     CHECK(MotionNoticeFor(checking, 0) == MotionNotice::Checking);
     CHECK(MotionNoticeFor(checking, checking) == MotionNotice::None);
     const auto status = MotionCheckStatusText(false, 0, 0, 0, 0);
-    CHECK(status.find(L"Nothing is darkened or strobed") != std::wstring::npos);
+    CHECK(status.find(L"Nothing is darkened until you accept the flicker warning") != std::wstring::npos);
     CHECK(status.find(L"nothing measured yet") != std::wstring::npos);
     CHECK(status.find(L"report") == std::wstring::npos);   // 1.85 (EeK): no test runs or reports asked for.
+}
+
+TEST(MotionSaysHowFarTheCheckIs) {
+    // 1.98: from the check to the strobing and out of it.
+    MotionProof p;
+    p.needed = 120;
+    p.checkOnly = true;
+    CHECK(MotionStageOf(p) == MotionStage::NotAllowed);
+    p.checkOnly = false;
+    CHECK(MotionStageOf(p) == MotionStage::Checking);
+    p.clean = 45;
+    auto text = MotionStageText(MotionStageOf(p), p, false, L"So far in this game: no slips in 45 s.");
+    CHECK(text.find(L"45 of 120 seconds") != std::wstring::npos);
+    CHECK(text.find(L"starts by itself") != std::wstring::npos);
+    CHECK(text.find(L"as the game draws it") != std::wstring::npos);
+    CHECK(text.find(L"no slips in 45 s") != std::wstring::npos);
+    CHECK(MotionStageText(MotionStageOf(p), p, true, {}).find(L"as in Steady motion") != std::wstring::npos);
+    const auto running = static_cast<int32_t>(MotionState::Running);
+    CHECK_EQ(MotionOsdRowFor(MotionMode::BlackFrames, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Black frames · checking"));
+    // The notice before it starts, only near the end of the check.
+    CHECK(!MotionStartsSoon(MotionStageOf(p), p));
+    p.clean = 112;
+    CHECK(MotionStartsSoon(MotionStageOf(p), p));
+    p.state = StrobeProof::Proven; p.clean = 120; p.standby = true;
+    CHECK(MotionStageOf(p) == MotionStage::Starting);
+    CHECK(!MotionStartsSoon(MotionStageOf(p), p));
+    p.standby = false;
+    CHECK(MotionStageOf(p) == MotionStage::NoStandby);
+    p.strobing = true;
+    CHECK(MotionStageOf(p) == MotionStage::Strobing);
+    CHECK_EQ(MotionOsdRowFor(MotionMode::BlackFrames, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Black frames · 72 fps"));
+    p.strobing = false; p.state = StrobeProof::Checking; p.failures = 1; p.last = StrobeFault::Repeat; p.clean = 0; p.needed = 300;
+    CHECK(MotionStageText(MotionStageOf(p), p, false, {}).find(L"missed a refresh") != std::wstring::npos);
+    p.last = StrobeFault::NoTiming;
+    CHECK(MotionStageOf(p) == MotionStage::NoTiming);
+    p.state = StrobeProof::GaveUp;
+    CHECK(MotionStageOf(p) == MotionStage::GaveUp);
+    CHECK(MotionStageText(MotionStageOf(p), p, false, {}).find(L"until the game restarts") != std::wstring::npos);
+    // Steady motion has nothing to check.
+    CHECK_EQ(MotionOsdRowFor(MotionMode::Steady, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Steady motion · on"));
 }
 
 TEST(MotionTabTalliesTheLockWhileYouPlay) {
@@ -820,7 +860,7 @@ TEST(MotionReportHasTheLockCheckLines) {
     r.statPresents = 6000; r.statRefreshes = 6000; r.turnMicros = 400; r.presentStatusCount = 3; r.presentStatus = 0x087A0001;
     const auto text = MotionReportText(r);
     CHECK(text.find(L"state: check only") != std::wstring::npos);
-    CHECK(text.find(L"Lock check: NOT locked: the display did not hold 5990 of 6000 pictures. Strobing in this version: off (check only") != std::wstring::npos);
+    CHECK(text.find(L"Lock check: NOT locked: the display did not hold 5990 of 6000 pictures. Strobing in this game: off (check only") != std::wstring::npos);
     CHECK(text.find(L"the display's own count: 6000 presents on 6000 refreshes") != std::wstring::npos);
     CHECK(text.find(L"waited for the refresh itself 5990 times (5990 by the display's vblank signal) and now does so for every picture") != std::wstring::npos);
     CHECK(text.find(L"A picture's turn takes 0.4 ms of the 8.3 ms refresh") != std::wstring::npos);

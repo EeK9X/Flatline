@@ -361,7 +361,7 @@ TEST(SteadyMotionEndsInAHitch) {
 }
 
 // 1.97: black frames and CRT beam no longer need the game at a share of the refresh rate. (Behind
-// core::kMotionStrobeReleased, like all strobing.)
+// core::StrobeGuard, like all strobing.)
 TEST(StrobingKeepsItsOwnTimeAtAnyFrameRate) {
     constexpr double kHz = 144, kRefresh = 1000 / kHz;
     for (double ratio : {2.0, 3.0})

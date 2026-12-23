@@ -219,6 +219,40 @@ TEST(SimStartNeverBlinksAndTheStopIsHalfAsHard) {
     }
 }
 
+TEST(ThePictureStaysAsBrightAsTheGameUntilTheProofStands) {
+    // 1.98: as the presenter runs them: the guard's word, then core::StrobeSwitch. Black frames at 144 Hz: half the light.
+    constexpr double hz = 144, gain = 0.5;
+    StrobeGuard guard;
+    guard.Reset(1);
+    StrobeSwitch strobe;
+    double at = 0, before = 1, provenAt = -1, strobesAt = -1, worstStep = 0;
+    for (uint32_t picture = 1; at < 130; ++picture) {
+        at = picture / hz;
+        guard.Look({true, at, picture, picture, picture, at}, 1 / hz);
+        const bool on = strobe.Next(guard.MayStrobe(), picture % 2 == 0, 1 / hz);
+        if (guard.MayStrobe() && provenAt < 0) provenAt = at;
+        const double light = strobe.SteadyGain(gain);   // Of a steady picture.
+        if (provenAt < 0) { CHECK(!on); CHECK_EQ(light, 1.0); }
+        if (on && strobesAt < 0) { strobesAt = at; CHECK(picture % 2 == 0); CHECK_EQ(light, gain); }   // At a cycle's start, no jump in brightness.
+        worstStep = std::max(worstStep, before - light);
+        before = light;
+    }
+    CHECK(provenAt >= 120);
+    CHECK(strobesAt - provenAt > StrobeSwitch::kGlideSeconds - 0.05);
+    CHECK(worstStep * hz * 0.05 < 0.03);   // Under 3% in 50 ms: a flash starts at 10%.
+    // A miss: off with that picture, and the light comes back over the same two seconds.
+    CHECK(strobe.On());
+    CHECK(!strobe.Next(false, true, 1 / hz));
+    CHECK(strobe.SteadyGain(gain) < 0.51);
+    for (int i = 0; i < static_cast<int>(2 * hz) + 1; ++i) CHECK(!strobe.Next(false, true, 1 / hz));
+    CHECK_EQ(strobe.SteadyGain(gain), 1.0);
+    // The proof lost while the picture dims: it never strobes.
+    StrobeSwitch early;
+    for (int i = 0; i < static_cast<int>(hz); ++i) CHECK(!early.Next(true, true, 1 / hz));
+    for (int i = 0; i < static_cast<int>(2 * hz); ++i) CHECK(!early.Next(false, true, 1 / hz));
+    CHECK_EQ(early.SteadyGain(gain), 1.0);
+}
+
 TEST(SimDisplaysSeenOnRealPcsNeverStrobe) {
     Scenario notHeld = Hour();     // 1.63: about 50 pictures per refresh, violent flicker.
     notHeld.picturesPerRefresh = 50;

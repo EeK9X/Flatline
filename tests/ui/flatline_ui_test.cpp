@@ -810,6 +810,35 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
             if (window) close(second, window); else Kill(second);
             Check(window && chillIs(1, 100, 100) && fs::exists(note), L"AMD cap: a second Flatline leaves the first one's cap alone");
         }
+        {   // Motion clarity's flicker warning (1.98): here because this run has a game. Nothing to do with the card.
+            const fs::path ini2 = folder / L"Profiles" / L"Flatline.ini";
+            Click(main, kIdTabFirst + kMotionTab, 1000);
+            Click(main, kIdExpMotion, 1000);
+            HWND modes = Control(main, kIdMotionMode);
+            const auto pick = [&](int index) {
+                SendMessageW(modes, CB_SETCURSEL, index, 0);
+                PostMessageW(GetParent(modes), WM_COMMAND, MAKEWPARAM(kIdMotionMode, CBN_SELCHANGE), reinterpret_cast<LPARAM>(modes));
+            };
+            pick(2);
+            HWND warning = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+            const auto text = warning ? DialogText(warning) : std::wstring();
+            Check(Contains(text, L"Black frames: flicker warning") && Contains(text, L"epilepsy") && Contains(text, L"starts by itself"), L"Motion: picking Black frames warns about flicker first");
+            if (warning) { Shot(warning, L"motion-flicker-warning"); Press(warning, IDCANCEL); }
+            Pause(500);
+            Check(SendMessageW(modes, CB_GETCURSEL, 0, 0) == 0 && !Contains(ReadFileText(ini2), L"motionStrobeWarned=1"), L"Motion: Cancel leaves the mode off and the warning not accepted");
+            pick(2);
+            warning = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+            Check(warning != nullptr, L"Motion: the warning comes back until it is accepted");
+            if (warning) Press(warning, IDOK);
+            Check(waitFor([&] { return Contains(ReadFileText(ini2), L"motionStrobeWarned=1"); }, 5000) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 2, L"Motion: accepted, the mode is on and the answer is saved");
+            Shot(main, L"motion-black-frames");
+            pick(3);
+            Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500), L"Motion: it asks only once");
+            pick(0);
+            Pause(500);
+            Click(main, kIdExpMotion, 800);
+            Click(main, kIdTabFirst + kGsyncTab, 1000);
+        }
         game.Close();
         Check(waitFor([&] { return chillIs(0, 60, 120) && !fs::exists(note); }, 12000), L"AMD cap: the user's values are back when the game closes");
 
@@ -1298,11 +1327,11 @@ int wmain(int argc, wchar_t** argv) {
         if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
         Check(motionMode && IsWindowVisible(motionMode), L"Motion: its switch shows the mode list");
         {
-            // 1.97: steady motion comes first: the one mode that shows something in a build that may not strobe.
+            // 1.97: steady motion comes first: the one mode without flicker.
             wchar_t item[64]{};
             if (motionMode && SendMessageW(motionMode, CB_GETLBTEXTLEN, 1, 0) < static_cast<LRESULT>(std::size(item))) SendMessageW(motionMode, CB_GETLBTEXT, 1, reinterpret_cast<LPARAM>(item));
             Check(std::wstring(item) == L"Steady motion", L"Motion: Steady motion is the first mode offered (is \"" + std::wstring(item) + L"\")");
-            Check(motionHint && Contains(Text(motionHint), L"Steady motion") && Contains(Text(motionHint), L"check only"), L"Motion: says which mode shows and which ones only check");
+            Check(motionHint && Contains(Text(motionHint), L"Steady motion") && Contains(Text(motionHint), L"checks your display first"), L"Motion: says that the flashing modes check the display first");
         }
         // 1.63: the status has a label and sits above the settings (it was an unlabeled
         // paragraph below all of them, out of sight without scrolling).

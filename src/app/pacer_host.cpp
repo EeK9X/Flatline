@@ -407,10 +407,12 @@ void SetMotionLocked(const MotionRequest& request) {
         b->motionGammaMilli == request.gammaMilli && b->motionCompare == (request.compare ? 1 : 0) &&
         (b->dllVersion < 13400 || b->motionLcd == (request.lcd ? 1 : 0)) &&
         (b->dllVersion < 14900 || b->motionCrtScan == request.crtScan) &&
-        (b->dllVersion < core::kMotionSteadyDll || b->motionAnyRate == (request.anyRate ? 1 : 0))) return;
+        (b->dllVersion < core::kMotionSteadyDll || b->motionAnyRate == (request.anyRate ? 1 : 0)) &&
+        (b->dllVersion < core::kMotionStrobeDll || b->motionMayStrobe == (request.mayStrobe ? 1 : 0))) return;
     if (b->dllVersion >= 13400) b->motionLcd = request.lcd ? 1 : 0;
     if (b->dllVersion >= 14900) b->motionCrtScan = request.crtScan;
     if (b->dllVersion >= core::kMotionSteadyDll) b->motionAnyRate = request.anyRate ? 1 : 0;
+    if (b->dllVersion >= core::kMotionStrobeDll) b->motionMayStrobe = request.mayStrobe ? 1 : 0;
     b->motionContentMilliHz = request.contentMilliHz;
     b->motionGainMilli = request.gainMilli;
     b->motionGammaMilli = request.gammaMilli;
@@ -473,6 +475,7 @@ HostStatus Status() {
     std::lock_guard lock(g_mutex);
     HostStatus copy = g_status;
     if (g_block) {
+        if (g_block->dllVersion >= core::kMotionStrobeDll) g_block->motionAppBeat = g_block->motionAppBeat + 1;   // Asked for at least once a second.
         const auto* b = g_block;
         copy.pacerState = static_cast<core::PacerState>(b->state);
         copy.apis = b->apis;
@@ -597,6 +600,7 @@ HostStatus Status() {
             copy.motionProofClean = b->motionProofClean;
             copy.motionProofNeeded = b->motionProofNeeded;
             copy.motionStandby = b->motionStandby != 0;
+            copy.motionStrobing = b->dllVersion >= core::kMotionStrobeDll && b->motionStrobing != 0;
         }
         if (b->dllVersion >= core::kMotionSteadyDll) {
             copy.steadyAdvanced = b->steadyAdvanced;
