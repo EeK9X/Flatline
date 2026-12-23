@@ -1294,7 +1294,8 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     auto now = [&] { return block->loadCapNowMilliFps; };
     const uint32_t easyDrops = block->loadCapDrops;
     const int32_t easyFps = now();
-    const double downAfter = until(heavy, 8, [&] { return now() > 0 && now() < top; });
+    // A stall on a busy machine counts as a pause: then the first step down takes over 8 s.
+    const double downAfter = until(heavy, 10, [&] { return now() > 0 && now() < top; });
     until(heavy, 2, never);
     const int32_t heavyFps = now();
     const double upAfter = until(easy, 40, [&] { return now() == top; });

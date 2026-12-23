@@ -13,9 +13,10 @@ remove). A feature moves to Stable only with EeK's go.
 | **1. Game-time cleanup** (one feature, EeK 2026-12-10). Keep overlays out of games: deny "execute" to INTERACTIVE on the chosen overlays' DLLs, re-blocked when the overlay app updates. Stop RGB and sensor apps: services to Manual and stopped, startup entries off, Restore puts back the noted state. Before and after: compares each game's sessions in `Data\sessions.csv` before and after the last experimental change (3+ sessions of 60 s or more each side, medians) | 2026-12-06 (1.48) | (1) changes file permissions, services and startup entries outside the app folder; (4) CI can't test it against real overlays, apps and games; (10) new design |
 | **2. Motion clarity, rebuilt**: "Allow motion clarity in games (experimental)" on the Motion tab. Black frames and CRT beam shown by Flatline's own presenter thread and window inside the game, one picture per refresh, paced by the display (docs/MOTION_CLARITY.md, section 0). Direct3D 11 and 12, borderless or windowed. Off in every build since 1.56 after flicker, half-lit screens and frame drops | 2026-12-11 (1.60) | flicker; per-frame work in the game; a window, device and thread of Flatline's own inside the game; CI can't test it on a real graphics card and display; EeK won't validate it by eye |
 | **3. Lower the cap in heavy scenes**: "Lower the cap in heavy scenes (experimental)" on the Overview, saved per game. Your cap stays the highest value; when the game can't hold it, Flatline's limiter steps down (at most 4 steps, to the lowest cap picked beside the box) and goes back up after 15 seconds with room. DirectX 11 and 12, Flatline's limiter only (`src/core/load_cap.h`) | 2026-12-23 (1.90) | per-frame work in the game (a GPU fence, and one frame in 8 timed); CI can't test real games; new behavior of the frame rate |
+| **4. AMD switches** (a 4th feature by EeK's choice, 2026-12-23). On the FreeSync tab (the G-SYNC tab on an AMD card): **Apps that flicker** turns FreeSync off on the app's screen while a checked app is in front. **Cap with Radeon Chill** holds the cap where NVIDIA cards use the driver cap (games with anti-cheat, or Method: Driver): Radeon Chill with both limits at the cap, for the whole card, while the game runs | 2026-12-23 (1.93) | changes driver settings; the screen can go black for a moment; only tested against a stand-in driver, no AMD card yet |
 
 Check-in dates: feature 1: 2026-12-20 (14 days), 2027-01-20 (45 days). Feature 2: 2026-12-25, 2027-01-25.
-Feature 3: 2027-01-06, 2027-02-06.
+Feature 3: 2027-01-06, 2027-02-06. Feature 4: 2027-01-06, 2027-02-06, and it needs reports from AMD owners first.
 EeK won't test the overlay, RGB app and before/after parts of feature 1 by hand, so its check-in rests on the
 automated tests (unit tests and the Experimental UI tests on CI) and what they cover.
 
@@ -58,6 +59,10 @@ Experimental channel Stable and says "No experimental features right now" (1.70)
   gives the normal cap back with the game's next frame. The Stable build never asks the limiter for it;
   the game keeps its two profile lines (`load-cap`, `load-cap-low`), which do nothing there. The saved
   cap itself is never written.
+- **AMD switches**: the driver's old values are written to `Data\amd-backup.ini` before each change and put
+  back when the app leaves the front, the game closes, Flatline closes or Windows shuts down. After a crash
+  the next start does it, in both builds, and so does uninstalling. A value that no longer holds what Flatline
+  set (changed in AMD Software since) is left alone (`src/core/gpu_apis.h`).
 - **Motion clarity**: nothing is changed outside the game. Unchecking the box (or the shortcut,
   closing the game, or starting the Stable build) removes Flatline's window and thread with the
   game's next frame; the game presents as before. Each game's saved mode stays in its profile

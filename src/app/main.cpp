@@ -41,6 +41,7 @@
 #include "themed_dialog.h"
 #include "nvidia_drs.h"
 #include "nvidia_vrr.h"
+#include "other_gpu_driver.h"
 #include "display_mode.h"
 #include "game_start_watch.h"
 #include "hdr_display.h"
@@ -101,6 +102,7 @@ constexpr UINT_PTR kCapCommitTimer = 4;    // Manual cap slider: write to the dr
 constexpr UINT_PTR kSaveTimer = 5;         // settings.ini: one write after a burst of slider changes.
 constexpr UINT_PTR kToastTimer = 6;        // 1.21: the overlay's short message ends.
 constexpr UINT_PTR kAutoCheckTimer = 8;    // 1.79: one shot after start: the once-a-day update check (7 is kOverlayBlockTimer).
+constexpr UINT_PTR kFreeSyncTimer = 9;     // 1.93: one shot after an app that flickers comes to the front or leaves it (AMD).
 constexpr UINT kAnalyzerTickMs = 100;     // Frames arrive every tick (the ETW buffers are flushed each time).
 constexpr int kTicksPerValueUpdate = 2;    // FPS and frame time: 5 updates a second, over the last 0.5 s.
 constexpr int kTicksPerSecond = 10;
@@ -233,6 +235,8 @@ enum : int {
     kIdInGameKeysOn = 2190, kIdInGameKeyLabelFirst = 2191, kIdInGameKeyFirst = 2195,   // 4 labels, 4 fields
     // Overview: the load-based cap (1.90, Experimental build only).
     kIdLoadCap = 2200, kIdLoadCapLow = 2201,
+    // G-SYNC tab on an AMD card: driver cap (1.93, Experimental build only).
+    kIdAmdCapHeader = 2210, kIdAmdCap, kIdAmdCapHint,
 };
 constexpr int kMaxFlickerApps = 24;
 constexpr int kHdrModLinks = 3;
@@ -466,6 +470,7 @@ struct Controls {
     HWND gsyncHint{}, gsyncStatus{}, gsyncRestart{}, gsyncApplyAgain{}, gsyncDefaults{};
     HWND flickerHeader{}, flickerHint{}, flickerAdd{}, flickerStatus{}, flickerRemove{};   // 1.38; Remove 1.65
     HWND presentHeader{}, presentStatus{}, presentLayered{};              // 1.53
+    HWND amdCapHeader{}, amdCap{}, amdCapHint{};                          // 1.93, Experimental build only.
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
     HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutFeedback{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
@@ -645,6 +650,8 @@ bool g_limiterReadDone{};              // The driver profile has been read for t
 int g_driverCapFps = -1;               // Cap in the game's driver profile now; -1 unknown.
 ULONGLONG g_driverCapTick{};           // When that cap was confirmed or the game started.
 std::wstring g_limiterProfile;         // NVIDIA profile that holds the cap.
+core::OtherGpu g_otherGpu;             // 1.93: the AMD or Intel card, read only when there is no NVIDIA one.
+int g_amdCapFps = 0;                   // 1.93: cap Flatline holds with Radeon Chill now (0: none).
 std::wstring g_limiterMessage;         // Last driver error, one sentence.
 bool g_limiterError{};
 bool g_limiterNeedsRestart{};          // The game runs faster than the cap: it only applies at the next start.
@@ -2560,8 +2567,9 @@ core::LimiterMode CurrentLimiterMode();
 
 // Cap that the graph's target line shows: the driver cap of the game in the graph, if any.
 int GraphCapFps() {
-    if (CurrentLimiterMode() == core::LimiterMode::Off || g_driverCapFps <= 0 || !g_sessionPid || g_sessionPid != g_limiterPid) return 0;
-    return g_driverCapFps;
+    const int cap = std::max(g_driverCapFps, g_amdCapFps);
+    if (CurrentLimiterMode() == core::LimiterMode::Off || cap <= 0 || !g_sessionPid || g_sessionPid != g_limiterPid) return 0;
+    return cap;
 }
 
 struct GraphStyle {
@@ -4075,7 +4083,8 @@ void SetSamplingTimer(UINT milliseconds) {
 bool IsProcessAlive(DWORD processId) {
     if (!processId) return false;
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
-    if (!process) return true; // Do not declare protected processes closed from an access failure.
+    // Do not declare protected processes closed from an access failure; an id nobody has any more is closed (1.93).
+    if (!process) return GetLastError() != ERROR_INVALID_PARAMETER;
     DWORD exitCode = 0;
     const bool alive = GetExitCodeProcess(process, &exitCode) && exitCode == STILL_ACTIVE;
     CloseHandle(process);
@@ -4389,6 +4398,8 @@ int StatsTableRowHeight() { return UiTextHeight() + Ui(4); }
 int StatsTableHeight() { return StatsTableHeaderHeight() + static_cast<int>(core::kFrameStatsRowCount) * StatsTableRowHeight() + Ui(2); }
 
 constexpr std::array<const wchar_t*, kTabCount> kTabLabels{L"Overview", L"Overlay", L"Analyzer", L"G-SYNC", L"Motion", L"HDR", L"Settings"};
+// 1.93: the G-SYNC tab carries the name the card's owner knows.
+const wchar_t* TabLabel(int tab) { return tab == kGsyncTab ? core::VrrTabLabel(g_otherGpu.vendor) : kTabLabels[static_cast<size_t>(tab)]; }
 
 int TabIndexForId(int id) { return id >= kIdTabFirst && id < kIdTabFirst + kTabCount ? id - kIdTabFirst : -1; }
 bool IsModeId(int id) { return id >= kIdModeFirst && id < kIdModeFirst + 3; }
@@ -4410,7 +4421,7 @@ bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlicker
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
-    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdDriverPacing || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto; }
+    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdDriverPacing || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto || id == kIdAmdCap; }
 
 int OverviewMinHeight();
 int DriverPacingRowH();
@@ -4432,7 +4443,7 @@ int MinimumClientWidth() {
     // 1.41: every tab label (bold, as when selected) with a little room around it.
     int tabRow = 0;
     if (g_settingsWindow && g_boldFont)   // Measured once the window has its fonts.
-        for (const wchar_t* label : kTabLabels) tabRow += TextWidth(label, g_boldFont) + Ui(8);
+        for (int i = 0; i < kTabCount; ++i) tabRow += TextWidth(TabLabel(i), g_boldFont) + Ui(8);
     // The G-SYNC page: its content stops 16 DIP short of the scroll bar, which always keeps its place.
     const int gsyncRow = g_settingsWindow && g_uiFont ? GsyncSideBySideWidth() + Ui(12) + Ui(16) + GetSystemMetricsForDpi(SM_CXVSCROLL, g_windowDpi) : 0;
     const int loadCapRow = kExperimentalBuild ? Ui(29) + UiTextWidth(kLoadCapText) + Ui(8) + ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str())) : 0;
@@ -4488,7 +4499,7 @@ void RecreateUiFont() {
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
     for (HWND link : {g_controls.notGame, g_controls.aboutSupport, g_controls.aboutFeedback})
         if (link) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), TRUE);
-    for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.itemsHeader, g_controls.styleHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
+    for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.amdCapHeader, g_controls.itemsHeader, g_controls.styleHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
                       g_controls.motionGame, g_controls.motionTipsHeader, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
         if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), TRUE);
     // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font.
@@ -4650,7 +4661,7 @@ void PaintTab(const DRAWITEMSTRUCT* draw, int index) {
     SetTextColor(draw->hDC, active || hovered ? TextColor() : MutedColor());
     HGDIOBJ old = SelectObject(draw->hDC, active ? g_boldFont : g_uiFont);
     RECT text = draw->rcItem;
-    DrawTextW(draw->hDC, kTabLabels[static_cast<size_t>(index)], -1, &text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    DrawTextW(draw->hDC, TabLabel(index), -1, &text, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     SelectObject(draw->hDC, old);
     if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) FocusRing(draw->hDC, draw->rcItem);
 }
@@ -4700,7 +4711,6 @@ int GroupAllState(int group) {
 }
 
 bool FlickerChecked(const std::wstring& exe);
-bool FlickerAvailable();
 void SetFlickerFix(const std::wstring& exe, bool on);
 void SyncMotionFixedRefresh(bool chosen);
 std::wstring FlickerExeAt(int index);
@@ -4718,11 +4728,18 @@ constexpr wchar_t kExpBgAppsOn[] = L"exp.bgapps.on";
 constexpr wchar_t kExpBgAppsNote[] = L"exp.bgapps.state";
 constexpr wchar_t kExpCompareSince[] = L"exp.compare.since";
 constexpr wchar_t kExpMotionOn[] = L"exp.motion.on";               // 1.60: motion clarity, rebuilt.
+constexpr wchar_t kExpAmdFlicker[] = L"exp.amd.flicker";            // 1.93: apps FreeSync goes off for, comma-separated.
+constexpr wchar_t kExpAmdCap[] = L"exp.amd.cap";                    // 1.93: Radeon Chill as the driver cap.
 
 // Vulkan/OpenGL present method (1.53): the driver's global value (core::PresentMethod), -1 not read yet.
 int g_presentMethod = -1;
 bool g_presentBusy = false;          // A change is with the driver.
 std::wstring g_presentError;
+
+// 1.93: apps that flicker on an AMD card (the driver has no setting per app): FreeSync goes off on the
+// display a listed app is on while that app is in front.
+std::wstring g_freeSyncOffOn;        // That display now ("\\\\.\\DISPLAY1"), empty: none.
+void SyncFreeSync();
 
 std::wstring ExpValue(const wchar_t* key) {
     const auto it = g_settings.experimental.find(key);
@@ -4835,6 +4852,7 @@ bool CheckState(int id) {
     case kIdPresentLayered: return spikebuster::nvidia::PresentMethodChanged();
     case kIdDriverPacing: return ExpOn(core::kDriverPacingSetting);
     case kIdExpMotion: return ExpOn(kExpMotionOn);
+    case kIdAmdCap: return ExpOn(kExpAmdCap);
     case kIdInGameKeysOn: return ExpOn(core::kInGameKeysSetting);
     case kIdLoadCap: return LimiterHasGame() && RuleFor(g_limiterExe).loadCap;
     default: return false;
@@ -6048,6 +6066,14 @@ bool DriverUnavailable() {
     return driver.checked && !driver.available;
 }
 
+// 1.93: an AMD or Intel card and no NVIDIA one.
+bool OtherCard() { return g_otherGpu.vendor != core::OtherVendor::None; }
+// The Experimental build's switches for AMD cards (EXPERIMENTAL.md, feature 4).
+// A second open Flatline leaves them to the first, which holds the driver's old values.
+bool g_firstCopy = true;
+bool AmdSwitchesAvailable() { return kExperimentalBuild && g_firstCopy && g_otherGpu.vendor == core::OtherVendor::Amd; }
+bool AmdCapOn();
+
 int RecommendedFps() { return core::RecommendedCapFps(g_limiterMaxHz); }
 
 // The cap the current mode asks for; 0 for Off or while the display is unknown.
@@ -6128,6 +6154,7 @@ LimiterTone CurrentLimiterTone() {
         if (!LimiterGameRunning()) return LimiterTone::Neutral;
         return LiveReady(pc::Status()) ? LimiterTone::Good : LimiterTone::Busy;
     }
+    if (OtherCard()) return g_amdCapFps > 0 ? LimiterTone::Good : AmdCapOn() && !LimiterGameRunning() ? LimiterTone::Neutral : LimiterTone::Bad;
     if (g_limiterError || DriverUnavailable()) return LimiterTone::Bad;
     if (g_limiterNeedsRestart || g_driverCapFps != DesiredCapFps()) return LimiterTone::Busy;
     return LimiterTone::Good;
@@ -6158,6 +6185,7 @@ std::wstring LimiterCapLine() {
         if (LiveReady(live) && LoadCapNow(live, cap) < cap) return core::LoadCapText(LoadCapNow(live, cap), cap);
         return LiveReady(live) ? std::to_wstring(cap) + (mode == core::LimiterMode::Recommended ? L" NVIDIA" : L" manual") : L"starting";
     }
+    if (OtherCard()) return g_amdCapFps > 0 ? std::to_wstring(g_amdCapFps) + (mode == core::LimiterMode::Recommended ? L" NVIDIA" : L" manual") : L"no driver cap";
     if (DriverUnavailable()) return L"no NVIDIA driver";
     if (g_limiterError) return L"driver write failed";
     const int desired = DesiredCapFps();
@@ -6410,7 +6438,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
     }
     const auto mode = CurrentLimiterMode();
     if (mode == core::LimiterMode::Off) {
-        line = ChosenEngine() != core::LimiterEngine::Driver ? L"Off · drag Cap to set your own" : L"Off · NVIDIA profile restored";
+        line = ChosenEngine() != core::LimiterEngine::Driver ? L"Off · drag Cap to set your own" : OtherCard() ? L"Off" : L"Off · NVIDIA profile restored";
         tip = L"Remembered per game";
         if (!g_limiterMessage.empty()) tip = g_limiterMessage;
         return;
@@ -6477,10 +6505,11 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
         std::wstring driverLine, driverTip;
         DriverStatusText(driverLine, driverTip);
         if (live.state == pc::HostState::Blocked && !live.antiCheat.empty()) {
-            line = L"Driver cap · " + live.antiCheat + L" found";
+            line = (OtherCard() && g_amdCapFps <= 0 ? L"No cap · " : L"Driver cap · ") + live.antiCheat + L" found";
             tip = L"Anti-cheat found. Click for options";
             return;
         }
+        if (OtherCard()) { line = driverLine; tip = why + L"\n" + driverTip; return; }
         line = L"Driver cap · " + brief;
         tip = why + L"\nFlatline uses the NVIDIA driver cap instead. " + driverTip;
         return;
@@ -6488,7 +6517,71 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
     DriverStatusText(line, tip);
 }
 
+// 1.93: the driver cap on an AMD card: Radeon Chill with both limits at the cap, for the whole card,
+// while the capped game runs. The user's own Chill values are noted first and go back when it ends.
+std::wstring g_amdCapError;
+int g_amdCapRefused = 0;   // The cap the driver didn't take, so it isn't asked again every tick.
+
+bool AmdCapOn() { return AmdSwitchesAvailable() && ExpOn(kExpAmdCap); }
+bool UsingLive();
+bool UsingGameLimiter();
+bool AmdMotionPaces();
+
+int AmdCapWanted() {
+    if (!AmdCapOn() || !g_monitoring || !LimiterGameRunning() || CurrentLimiterMode() == core::LimiterMode::Off) return 0;
+    return UsingLive() || UsingGameLimiter() || AmdMotionPaces() ? 0 : DesiredCapFps();
+}
+
+// Brings the driver in line; true when something changed.
+bool SyncAmdCap() {
+    const int wanted = AmdCapWanted();
+    if (wanted == g_amdCapFps) {
+        const bool stale = !g_amdCapError.empty();
+        g_amdCapRefused = 0;
+        g_amdCapError.clear();
+        return stale;
+    }
+    if (wanted > 0) {
+        if (wanted == g_amdCapRefused) return false;
+        if (flatline::othergpu::SetCap(wanted, g_amdCapError)) { g_amdCapFps = wanted; g_amdCapRefused = 0; return true; }
+        g_amdCapRefused = wanted;
+    }
+    if (g_amdCapFps > 0) {
+        std::wstring error;
+        if (!flatline::othergpu::RestoreCap(error) && g_amdCapError.empty()) g_amdCapError = error;   // Its note stays: tried again when Flatline closes and starts.
+    }
+    g_amdCapFps = 0;
+    return true;
+}
+
+// What "Driver cap" means on this PC, after the words "Driver cap: ".
+std::wstring DriverCapText() {
+    if (!OtherCard()) return L"the NVIDIA driver holds the cap. Safe with anti-cheat.";
+    if (AmdCapOn()) return L"Radeon Chill holds the cap (experimental).";
+    if (AmdSwitchesAvailable()) return L"Radeon Chill can hold the cap (experimental). Turn that on in the FreeSync tab first.";
+    return L"needs an NVIDIA card, so this game would have no cap.";
+}
+
+void OtherCardCapText(std::wstring& line, std::wstring& tip) {
+    if (!AmdSwitchesAvailable()) {
+        line = L"No driver cap on this card";
+        tip = L"Flatline's own limiter works on any graphics card. Games with anti-cheat don't allow it: set the cap in the game instead";
+        tip += g_otherGpu.vendor == core::OtherVendor::Amd ? L", or with Radeon Chill in AMD Software." : L".";
+        return;
+    }
+    if (!AmdCapOn()) { line = L"Driver cap is off · see the FreeSync tab"; tip = L"The FreeSync tab has a switch that lets Radeon Chill hold the cap (experimental)."; return; }
+    if (!g_amdCapError.empty()) { line = L"Couldn't set the AMD cap"; tip = g_amdCapError; return; }
+    const int desired = DesiredCapFps();
+    if (desired <= 0) { line = L"Waiting for the display's refresh rate"; tip = L"Bring the game to the front."; return; }
+    const std::wstring fps = L"Radeon Chill · " + std::to_wstring(desired) + L" fps";
+    tip = L"Radeon Chill holds the cap while the game runs. Your own Chill setting comes back when it closes.";
+    if (g_amdCapFps != desired) { line = fps + L" when the game runs"; return; }
+    line = fps;
+    if (g_limiterRecentFps > desired * 1.03 + 1.0) { line += L" · game above cap"; tip += L" If the game stays above the cap, restart it, and check that it has no Chill setting of its own in AMD Software."; }
+}
+
 void DriverStatusText(std::wstring& line, std::wstring& tip) {
+    if (OtherCard()) { OtherCardCapText(line, tip); return; }
     const auto driver = nv::Driver();
     if (driver.checked && !driver.available) { line = L"No NVIDIA driver found"; tip = driver.error; return; }
     if (g_limiterError) { line = L"Couldn't write the NVIDIA profile"; tip = g_limiterMessage + L" Pick Off and then your mode again to retry."; return; }
@@ -6760,7 +6853,7 @@ void OnGameStart(DWORD pid) {
 
 // Once a second while monitoring: follow the game in front, keep its driver
 // profile on the cap the user chose, or hand the cap to the live limiter.
-void LimiterTick() {
+void LimiterStep() {
     SyncGameStartWatch();
     SyncGameHotkeys(true);   // Also where no overlay render follows a change (monitoring paused).
     SyncMotionDisplay();   // A game Flatline switched the display for may have closed.
@@ -6821,6 +6914,7 @@ void LimiterTick() {
     if (!live.antiCheat.empty() && live.processId == g_limiterPid && g_antiCheatAlerted.insert(core::LowerName(g_limiterExe)).second) {
         g_antiCheatNotice = acOverride ? L"Anti-cheat found · Flatline limiter on (override)"
                           : g_settings.antiCheatEngine == static_cast<int>(core::LimiterEngine::Game) ? L"Anti-cheat found · set the cap in the game"
+                          : OtherCard() && !AmdCapOn() ? L"Anti-cheat found · no cap on this card"
                                                                                                      : L"Anti-cheat found · using driver cap";
         g_antiCheatNoticeUntil = now + 10000;
         RenderOverlay();
@@ -6909,6 +7003,13 @@ void LimiterTick() {
         g_limiterNeedsRestart = false;
     }
     UpdateLimiterUi();
+}
+
+bool AmdMotionPaces() { return MotionWantedNow() && MotionRunning(pc::Status()); }   // Motion clarity sets the pace.
+
+void LimiterTick() {
+    LimiterStep();
+    if (SyncAmdCap()) UpdateLimiterUi();
 }
 
 void HandleFlickerResult(const nv::DrsResult& r);
@@ -7111,9 +7212,10 @@ void ShowAntiCheatChoice() {
     config.pszWindowTitle = L"Flatline";
     config.pszMainIcon = TD_WARNING_ICON;
     config.pszMainInstruction = title.c_str();
-    config.pszContent = L"- Driver cap: the NVIDIA driver holds the cap. Safe with anti-cheat.\n"
+    const std::wstring content = L"- Driver cap: " + DriverCapText() + L"\n"
                         L"- Game's limiter: Flatline sets no cap. You set it in the game's settings, and Flatline checks it holds.\n"
                         L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned.";
+    config.pszContent = content.c_str();
     config.pButtons = buttons;
     config.cButtons = 3;
     config.nDefaultButton = on ? kFlatline : gameNow ? kGame : kDriver;
@@ -8649,14 +8751,18 @@ unsigned long long FileTimeNow() {
 // When Windows last started, as a FILETIME.
 unsigned long long BootFileTime() { return FileTimeNow() - GetTickCount64() * 10000ull; }
 
+std::filesystem::path AmdBackupPath() { return DataFolder() / L"amd-backup.ini"; }
+
 void ReadGsync() {
     vrr::SetBackupFile(GsyncBackupPath());
+    flatline::othergpu::SetBackupFile(AmdBackupPath());
     const std::wstring error = g_gsync.error;
     g_gsync = {};
     g_gsync.read = true;
     g_gsync.error = error;
     const auto adapters = vrr::FindAdapters();
     g_gsync.nvidia = !adapters.empty();
+    g_otherGpu = g_gsync.nvidia ? core::OtherGpu{} : flatline::othergpu::Read();
     if (!g_gsync.nvidia) return;
     g_gsync.adapter = adapters.front().name;
     const auto& tweaks = core::GsyncTweaks();
@@ -8720,11 +8826,13 @@ std::wstring GsyncCapAdvice(int capFps) {
 }
 
 std::wstring GsyncHintText() {
+    if (OtherCard()) return core::OtherGpuHint(g_otherGpu.vendor);
     return L"Advanced NVIDIA settings that reduce G-SYNC flicker, mostly on OLED screens.\n\nThey apply to every game on this graphics card. Restore NVIDIA defaults undoes them.";
 }
 
 std::wstring GsyncStatusText() {
     if (!g_gsync.read) return L"Reading the driver settings…";
+    if (OtherCard()) return core::OtherGpuStatus(g_otherGpu, g_settings.vrrMinHz);
     if (!g_gsync.nvidia) return L"No NVIDIA graphics card found. These settings need one.";
     std::wstring text;
     const double hz = GsyncDisplayHz();
@@ -8821,6 +8929,7 @@ void SyncGsyncControls() {
     SetTextIfChanged(c.gsyncStatus, GsyncStatusText());
     SyncPresentControls();
     SyncFlickerControls();
+    if (c.amdCap) InvalidateRect(c.amdCap, nullptr, FALSE);
 }
 
 void MarkGsyncChanged() {
@@ -8945,7 +9054,7 @@ bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error);
 
 const wchar_t* AboutCredits() {
     return L"Third-party code: PresentMon (Intel, MIT), NVAPI (NVIDIA, MIT), MinHook (BSD 2-clause), Vulkan-Headers (Apache 2.0 and MIT), "
-           L"cereal (BSD 3-clause) and concurrentqueue (simplified BSD).\n\n"
+           L"cereal (BSD 3-clause), concurrentqueue (simplified BSD) and AMD Display Library definitions (AMD, MIT).\n\n"
            L"Overlay: the OLED pixel shift comes from CapFrameX (MIT), and Tiles follows its design.\n"
            L"Make this game HDR: the highlight curve from PumboAutoHDR by Filippo Tarpini (MIT), with a color blend by MaxG3D.\n"
            L"G-SYNC research: Orbmu2k (NvidiaGsyncTweaks) and u/PykeFeed.\n"
@@ -9360,8 +9469,25 @@ bool RestoreAllBackgroundApps(std::wstring& summary, std::wstring& error) {
     return ok;
 }
 
+// 1.93: FreeSync and Radeon Chill as they were before Flatline's AMD switches.
+void ReadFlickerApps();
+bool RestoreAmd(std::wstring& error) {
+    KillTimer(g_settingsWindow, kFreeSyncTimer);
+    g_freeSyncOffOn.clear();
+    g_amdCapFps = 0;
+    return flatline::othergpu::RestoreAll(error);
+}
+
 bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error) {
     bool ok = UnblockAllOverlays(summary, error);
+    if (flatline::othergpu::HasBackup()) {
+        std::wstring amdError;
+        if (RestoreAmd(amdError)) summary += L"\u2022 FreeSync and Radeon Chill are back as they were\n";
+        else { ok = false; error = amdError; }
+    }
+    SetExpValue(kExpAmdFlicker, L"");
+    SetExpValue(kExpAmdCap, L"");
+    if (OtherCard()) ReadFlickerApps();   // The list in use follows.
     std::wstring bgError;
     if (!RestoreAllBackgroundApps(summary, bgError)) { ok = false; error = bgError; }
     SetExpValue(kExpOverlayOn, L"");
@@ -9372,7 +9498,7 @@ bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error) {
 }
 
 bool HasExperimentalChanges() {
-    return !ExpValue(kExpOverlayFiles).empty() || !ExpValue(kExpBgAppsNote).empty();
+    return !ExpValue(kExpOverlayFiles).empty() || !ExpValue(kExpBgAppsNote).empty() || flatline::othergpu::HasBackup();
 }
 
 void ShowExperimentalResult(const wchar_t* heading, const std::wstring& summary, const std::wstring& error, const wchar_t* nothing) {
@@ -9585,9 +9711,10 @@ void ShowBeforeAfter() {
 void StartExperimentalFeatures() {
     if (kExperimentalBuild) {
         ApplyOverlayBlocks(nullptr, nullptr);
+        SyncFreeSync();
         return;
     }
-    if (!HasExperimentalChanges() && !ExpOn(kExpOverlayOn) && !ExpOn(kExpBgAppsOn)) return;
+    if (!HasExperimentalChanges() && !ExpOn(kExpOverlayOn) && !ExpOn(kExpBgAppsOn) && !ExpOn(kExpAmdCap) && ExpValue(kExpAmdFlicker).empty()) return;
     std::wstring summary, error;
     RevertExperimentalFeatures(summary, error);
     ShowExperimentalResult(L"Experimental features were turned off",
@@ -9601,7 +9728,7 @@ constexpr wchar_t kAdminReasons[] =
     L"- Limit a game's frame rate: Flatline's limiter loads into the game you play, and many games run with rights only an administrator can reach.\n"
     L"- Change NVIDIA driver settings you ask for (G-SYNC, frame caps, Apps that flicker). Windows protects them, and Flatline saves the old values first.\n"
     L"- Start with Windows, if you turn it on: a Windows scheduled task starts Flatline with these rights at sign-in, without asking each time.\n"
-    L"- Experimental build: block overlay files and stop RGB or sensor services, only when you turn those on.\n\n"
+    L"- Experimental build: block overlay files, stop RGB or sensor services, and switch FreeSync or Radeon Chill on AMD cards, only when you turn those on.\n\n"
     L"Flatline doesn't install a service or driver, starts with Windows only if you turn that on, and sends nothing anywhere. It only goes online to check for updates (once a day when it starts, unless you turn that off in About) and when you click Find HDR mods. "
     L"Uninstall puts back everything it changed. The source code is public under GPL-3.0.";
 constexpr wchar_t kAdminWithout[] =
@@ -9912,7 +10039,18 @@ int LayoutGsyncPage(int w) {
     int y = -g_scroll[kGsyncTab] + Ui(4);
     const bool missing = GsyncMissing();
     SetVisible(c.gsyncApplyAgain, missing);
-    {
+    // 1.93: an AMD or Intel card shows what its driver says, and only what works there.
+    const bool other = OtherCard();
+    for (size_t i = 0; i < c.gsyncCombos.size(); ++i) { SetVisible(c.gsyncLabels[i], !other); SetVisible(c.gsyncCombos[i], !other); }
+    for (HWND control : {c.gsyncRestart, c.gsyncDefaults, c.presentHeader, c.presentStatus}) SetVisible(control, !other);
+    if (other) {
+        SetVisible(c.presentLayered, false);
+        for (HWND text : {c.gsyncHint, c.gsyncStatus}) {
+            const int height = UiWrappedTextHeight(ControlText(text), w);
+            Place(text, 0, y, w, height);
+            y += height + Ui(10);
+        }
+    } else {
         const int hintH = UiWrappedTextHeight(ControlText(c.gsyncHint), w);
         Place(c.gsyncHint, 0, y, w, hintH);
         y += hintH + Ui(10);
@@ -9951,7 +10089,7 @@ int LayoutGsyncPage(int w) {
         y = FlowButtons({c.gsyncDefaults}, y, w) + Ui(8);   // Apart from the everyday button.
     }
     // Vulkan/OpenGL present method (1.53): its own group under a rule, like Apps that flicker.
-    if (c.presentHeader) {
+    if (c.presentHeader && !other) {
         y += Ui(12);
         Place(c.presentHeader, 0, y, w, row);
         y += row + Ui(2);
@@ -9967,7 +10105,13 @@ int LayoutGsyncPage(int w) {
         }
     }
     // Apps that flicker (1.38): its own group under a rule.
-    if (c.flickerHeader) {
+    const bool flicker = !other || AmdSwitchesAvailable();
+    for (HWND control : {c.flickerHeader, c.flickerHint, c.flickerAdd}) SetVisible(control, flicker);
+    if (!flicker) {
+        for (HWND check : c.flickerApps) SetVisible(check, false);
+        SetVisible(c.flickerRemove, false);
+        SetVisible(c.flickerStatus, false);
+    } else if (c.flickerHeader) {
         y += Ui(12);
         Place(c.flickerHeader, 0, y, w, row);
         y += row + Ui(2);
@@ -9986,6 +10130,22 @@ int LayoutGsyncPage(int w) {
             y += Ui(6) + statusH;
         }
         y += Ui(8);
+    }
+    // Driver cap on an AMD card (1.93).
+    if (c.amdCap) {
+        const bool shown = AmdSwitchesAvailable();
+        for (HWND control : {c.amdCapHeader, c.amdCap, c.amdCapHint}) SetVisible(control, shown);
+        if (shown) {
+            y += Ui(12);
+            Place(c.amdCapHeader, 0, y, w, row);
+            y += row + Ui(2);
+            const int hintH = UiWrappedTextHeight(ControlText(c.amdCapHint), w);
+            Place(c.amdCapHint, 0, y, w, hintH);
+            y += hintH + Ui(8);
+            const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));
+            Place(c.amdCap, 0, y, w, itemH);
+            y += itemH + Ui(8);
+        }
     }
     y += Ui(8);
     return y + g_scroll[kGsyncTab];
@@ -10295,7 +10455,7 @@ void SyncMotionFixedRefresh(bool chosen) {
     const bool want = MotionClarityAvailable() && CurrentMotionMode() != core::MotionMode::Off;
     switch (core::MotionFixedActionFor(want, chosen, FlickerChecked(exe), InList(g_settings.motionFixedApps, exe), InList(g_settings.motionFixedOff, exe))) {
     case core::MotionFixedAction::Set:
-        if (!FlickerAvailable()) return;
+        if (!g_gsync.nvidia) return;
         g_settings.motionFixedApps += (g_settings.motionFixedApps.empty() ? L"" : L", ") + exe;
         g_settings.motionFixedOff = core::RemoveFromList(g_settings.motionFixedOff, exe);
         SaveSettings();
@@ -10802,7 +10962,7 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     if (r.game) r.driver = core::DriverSyncText(g_driverSync);
     if (r.game && CurrentMotionMode() != core::MotionMode::Off) {
         const auto exe = core::LowerName(g_limiterExe);
-        r.fixedRefresh = core::MotionFixedRefreshText(FlickerAvailable(), FlickerChecked(exe), InList(g_settings.motionFixedApps, exe),
+        r.fixedRefresh = core::MotionFixedRefreshText(g_gsync.nvidia, FlickerChecked(exe), InList(g_settings.motionFixedApps, exe),
                                                       GsyncAppAtStart());
     }
     return core::MotionReportText(r);
@@ -10917,7 +11077,7 @@ void SyncMotionControls() {
     {
         const auto exe = core::LowerName(g_limiterExe);
         const bool fixed = game && FlickerChecked(exe);
-        SetTextIfChanged(c.motionDriver, game ? core::MotionDriverText(FlickerAvailable(), mode != core::MotionMode::Off, fixed, InList(g_settings.motionFixedApps, exe),
+        SetTextIfChanged(c.motionDriver, game ? core::MotionDriverText(g_gsync.nvidia, mode != core::MotionMode::Off, fixed, InList(g_settings.motionFixedApps, exe),
                                                                        core::MotionNeedsGameRestart(GsyncAppAtStart(), fixed), g_limiterExe)
                                               : std::wstring());
         const auto on = MotionGamesOn();
@@ -11913,7 +12073,7 @@ void LayoutSettingsControls(HWND window) {
     // Each tab as wide as its bold label, plus an equal share of what is left.
     std::array<int, kTabCount> labelW{};
     int used = 0;
-    for (int i = 0; i < kTabCount; ++i) { labelW[static_cast<size_t>(i)] = TextWidth(kTabLabels[static_cast<size_t>(i)], g_boldFont); used += labelW[static_cast<size_t>(i)]; }
+    for (int i = 0; i < kTabCount; ++i) { labelW[static_cast<size_t>(i)] = TextWidth(TabLabel(i), g_boldFont); used += labelW[static_cast<size_t>(i)]; }
     const int spare = std::max(0, width - pad * 2 - used) / kTabCount;
     int x = pad;
     for (int i = 0; i < kTabCount; ++i) {
@@ -12022,6 +12182,8 @@ HWND AddSlider(HWND parent, int id, int low, int high, int position, int step) {
 struct FlickerApp { std::wstring exe, name; };
 constexpr std::array<std::pair<const wchar_t*, const wchar_t*>, 4> kCommonFlickerApps{{
     {L"xboxpcapp.exe", L"Xbox app"}, {L"msedge.exe", L"Microsoft Edge"}, {L"chrome.exe", L"Google Chrome"}, {L"discord.exe", L"Discord"}}};
+constexpr const wchar_t* kFlickerTipAmd = L"Turns off FreeSync on this app's screen while the app is in front, and back on when you leave it.\n"
+                                          L"The screen may go black for a moment each time.";
 constexpr const wchar_t* kFlickerTip = L"Turns off G-SYNC for apps that flicker constantly on OLED VRR screens, like the Xbox PC app, web apps and "
                                        L"Chromium-based apps (Chrome, Edge, Discord).\nThey run at a fixed refresh rate instead.\nApplies the next time the app starts.";
 
@@ -12052,7 +12214,7 @@ bool FlickerChecked(const std::wstring& exe) {
     return pending != g_flickerPending.end() ? pending->second : g_flickerFixed.count(exe) != 0;
 }
 
-bool FlickerAvailable() { return g_gsync.nvidia; }
+bool FlickerAvailable() { return g_gsync.nvidia || AmdSwitchesAvailable(); }
 
 std::wstring FlickerExeAt(int index) {
     return index >= 0 && index < static_cast<int>(g_flickerList.size()) ? g_flickerList[static_cast<size_t>(index)].exe : std::wstring();
@@ -12063,6 +12225,12 @@ std::wstring FlickerStatusText() {
     // 1.65: always say plainly which apps are set, so the list can be checked at a glance; news goes under it.
     std::wstring on;
     for (const auto& app : g_flickerList) if (g_flickerFixed.count(app.exe)) on += (on.empty() ? L"" : L", ") + app.name;
+    if (OtherCard()) {
+        std::wstring text = on.empty() ? L"No apps turn FreeSync off." : L"FreeSync turns off for: " + on + L".";
+        if (!g_freeSyncOffOn.empty()) text += L"\nIt is off right now.";
+        if (!g_flickerMessage.empty()) text += L"\n" + g_flickerMessage;
+        return text;
+    }
     std::wstring text = on.empty() ? L"No apps are set to fixed refresh." : L"Fixed refresh is on for: " + on + L".";
     if (!g_flickerPending.empty()) text += L"\nSaving to the NVIDIA driver…";
     else if (!g_flickerMessage.empty()) text += L"\n" + g_flickerMessage;
@@ -12106,7 +12274,7 @@ void RebuildFlickerChecks() {
     for (size_t i = 0; i < g_flickerList.size(); ++i) {
         HWND check = AddButton(page, kIdFlickerAppFirst + static_cast<int>(i), g_flickerList[i].name.c_str());
         if (g_uiFont) SendMessageW(check, WM_SETFONT, reinterpret_cast<WPARAM>(g_uiFont), FALSE);
-        if (g_tooltip) AddTooltip(check, kFlickerTip);
+        if (g_tooltip) AddTooltip(check, OtherCard() ? kFlickerTipAmd : kFlickerTip);
         c.flickerApps.push_back(check);
     }
     // Keep the tab order: the list, then Add an app.
@@ -12118,8 +12286,46 @@ void RebuildFlickerChecks() {
 }
 
 void ReadFlickerApps() {
-    const auto apps = nv::FixedRefreshApps();
+    const auto apps = OtherCard() ? SplitList(ExpValue(kExpAmdFlicker)) : nv::FixedRefreshApps();
     g_flickerFixed = std::set<std::wstring>(apps.begin(), apps.end());
+}
+
+// The display FreeSync should be off on now.
+std::wstring FreeSyncOffWanted() {
+    if (!AmdSwitchesAvailable() || g_flickerFixed.empty()) return {};
+    const HWND front = GetForegroundWindow();
+    DWORD pid = 0;
+    if (front) GetWindowThreadProcessId(front, &pid);
+    if (!pid || !g_flickerFixed.count(core::LowerName(std::filesystem::path(ProcessPath(pid)).filename().wstring()))) return {};
+    MONITORINFOEXW monitor{};
+    monitor.cbSize = sizeof(monitor);
+    return GetMonitorInfoW(MonitorFromWindow(front, MONITOR_DEFAULTTONEAREST), &monitor) ? monitor.szDevice : L"";
+}
+
+// When another window comes to the front, or the list changed: waits a moment (core::FreeSyncSwitchDelay).
+void SyncFreeSync() {
+    const auto wait = core::FreeSyncSwitchDelay(g_freeSyncOffOn, FreeSyncOffWanted());
+    if (wait) SetTimer(g_settingsWindow, kFreeSyncTimer, wait, nullptr);
+    else KillTimer(g_settingsWindow, kFreeSyncTimer);
+}
+
+void SwitchFreeSync() {
+    KillTimer(g_settingsWindow, kFreeSyncTimer);
+    const auto wanted = FreeSyncOffWanted();
+    if (wanted == g_freeSyncOffOn) return;
+    g_flickerMessage.clear();
+    std::wstring error;
+    if (!g_freeSyncOffOn.empty()) {
+        if (!flatline::othergpu::RestoreFreeSync(error)) g_flickerMessage = error;   // Its note stays: tried again when Flatline closes and starts.
+        g_freeSyncOffOn.clear();
+    }
+    bool changed = false;
+    if (!wanted.empty()) {
+        if (flatline::othergpu::FreeSyncOff(wanted, changed, error)) g_freeSyncOffOn = wanted;
+        else g_flickerMessage = error;
+    }
+    SyncFlickerControls();
+    if (g_activeTab == kGsyncTab) LayoutSettingsControls(g_settingsWindow);
 }
 
 void SetFlickerFix(const std::wstring& exe, bool on) {
@@ -12129,6 +12335,18 @@ void SetFlickerFix(const std::wstring& exe, bool on) {
         if (left != g_settings.motionFixedApps) { g_settings.motionFixedApps = left; SaveSettings(); }
     }
     if (lower.empty() || FlickerChecked(lower) == on) return;
+    if (OtherCard()) {
+        if (!AmdSwitchesAvailable()) return;
+        const auto list = ExpValue(kExpAmdFlicker);
+        SetExpValue(kExpAmdFlicker, on ? list + (list.empty() ? L"" : L", ") + lower : core::RemoveFromList(list, lower));
+        SaveSettings();
+        g_flickerMessage.clear();
+        ReadFlickerApps();
+        SyncFreeSync();
+        SyncFlickerControls();
+        LayoutSettingsControls(g_settingsWindow);
+        return;
+    }
     g_flickerPending[lower] = on;   // The driver worker takes requests in order, so the last one wins.
     g_flickerMessage.clear();
     nv::RequestFixedRefresh(lower, on);
@@ -12238,7 +12456,7 @@ void AddFlickerApp() {
     if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
     // Picking an app means "fix it": turn it on at once, unless it looks like a game.
     if (core::IsBuiltInBlocked(exe) || !g_gameRules.All().count(exe)) SetFlickerFix(exe, true);
-    else g_flickerMessage = FlickerAppName(exe) + L" looks like a game: G-SYNC off can cause tearing or stutter in it, so it was added unchecked.";
+    else g_flickerMessage = FlickerAppName(exe) + L" looks like a game: " + core::VrrTabLabel(g_otherGpu.vendor) + L" off can cause tearing or stutter in it, so it was added unchecked.";
     SyncFlickerControls();
 }
 
@@ -12794,7 +13012,7 @@ void CreateSettingsControls(HWND window) {
     g_uiDpi = static_cast<UINT>(MulDiv(static_cast<int>(g_windowDpi), g_uiZoom, 100));
     auto& c = g_controls;
     for (int i = 0; i < kTabCount; ++i) {
-        c.tabs[static_cast<size_t>(i)] = AddButton(window, kIdTabFirst + i, kTabLabels[static_cast<size_t>(i)]);
+        c.tabs[static_cast<size_t>(i)] = AddButton(window, kIdTabFirst + i, TabLabel(i));
     }
     for (int i = 0; i < kTabCount; ++i) {
         // Pages are plain windows of their own class: a STATIC with WS_VSCROLL ignored
@@ -13000,7 +13218,8 @@ void CreateSettingsControls(HWND window) {
         c.vrrLabel = AddLabel(p, kIdVrrLabel, L"VRR minimum");
         c.vrrSlider = AddSlider(p, kIdVrrSlider, 30, 90, g_settings.vrrMinHz, 1);
         c.vrrReadout = AddLabel(p, kIdVrrReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
-        c.vrrHint = AddText(p, kIdVrrHint, L"Bottom of your screen's VRR range (48 Hz is typical for HDMI TVs).\n\nBelow it, frames get doubled (LFC), the worst cause of OLED flicker. The G-SYNC tab sets how early NVIDIA starts doubling.", true);
+        c.vrrHint = AddText(p, kIdVrrHint, (std::wstring(L"Bottom of your screen's VRR range (48 Hz is typical for HDMI TVs).\n\n") + L"Below it, frames get doubled (LFC), the worst cause of OLED flicker. " +
+            std::wstring(OtherCard() ? L"The " + std::wstring(TabLabel(kGsyncTab)) + L" tab shows the range your driver reports." : L"The G-SYNC tab sets how early NVIDIA starts doubling.")).c_str(), true);
         section(3);
         c.renderScaleLabel = AddLabel(p, kIdRenderScaleLabel, L"Render scale");
         c.renderScale = AddCombo(p, kIdRenderScale);
@@ -13083,9 +13302,10 @@ void CreateSettingsControls(HWND window) {
         c.powerCountdown = secondsCombo(kIdPowerCountdown, kPowerCountdowns, g_settings.powerCountdown, L"Off");
         c.powerHint = AddText(p, kIdPowerHint, PowerHintText().c_str(), true);
         section(kExperimentalSection);
-        c.expHint = AddText(p, kIdExpHint, L"These features are still being tested. Each stays off until you turn it on. "
+        c.expHint = AddText(p, kIdExpHint, (std::wstring(L"These features are still being tested. Each stays off until you turn it on. "
                                             L"Turning it off, going back to Stable or uninstalling Flatline undoes what it changed.\n\n"
-                                            L"Where to turn them on: here (overlays, RGB and sensor apps) and the Motion tab (motion clarity).", true);
+                                            L"Where to turn them on: here (overlays, RGB and sensor apps)") +
+                                            (AmdSwitchesAvailable() ? L", the Motion tab (motion clarity) and the FreeSync tab (AMD switches)." : L" and the Motion tab (motion clarity).")).c_str(), true);
         c.expOverlayBlock = AddButton(p, kIdExpOverlayBlock, L"Keep overlays out of games (experimental)");
         c.expOverlayChoose = AddButton(p, kIdExpOverlayChoose, L"Choose overlays…");
         c.expBgApps = AddButton(p, kIdExpBgApps, L"Stop RGB and sensor apps (experimental)");
@@ -13130,11 +13350,16 @@ void CreateSettingsControls(HWND window) {
         SetWindowLongPtrW(c.presentStatus, GWL_STYLE, GetWindowLongPtrW(c.presentStatus, GWL_STYLE) | SS_NOTIFY);   // Hover shows why.
         c.presentLayered = AddButton(p, kIdPresentLayered, L"Prefer layered on DXGI swapchain");
         // 1.38: apps that flicker.
-        c.flickerHeader = AddLabel(p, kIdFlickerHeader, L"Apps that flicker");
-        c.flickerHint = AddText(p, kIdFlickerHint, L"Checked apps run at a fixed refresh rate with G-SYNC off, which stops the constant flicker some apps cause on OLED VRR screens. Games aren't affected. Applies the next time each app starts.", true);
+        c.flickerHeader = AddLabel(p, kIdFlickerHeader, OtherCard() ? L"Apps that flicker (experimental)" : L"Apps that flicker");
+        c.flickerHint = AddText(p, kIdFlickerHint, OtherCard() ? L"FreeSync turns off while a checked app is in front, which stops the constant flicker some apps cause on OLED VRR screens. It comes back when you switch to something else. Not tried on a real AMD card yet." : L"Checked apps run at a fixed refresh rate with G-SYNC off, which stops the constant flicker some apps cause on OLED VRR screens. Games aren't affected. Applies the next time each app starts.", true);
         c.flickerAdd = AddButton(p, kIdFlickerAdd, L"Add an app…");
         c.flickerRemove = AddButton(p, kIdFlickerRemove, L"Remove an app…");
         c.flickerStatus = AddText(p, kIdFlickerStatus, L"", false);
+        if (kExperimentalBuild) {   // 1.93: shown on an AMD card.
+            c.amdCapHeader = AddLabel(p, kIdAmdCapHeader, L"Driver frame cap");
+            c.amdCapHint = AddText(p, kIdAmdCapHint, L"For games with anti-cheat, where Flatline's own limiter can't be used, and games set to Driver on the Overview.\n\nRadeon Chill holds the cap for the whole card while the game runs. Your own Chill setting comes back when it closes. Not tried on a real AMD card yet.", true);
+            c.amdCap = AddButton(p, kIdAmdCap, L"Cap with Radeon Chill (experimental)");
+        }
         ReadFlickerApps();
         RebuildFlickerChecks();
         SyncGsyncControls();
@@ -13256,7 +13481,9 @@ void CreateSettingsControls(HWND window) {
         AddTooltip(c.loadCapLow, L"The lowest cap Flatline goes down to.\nWith G-SYNC Pulsar, 90 fps or more keeps its motion clarity on.");
     }
     AddTooltip(c.engines[0], L"Flatline's own limiter, loaded into the game. Changes apply at once.\nNot for anti-cheat games: Settings > Limiter decides what they use.");
-    AddTooltip(c.engines[1], L"NVIDIA driver cap. Safe with anti-cheat.\nApplies on the next game start.");
+    AddTooltip(c.engines[1], !OtherCard() ? L"NVIDIA driver cap. Safe with anti-cheat.\nApplies on the next game start."
+                             : AmdSwitchesAvailable() ? L"Radeon Chill holds the cap (experimental). Turn it on in the FreeSync tab first."
+                                                      : L"Needs an NVIDIA graphics card. Flatline's own limiter works on any card.");
     AddTooltip(c.engines[2], L"Flatline sets no cap: set the target in the game's own settings.\nFlatline checks that the game holds it.\nSwitching back restores Flatline's cap.");
     AddTooltip(c.aboutSupport, L"Opens ko-fi.com/eek9x in your browser.");
     AddTooltip(c.aboutFeedback, L"Opens a new GitHub issue in your browser, with your Flatline and Windows versions filled in.\nNothing is sent until you submit it there.");
@@ -13369,7 +13596,7 @@ void CreateSettingsControls(HWND window) {
     for (size_t i = 0; i < std::size(kInGameKeys); ++i) AddTooltip(c.inGameKeys[i], tips[i]);
     AddTooltip(c.reportAction, L"What the report shortcut does.");
     AddTooltip(c.notGameHotkey, L"Stops treating the app in front as a game, or undoes it.\nClick, then press keys. Backspace clears.");
-    AddTooltip(c.antiCheatEngine, L"What games with anti-cheat use (Flatline's own limiter can't load into them):\n\u2022 Driver cap: the NVIDIA driver holds the cap.\n\u2022 Game's own limiter: Flatline sets no cap and shows the target to set in the game.");
+    AddTooltip(c.antiCheatEngine, (L"What games with anti-cheat use (Flatline's own limiter can't load into them):\n\u2022 Driver cap: " + DriverCapText() + L"\n\u2022 Game's own limiter: Flatline sets no cap and shows the target to set in the game.").c_str());
     AddTooltip(c.renderScale, L"Used for the render size when the game doesn't report it.");
     AddTooltip(c.reportFolder, L"Where reports are saved.");
     AddTooltip(c.fpsSizes[1], L"Larger FPS number in one column.");
@@ -13387,8 +13614,9 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.gsyncApplyAgain, L"Write your G-SYNC choices to the driver again.");
     AddTooltip(c.gsyncDefaults, L"Remove Flatline's G-SYNC changes so the driver uses NVIDIA's own values.\nDoesn't change Apps that flicker: uncheck an app there.");
     AddTooltip(c.flickerAdd, L"Pick an open app or a program on disk to add to the list and fix.");
+    if (c.amdCap) AddTooltip(c.amdCap, L"Turns on Radeon Chill with both limits at the game's cap.\nTurn off Radeon Anti-Lag and Radeon Boost in AMD Software first: the driver may refuse Chill with them.");
     AddTooltip(c.flickerRemove, L"Take an app off the list. If it was checked, it gets G-SYNC back.\nThe built-in apps can come back with Restore built-in apps in this menu.");
-    for (HWND check : c.flickerApps) AddTooltip(check, kFlickerTip);
+    for (HWND check : c.flickerApps) AddTooltip(check, OtherCard() ? kFlickerTipAmd : kFlickerTip);
     RecreateUiFont();
     SendMessageW(c.presentationGrade, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
     SetSliderReadouts();
@@ -13625,6 +13853,7 @@ void StopMonitoring() {
     g_gameForeground = false;
     g_snapshot = {};
     g_limiterPid = 0;
+    SyncAmdCap();   // Flatline no longer sees the game close.
     g_limiterNeedsRestart = false;
     g_limiterOverSince = 0;
     g_candidateWindow = nullptr; g_candidateSamples = 0; g_ineligibleSamples = 0;
@@ -13768,6 +13997,16 @@ std::wstring DiagnosticsReport() {
         const auto doubling = core::LfcDoubling(GsyncDisplayHz(), g_settings.vrrMinHz, GsyncFrameSplit());
         if (doubling.onFps > 0) out << L"Frame doubling starts below " << core::FormatFps(doubling.onFps) << L" FPS, stops above " << core::FormatFps(doubling.offFps) << L" FPS\n";
         for (const auto& other : g_gsync.others) out << L"Changed outside Flatline: " << other << L"\n";
+    }
+    if (OtherCard()) {
+        g_otherGpu = flatline::othergpu::Read();   // The values now, for the report.
+        out << core::OtherGpuReport(g_otherGpu);
+        if (AmdSwitchesAvailable()) {
+            const auto apps = ExpValue(kExpAmdFlicker);
+            out << L"AMD switches (experimental): FreeSync off for " << (apps.empty() ? L"no apps" : apps) << (g_freeSyncOffOn.empty() ? L"" : L" (off now)")
+                << L"; Radeon Chill cap " << (AmdCapOn() ? L"on" : L"off") << (g_amdCapFps > 0 ? L", holding " + std::to_wstring(g_amdCapFps) + L" fps" : L"")
+                << (g_amdCapError.empty() ? L"" : L", " + g_amdCapError) << (g_flickerMessage.empty() ? L"" : L"; " + g_flickerMessage) << L"\n";
+        }
     }
     out << core::FrameStatsReport(g_liveStats, L"LAST 10 SECONDS") << L"\n\n";
     out << core::FrameStatsReport(g_analyzer.Stats(), L"WHOLE SESSION") << L"\n";
@@ -14427,6 +14666,7 @@ int RunUninstall(bool fromSetup, bool silent) {
     const auto capped = nv::BackedUpGames();
     vrr::SetBackupFile(GsyncBackupPath());
     const bool gsyncChanged = vrr::HasBackup();
+    flatline::othergpu::SetBackupFile(AmdBackupPath());
     std::vector<std::filesystem::path> reports;
     for (const auto& file : ReportFiles()) if (file.parent_path() != DataFolder() / L"Diagnostics") reports.push_back(file);
 
@@ -14441,7 +14681,7 @@ int RunUninstall(bool fromSetup, bool silent) {
         std::wstring removed = L"This removes:\n- Flatline, its logs and its Verify captures";
         if (g_startWithWindows || StartupTaskExists()) removed += L"\n- The Start with Windows task";
         if (gsyncChanged) removed += L"\n- Flatline's G-SYNC driver changes (put back as before)";
-        if (HasExperimentalChanges()) removed += L"\n- Experimental changes: blocked overlays and stopped background apps (put back as before)";
+        if (HasExperimentalChanges()) removed += L"\n- Experimental changes: blocked overlays, stopped background apps and AMD driver settings (put back as before)";
         if (nv::PresentMethodChanged()) removed += L"\n- Flatline's change to the Vulkan/OpenGL present method (put back as before)";
         const std::wstring keepText = L"Uninstall and keep my settings\nSettings and per-game caps stay in " + keepAt.wstring()
             + (reports.empty() ? L"." : L". Saved reports are kept.");
@@ -14575,7 +14815,7 @@ int RunUninstall(bool fromSetup, bool silent) {
         else if (choice == kDelete) line(L"Your settings and saved reports were deleted.");
         if (capsLeft) line(L"The NVIDIA driver caps were kept.");
         if (gsyncRestored) line(L"G-SYNC driver settings are back as they were. Restart Windows to apply them.");
-        if (!experimentalUndone.empty()) line(L"Blocked overlays and stopped background apps are back as they were.");
+        if (!experimentalUndone.empty()) line(L"What the experimental features changed is back as it was.");
         if (presentRestored) line(L"The Vulkan/OpenGL present method is back as it was.");
         if (fixedApps > 0) line(fixedApps == 1 ? std::wstring(L"G-SYNC is back on for the app you fixed for flicker.")
                                                : L"G-SYNC is back on for the " + std::to_wstring(fixedApps) + L" apps you fixed for flicker.");
@@ -16113,6 +16353,14 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdExpOverlayChoose: if (click) ChooseOverlays(); return true;
     case kIdExpBgApps: if (click) ToggleBackgroundApps(); return true;
     case kIdPresentLayered: if (click) TogglePresentMethod(); return true;
+    case kIdAmdCap:
+        if (click) {
+            SetExpValue(kExpAmdCap, ExpOn(kExpAmdCap) ? L"" : L"1");
+            InvalidateRect(control, nullptr, FALSE);
+            SaveSettings();
+            LimiterTick();
+        }
+        return true;
     case kIdDriverPacing:
         if (click) {
             SetExpValue(core::kDriverPacingSetting, ExpOn(core::kDriverPacingSetting) ? L"" : L"1");
@@ -16455,12 +16703,14 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             if (GetCapture() != g_controls.capSlider) CommitManualCap(g_capPreviewFps > 0 ? g_capPreviewFps : static_cast<int>(SendMessageW(g_controls.capSlider, TBM_GETPOS, 0, 0)));
             return 0;
         }
+        if (wParam == kFreeSyncTimer) { SwitchFreeSync(); return 0; }
         if (wParam == kSaveTimer) { KillTimer(window, kSaveTimer); SaveSettings(); return 0; }
         if (wParam == kOverlayBlockTimer) { KillTimer(window, kOverlayBlockTimer); ApplyOverlayBlocks(nullptr, nullptr); return 0; }
         if (wParam == kToastTimer) { KillTimer(window, kToastTimer); g_toast.clear(); RenderOverlay(); return 0; }
         if (wParam == kReportMessageTimer) { KillTimer(window, kReportMessageTimer); g_reportMessage.clear(); UpdateLimiterUi(); return 0; }
         break;
     case kForegroundChangedMessage:
+        SyncFreeSync();
         if (g_monitoring) SampleForeground(); else RenderOverlay();
         return 0;
     case WM_HOTKEY:
@@ -16470,6 +16720,9 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (wParam >= kInGameKeyIdFirst && wParam < kInGameKeyIdFirst + std::size(kInGameKeys)) { InGameKeyPressed(wParam - kInGameKeyIdFirst); return 0; }
         if (wParam == kHotkeyId) { if (!CancelPowerSafeguard()) ToggleOverlayShown(); return 0; }
         break;
+    case WM_ENDSESSION:
+        if (wParam && g_firstCopy) { std::wstring error; RestoreAmd(error); }   // Windows is closing: WM_DESTROY never comes.
+        return 0;
     case WM_DISPLAYCHANGE:
         if (g_monitoring) SampleForeground();
         g_hdrDisplayStale = true;   // HDR may have been turned on or off (read when the HDR tab shows).
@@ -16584,6 +16837,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         flatline::gamestart::Stop();
         // Caps stay in the NVIDIA profiles: the driver applies them at the next game start.
         spikebuster::nvidia::StopDrsWorker();
+        if (std::wstring error; g_firstCopy) RestoreAmd(error);   // 1.93: these are for the whole card, so they end with Flatline.
         // The live limiter lets frames through once Flatline is gone.
         pc::Detach();
         spikebuster::sensors::Stop();
@@ -16644,7 +16898,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         }
     }
     // Lets the setup program see a running Flatline (AppMutex) and close it first.
-    CreateMutexW(nullptr, FALSE, L"FlatlineAppMutex");
+    if (CreateMutexW(nullptr, FALSE, L"FlatlineAppMutex"); GetLastError() == ERROR_ALREADY_EXISTS) g_firstCopy = false;
     flatline::gamestart::StopLeftover();   // From a Flatline that didn't close properly.
 
     InitializeDarkModeSupport();
@@ -16659,7 +16913,11 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     updater::ForgetOldToken();
     const bool updated = updater::CleanUpAfterUpdate(ExeFolder()) && commandLine.find(L"/updated") != std::wstring::npos;
     LoadGameRules();
-    if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) ReadGsync();   // Once; the G-SYNC tab reads again when opened.
+    if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) {
+        ReadGsync();   // Once; the G-SYNC tab reads again when opened.
+        // 1.93: left over from a Flatline that didn't close properly. The Stable build does this in StartExperimentalFeatures.
+        if (std::wstring error; kExperimentalBuild && g_firstCopy && !flatline::othergpu::RestoreAll(error)) g_flickerMessage = error;
+    }
 
     WNDCLASSEXW settingsClass{sizeof(settingsClass)};
     settingsClass.hInstance = instance; settingsClass.lpfnWndProc = SettingsProc; settingsClass.lpszClassName = L"Flatline.Settings";

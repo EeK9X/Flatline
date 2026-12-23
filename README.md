@@ -59,7 +59,8 @@ Flatline isn't code-signed yet, so Windows may warn you the first time you run i
   - load Flatline's frame limiter into games, many of which run with rights a normal app can't reach;
   - change the NVIDIA driver settings you ask for (old values are saved first);
   - start with Windows, if you turn that on: a scheduled task starts Flatline with these rights at sign-in without asking each time;
-  - in the Experimental build, block overlay files or stop RGB/sensor services, only if you turn that on.
+  - in the Experimental build, block overlay files or stop RGB/sensor services, only if you turn that on;
+  - in the Experimental build, switch FreeSync or Radeon Chill on AMD cards, only if you turn that on (old values are saved first).
 
   Flatline installs no service or driver, starts with Windows only if you turn that on, and sends nothing anywhere: it goes online only to check for updates (once a day when it starts, unless you turn that off) and when you click **Find HDR mods**. Uninstall puts back everything it changed.
 
@@ -74,7 +75,7 @@ Yes, but not with Flatline's own limiter. That one loads a DLL into the game, so
 | Your graphics card | What caps the game instead |
 | --- | --- |
 | NVIDIA | The NVIDIA driver's own frame cap. Flatline sets it for you, and it applies the next time the game starts. |
-| AMD or Intel | The game's own limiter. Set **Settings > Limiter > Anti-cheat** to the game's limiter; Flatline then shows the number to enter in the game and checks that it holds. |
+| AMD or Intel | The game's own limiter, or one in your graphics driver that you set yourself. Set **Settings > Limiter > Anti-cheat** to the game's limiter; Flatline then shows the number to enter in the game and checks that it holds. On AMD, the Experimental build can set the cap for you with Radeon Chill (**Cap with Radeon Chill** on the FreeSync tab). |
 
 The HDR fixes also run inside the game, so they're unavailable there too. Frame times and the overlay still work, because Flatline gets the timing from Windows and draws the overlay in a window of its own.
 
@@ -91,7 +92,7 @@ Start with Smooth for slower games and Low latency for fast ones.
 
 ### Which settings help with OLED flicker?
 
-Many OLED screens change brightness slightly when the refresh rate jumps, and you see that as flicker. A steady cap is the first thing to try. After that, the G-SYNC tab (NVIDIA only) has these:
+Many OLED screens change brightness slightly when the refresh rate jumps, and you see that as flicker. A steady cap is the first thing to try. After that, the G-SYNC tab has these on NVIDIA cards:
 
 | Setting | What it's for |
 | --- | --- |
@@ -112,7 +113,18 @@ Not yet. The Experimental build has a Motion tab, but for now it only measures w
 
 ### Do I need an NVIDIA card?
 
-No. The limiter, measurements, overlay and HDR tools don't depend on the brand of card. The limiter works in DirectX 9 to 12, Vulkan and OpenGL games, 32-bit ones included. The G-SYNC tab, the driver cap and NVIDIA driver low latency need NVIDIA.
+No. The limiter, measurements, overlay and HDR tools work on any card. The limiter runs in DirectX 9 to 12, Vulkan and OpenGL games, 32-bit ones included. What differs is what each driver lets Flatline do:
+
+| | NVIDIA | AMD | Intel |
+| --- | --- | --- | --- |
+| Limiter, measurements, overlay, HDR | Yes | Yes | Yes |
+| VRR range | You set it in Settings | Read from the driver | Read from the driver |
+| Frame doubling, smoothing and cursor settings | Yes | No | No |
+| VRR off for apps that flicker | Yes | Experimental build | No |
+| Cap set in the driver | Yes | Experimental build | No |
+| Driver low latency | Yes | No | No |
+
+On AMD and Intel cards the G-SYNC tab is called FreeSync or VRR. Those parts are only tested against a stand-in driver so far, not a real card. If you own one, a report from Settings > About > **Send feedback** helps a lot.
 
 ## Updates
 
@@ -120,7 +132,7 @@ When Flatline starts it waits about 10 seconds and looks once for a newer versio
 
 ## Uninstall
 
-Settings > General > **Uninstall Flatline** (or `Flatline.exe --uninstall`) asks whether to keep your settings or delete everything, and reverts every change Flatline made to the system, including NVIDIA driver settings. Deleting the folder also removes the app.
+Settings > General > **Uninstall Flatline** (or `Flatline.exe --uninstall`) asks whether to keep your settings or delete everything, and reverts every change Flatline made to the system, including NVIDIA and AMD driver settings. Deleting the folder also removes the app.
 
 ## Features and details
 
@@ -149,6 +161,7 @@ Flatline builds on other people's work. Thank you to everyone here.
 **Code and formulas in Flatline** (versions and licenses: [third_party/README.md](third_party/README.md))
 
 - [PresentMon](https://github.com/GameTechDev/PresentMon) by Intel: frame timing. It includes three fixes from CapFrameX's [CXPresentMon](https://github.com/DevTechProfile/CXPresentMon) and needs [cereal](https://github.com/USCiLab/cereal) and [concurrentqueue](https://github.com/cameron314/concurrentqueue).
+- AMD's [Display Library](https://github.com/GPUOpen-LibrariesAndSDKs/display-library) definitions: reading and switching FreeSync and Radeon Chill.
 - [MinHook](https://github.com/TsudaKageyu/minhook), [NVAPI](https://github.com/NVIDIA/nvapi) and [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers): the in-game limiter and the NVIDIA settings.
 - [CapFrameX](https://github.com/CXWorld/CapFrameX): the overlay's OLED pixel shift. The Tiles overlay style follows its design.
 - [CRT beam simulator](https://github.com/blurbusters/crt-beam-simulator) by Mark Rejhon (Blur Busters) and Timothy Lottes, and Lottes' rolling black frame shaders: the CRT beam in motion clarity.

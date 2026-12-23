@@ -8,6 +8,7 @@
 #   tools/wine-ui.sh --run <id>       the build from that Actions run
 #   tools/wine-ui.sh --folder <dir>   an unzipped portable folder
 #   ... --out <dir>                   where results.txt and the pictures go (default: build-wine/ui)
+#   ... --other-gpu                   the AMD and Intel run instead, against the stand-in driver
 #   ... -- <args>                     passed to the UI test after its usual three (for example a random-click run)
 #
 # Needs: gh, x86_64-w64-mingw32-g++, wine, Xvfb (apt: g++-mingw-w64-x86-64-posix wine64 xvfb).
@@ -17,7 +18,7 @@ cd "$(dirname "$0")/.."
 root=$PWD
 work=$root/build-wine
 out=$work/ui
-mode=head run= runs= folder=
+mode=head run= runs= folder= other=
 extra=()
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -25,6 +26,7 @@ while [ $# -gt 0 ]; do
     --run) mode=run; run=$2; shift ;;
     --folder) mode=folder; folder=$(cd "$2" && pwd); shift ;;
     --out) mkdir -p "$2"; out=$(cd "$2" && pwd); shift ;;
+    --other-gpu) other=1 ;;
     --) shift; extra=("$@"); break ;;
     *) echo "unknown option: $1" >&2; exit 100 ;;
   esac
@@ -72,12 +74,21 @@ if [ "$mode" != folder ]; then
 fi
 [ -f "$folder/Flatline.exe" ] || { echo "no Flatline.exe in $folder" >&2; exit 100; }
 version=${folder##*/Flatline-}; version=${version%-portable}
-[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || version=$(strings -el "$folder/Flatline.exe" | grep -m1 -oE '^Flatline [0-9]+\.[0-9]+\.[0-9]+$' | cut -d' ' -f2)
+[[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || version=$(strings -el "$folder/Flatline.exe" | grep -m1 -oE '^Flatline [0-9]+\.[0-9]+\.[0-9]+( Experimental)?$' | cut -d' ' -f2-)
 
 # --- The UI test, built from this checkout -----------------------------------------------------------------------
 x86_64-w64-mingw32-g++ -std=c++20 -O1 -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -static \
   -o "$work/flatline_ui_test.exe" tests/ui/flatline_ui_test.cpp \
   -ldwmapi -lshell32 -lole32 -luuid -luser32 -lgdi32 -lcomctl32 || exit 100
+if [ -n "$other" ]; then
+  x86_64-w64-mingw32-g++ -std=c++20 -O1 -shared -static -DUNICODE -D_UNICODE -Isrc -o "$work/fake_gpu_driver.dll" tests/ui/fake_gpu_driver.cpp || exit 100
+  extra=(--other-gpu "Z:$work/fake_gpu_driver.dll")
+  # The test stops when the driver files are there already: only ones it left itself may go.
+  system=${WINEPREFIX:-$HOME/.wine}/drive_c/windows/system32
+  for dll in atiadlxx.dll ControlLib.dll; do
+    grep -aqs FLATLINE_FAKE_GPU <(tr -d '\0' < "$system/$dll" 2>/dev/null) && rm -f "$system/$dll"
+  done
+fi
 
 # --- Run under Wine ------------------------------------------------------------------------------------------------
 if [ -z "${DISPLAY:-}" ]; then
