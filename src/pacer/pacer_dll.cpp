@@ -217,7 +217,9 @@ bool LoadCapTimesThisFrame() { return g_loadOn && g_loadStart > 0 && g_loadCount
 void LoadCapTimeFrame(int64_t until) {
     if (g_loadDone || !LoadCapTimesThisFrame()) return;
     if (!flatline::gpufence::NewestDone()) {
-        const int64_t stop = until - g_qpcFrequency / 667;   // 1.5 ms.
+        // 1.5 ms before, or a fifth of the frame at high frame rates: a higher step needs no more
+        // than about four fifths (LoadCap::kRoom), so its frames must be seen to finish by then.
+        const int64_t stop = until - std::min(g_qpcFrequency / 667, static_cast<int64_t>(g_pacer->IntervalTicks() / 5));
         if (stop <= Qpc()) return;
         const HANDLE event = flatline::gpufence::NewestDoneEvent();
         if (!event || !g_waiter.WaitEventUntil(event, stop) || !flatline::gpufence::NewestDone()) return;
@@ -243,7 +245,7 @@ void LoadCapFrameEnd(core::PacerBlock* block) {
         block->loadCapDrops = g_loadCap->Drops();
         block->loadCapRaises = g_loadCap->Raises();
         block->loadCapWorkUs = static_cast<int32_t>(TicksToUs(g_loadCap->WorkTicks()));
-        block->loadCapNowMilliFps = static_cast<int32_t>(g_loadCap->StepFps() * 1000.0 + 0.5);
+        block->loadCapNowMilliFps = static_cast<int32_t>(g_loadCap->TargetFps() * 1000.0 + 0.5);
         block->loadCapState = static_cast<int32_t>(core::LoadCapState::Running);
     }
     ++g_loadCount;

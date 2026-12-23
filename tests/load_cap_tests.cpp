@@ -156,7 +156,7 @@ TEST(LoadCapDropsWithinASecondOrTwoAndComesBackSlowly) {
 }
 
 TEST(LoadCapNeverGoesBelowTheLowestCap) {
-    const auto r = Play(Kind::Steps, 138, 90, 120, 3, [](double) { return 25.0; });   // 40 fps at best.
+    const auto r = Play(Kind::Steps, 138, 90, 120, 3, [](double) { return 11.5; });   // 87 fps at best.
     CHECK_EQ(r.lowest, 90.0);
     CHECK(r.movesPerMinute <= 1.5);      // Once it is there, it stays there.
 }
@@ -170,8 +170,8 @@ TEST(LoadCapWaitsLongerAfterARaiseThatFails) {
     uint32_t drops = 0;
     for (int i = 0; now < 500 * kTps; ++i) {
         const double interval = kTps / load.TargetFps();
-        now += static_cast<int64_t>(interval);
         const bool heavy = load.TargetFps() > 95;
+        now += static_cast<int64_t>(heavy ? interval * 1.1 : interval);
         LoadCapFrame f;
         f.now = now;
         f.intervalTicks = interval;
@@ -205,13 +205,30 @@ TEST(LoadCapIgnoresPausesAndLoneSlowFrames) {
     CHECK_EQ(load.TargetFps(), 138.0);
 }
 
+TEST(LoadCapDropsNoFurtherThanNeededAtLowFrameRates) {
+    // 18 ms of GPU time: 47.6 fps, the first step below 60, fits.
+    const auto r = Play(Kind::Steps, 60, 30, 60, 7, [](double t) { return t < 10 ? 5.0 : 18.0; }, 0.3);
+    CHECK(r.lowest > 47 && r.lowest < 48);
+}
+
+TEST(LoadCapStaysPutInACutsceneLockedToThirty) {
+    LoadCap load(static_cast<int64_t>(kTps));
+    load.Configure(138, 90);
+    int64_t now = 1'000'000;
+    for (int i = 0; i < 600; ++i) {
+        now += static_cast<int64_t>(kTps / 30);
+        load.OnFrame({now, kTps / load.TargetFps(), kTps / 30, false, kTps / 30});
+    }
+    CHECK_EQ(load.TargetFps(), 138.0);
+}
+
 TEST(LoadCapStartsOverWhenTheUserMovesTheCap) {
     LoadCap load(static_cast<int64_t>(kTps));
     load.Configure(138, 90);
     int64_t now = 1'000'000;
     for (int i = 0; i < 200; ++i) {
-        now += static_cast<int64_t>(kTps / 80);
-        load.OnFrame({now, kTps / load.TargetFps(), kTps / 80, true, -1});
+        now += static_cast<int64_t>(kTps / 85);
+        load.OnFrame({now, kTps / load.TargetFps(), kTps / 85, true, -1});
     }
     CHECK_EQ(load.TargetFps(), 90.0);
     load.Configure(120, 90);

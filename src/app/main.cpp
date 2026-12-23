@@ -6436,7 +6436,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                 return;
             }
             const int now = LoadCapNow(live, cap);   // 1.90: lower than the cap in a heavy scene.
-            line = L"Flatline · " + (now < cap ? core::LoadCapText(now, cap) + L" · heavy scene" : fps);
+            line = L"Flatline · " + (now < cap ? core::LoadCapText(now, cap) + L" · cap lowered" : fps);
             if (!live.antiCheat.empty()) line += L" · AC override";
             tip = L"Flatline paces this game itself";
             if (!live.lastHook.empty()) tip += L" (" + live.lastHook + L")";
@@ -6592,11 +6592,12 @@ core::LoadCapBlock LoadCapBlockNow(int cap) {
     static DWORD pid = 0;
     static unsigned version = 0;
     static bool frameGeneration = false;
-    const auto& modules = GameModules(g_limiterPid);
-    if (pid != g_limiterPid || version != modules.version) {
-        pid = g_limiterPid;
-        version = modules.version;
-        frameGeneration = core::DetectUpscaler(modules.paths).frameGeneration;
+    // Only from a list that is already read: the cache holds one process, and the app in front
+    // may need it. A game's list is read when it comes to the front.
+    if (pid != g_limiterPid) { pid = g_limiterPid; version = 0; frameGeneration = false; }
+    if (g_modules.pid == pid && g_modules.version != version) {
+        version = g_modules.version;
+        frameGeneration = core::DetectUpscaler(g_modules.paths).frameGeneration;
     }
     core::LoadCapSituation s;
     s.antiCheat = !pc::Status().antiCheat.empty();
@@ -6611,8 +6612,10 @@ core::LoadCapBlock LoadCapBlockNow(int cap) {
 
 bool LoadCapChecked() { return kExperimentalBuild && LimiterHasGame() && RuleFor(g_limiterExe).loadCap; }
 
-// The step in force: the cap itself, or lower in a heavy scene.
+// The cap in force: the user's, or lower in a heavy scene. Not from the DLL's word alone: it
+// says nothing new while something else paces the game (motion clarity, the NVIDIA driver).
 int LoadCapNow(const pc::HostStatus& live, int cap) {
+    if (!LoadCapChecked() || LoadCapBlockNow(cap) != core::LoadCapBlock::None) return cap;
     if (live.loadCapState != core::LoadCapState::Running || live.loadCapFps <= 0) return cap;
     return std::min(cap, static_cast<int>(std::lround(live.loadCapFps)));
 }
@@ -6624,7 +6627,7 @@ std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap) {
     if (block != core::LoadCapBlock::None) return core::LoadCapBlockText(block);
     if (live.dllVersion && live.dllVersion < core::kLoadCapDll) return L"Restart the game to let the cap step down in heavy scenes.";
     if (live.loadCapState == core::LoadCapState::NoSignal) return L"The cap isn't lowered here: that needs DirectX 11 or 12.";
-    if (LoadCapNow(live, cap) < cap) return L"The cap is lower because this scene is too heavy for it. It goes back up once there is room.";
+    if (LoadCapNow(live, cap) < cap) return L"The cap is lower because frames weren't ready in time. It goes back up once there is room.";
     return L"The cap goes down to " + std::to_wstring(RuleFor(g_limiterExe).loadCapLow) + L" fps at the lowest in heavy scenes.";
 }
 
@@ -13188,7 +13191,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.pacings[0], L"Most even motion:\n\u2022 Frame times stay flat and steady.\n\u2022 Adds a little input lag.\n\u2022 Best for slower or story games.");
     AddTooltip(c.pacings[1], L"Fastest response to your input:\n\u2022 Works much like NVIDIA Reflex, on any GPU.\n\u2022 Cuts lag most when the GPU is maxed out.\n\u2022 Costs a few % fps when it does.");
     if (c.loadCap) {
-        AddTooltip(c.loadCap, L"When the game can't hold your cap, Flatline lowers it in a few steps and raises it again once there is room.\nFrame times stay even instead of jumping. Saved for this game, off by default.\nWorks with Flatline's limiter in DirectX 11 and 12 games without frame generation or NVIDIA Reflex.\nIf the game lowers its resolution by itself in heavy scenes, use only one of the two.");
+        AddTooltip(c.loadCap, L"When frames aren't ready in time for your cap, Flatline lowers it in a few steps and raises it again once there is room.\nFrame times stay even instead of jumping. Saved for this game, off by default.\nWorks with Flatline's limiter in DirectX 11 and 12 games without frame generation or NVIDIA Reflex.\nIf the game lowers its resolution by itself in heavy scenes, use only one of the two.");
         AddTooltip(c.loadCapLow, L"The lowest cap Flatline goes down to.\nWith G-SYNC Pulsar, 90 fps or more keeps its motion clarity on.");
     }
     AddTooltip(c.engines[0], L"Flatline's own limiter, loaded into the game. Changes apply at once.\nNot for anti-cheat games: Settings > Limiter decides what they use.");

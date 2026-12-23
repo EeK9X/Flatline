@@ -52,6 +52,14 @@ void LoadCap::OnFrame(const LoadCapFrame& f) {
     if (m_fps < step) m_fps = std::min(step, m_fps * (1.0 + 0.04 * gap / m_tps));
     else m_fps = step;
 
+    if (std::fabs(f.intervalTicks * m_fps / m_tps - 1.0) > 0.02) {
+        // The limiter is still on its way to a new step: its frames say nothing about that step.
+        ClearFrames();
+        ClearSamples();
+        m_changed = f.now;
+        return;
+    }
+
     const bool missed = f.gpuPending || f.cpuTicks > f.intervalTicks * 1.02;
     if (missed) ++m_missedAll;
     m_missed[static_cast<size_t>(m_frameAt)] = missed;
@@ -74,10 +82,11 @@ void LoadCap::OnFrame(const LoadCapFrame& f) {
 
     const double sinceChange = m_changed > 0 ? static_cast<double>(f.now - m_changed) / m_tps : 1e9;
     if (m_level > 0 && misses >= kFrames / 3 && sinceChange > 1.0) {
-        // Too heavy: the next step down, or lower when the game doesn't reach that either.
         double sum = 0;
         for (int i = 0; i < m_frames; ++i) sum += m_gap[static_cast<size_t>(i)];
         const double reached = m_tps * m_frames / sum;
+        if (reached < m_low * 0.9) { m_roomSince = 0; return; }   // Far below the lowest cap: no step would help.
+        // Too heavy: the next step down, or lower when the game doesn't reach that either.
         int level = m_level - 1;
         while (level > 0 && m_step[static_cast<size_t>(level)] > reached * 0.95) --level;
         m_level = level;

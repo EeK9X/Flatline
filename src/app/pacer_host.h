@@ -125,7 +125,7 @@ struct HostStatus {
     int32_t driverIntervalUs = 0;
     // The load-based cap (DLL 1.90 and later; core/load_cap.h).
     core::LoadCapState loadCapState = core::LoadCapState::Off;
-    double loadCapFps = 0;           // The step in force.
+    double loadCapFps = 0;           // The cap in force.
     int32_t loadCapWorkUs = 0;
     uint32_t loadCapDrops = 0, loadCapRaises = 0;
     uint64_t loadCapFrames = 0, loadCapMissed = 0;

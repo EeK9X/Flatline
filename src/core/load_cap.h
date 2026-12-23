@@ -5,9 +5,16 @@
 //
 //   - Down: when a third of the last frames were not finished one frame time after
 //     they started (by the CPU or the GPU), the cap drops to a step the game reaches.
+//     Not when it runs far below the lowest cap: no step would help there (a cutscene
+//     locked to 30 fps, for example).
 //   - Up: when every measured frame would fit a higher step with 10% room for 15
 //     seconds, the cap glides up to it. A raise that fails within a minute doubles
 //     the next wait, up to 2 minutes.
+//
+// A game that works on two frames at once can hold a cap its frames don't fit in one after
+// another, and is lowered too. Waiting until it falls behind was tried and dropped: a GPU
+// just short of its limit still releases frames on time while they reach the screen
+// unevenly (6% of them in the simulation, 0.1% this way), and the two look the same here.
 //
 // Few, rare changes on purpose: following the load second by second keeps moving the
 // frame rate, which is what flat frame times and OLED displays need least
