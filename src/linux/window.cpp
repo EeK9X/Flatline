@@ -17,6 +17,7 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QMenu>
+#include <QPalette>
 #include <QStyleHints>
 #include <QSysInfo>
 
@@ -61,7 +62,8 @@ void SetKind(QLabel* label, const char* kind) {
 
 Window::Window(Host host) : m_host(std::move(host)) {
     setWindowTitle("Flatline " FLATLINE_LINUX_VERSION);
-    setMinimumSize(320, 360);
+    setFocusPolicy(Qt::ClickFocus);
+    setFocus();   // No control has the keyboard's outline until Tab is pressed.
     m_settings = LoadValues(SettingsFile());
 
     auto* all = new QVBoxLayout(this);
@@ -99,6 +101,7 @@ Window::Window(Host host) : m_host(std::move(host)) {
     ShowUpdate();
     Refresh();
 
+    resize(sizeHint());
     m_tick.setInterval(500);
     connect(&m_tick, &QTimer::timeout, this, [this] { if (!isMinimized()) Refresh(); });
     m_saveCap.setSingleShot(true);
@@ -168,15 +171,20 @@ QVBoxLayout* Window::AddPage() {
 void Window::ApplyLook() {
     const auto theme = Setting("theme", "dark");
     auto* hints = QGuiApplication::styleHints();
-    // The frame around the window follows too, where the desktop draws it through Qt.
     hints->setColorScheme(theme == "system" ? Qt::ColorScheme::Unknown : theme == "light" ? Qt::ColorScheme::Light : Qt::ColorScheme::Dark);
     const bool light = theme == "light" || (theme == "system" && hints->colorScheme() == Qt::ColorScheme::Light);
     const int stop = core::TextSizeStopFor(std::atoi(Setting("text-size", "100").c_str()));
     TheLook().Set(light, core::TextSizeAtStop(stop));
+    QPalette palette;   // For the frame around the window where Qt draws it (GNOME).
+    palette.setColor(QPalette::Window, TheLook().surface);
+    palette.setColor(QPalette::WindowText, TheLook().text);
+    QGuiApplication::setPalette(palette);
     setStyleSheet(TheLook().StyleSheet());
     for (const auto& apply : m_onLook) apply();
-    m_dot->setStyleSheet(QString("background: %1; border-radius: %2px;").arg(TheLook().accent.name()).arg(TheLook().Px(3)));
-    m_dot->setFixedSize(TheLook().Px(6), TheLook().Px(6));
+    setMinimumSize(std::clamp(TheLook().Px(280), 320, sizeHint().width()), 360);   // Larger text needs more room.
+    const int dot = TheLook().Px(3) * 2;
+    m_dot->setStyleSheet(QString("background: %1; border-radius: %2px;").arg(TheLook().accent.name()).arg(dot / 2));
+    m_dot->setFixedSize(dot, dot);
     ShowReports();
     ShowNumbers();
 }
@@ -239,7 +247,11 @@ QWidget* Window::BuildSteps(QWidget* parent) {
     column->addWidget(shown);
     auto* copy = Button("copyLine", "Copy the line", steps);
     copy->setProperty("kind", "main");
-    connect(copy, &QPushButton::clicked, this, [this, line] { Copy(line, "Copied. Paste it under Launch Options in Steam."); });
+    connect(copy, &QPushButton::clicked, copy, [this, copy, line] {
+        Copy(line, "Copied. Paste it under Launch Options in Steam.");
+        copy->setText("Copied");   // The note at the bottom may be behind a dialog.
+        QTimer::singleShot(2600, copy, [copy] { copy->setText("Copy the line"); });
+    });
     column->addWidget(copy, 0, Qt::AlignLeft);
     column->addWidget(Text("3. Start the game. It shows up here by itself.", "", steps));
     column->addWidget(Text("The line is the same for every game. Put it only in single-player games.", "note", steps));
@@ -585,7 +597,7 @@ void Window::ShowReports() {
             label->setAttribute(Qt::WA_TransparentForMouseEvents);
             grid->addWidget(label, k / 2, k % 2, k % 2 ? Qt::AlignRight : Qt::Alignment());
         }
-        card->setMinimumHeight(grid->totalMinimumSize().height());
+        card->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);   // As high as a long name needs.
         connect(card, &QPushButton::clicked, this, [this, file = report.file, open] {
             m_openReport = open ? "" : file;
             QTimer::singleShot(0, this, [this] { ShowReports(); });   // The button that was clicked is one of those replaced.
@@ -666,15 +678,13 @@ void Window::BuildSettings() {
     slider->setValue(core::TextSizeStopFor(std::atoi(Setting("text-size", "100").c_str())));
     auto* percent = new QLabel(size);
     percent->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    connect(slider, &QSlider::valueChanged, this, [this](int stop) {
+    connect(slider, &QSlider::valueChanged, this, [this, slider, percent](int stop) {
         SetSetting("text-size", std::to_string(core::TextSizeAtStop(stop)));
         // Growing under the pointer would move the slider away from it, so a drag applies when it ends.
-        auto* moved = findChild<Slider*>("textSize");
-        if (!moved->isSliderDown()) ApplyLook();
-        findChild<QLabel*>("textSizeText")->setText(QString("%1%").arg(core::TextSizeAtStop(stop)));
+        if (!slider->isSliderDown()) ApplyLook();
+        percent->setText(QString("%1%").arg(core::TextSizeAtStop(stop)));
     });
     connect(slider, &QSlider::sliderReleased, this, [this] { ApplyLook(); });
-    percent->setObjectName("textSizeText");
     sizeRow->addWidget(slider, 1);
     sizeRow->addWidget(percent);
     m_onLook.push_back([sizeRow, percent] { sizeRow->setSpacing(TheLook().Px(10)); percent->setMinimumWidth(TheLook().Px(42)); percent->setText(QString("%1%").arg(TheLook().percent)); });

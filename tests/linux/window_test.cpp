@@ -82,7 +82,6 @@ struct App {
         host.now = [this] { return now; };
         host.get = [this](const QUrl& url, auto done) { asked.push_back(url); const auto [status, text] = github(url); done(status, text); };
         window = std::make_unique<Window>(host);
-        window->resize(window->sizeHint());
         window->show();
         Settle();
     }
@@ -146,6 +145,7 @@ TEST(WindowFirstStartGivesTheLineForSteam) {
     App app;
     app.Open();
     CHECK(App::Shown("firstGame") && !App::Shown("picker"));
+    CHECK(app.window->size() == QSize(420, 560));
     app.Click("copyLine");
     CHECK(QGuiApplication::clipboard()->text().toStdString() == "\"" + app.folder + "/flatline\" %command%");
     CHECK(App::Shown("toast"));
@@ -368,7 +368,9 @@ TEST(WindowNothingIsCutOffAtAnyTextSize) {
                 const auto wrong = CutOff(pages[i]->widget());
                 if (!wrong.isEmpty()) std::cerr << "    " << names[i] << " " << theme << " " << size << "% width " << width << ": " << wrong.toStdString() << "\n";
                 CHECK(wrong.isEmpty());
-                CHECK(pages[i]->widget()->width() <= pages[i]->viewport()->width());
+                const int wide = pages[i]->widget()->width() - pages[i]->viewport()->width();
+                if (wide > 0) std::cerr << "    " << names[i] << " " << size << "% width " << width << ": " << wide << " too wide\n";
+                CHECK(wide <= 0);
                 if (width == 420) app.Picture(QString("%1-%2-%3-%4").arg(names[i] + 3, theme).arg(size).arg(games ? "games" : "first"));
             }
         }

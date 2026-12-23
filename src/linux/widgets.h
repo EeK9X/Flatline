@@ -41,7 +41,7 @@ public:
     QSize sizeHint() const override;
     QSize minimumSize() const override;
 private:
-    int Arrange(const QRect& area, bool place) const;
+    int Arrange(const QRect& whole, bool place) const;
     int Gap() const { return m_gap < 0 ? -1 : TheLook().Px(m_gap); }
     std::vector<QLayoutItem*> m_items;
     Fill m_fill;

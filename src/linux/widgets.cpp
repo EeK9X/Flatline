@@ -65,24 +65,24 @@ QString Look::StyleSheet() const {
         "#dialog { border: 1px solid @border; }"
         "QPushButton { background: @surface; border: 1px solid @border; border-radius: 3px; padding: @6px @12px; }"
         "QPushButton:hover { background: @hover; } QPushButton:pressed { background: @press; }"
-        "QPushButton:focus { border: 2px solid @accent; }"
+        "QPushButton:focus { border: 2px solid @accent; padding: @5px @11px; }"
         "QPushButton:disabled { color: @off; }"
         "QPushButton[kind=\"main\"] { background: @fill; border-color: @fill; color: white; font-weight: 600; }"
         "QPushButton[kind=\"main\"]:focus { border-color: @text; }"
         "QPushButton[kind=\"segment\"] { border-radius: 0; padding: @6px @7px; }"
         "QPushButton[kind=\"segment\"]:checked { background: @fill; border-color: @fill; color: white; font-weight: 600; }"
-        "QPushButton[kind=\"segment\"]:checked:focus { border-color: @text; }"
+        "QPushButton[kind=\"segment\"]:focus { padding: @5px @6px; } QPushButton[kind=\"segment\"]:checked:focus { border-color: @text; }"
         "QPushButton[kind=\"tab\"] { background: transparent; border: none; border-bottom: 2px solid transparent; border-radius: 0; color: @muted; padding: @7px @10px; }"
         "QPushButton[kind=\"tab\"]:hover { background: @hover; }"
         "QPushButton[kind=\"tab\"]:checked { background: @surface; color: @text; font-weight: 600; border-bottom-color: @accent; }"
-        "QPushButton[kind=\"tab\"]:focus { border: 2px solid @accent; }"
+        "QPushButton[kind=\"tab\"]:focus { border: 2px solid @accent; padding: @5px @8px @7px @8px; }"
         "QMenu { background: @page; border: 1px solid @border; padding: 4px; }"
         "QMenu::item { padding: @7px @12px; background: transparent; } QMenu::item:selected { background: @hover; }"
         "QScrollArea { border: none; }"
         "QScrollBar:vertical { background: @page; width: 12px; margin: 0; }"
         "QScrollBar::handle:vertical { background: @border; border-radius: 4px; min-height: 28px; margin: 2px; }"
         "QScrollBar::add-line, QScrollBar::sub-line { height: 0; } QScrollBar::add-page, QScrollBar::sub-page { background: none; }");
-    for (const int px : {20, 14, 12, 10, 8, 7, 6}) s.replace(QStringLiteral("@%1px").arg(px), QStringLiteral("%1px").arg(Px(px)));
+    for (const int px : {20, 14, 12, 11, 10, 8, 7, 6, 5}) s.replace(QStringLiteral("@%1px").arg(px), QStringLiteral("%1px").arg(Px(px)));
     const std::pair<const char*, QColor> colors[]{{"@page", page}, {"@surface", surface}, {"@hover", hover}, {"@press", press},
         {"@text", text}, {"@muted", muted}, {"@off", off}, {"@border", border}, {"@accent", accent}, {"@fill", fill}, {"@good", good}, {"@warn", warn}};
     for (const auto& [name, color] : colors) s.replace(QLatin1String(name), color.name());
@@ -110,16 +110,20 @@ QSize WrapLayout::sizeHint() const {
         width += item->sizeHint().width() + (width ? Gap() : 0);
         height = std::max(height, item->sizeHint().height());
     }
-    return {width, height};
+    const auto m = contentsMargins();
+    return {width + m.left() + m.right(), height + m.top() + m.bottom()};
 }
 
 QSize WrapLayout::minimumSize() const {
     QSize size;
     for (const auto* item : m_items) if (!item->isEmpty()) size = size.expandedTo(item->minimumSize());
-    return size;
+    const auto m = contentsMargins();
+    return size + QSize(m.left() + m.right(), m.top() + m.bottom());
 }
 
-int WrapLayout::Arrange(const QRect& area, bool place) const {
+int WrapLayout::Arrange(const QRect& whole, bool place) const {
+    const auto margins = contentsMargins();
+    const QRect area = whole.marginsRemoved(margins);
     std::vector<QLayoutItem*> shown;
     int widest = 0;
     for (auto* item : m_items) if (!item->isEmpty()) { shown.push_back(item); widest = std::max(widest, item->sizeHint().width()); }
@@ -155,7 +159,7 @@ int WrapLayout::Arrange(const QRect& area, bool place) const {
         y += height + (end < shown.size() ? Gap() : 0);
         first = end;
     }
-    return y - area.y();
+    return y - area.y() + margins.top() + margins.bottom();
 }
 
 // ---- Segments ------------------------------------------------------------------------------------------------------
@@ -223,7 +227,7 @@ CheckRow::CheckRow(const QString& text, const QString& note, QWidget* parent) : 
     setText(text);
     setCheckable(true);
     setFocusPolicy(Qt::TabFocus);
-    QSizePolicy policy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    QSizePolicy policy(QSizePolicy::Preferred, QSizePolicy::Minimum);
     policy.setHeightForWidth(true);
     setSizePolicy(policy);
 }
