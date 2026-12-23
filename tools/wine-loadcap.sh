@@ -12,7 +12,7 @@ cd "$(dirname "$0")/.."
 apis=${1:-vulkan,opengl}
 work=$PWD/build-wine/loadcap-bin
 out=${2:-$PWD/build-wine/loadcap}
-mkdir -p "$work" "$out" && rm -rf "${out:?}"/*
+mkdir -p "$work" "$out" && rm -f "$out"/results.txt
 version=$(sed -nE 's/^project\(Flatline VERSION ([0-9]+)\.([0-9]+).*/\1 \2/p' CMakeLists.txt)
 read -r major minor <<<"$version"
 flags=(-std=c++20 -O2 -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX -Isrc -Ithird_party/minhook/include
