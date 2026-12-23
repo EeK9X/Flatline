@@ -222,7 +222,16 @@ void LoadCapTimeFrame(int64_t until) {
         const int64_t stop = until - std::min(g_qpcFrequency / 667, static_cast<int64_t>(g_pacer->IntervalTicks() / 5));
         if (stop <= Qpc()) return;
         const HANDLE event = flatline::gpufence::NewestDoneEvent();
-        if (!event || !g_waiter.WaitEventUntil(event, stop) || !flatline::gpufence::NewestDone()) return;
+        if (!event) return;
+        if (!g_waiter.WaitEventUntil(event, stop) || !flatline::gpufence::NewestDone()) {
+            // At a lowered cap, one more look at the latest finish that makes the next step worth a try.
+            const double most = g_loadCap->TryTicks();
+            const int64_t look = g_loadStart + static_cast<int64_t>(most);
+            if (most <= 0 || look <= Qpc() || look > until - g_qpcFrequency / 10000) return;
+            g_waiter.WaitUntil(look);
+            if (flatline::gpufence::NewestDone()) g_loadDone = look;
+            return;
+        }
     }
     g_loadDone = Qpc();
 }

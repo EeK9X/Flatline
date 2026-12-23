@@ -143,6 +143,15 @@ UpdateOffer DecideUpdate(const std::string& current, bool runningExperimental, U
     return order >= 0 ? UpdateOffer::SwitchChannel : UpdateOffer::None;
 }
 
+std::wstring BuildsFileUrl(BuildsSource source, const std::wstring& repo, const std::wstring& name) {
+    if (source == BuildsSource::Plain) return L"https://raw.githubusercontent.com/" + repo + L"/builds/" + name;
+    return L"https://api.github.com/repos/" + repo + L"/contents/" + name + L"?ref=builds";
+}
+
+bool DownloadVerified(const std::string& published, const std::string& actual) {
+    return !published.empty() && published == actual;
+}
+
 std::string HexDigest(const unsigned char* bytes, size_t size) {
     static const char kHex[] = "0123456789abcdef";
     std::string out;
@@ -153,6 +162,10 @@ std::string HexDigest(const unsigned char* bytes, size_t size) {
 
 bool ExperimentalChannelEmpty(const std::optional<UpdateInfo>& experimental, const UpdateInfo& stable) {
     return !experimental || CompareVersions(experimental->version, stable.version) < 0;
+}
+
+bool ExperimentalFileMayBeBehind(const std::optional<UpdateInfo>& experimental, const UpdateInfo& stable, bool limited) {
+    return limited && experimental && ExperimentalChannelEmpty(experimental, stable);
 }
 
 std::wstring NoExperimentalText() {

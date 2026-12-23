@@ -3,6 +3,7 @@
 //
 //   flatline_ui_test.exe <folder with Flatline.exe and FlatlinePacer.dll> <version> <output folder>
 //   flatline_ui_test.exe <folder> <version> <output folder> --random <seed> <seconds>   (random-click run only)
+//   flatline_ui_test.exe <folder> <version> <output folder> --other-gpu <fake_gpu_driver.dll>   (AMD and Intel cards only)
 //
 // Checks: the first-start question and its answer on disk, nothing written outside the folder, the version in the
 // title bar, the default window size, dark title bar and window, every tab opens and its controls fit inside the
@@ -41,7 +42,7 @@ constexpr int kSettingsTab = 6;
 constexpr int kIdCloseToTray = 1401;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
-constexpr int kIdAboutText = 1650, kIdAboutStatus = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
+constexpr int kIdAboutText = 1650, kIdAboutCheck = 1651, kIdAboutStatus = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
@@ -57,6 +58,7 @@ constexpr int kIdLoadCap = 2200, kIdLoadCapLow = 2201;   // 1.90: the load-based
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
 constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
+constexpr int kIdGsyncStatus = 1621, kIdGsyncRestart = 1622, kIdFlickerHeader = 1870, kIdFlickerHint = 1871, kIdAmdCapHeader = 2210, kIdAmdCap = 2211, kIdAmdCapHint = 2212;   // 1.93: AMD and Intel cards
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
 
@@ -565,9 +567,257 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
     return g_failed;
 }
 
+// --- AMD and Intel cards (1.93) -----------------------------------------------------------------------------------
+// Flatline against a stand-in driver (fake_gpu_driver.cpp) in System32, only on a machine without the real one.
+
+// A window for Flatline to see: a "game" (loads Direct3D) or an app that flickers. This program again, under
+// another name; ends when it is closed.
+int RunStandIn() {
+    LoadLibraryW(L"d3d11.dll");
+    WNDCLASSW cls{};
+    cls.lpfnWndProc = [](HWND window, UINT message, WPARAM w, LPARAM l) -> LRESULT {
+        if (message == WM_DESTROY) { PostQuitMessage(0); return 0; }
+        return DefWindowProcW(window, message, w, l);
+    };
+    cls.lpszClassName = L"FlatlineStandIn";
+    RegisterClassW(&cls);
+    HWND window = CreateWindowExW(0, cls.lpszClassName, L"Stand-in", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 500, 300, nullptr, nullptr, nullptr, nullptr);
+    SetForegroundWindow(window);
+    SetTimer(window, 1, 180000, [](HWND w, UINT, UINT_PTR, DWORD) { DestroyWindow(w); });   // Never left behind.
+    MSG message;
+    while (GetMessageW(&message, nullptr, 0, 0) > 0) DispatchMessageW(&message);
+    return 0;
+}
+
+struct StandIn {
+    HANDLE process = nullptr;
+    HWND window = nullptr;
+    StandIn(const fs::path& exe) {
+        wchar_t self[MAX_PATH]{};
+        GetModuleFileNameW(nullptr, self, MAX_PATH);
+        std::error_code ec;
+        fs::copy_file(self, exe, fs::copy_options::overwrite_existing, ec);
+        process = Start(exe, L"--stand-in");
+        window = WaitWindow(Pid(process), L"FlatlineStandIn", 15000);
+        Pause(700);   // It puts itself in front once it is up; not after the test's own switch.
+    }
+    void Close() {
+        if (window) PostMessageW(window, WM_CLOSE, 0, 0);
+        if (!WaitExit(process, 5000)) Kill(process);
+        CloseHandle(process);
+        process = nullptr; window = nullptr;
+    }
+};
+
+void ToFront(HWND window) {
+    // Windows lets a process take the front only after input of its own: a tap of Alt counts.
+    SendKey(VK_MENU);
+    SetForegroundWindow(window);
+    // Wine 9 doesn't announce a new front window to other programs, as Windows does.
+    if (GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) NotifyWinEvent(EVENT_SYSTEM_FOREGROUND, window, OBJID_WINDOW, 0);
+    Pause(200);
+}
+
+void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::path& driver) {
+    wchar_t system[MAX_PATH]{};
+    GetSystemDirectoryW(system, MAX_PATH);
+    const fs::path amdDll = fs::path(system) / L"atiadlxx.dll", intelDll = fs::path(system) / L"ControlLib.dll";
+    if (fs::exists(amdDll) || fs::exists(intelDll) || fs::exists(fs::path(system) / L"nvapi64.dll")) {
+        Check(false, L"AMD and Intel: refused, this PC has a real graphics driver (run it on CI or under Wine)");
+        return;
+    }
+    std::error_code ec;
+    fs::copy_file(driver, amdDll, ec);
+    fs::copy_file(driver, intelDll, ec);
+    Check(fs::exists(amdDll) && fs::exists(intelDll), L"AMD and Intel: the stand-in driver is in place");
+
+    const fs::path folder = exe.parent_path(), ini = g_out / L"fake-gpu.ini", note = folder / L"Data" / L"amd-backup.ini";
+    const bool experimental = Contains(version, L"Experimental");
+    SetEnvironmentVariableW(L"FLATLINE_FAKE_GPU", ini.c_str());
+    const auto set = [&](const wchar_t* key, const std::wstring& value) { WritePrivateProfileStringW(L"gpu", key, value.c_str(), ini.c_str()); };
+    const auto get = [&](const wchar_t* key) { return static_cast<int>(GetPrivateProfileIntW(L"gpu", key, -1, ini.c_str())); };
+    const auto chillIs = [&](int on, int low, int high) { return get(L"chill") == on && get(L"chillMin") == low && get(L"chillMax") == high; };
+    const auto waitFor = [&](auto test, int ms) { for (int waited = 0; waited < ms; waited += 100) { if (test()) return true; Pause(100); } return test(); };
+    const auto shown = [](HWND window) { return window && IsWindowVisible(window); };
+    const auto open = [&](HANDLE& process) {
+        process = Start(exe, L"");
+        HWND main = nullptr;
+        for (int i = 0; i < 3 && !main; ++i) {   // First start: portable settings; later starts: maybe a note about what was undone.
+            main = WaitWindow(Pid(process), L"Flatline.Settings", 10000);
+            if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 500)) { Press(asked, 100); Press(asked, IDOK); }
+        }
+        return main;
+    };
+    const auto close = [&](HANDLE& process, HWND main) {
+        if (HWND note = WaitWindow(Pid(process), L"Flatline.Dialog", 500)) Press(note, IDOK);
+        PostMessageW(main, WM_CLOSE, 0, 0);
+        if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+        Check(WaitExit(process, 20000), L"AMD and Intel: Flatline quits");
+        Kill(process);
+        CloseHandle(process);
+        process = nullptr;
+    };
+
+    // Intel: read only, in both builds.
+    set(L"vendor", L"intel");
+    HANDLE process = nullptr;
+    HWND main = open(process);
+    Check(main != nullptr, L"Intel: Flatline opens");
+    if (main) {
+        Click(main, kIdCloseToTray, 600);   // Closing quits, for this whole run.
+        Check(Text(Control(main, kIdTabFirst + kGsyncTab)) == L"VRR", L"Intel: the tab is called VRR");
+        Click(main, kIdTabFirst + kGsyncTab, 1200);
+        const auto status = Text(Control(main, kIdGsyncStatus));
+        Log(L"  status: " + status);
+        Check(Contains(status, L"Variable refresh: on, 48 to 165 Hz, Compatible profile"), L"Intel: the tab shows the driver's range and profile");
+        Check(!shown(Control(main, kIdGsyncComboFirst)) && !shown(Control(main, kIdGsyncRestart)) && !shown(Control(main, kIdFlickerHeader)) && !shown(Control(main, kIdAmdCap)),
+              L"Intel: nothing that doesn't work there is shown");
+        Check(Contains(ReportText(main), L"Arc Sync, display 1: on, 48 to 165 Hz, profile Compatible"), L"Intel: the report has the driver's values");
+        Shot(main, L"gpu-intel");
+        close(process, main);
+    }
+
+    // AMD.
+    set(L"vendor", L"amd");
+    set(L"freesync", L"4"); set(L"chill", L"0"); set(L"chillMin", L"60"); set(L"chillMax", L"120");
+    DISPLAY_DEVICEW display{};
+    display.cb = sizeof(display);
+    for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &display, 0); ++i)
+        if (display.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) { set(L"device", display.DeviceName); break; }
+    fs::create_directories(folder / L"Profiles" / L"Apps", ec);
+    std::ofstream(folder / L"Profiles" / L"Apps" / L"standingame.ini", std::ios::binary | std::ios::trunc) << "exe=standingame.exe\nmode=manual\nfps=100\nmethod=driver\n";
+    main = open(process);
+    Check(main != nullptr, L"AMD: Flatline opens");
+    if (!main) { Kill(process); return; }
+    Check(Text(Control(main, kIdTabFirst + kGsyncTab)) == L"FreeSync", L"AMD: the tab is called FreeSync");
+    Click(main, kIdTabFirst + kGsyncTab, 1200);
+    const auto status = Text(Control(main, kIdGsyncStatus));
+    Log(L"  status: " + status);
+    Check(Contains(status, L"AMD Radeon RX 7900 XTX") && Contains(status, L"FreeSync: on, 48 to 165 Hz") && Contains(status, L"below about 51 FPS"),
+          L"AMD: the tab shows the card, the range and the doubling estimate");
+    Check(!shown(Control(main, kIdGsyncComboFirst)) && !shown(Control(main, kIdGsyncRestart)), L"AMD: NVIDIA's lists and buttons are not shown");
+    Check(shown(Control(main, kIdFlickerHeader)) == experimental && shown(Control(main, kIdAmdCap)) == experimental, L"AMD: the switches show in the Experimental build only");
+    const auto report = ReportText(main);
+    Check(Contains(report, L"FreeSync, display 1: on, 48 to 165 Hz") && Contains(report, L"Radeon Chill: off, 60 to 120 FPS"), L"AMD: the report has the driver's values");
+    Shot(main, L"gpu-amd");
+    // The page's texts keep their full width and nothing overlaps at the smallest and largest text size.
+    for (const int stop : {0, 4}) {
+        SetTextSizeStop(main, stop);
+        Click(main, kIdTabFirst + kGsyncTab, 1000);
+        RECT client{};
+        GetClientRect(main, &client);
+        MapWindowPoints(main, nullptr, reinterpret_cast<POINT*>(&client), 2);
+        LONG bottom = client.top;
+        bool fits = true;
+        for (const int id : {kIdGsyncStatus, kIdFlickerHeader, kIdFlickerHint, kIdAmdCapHeader, kIdAmdCapHint, kIdAmdCap}) {
+            HWND control = Control(main, id);
+            RECT r{};
+            if (!shown(control) || !GetWindowRect(control, &r)) continue;
+            fits = fits && r.left >= client.left && r.right <= client.right && r.top >= bottom && r.bottom > r.top;
+            bottom = r.bottom;
+        }
+        Check(fits, L"AMD: the FreeSync tab fits at " + std::to_wstring(kTextSizeStops[stop]) + L"% text");
+        Shot(main, L"gpu-amd-" + std::to_wstring(kTextSizeStops[stop]));
+    }
+    SetTextSizeStop(main, 2);
+
+    StandIn game(folder / L"standingame.exe");
+    Check(game.window != nullptr, L"AMD: the stand-in game runs");
+    if (!experimental) {
+        Pause(8000);
+        Check(chillIs(0, 60, 120) && get(L"freesync") == 4 && !fs::exists(note), L"AMD, Stable: nothing in the driver changes");
+        close(process, main);
+        // Left behind by the Experimental build: undone when Stable starts.
+        set(L"chill", L"1"); set(L"chillMin", L"100"); set(L"chillMax", L"100"); set(L"freesync", L"0");
+        fs::create_directories(note.parent_path(), ec);
+        std::ofstream(note, std::ios::binary) << "chill|PCI_TEST_CARD|0|60|120|100\nfreesync|PCI_TEST_CARD|0|4\n";
+        main = open(process);
+        Check(waitFor([&] { return chillIs(0, 60, 120) && get(L"freesync") == 4 && !fs::exists(note); }, 8000),
+              L"AMD, Stable: what the Experimental build left behind is undone at start");
+        close(process, main);
+    } else {
+        HWND box = Control(main, kIdAmdCap);
+        Check(Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"AMD cap: labeled (experimental) and off by default");
+        for (int i = 0; i < 4; ++i)
+            Check(SendMessageW(Control(main, kIdFlickerAppFirst + i), BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"AMD apps that flicker: app " + std::to_wstring(i + 1) + L" is off by default");
+        Pause(8000);
+        Check(chillIs(0, 60, 120) && get(L"freesync") == 4, L"AMD: nothing in the driver changes while the switches are off");
+        Click(main, kIdAmdCap, 500);
+        Check(waitFor([&] { return chillIs(1, 100, 100); }, 12000), L"AMD cap: Radeon Chill holds the game's 100 fps");
+        Check(Contains(ReadFileText(note), L"chill|PCI_TEST_CARD|0|60|120|100"), L"AMD cap: the user's values are noted");
+        Check(Contains(ReportText(main), L"Radeon Chill cap on, holding 100 fps"), L"AMD cap: the report says so");
+        {   // A second Flatline from the same folder, opened and closed.
+            HANDLE second = nullptr;
+            HWND window = open(second);
+            Pause(1500);
+            if (window) close(second, window); else Kill(second);
+            Check(window && chillIs(1, 100, 100) && fs::exists(note), L"AMD cap: a second Flatline leaves the first one's cap alone");
+        }
+        game.Close();
+        Check(waitFor([&] { return chillIs(0, 60, 120) && !fs::exists(note); }, 12000), L"AMD cap: the user's values are back when the game closes");
+
+        // Apps that flicker: Google Chrome is third on the list.
+        Click(main, kIdFlickerAppFirst + 2, 800);
+        Check(Contains(ReadFileText(folder / L"Profiles" / L"Flatline.ini"), L"exp.amd.flicker=chrome.exe"), L"AMD apps that flicker: checking an app is saved");
+        Check(Contains(Text(Control(main, kIdFlickerStatus)), L"FreeSync turns off for: Google Chrome"), L"AMD apps that flicker: the status names it");
+        ShowWindow(main, SW_MINIMIZE);
+        StandIn chrome(folder / L"chrome.exe"), other(folder / L"otherapp.exe");
+        ToFront(chrome.window);
+        Check(waitFor([&] { return get(L"freesync") == 0; }, 5000), L"AMD apps that flicker: FreeSync goes off while the app is in front");
+        ToFront(other.window);
+        Pause(1000);
+        Check(get(L"freesync") == 0, L"AMD apps that flicker: FreeSync waits before it comes back on");
+        ToFront(chrome.window);
+        Pause(3500);
+        Check(get(L"freesync") == 0, L"AMD apps that flicker: a quick switch away and back changes nothing");
+        ToFront(other.window);
+        Check(waitFor([&] { return get(L"freesync") == 4 && !fs::exists(note); }, 6000), L"AMD apps that flicker: FreeSync is back on when another app is in front");
+
+        // A crash with both switches in use, then a normal start and exit.
+        StandIn again(folder / L"standingame.exe");
+        Check(waitFor([&] { return chillIs(1, 100, 100); }, 15000), L"AMD cap: holds again for the next run of the game");
+        ToFront(chrome.window);
+        Check(waitFor([&] { return get(L"freesync") == 0; }, 5000), L"AMD: both switches in use at once");
+        Kill(process);
+        CloseHandle(process);
+        ToFront(other.window);
+        again.Close();
+        Check(chillIs(1, 100, 100) && get(L"freesync") == 0 && fs::exists(note), L"AMD: after a crash the changes are still there, and noted");
+        main = open(process);
+        Check(waitFor([&] { return chillIs(0, 60, 120) && get(L"freesync") == 4 && !fs::exists(note); }, 8000), L"AMD: the next start undoes what a crash left behind");
+        ToFront(chrome.window);
+        Check(waitFor([&] { return get(L"freesync") == 0; }, 5000), L"AMD apps that flicker: still on after a restart");
+        close(process, main);
+        Check(get(L"freesync") == 4 && !fs::exists(note), L"AMD: closing Flatline undoes its changes");
+        chrome.Close();
+        other.Close();
+
+        // Uninstall after a crash.
+        set(L"freesync", L"0");
+        fs::create_directories(note.parent_path(), ec);
+        std::ofstream(note, std::ios::binary) << "freesync|PCI_TEST_CARD|0|4\n";
+        process = Start(exe, L"--uninstall");
+        HWND dialog = WaitWindow(Pid(process), L"Flatline.Dialog", 30000);
+        Check(dialog && Contains(DialogText(dialog), L"AMD driver settings (put back as before)"), L"AMD: uninstall says it puts the driver settings back");
+        if (dialog) Press(dialog, 201);
+        for (int i = 0; i < 3; ++i) {
+            HWND next = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+            if (!next) break;
+            Press(next, IDOK);
+        }
+        Check(WaitExit(process, 30000) && get(L"freesync") == 4, L"AMD: uninstall puts FreeSync back");
+        CloseHandle(process);
+    }
+    if (game.process) game.Close();
+    fs::remove(amdDll, ec);
+    fs::remove(intelDll, ec);
+    SetEnvironmentVariableW(L"FLATLINE_FAKE_GPU", nullptr);
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 2 && std::wstring(argv[1]) == L"--stand-in") return RunStandIn();
     if (argc < 4) {
         std::fwprintf(stderr, L"usage: flatline_ui_test <folder with Flatline.exe> <version> <output folder>\n");
         return 100;
@@ -598,6 +848,13 @@ int wmain(int argc, wchar_t** argv) {
     // flatline_ui_test <folder> <version> <output> --random <seed> <seconds>: only the random-click run.
     if (argc >= 7 && std::wstring(argv[4]) == L"--random") {
         RandomClickRun(exe, static_cast<unsigned>(std::wcstoul(argv[5], nullptr, 10)), (std::max)(1, _wtoi(argv[6])));
+        Log(std::to_wstring(g_passed) + L" passed, " + std::to_wstring(g_failed) + L" failed");
+        return g_failed;
+    }
+
+    // flatline_ui_test <folder> <version> <output> --other-gpu <fake_gpu_driver.dll>: only AMD and Intel cards.
+    if (argc >= 6 && std::wstring(argv[4]) == L"--other-gpu") {
+        OtherGpuRun(exe, version, argv[5]);
         Log(std::to_wstring(g_passed) + L" passed, " + std::to_wstring(g_failed) + L" failed");
         return g_failed;
     }
@@ -1141,12 +1398,12 @@ int wmain(int argc, wchar_t** argv) {
     {
         const fs::path builds = g_out / L"builds";
         fs::create_directories(builds);
-        const auto publish = [&](const std::string& v) {
+        const auto publish = [&](const std::string& v, const std::string& sha = std::string(64, 'a')) {
             for (const bool exp : {false, true}) {
                 if (exp && !experimental) continue;
                 std::ofstream(builds / (exp ? L"latest-experimental.json" : L"latest.json"), std::ios::binary | std::ios::trunc)
                     << "{\"version\":\"" << v << "\",\"notes\":\"Test build\",\"zip\":\"Flatline-" << v
-                    << (exp ? "-experimental" : "") << "-portable.zip\",\"sha256\":\"\"}";
+                    << (exp ? "-experimental" : "") << "-portable.zip\",\"sha256\":\"" << sha << "\"}";
             }
         };
         // Starts Flatline at that time and returns About's status line once the check had time to run (it waits 10 s).
@@ -1186,6 +1443,39 @@ int wmain(int argc, wchar_t** argv) {
         Check(Contains(ReadFileText(ini), L"lastUpdateCheck=" + std::to_wstring(start)), L"the time of the day's check is kept");
         Check(Contains(statusAt(start + day, L"99.0.2"), L"Flatline 99.0.2"), L"Check at start checks again after a day");
         Check(!fs::exists(app / L"Data" / L"update"), L"Check at start downloads nothing");
+
+        // 1.92: Check for updates, then Install update; About must end up saying `expect`. The test folder has no zip, as
+        // when a publish has just replaced it.
+        SetEnvironmentVariableW(L"FLATLINE_TEST_NOW", std::to_wstring(start + day + 60).c_str());
+        const auto installSays = [&](const std::wstring& expect, const std::wstring& offered, const std::wstring& refused) {
+            HANDLE proc = Start(exe, L"");
+            HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+            if (win) {
+                Pause(1500);
+                ClickLater(win, kIdAboutCheck);
+                HWND offer = WaitWindow(Pid(proc), L"Flatline.Dialog", 10000);
+                Check(offer && Contains(DialogText(offer), L"99.0.2"), offered);
+                if (offer) {
+                    Press(offer, 100);   // Install update
+                    std::wstring line;
+                    for (int waited = 0; waited < 10000 && !Contains(line, expect); waited += 250) { Pause(250); line = Text(Control(win, kIdAboutStatus)); }
+                    Log(L"  About status: " + line);
+                    Check(Contains(line, expect), refused);
+                    if (HWND failed = WaitWindow(Pid(proc), L"Flatline.Dialog", 3000)) { Press(failed, IDCANCEL); Press(failed, IDOK); }
+                }
+                PostMessageW(win, WM_CLOSE, 0, 0);
+                if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+            }
+            Check(win && WaitExit(proc, 20000), L"Flatline quits after an update that wasn't installed");
+            Kill(proc);
+            CloseHandle(proc);
+        };
+        std::ofstream(builds / L"limited") << "1";
+        installSays(L"again in 5 minutes", L"Check for updates at GitHub's limit still offers the newer build",
+                    L"an update whose zip was replaced says when to check again");
+        fs::remove(builds / L"limited", ec);
+        publish("99.0.2", "");
+        installSays(L"no published SHA-256", L"Check for updates offers a build without a checksum", L"an update without a checksum is refused");
 
         for (const wchar_t* name : {L"FLATLINE_TEST_NOW", L"FLATLINE_TEST_BUILDS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
         SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", L"1");

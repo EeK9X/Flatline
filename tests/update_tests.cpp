@@ -131,3 +131,65 @@ TEST(StartUpCheckOnlyNoticesANewerBuildOnTheUsersChannel) {
     CHECK(!AutoNoticeWanted(DecideUpdate("1.79.1", true, UpdateChannel::Stable, newer)));
     CHECK(!AutoNoticeWanted(DecideUpdate("1.80.1", false, UpdateChannel::Stable, newer)));
 }
+
+namespace {
+struct FakeResponse { unsigned long status = 0; };
+// Answers with `api` or `plain` and notes which address was asked: "A", "P".
+struct FakeGitHub {
+    unsigned long api = 200, plain = 200;
+    std::string asked;
+    bool limited = false;
+    unsigned long Fetch() {
+        return GetFromBuilds([&](BuildsSource source) {
+            asked += source == BuildsSource::Api ? 'A' : 'P';
+            return FakeResponse{source == BuildsSource::Api ? api : plain};
+        }, limited).status;
+    }
+};
+}
+
+TEST(PlainAddressIsAskedOnlyWhenGitHubsLimitIsReached) {
+    for (const unsigned long status : {200ul, 404ul, 500ul, 0ul}) {
+        FakeGitHub github{status, 200, "", false};
+        CHECK_EQ(github.Fetch(), status);
+        CHECK_EQ(github.asked, std::string("A"));
+    }
+    for (const unsigned long status : {403ul, 429ul}) {
+        FakeGitHub github{status, 200, "", false};
+        CHECK_EQ(github.Fetch(), 200ul);
+        CHECK_EQ(github.asked, std::string("AP"));
+        // The rest of the same check leaves the API alone.
+        CHECK_EQ(github.Fetch(), 200ul);
+        CHECK_EQ(github.asked, std::string("APP"));
+    }
+}
+
+TEST(GitHubsLimitIsNamedWhenThePlainAddressGivesNoAnswer) {
+    FakeGitHub github{403, 0, "", false};
+    CHECK_EQ(github.Fetch(), 403ul);
+    FakeGitHub missing{403, 404, "", false};   // An Experimental file that doesn't exist stays "not found".
+    CHECK_EQ(missing.Fetch(), 404ul);
+}
+
+TEST(OldExperimentalFileFromThePlainAddressIsNotAnEmptyChannel) {
+    const UpdateInfo stable{"1.92.300", "", "Flatline-1.92.300-portable.zip", ""};
+    const UpdateInfo old{"1.89.282", "", "Flatline-1.89.282-experimental-portable.zip", ""};
+    const UpdateInfo same{"1.92.300", "", "Flatline-1.92.300-experimental-portable.zip", ""};
+    CHECK(ExperimentalFileMayBeBehind(old, stable, true));
+    CHECK(!ExperimentalFileMayBeBehind(old, stable, false));            // The API is never behind: really empty.
+    CHECK(!ExperimentalFileMayBeBehind(same, stable, true));
+    CHECK(!ExperimentalFileMayBeBehind(std::nullopt, stable, true));    // No Experimental file: really empty.
+}
+
+TEST(OnlyADownloadWithItsPublishedChecksumIsInstalled) {
+    const std::string sha(64, 'a');
+    CHECK(DownloadVerified(sha, sha));
+    CHECK(!DownloadVerified(sha, std::string(64, 'b')));
+    CHECK(!DownloadVerified("", sha));   // No checksum, no install.
+    CHECK(!DownloadVerified("", ""));
+}
+
+TEST(BuildsFileAddresses) {
+    CHECK(BuildsFileUrl(BuildsSource::Api, L"EeK9X/Flatline", L"latest.json") == L"https://api.github.com/repos/EeK9X/Flatline/contents/latest.json?ref=builds");
+    CHECK(BuildsFileUrl(BuildsSource::Plain, L"EeK9X/Flatline", L"latest.json") == L"https://raw.githubusercontent.com/EeK9X/Flatline/builds/latest.json");
+}

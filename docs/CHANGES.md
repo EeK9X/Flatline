@@ -5,13 +5,14 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
-## 1.91
+## 1.93
 ### Stable
-- "Let the NVIDIA driver pace Low latency" moved from Settings > Limiter to the Overview, right under Pacing. It shows up when Low latency is selected and the running game supports it: 64-bit DirectX 11 or 12, no Reflex of its own, NVIDIA card. Your saved setting is kept
-- Fixed: uninstall left two license files behind. About now credits every project Flatline learned from
+- On AMD and Intel cards the G-SYNC tab is now called FreeSync or VRR. It shows the card, whether VRR is on and its range, as the driver reports them, and what you can change by hand on AMD. The NVIDIA-only lists and buttons are hidden there. Not yet tried on a real AMD or Intel card, so reports are welcome (Settings > About > Send feedback)
+- Fixed: Flatline could think a closed game was still running
 
 ### Experimental
-- "Let the NVIDIA driver pace Low latency" moved from Settings > Limiter to the Overview, right under Pacing. It shows up when Low latency is selected and the running game supports it: 64-bit DirectX 11 or 12, no Reflex of its own, NVIDIA card. Your saved setting is kept
+- New, AMD cards only, off by default, on the FreeSync tab. Apps that flicker: FreeSync turns off while an app you check is in front. Cap with Radeon Chill: the driver holds the cap in games with anti-cheat, for the whole card while the game runs. Your own settings come back afterwards. Neither has run on a real AMD card yet
+- Lower the cap in heavy scenes: it no longer drops right after a loading screen, and it finds its way back up when the graphics card has slowed itself down
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
 - Motion clarity (Motion tab) still only measures: nothing is darkened or strobed. The report (Ctrl+Alt+D) says whether strobing would be safe on your display
-- Includes everything in Stable 1.91
+- Includes everything in Stable 1.93

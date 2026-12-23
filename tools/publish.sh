@@ -15,6 +15,7 @@ app=$1 line=$2 dist=$(cd "$3" && pwd)
 root=$(git rev-parse --show-toplevel)
 work=$(mktemp -d); trap 'cd "$root"; rm -rf "$work"; git -C "$root" worktree prune' EXIT
 fail() { echo "::error::$*"; exit 1; }
+notes() { jq -r '.notes | rtrimstr("\n")' "$1"; }
 version() { if [ -f "$1" ]; then jq -r .version "$1"; fi; }
 
 # Only "not found" means there is no release (drafts count as none). Any other error stops the job.
@@ -60,15 +61,14 @@ make_release() {
   sha256sum "${zips[@]}" > "$work/SHA256SUMS.txt"
   {
     if [ $kind = --latest ]; then
-      printf "## What's new\n\n"; jq -r '.notes | rtrimstr("\n")' latest.json
+      printf "## What's new\n\n"; notes latest.json
       if [ ${#zips[@]} = 2 ]; then
-        jq -r '.notes | rtrimstr("\n")' latest.json > "$work/stable"
         printf '\n## In the Experimental zip\n\n'
-        jq -r '.notes | rtrimstr("\n")' latest-experimental.json | grep -vxF -f "$work/stable" || echo "- The same changes"
+        notes latest-experimental.json | grep -vxF -f <(notes latest.json) || echo "- The same changes"
       fi
     else
       printf "This is a test version. For everyday use, get the [latest release](https://github.com/%s/releases/latest).\n\n## What's new\n\n" "$GITHUB_REPOSITORY"
-      jq -r '.notes | rtrimstr("\n")' latest-experimental.json
+      notes latest-experimental.json
     fi
     printf '\n## Download\n\n'
     if [ ${#zips[@]} = 2 ]; then

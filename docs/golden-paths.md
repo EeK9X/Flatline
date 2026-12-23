@@ -59,6 +59,14 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 20. Choosing Experimental warns first, and Stay on Stable keeps Stable. An empty Experimental channel gives
     Stable. UI: Update channel. Unit: EmptyExperimentalChannelFallsBackToStable.
 
+37. When GitHub's hourly limit is reached, a check still finds the newer build, and an offer whose zip has since been
+    replaced says to check again in 5 minutes (1.92). Unit: PlainAddressIsAskedOnlyWhenGitHubsLimitIsReached,
+    GitHubsLimitIsNamedWhenThePlainAddressGivesNoAnswer, BuildsFileAddresses,
+    OldExperimentalFileFromThePlainAddressIsNotAnEmptyChannel. UI: Check for updates at GitHub's limit.
+
+38. An update whose published information has no SHA-256, or whose download doesn't match it, is never installed (1.92).
+    Unit: OnlyADownloadWithItsPublishedChecksumIsInstalled. UI: an update without a checksum is refused.
+
 21. Settings > About > Send feedback opens a new GitHub issue that names only the Flatline version and edition
     and the Windows version; Flatline itself sends nothing. Unit: FeedbackUrlHoldsTheAppVersionAndWindowsOnly.
     UI: About, Send feedback.
@@ -96,7 +104,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     driver: EeK's PC (no NVIDIA card on CI).
 35. The load-based cap (Experimental, off by default) goes down in heavy scenes, comes back after 15 seconds with
     room, stays between the user's two limits, and turned off gives the normal cap back at once (1.90).
-    Unit: load_cap_tests (steps, excluded games, whole play sessions). Self-test: `--latency-selftest`
+    It waits 8 seconds after a loading screen before it steps down, and tries a step that is close when the GPU may
+    have lowered its clock.
+    Unit: load_cap_tests (steps, excluded games, loading screens, tries, whole play sessions). Self-test: `--latency-selftest`
     (DirectX 11 and 12, also its cost per frame). UI: tab Overview (only in Experimental, labeled, off).
 36. "Let the NVIDIA driver pace Low latency" is on the Overview under Pacing, only where it can work: Low latency,
     Flatline's limiter, an NVIDIA card, and a running 64-bit DirectX 11 or 12 game without its own Reflex. While
@@ -104,9 +114,17 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Unit: DriverPacingIsOfferedOnlyWhereItWorks, DriverPacingThatIsOnCanBeTurnedOffWithoutAGame.
     UI: Experimental section (Overview checks); Close (saved settings carry over). Self-test: `--osd-preview` pictures.
 
+38. On an AMD or Intel card the G-SYNC tab (named FreeSync or VRR there) shows what the driver says, with nothing
+    that needs NVIDIA, the report has the same values, and the Stable build writes nothing to the driver (1.93).
+    Unit: other_gpu_tests. UI: `--other-gpu` run (stand-in driver).
+39. The AMD switches (Experimental, off by default) hold the cap with Radeon Chill and turn FreeSync off for the
+    checked apps, and always put the user's values back: when the game or app closes, when Flatline closes, after
+    a crash, in the Stable build and on uninstall (1.93). Unit: other_gpu_tests (amd_*). UI: `--other-gpu` run.
+    A real AMD card: reports from users.
+
 ## Publishing
 
-37. Merging a new version into main puts its zips on the `builds` branch and makes the GitHub release with the same zips
+40. Merging a new version into main puts its zips on the `builds` branch and makes the GitHub release with the same zips
     and their checksums. An Experimental-only version leaves Stable alone. Script tests: `tests/publish_test.sh`,
     `tests/release_files_test.sh` (Linux CI).
 
