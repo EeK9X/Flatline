@@ -1868,9 +1868,10 @@ int RunSelfTest(const std::wstring& commandLine) {
         const std::wstring name = std::wstring(run.api) + L"-mode" + std::to_wstring(run.mode) + kVariantNames[run.variant];
         const auto sub = folder / name;
         std::filesystem::create_directories(sub, ec);
+        // Any-rate strobing runs as on the first real PC: the display holds nothing, Flatline sets the pace.
         // The even gray runs save whole cycles for the light check, and keep strobing whatever the runner's timing.
         SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", (sub.wstring() + (run.mode == 4 ? run.variant == kCheck ? L"|60|check" : run.variant == kNoSync ? L"|60|nosync|lock" : L"|60"
-                                                                               : run.variant == kAnyRate ? L"|60|nohold" : run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
+                                                                               : run.variant == kAnyRate ? L"|60|nohold|nosync|standby" : run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
                                                                                : run.variant == kFreeze ? L"|12|nohold|standby|freeze" : run.variant == kFreezeNoSync ? L"|12|nohold|nosync|standby|freeze"
                                                                                : run.variant == kFreezeBare ? L"|12|nohold|standby|freeze|bare" : run.variant == kEase ? L"|12|nohold|ease"
                                                                                : run.variant >= kFlat ? L"|12|nohold" : L"|4")).c_str());

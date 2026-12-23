@@ -1480,7 +1480,9 @@ void Presenter::Run() {
         // waits for the refresh itself and the proof is gone.
         const int64_t turnStart = m_wake;
         const int64_t presentAt = Qpc();
-        const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, m_standbyOut ? DXGI_PRESENT_RESTART : 0);
+        // Steady motion waits for the refresh itself, so its picture must not wait in line as well:
+        // without the tearing flag this shows the newest one at the next refresh, whole.
+        const HRESULT hr = m_swap->Present(m_noSync || Steady() ? 0 : 1, m_standbyOut ? DXGI_PRESENT_RESTART : 0);
         m_standbyOut = false;
         const int64_t done = Qpc();
         if (m_unseen > 0 && --m_unseen == 0) SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA);
