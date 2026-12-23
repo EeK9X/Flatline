@@ -16,6 +16,7 @@ root=$(git rev-parse --show-toplevel)
 work=$(mktemp -d); trap 'cd "$root"; rm -rf "$work"; git -C "$root" worktree prune' EXIT
 fail() { echo "::error::$*"; exit 1; }
 notes() { jq -r '.notes | rtrimstr("\n")' "$1"; }
+warn() { echo "::warning::$*"; }
 version() { if [ -f "$1" ]; then jq -r .version "$1"; fi; }
 
 # Only "not found" means there is no release (drafts count as none). Any other error stops the job.
@@ -24,6 +25,8 @@ released() {
   if answer=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$1" 2>&1); then return 0; fi
   case "$answer" in *"HTTP 404"*) return 1;; *) fail "Couldn't tell whether v$1 has a release: $answer";; esac
 }
+
+tag_commit() { gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$v" -f "sha=$1" >/dev/null; }
 
 # The files must match each other: a zip named after its version, with the checksum the app will check.
 check_files() {
@@ -44,8 +47,9 @@ cd "$work/builds"
 
 # Creates the GitHub release for the version now on the builds branch, from the branch's files, unless it has one. The
 # branch's last commit says what they were built from; files put there by hand don't.
+# <what to do when GitHub refuses the tag>: fail or warn
 make_release() {
-  local commit v zips kind tag
+  local commit v zips kind tag refused=$1
   commit=$(git log -1 --format=%B | sed -n 's/^Built from \([0-9a-f]\{40\}\)$/\1/p')
   [ -n "$commit" ] || { echo "The builds branch was last changed by hand: no release made"; return; }
   check_files .
@@ -53,7 +57,7 @@ make_release() {
   if released "$v"; then echo "Release v$v exists"; return; fi
   # A release that was taken down leaves its tag: don't bring it back.
   tag=$(git ls-remote origin "refs/tags/v$v") || fail "Couldn't read the tags"
-  if [ -n "$tag" ]; then echo "::warning::v$v has a tag but no release, so it stays without one. To release it, delete the tag and run this again."; return; fi
+  if [ -n "$tag" ]; then warn "v$v has a tag but no release, so it stays without one. To release it, delete the tag and run this again."; return; fi
 
   zips=() kind=--prerelease
   if [ "$(version latest.json)" = "$v" ]; then zips+=("$app-$v-portable.zip"); kind=--latest; fi
@@ -79,9 +83,15 @@ make_release() {
     printf '\n## SHA-256\n\n```\n'; cat "$work/SHA256SUMS.txt"; printf '```\n'
   } > "$work/notes.md"
 
-  # The tag goes first: with only "contents: write", GitHub refuses a release on an untagged commit whose workflow files
-  # differ from main's, which happens when main moved on during the build.
-  gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$v" -f "sha=$commit" >/dev/null || fail "Couldn't create the tag v$v"
+  # The tag goes first. GitHub refuses one on an older commit whose workflow files differ from main's (it wants the
+  # "workflows" permission, which a job can't have). Then main's commit gets it, if the app's own files are the same there.
+  if ! tag_commit "$commit"; then
+    git fetch -q --depth=1 origin "$commit" "$GITHUB_SHA"
+    if ! git diff --quiet "$commit" "$GITHUB_SHA" -- . ':!.github' ':!tests' ':!tools' ':!*.md' || ! tag_commit "$GITHUB_SHA"; then
+      $refused "GitHub refused the tag v$v on $commit. Make this release by hand, with the files on the builds branch."
+      return
+    fi
+  fi
   if ! gh release create "v$v" "${zips[@]}" "$work/SHA256SUMS.txt" -R "$GITHUB_REPOSITORY" --verify-tag \
        --title "$app $v" --notes-file "$work/notes.md" $kind; then
     if released "$v"; then echo "Someone else published v$v first"; return; fi
@@ -103,7 +113,7 @@ if [ $published = no ]; then
   for v in $(version latest.json) $(version latest-experimental.json); do
     [ "$(printf '%s\n' "$v" "$new" | sort -V | tail -1)" = "$new" ] || fail "$new is older than the published $v"
   done
-  make_release   # an earlier version whose release failed gets it before its files leave the branch
+  make_release warn   # an earlier version whose release failed gets it before its files leave the branch
   if [ -f "$dist/latest.json" ]; then rm -f latest*.json "$app"-*-portable.zip
   else rm -f latest-experimental.json "$app"-*-experimental-portable.zip; fi
   cp "$dist"/latest*.json "$dist/$app"-*-portable.zip .
@@ -115,4 +125,4 @@ if [ $published = no ]; then
   echo "$app $new is on the builds branch"
 fi
 
-make_release
+make_release fail
