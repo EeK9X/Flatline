@@ -153,6 +153,11 @@ const wchar_t* LoadCapBlockText(LoadCapBlock block) {
     return L"";
 }
 
+const wchar_t* LoadCapNoSignalText(uint32_t dllVersion) {
+    if (dllVersion < kLoadCapAllApisDll) return L"Restart the game to let the cap step down in heavy scenes.";   // An older DLL still in the game.
+    return L"The cap isn't lowered here: this game doesn't let Flatline see when the graphics card finishes a frame.";
+}
+
 std::wstring LoadCapText(int nowFps, int capFps) {
     if (nowFps > 0 && nowFps < capFps) return std::to_wstring(nowFps) + L" of " + std::to_wstring(capFps) + L" fps";
     return std::to_wstring(capFps) + L" fps";

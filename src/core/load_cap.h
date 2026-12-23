@@ -42,7 +42,8 @@ namespace spikebuster::core {
 enum class LoadCapState : int32_t {
     Off = 0,        // Not asked, or not in a frame the limiter paces.
     Running = 1,
-    NoSignal = 2,   // The GPU can't be asked (not Direct3D 11 or 12): the normal cap.
+    NoSignal = 2,   // The GPU can't be asked (OpenGL before 3.2, a Vulkan queue that only shows frames): the normal cap.
+    LateLoad = 3,   // 1.95: Vulkan, and Flatline came after the game set it up: the normal cap until the game restarts.
 };
 
 // One frame, reported when the game is let go for its next one.
@@ -137,11 +138,15 @@ LoadCapBlock LoadCapBlocked(const LoadCapSituation& s);
 // One sentence for the tooltip and the report; empty for None.
 const wchar_t* LoadCapBlockText(LoadCapBlock block);
 
+// Why the cap isn't lowered although nothing above stops it (LoadCapState::NoSignal).
+const wchar_t* LoadCapNoSignalText(uint32_t dllVersion);
+
 // "104 of 138 fps" while the cap is lowered, "138 fps" at the top.
 std::wstring LoadCapText(int nowFps, int capFps);
 
 constexpr int kLoadCapDefaultLowFps = 90;   // Above the VRR ranges where OLEDs flicker most, and where G-SYNC Pulsar starts.
 constexpr int kLoadCapMinFps = 30, kLoadCapMaxFps = 240;
 constexpr uint32_t kLoadCapDll = 19000;     // FlatlinePacer.dll 1.90 and later.
+constexpr uint32_t kLoadCapAllApisDll = 19500;   // 1.95: Direct3D 9 and 10, Vulkan and OpenGL too, not only Direct3D 11 and 12.
 
 } // namespace spikebuster::core

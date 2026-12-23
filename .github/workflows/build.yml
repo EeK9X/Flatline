@@ -257,7 +257,7 @@ jobs:
         run: |
           $out = Join-Path $PWD "latency-selftest"
           $proc = Start-Process -FilePath "build/Release/Flatline.exe" -ArgumentList @("--latency-selftest", "`"$out`"") -PassThru
-          if (-not $proc.WaitForExit(400000)) { $proc.Kill(); Write-Error "Latency self-test timed out"; exit 1 }
+          if (-not $proc.WaitForExit(700000)) { $proc.Kill(); Write-Error "Latency self-test timed out"; exit 1 }
           Get-Content (Join-Path $out "results.txt") -ErrorAction SilentlyContinue | Write-Host
           if ($proc.ExitCode -ne 0) { Write-Error "Latency self-test failed (exit $($proc.ExitCode))"; exit 1 }
 

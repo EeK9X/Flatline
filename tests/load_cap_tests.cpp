@@ -341,6 +341,9 @@ TEST(LoadCapSaysWhyAGameKeepsItsCap) {
     CHECK(with([](auto& x) { x.driverPacing = true; }) == LoadCapBlock::DriverPacing);
     CHECK(with([](auto& x) { x.capFps = 90; }) == LoadCapBlock::NoRoom);
     CHECK(!std::wstring(LoadCapBlockText(LoadCapBlock::NoRoom)).empty());
+    // 1.95: an older DLL in a running game knows Direct3D 11 and 12 only; a restart brings the new one.
+    CHECK(std::wstring(LoadCapNoSignalText(kLoadCapDll)).find(L"Restart the game") == 0);
+    CHECK(std::wstring(LoadCapNoSignalText(kLoadCapAllApisDll)).find(L"The cap isn't lowered here") == 0);
     CHECK(LoadCapText(104, 138) == L"104 of 138 fps");
     CHECK(LoadCapText(138, 138) == L"138 fps");
 }

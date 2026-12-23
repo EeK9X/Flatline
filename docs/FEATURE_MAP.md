@@ -12,7 +12,7 @@ Self-tests: `Flatline.exe --osd-preview`, `--motion-selftest`, `--latency-selfte
 | Low latency pacing and GPU lag cut | Unit: low_latency_tests; self-test: --latency-selftest (DirectX 11/12) | Feel and measured lag with LDAT or a camera |
 | Latency readings and Phosphor off/on comparison | Unit: latency_tests | Phosphor in a game (status block read live) |
 | Check other apps (overlays, conflicts, Phosphor's cost) | Unit: overlay_tests | Each tool really running beside a game |
-| Lower the cap in heavy scenes (Experimental, off by default, 1.90) | Unit: load_cap_tests (steps, simulated play sessions against a fixed cap, profile round trip); self-test: --latency-selftest (goes down, comes back, off at once, cost per frame; DirectX 11/12); UI: only in the Experimental build, off | How the steps feel in real games and on VRR displays |
+| Lower the cap in heavy scenes (Experimental, off by default, 1.90) | Unit: load_cap_tests (steps, simulated play sessions against a fixed cap, profile round trip); self-test: --latency-selftest (goes down, comes back, off at once, cost per frame; DirectX 9 to 12 on CI, OpenGL without sync objects keeps the normal cap; Vulkan and OpenGL with `tools/wine-loadcap.sh`); UI: only in the Experimental build, off | How the steps feel in real games and on VRR displays |
 | Overlay (OSD) | Unit: osd_tests; self-test: --osd-preview pictures | Drawn over a real game at 4K |
 | Game detection (built-in list, allow/block lists, anti-cheat) | Unit: game_filter_tests | Store games (Xbox app, Game Pass) |
 | G-SYNC tab, Apps that flicker, present method | Unit: gsync_tests | NVIDIA driver profile writes (no NVIDIA GPU on CI) |

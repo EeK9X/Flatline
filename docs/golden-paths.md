@@ -107,7 +107,11 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     It waits 8 seconds after a loading screen before it steps down, and tries a step that is close when the GPU may
     have lowered its clock.
     Unit: load_cap_tests (steps, excluded games, loading screens, tries, whole play sessions). Self-test: `--latency-selftest`
-    (DirectX 11 and 12, also its cost per frame). UI: tab Overview (only in Experimental, labeled, off).
+    (DirectX 9 to 12, also its cost per frame). UI: tab Overview (only in Experimental, labeled, off).
+    In Vulkan and OpenGL it does the same (1.95). A Vulkan game Flatline joins late asks for a restart, and OpenGL
+    without sync objects keeps the normal cap. A Direct3D 9 Reset still works, and the game's device is freed.
+    Self-test: `--latency-selftest` (Direct3D 9, old OpenGL), `tools/wine-loadcap.sh` (Vulkan, OpenGL; in the session,
+    the runner has no driver for them): run it when `src/pacer/gpu_fence.cpp` or the load-based cap changes.
 36. "Let the NVIDIA driver pace Low latency" is on the Overview under Pacing, only where it can work: Low latency,
     Flatline's limiter, an NVIDIA card, and a running 64-bit DirectX 11 or 12 game without its own Reflex. While
     it is on, it can be turned off without a game. Off by default, and a saved setting carries over (1.91).

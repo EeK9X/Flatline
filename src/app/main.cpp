@@ -6756,8 +6756,8 @@ std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap) {
     if (!LoadCapChecked()) return {};
     const auto block = LoadCapBlockNow(cap);
     if (block != core::LoadCapBlock::None) return core::LoadCapBlockText(block);
-    if (live.dllVersion && live.dllVersion < core::kLoadCapDll) return L"Restart the game to let the cap step down in heavy scenes.";
-    if (live.loadCapState == core::LoadCapState::NoSignal) return L"The cap isn't lowered here: that needs DirectX 11 or 12.";
+    if ((live.dllVersion && live.dllVersion < core::kLoadCapDll) || live.loadCapState == core::LoadCapState::LateLoad) return L"Restart the game to let the cap step down in heavy scenes.";
+    if (live.loadCapState == core::LoadCapState::NoSignal) return core::LoadCapNoSignalText(live.dllVersion);
     if (LoadCapNow(live, cap) < cap) return L"The cap is lower because frames weren't ready in time. It goes back up once there is room.";
     return L"The cap goes down to " + std::to_wstring(RuleFor(g_limiterExe).loadCapLow) + L" fps at the lowest in heavy scenes.";
 }
@@ -6927,7 +6927,9 @@ void LimiterStep() {
         // 1.81: a DirectX 10-12 game whose swap chains are wrapped (ReShade, Luma): join it as it starts from now on.
         const bool dxgiGame = live.presentApi == core::kMotionApiD3D10 || live.presentApi == core::kMotionApiD3D11 || live.presentApi == core::kMotionApiD3D12;
         const bool wrapped = DxgiJoinMissed(live) || (live.dxgiJoin == core::kDxgiJoinFound && dxgiGame);
-        if (wrapped && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
+        // 1.95: and a Vulkan game with the load-based cap, which has to see the game set up its graphics.
+        const bool lateLoadCap = LoadCapChecked() && live.loadCapState == core::LoadCapState::LateLoad;
+        if ((wrapped || lateLoadCap) && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
             auto rule = RuleFor(g_limiterExe);
             rule.joinAtStart = true;
             g_gameRules.Set(g_limiterExe, rule);
@@ -13477,7 +13479,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.pacings[0], L"Most even motion:\n\u2022 Frame times stay flat and steady.\n\u2022 Adds a little input lag.\n\u2022 Best for slower or story games.");
     AddTooltip(c.pacings[1], L"Fastest response to your input:\n\u2022 Works much like NVIDIA Reflex, on any GPU.\n\u2022 Cuts lag most when the GPU is maxed out.\n\u2022 Costs a few % fps when it does.");
     if (c.loadCap) {
-        AddTooltip(c.loadCap, L"When frames aren't ready in time for your cap, Flatline lowers it in a few steps and raises it again once there is room.\nFrame times stay even instead of jumping. Saved for this game, off by default.\nWorks with Flatline's limiter in DirectX 11 and 12 games without frame generation or NVIDIA Reflex, and not while the NVIDIA driver paces.\nIf the game lowers its resolution by itself in heavy scenes, use only one of the two.");
+        AddTooltip(c.loadCap, L"When frames aren't ready in time for your cap, Flatline lowers it in a few steps and raises it again once there is room.\nFrame times stay even instead of jumping. Saved for this game, off by default.\nWorks with Flatline's limiter in DirectX 9 to 12, Vulkan and OpenGL games without frame generation or NVIDIA Reflex, and not while the NVIDIA driver paces.\nIf the game lowers its resolution by itself in heavy scenes, use only one of the two.");
         AddTooltip(c.loadCapLow, L"The lowest cap Flatline goes down to.\nWith G-SYNC Pulsar, 90 fps or more keeps its motion clarity on.");
     }
     AddTooltip(c.engines[0], L"Flatline's own limiter, loaded into the game. Changes apply at once.\nNot for anti-cheat games: Settings > Limiter decides what they use.");
