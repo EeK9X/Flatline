@@ -27,15 +27,16 @@ It goes forward from the newest frame, never between two frames, so no frame wai
 
 | | The game as it is | Steady motion |
 | --- | --- | --- |
-| Pictures in between, against what the game would have drawn | 22 to 27 dB | 39 to 41 dB |
-| 60 fps at 120 Hz to an eye that follows the movement, against a real 120 fps (the ground, moving evenly) | 29 dB | 103 dB |
+| Pictures in between, against what the game would have drawn (240 to 500 pixels a second) | 20 to 29 dB | 34 to 42 dB |
+| 60 fps at 120 Hz to an eye that follows the movement, against a real 120 fps (the ground, moving evenly) | 28 to 29 dB | 53 dB or more |
 | How far things are from their place at 120 to 240 Hz | 1.9 to 9.8 ms | 0.04 to 0.4 ms (1.5 ms for a very uneven game) |
 | How old movement on the screen is, 60 fps at 144 Hz | 18.7 ms | 11.3 ms |
-| Light of the whole picture, off the true value by at most | 0.12% | 0.10% (black frames: 100%) |
+| Light of the whole picture, off the true value by at most | 0.6% | 0.5% (black frames: 100%) |
+| Light of any 48 x 45 pixel part, the same way | 10 to 19% | 3 to 6% |
 
 **If the graphics card is too busy** for it (more than half its time, ten seconds in a row), it stops, says so on the Motion tab, and the game goes on as usual.
 
-**Strobing at any frame rate** (behind `core::kMotionStrobeReleased`, so off in every build). The same moved-on pictures let black frames and CRT beam keep their own steady time while the game runs at any rate. The game is not held any more, which was the lag of the fixed rates, and 60 fps on a 144 Hz display no longer needs a switch to 120 Hz. In the simulation a 60 fps game strobed 72 times a second comes to 54 dB of one that really draws 72, against 25 dB without. What strobing can't escape is its own flicker: at 72 times a second most people see it on a bright screen, and it takes about 90 or more to fade. That needs a 180 Hz display or faster.
+**Strobing at any frame rate** (behind `core::kMotionStrobeReleased`, so off in every build). The same moved-on pictures let black frames and CRT beam keep their own steady time while the game runs at any rate. The game is not held any more, which was the lag of the fixed rates, and 60 fps on a 144 Hz display no longer needs a switch to 120 Hz. In the simulation a 60 fps game strobed 72 times a second comes to 48 dB or more of one that really draws 72, against 25 dB without. What strobing can't escape is its own flicker: at 72 times a second most people see it on a bright screen, and it takes about 90 or more to fade. That needs a 180 Hz display or faster.
 
 **Not checked yet**: a real graphics card and display (time per frame at 4K, how real games look), and games with frame generation.
 

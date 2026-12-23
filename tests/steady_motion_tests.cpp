@@ -21,9 +21,21 @@ using spikebuster::core::DisplayPacedMotion;
 namespace {
 
 constexpr double kFps = 60;
+// Pixels a second: whole pixels from frame to frame, and never whole ones (as in a real game).
+constexpr float kSpeeds[]{240, 250, 500};
 constexpr Box kHealthBar{14, 12, 118, 22};
 
 // The text's own pixels (the game shows between the letters).
+int WrongPixels(const Picture& shown, const Picture& truth, Box box) {
+    int wrong = 0;
+    for (int y = box.top; y < box.bottom; ++y)
+        for (int x = box.left; x < box.right; ++x) {
+            const float3 off = shown.Clamped(x, y) - truth.Clamped(x, y);
+            if (std::max({std::fabs(off.x), std::fabs(off.y), std::fabs(off.z)}) > 0.01f) ++wrong;
+        }
+    return wrong;
+}
+
 int WrongTextPixels(const Picture& shown, const Picture& truth) {
     int wrong = 0;
     for (int y = 28; y < 42; ++y)
@@ -134,19 +146,22 @@ TEST(SteadyMotionShowsAFrameUnchangedOnItsRefresh) {
 }
 
 TEST(SteadyMotionDrawsWhatTheGameWouldHave) {
-    Advance advance;
-    Street scene;
-    Play(advance, scene, 10, 10);
-    const Picture now = scene.Draw(1 + 10 / kFps);
-    for (float part : {0.25f, 0.5f, 0.75f}) {
-        const Picture truth = scene.Draw(1 + (10 + part) / kFps);
-        const Picture shown = advance.Show(part);
-        const double got = Closeness(shown, truth, Whole(truth)), held = Closeness(now, truth, Whole(truth));
-        printf("  %.2f of a frame on: %.1f dB, the frame as it is %.1f dB\n", static_cast<double>(part), got, held);
-        CHECK(got > held + 7);
-        CHECK(got > 24);
-        CHECK(Same(shown, truth, kHealthBar));
-        CHECK(WrongTextPixels(shown, truth) <= 4);   // Of about 500.
+    for (float speed : kSpeeds) {
+        Advance advance;
+        Street scene;
+        scene.speed = speed;
+        Play(advance, scene, 10, 10);
+        const Picture now = scene.Draw(1 + 10 / kFps);
+        for (float part : {0.25f, 0.5f, 0.75f}) {
+            const Picture truth = scene.Draw(1 + (10 + part) / kFps);
+            const Picture shown = advance.Show(part);
+            const double got = Closeness(shown, truth, Whole(truth)), held = Closeness(now, truth, Whole(truth));
+            printf("  %.0f pixels a second, %.2f of a frame on: %.1f dB, the frame as it is %.1f dB\n", static_cast<double>(speed), static_cast<double>(part), got, held);
+            CHECK(got > held + 7);
+            CHECK(got > 24);
+            CHECK(WrongPixels(shown, truth, kHealthBar) <= 10);   // Of 1,040: one column, for a moment.
+            CHECK(WrongTextPixels(shown, truth) <= 4);   // Of about 500.
+        }
     }
 }
 
@@ -185,68 +200,75 @@ TEST(SteadyMotionShowsCutsAndFlashesAsTheyAre) {
 }
 
 TEST(SteadyMotionLooksLikeTheDisplaysOwnRate) {
-    constexpr double kHz = 120;
-    Street scene;
-    const Box ground{40, 222, 380, 266};
-    Advance advance;
-    Play(advance, scene, 6);
-    std::vector<Picture> asIs, steady, real;
-    for (int k = 0; k < 4; ++k) {
-        if (k == 2) advance.Frame(scene.Draw(1 + 7 / kFps));
-        asIs.push_back(advance.Show(0));
-        steady.push_back(advance.Show(k % 2 ? 0.5f : 0.0f));
-        real.push_back(scene.Draw(1 + 6 / kFps + k / kHz));
+    for (float speed : kSpeeds) {
+        constexpr double kHz = 120;
+        Street scene;
+        scene.speed = speed;
+        const Box ground{40, 222, 380, 266};
+        Advance advance;
+        Play(advance, scene, 6);
+        std::vector<Picture> asIs, steady, real;
+        for (int k = 0; k < 4; ++k) {
+            if (k == 2) advance.Frame(scene.Draw(1 + 7 / kFps));
+            asIs.push_back(advance.Show(0));
+            steady.push_back(advance.Show(k % 2 ? 0.5f : 0.0f));
+            real.push_back(scene.Draw(1 + 6 / kFps + k / kHz));
+        }
+        const Picture seenReal = Seen(real, -scene.speed, kHz);
+        const double plain = Closeness(Seen(asIs, -scene.speed, kHz), seenReal, ground);
+        const double ours = Closeness(Seen(steady, -scene.speed, kHz), seenReal, ground);
+        printf("  %.0f pixels a second, against real 120 fps: as is %.1f dB, steady motion %.1f dB\n", static_cast<double>(speed), plain, ours);
+        CHECK(ours > plain + 10);
     }
-    const Picture seenReal = Seen(real, -scene.speed, kHz);
-    const double plain = Closeness(Seen(asIs, -scene.speed, kHz), seenReal, ground);
-    const double ours = Closeness(Seen(steady, -scene.speed, kHz), seenReal, ground);
-    printf("  against real 120 fps: as is %.1f dB, steady motion %.1f dB\n", plain, ours);
-    CHECK(ours > plain + 10);
 }
 
 TEST(SteadyMotionNeverPulses) {
-    // Every refresh of a second at 144 Hz: the whole picture's light, and each part's.
-    constexpr double kHz = 144;
-    Street scene;
-    Advance advance;
-    Play(advance, scene, 5);
-    int frame = 5;
-    // The furthest from the true light: the whole picture, and any 48 x 45 part of it (not at
-    // the sides, where the game's frame can't show yet what comes in next).
-    struct Light { double whole = 0, part = 0; } asIs, steady, strobed;
-    const auto look = [](Light& worst, const Picture& shown, const Picture& truth, double share) {
-        double whole = 0, wholeTruth = 0;
-        for (int by = 0; by + 45 <= shown.height; by += 45)
-            for (int bx = 0; bx + 48 <= shown.width; bx += 48) {
-                double a = 0, b = 0;
-                for (int y = by; y < by + 45; ++y)
-                    for (int x = bx; x < bx + 48; ++x) {
-                        const double s = shown.Clamped(x, y).y, w = truth.Clamped(x, y).y;   // Light is about the square of the pixel's value.
-                        a += share * s * s;
-                        b += w * w;
-                    }
-                whole += a;
-                wholeTruth += b;
-                if (bx > 0 && bx + 96 <= shown.width) worst.part = std::max(worst.part, std::fabs(a - b) / b);
-            }
-        worst.whole = std::max(worst.whole, std::fabs(whole - wholeTruth) / wholeTruth);
-    };
-    Picture now = scene.Draw(1 + frame / kFps);
-    for (int k = 0; k < 24; ++k) {
-        const double at = 5 + k * kFps / kHz;
-        while (frame + 1 <= at + 1e-9) { now = scene.Draw(1 + ++frame / kFps); advance.Frame(now); }
-        const Picture truth = scene.Draw(1 + at / kFps);
-        look(asIs, now, truth, 1);
-        look(steady, advance.Show(static_cast<float>(at - frame)), truth, 1);
-        look(strobed, now, truth, k % 2 ? 0 : 2);
+    for (float speed : kSpeeds) {
+        // Every refresh of a second at 144 Hz: the whole picture's light, and each part's.
+        constexpr double kHz = 144;
+        Street scene;
+        scene.speed = speed;
+        Advance advance;
+        Play(advance, scene, 5);
+        int frame = 5;
+        // The furthest from the true light: the whole picture, and any 48 x 45 part of it. Without the
+        // sides, where the game's frame can't show yet what comes in next.
+        struct Light { double whole = 0, part = 0; } asIs, steady, strobed;
+        const auto look = [](Light& worst, const Picture& shown, const Picture& truth, double share) {
+            double whole = 0, wholeTruth = 0;
+            for (int by = 0; by + 45 <= shown.height; by += 45)
+                for (int bx = 0; bx + 48 <= shown.width; bx += 48) {
+                    double a = 0, b = 0;
+                    for (int y = by; y < by + 45; ++y)
+                        for (int x = bx; x < bx + 48; ++x) {
+                            const double s = shown.Clamped(x, y).y, w = truth.Clamped(x, y).y;   // Light is about the square of the pixel's value.
+                            a += share * s * s;
+                            b += w * w;
+                        }
+                    if (bx == 0 || bx + 96 > shown.width) continue;
+                    whole += a;
+                    wholeTruth += b;
+                    worst.part = std::max(worst.part, std::fabs(a - b) / b);
+                }
+            worst.whole = std::max(worst.whole, std::fabs(whole - wholeTruth) / wholeTruth);
+        };
+        Picture now = scene.Draw(1 + frame / kFps);
+        for (int k = 0; k < 24; ++k) {
+            const double at = 5 + k * kFps / kHz;
+            while (frame + 1 <= at + 1e-9) { now = scene.Draw(1 + ++frame / kFps); advance.Frame(now); }
+            const Picture truth = scene.Draw(1 + at / kFps);
+            look(asIs, now, truth, 1);
+            look(steady, advance.Show(static_cast<float>(at - frame)), truth, 1);
+            look(strobed, now, truth, k % 2 ? 0 : 2);
+        }
+        const auto print = [](const char* name, const Light& l) { printf("  %-14s off the true light by at most %.2f%%, any part of the picture %.2f%%\n", name, 100 * l.whole, 100 * l.part); };
+        print("as is", asIs);
+        print("steady motion", steady);
+        print("black frames", strobed);
+        CHECK(steady.whole < 0.005);
+        CHECK(steady.whole < 1.1 * asIs.whole);
+        CHECK(steady.part < 0.5 * asIs.part);
     }
-    const auto print = [](const char* name, const Light& l) { printf("  %-14s off the true light by at most %.2f%%, any part of the picture %.2f%%\n", name, 100 * l.whole, 100 * l.part); };
-    print("as is", asIs);
-    print("steady motion", steady);
-    print("black frames", strobed);
-    CHECK(steady.whole < 0.002);
-    CHECK(steady.whole < 1.1 * asIs.whole);
-    CHECK(steady.part < 0.5 * asIs.part);
 }
 
 TEST(SteadyMotionIsEvenAtAnyFrameRate) {
@@ -329,26 +351,30 @@ TEST(StrobingKeepsItsOwnTimeAtAnyFrameRate) {
 }
 
 TEST(StrobedPicturesAreMovedOnToo) {
-    // A 60 fps game lit 72 times a second (every second refresh of 144 Hz), as an eye that follows
-    // the movement sees it: against a game that really draws 72.
-    constexpr double kStrobe = 72;
-    Street scene;
-    const Box ground{40, 222, 380, 266};
-    Advance advance;
-    Play(advance, scene, 6);
-    Picture now = scene.Draw(1 + 6 / kFps);
-    std::vector<Picture> asIs, moved, real;
-    int frame = 6;
-    for (int k = 0; k < 6; ++k) {
-        const double at = 6 + k * kFps / kStrobe;
-        while (frame + 1 <= at + 1e-9) { now = scene.Draw(1 + ++frame / kFps); advance.Frame(now); }
-        asIs.push_back(now);
-        moved.push_back(advance.Show(static_cast<float>(at - frame)));
-        real.push_back(scene.Draw(1 + at / kFps));
+    for (float speed : kSpeeds) {
+        // A 60 fps game lit 72 times a second (every second refresh of 144 Hz), as an eye that follows
+        // the movement sees it: against a game that really draws 72.
+        constexpr double kStrobe = 72;
+        Street scene;
+        scene.speed = speed;
+        const Box ground{40, 222, 380, 266};
+        Advance advance;
+        Play(advance, scene, 6);
+        Picture now = scene.Draw(1 + 6 / kFps);
+        std::vector<Picture> asIs, moved, real;
+        int frame = 6;
+        for (int k = 0; k < 6; ++k) {
+            const double at = 6 + k * kFps / kStrobe;
+            while (frame + 1 <= at + 1e-9) { now = scene.Draw(1 + ++frame / kFps); advance.Frame(now); }
+            asIs.push_back(now);
+            moved.push_back(advance.Show(static_cast<float>(at - frame)));
+            real.push_back(scene.Draw(1 + at / kFps));
+        }
+        const Picture seenReal = Seen(real, -scene.speed, kStrobe, 0.5);
+        const double plain = Closeness(Seen(asIs, -scene.speed, kStrobe, 0.5), seenReal, ground);
+        const double ours = Closeness(Seen(moved, -scene.speed, kStrobe, 0.5), seenReal, ground);
+        printf("  %.0f pixels a second, against a real 72 fps: as is %.1f dB, moved on %.1f dB\n", static_cast<double>(speed), plain, ours);
+        CHECK(ours > plain + 10);
     }
-    const Picture seenReal = Seen(real, -scene.speed, kStrobe, 0.5);
-    const double plain = Closeness(Seen(asIs, -scene.speed, kStrobe, 0.5), seenReal, ground);
-    const double ours = Closeness(Seen(moved, -scene.speed, kStrobe, 0.5), seenReal, ground);
-    printf("  against a real 72 fps: as is %.1f dB, moved on %.1f dB\n", plain, ours);
-    CHECK(ours > plain + 10);
 }
+

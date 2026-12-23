@@ -66,12 +66,13 @@ struct Street {
     Picture Draw(double seconds) const {
         Picture out(width, height);
         const float t = static_cast<float>(seconds);
-        const auto eight = [this](float v) { return std::round(advancecpu::saturate(std::sqrt(v / 4) * light) * 255) / 255; };
+        constexpr int kSmooth = 8;   // Everything moves sideways, so that is where it has to be smooth.
+        const auto eight = [this](float v) { return std::round(advancecpu::saturate(std::sqrt(v / kSmooth) * light) * 255) / 255; };
         advancecpu::Rows(height, [&](int y) {
             for (int x = 0; x < width; ++x) {
                 float3 sum;
-                for (int i = 0; i < 4; ++i) {
-                    const float3 c = Color(static_cast<float>(x) + 0.25f + 0.5f * static_cast<float>(i % 2), static_cast<float>(y) + 0.25f + 0.5f * static_cast<float>(i / 2), t);
+                for (int i = 0; i < kSmooth; ++i) {
+                    const float3 c = Color(static_cast<float>(x) + (0.5f + static_cast<float>(i)) / kSmooth, static_cast<float>(y) + 0.5f, t);
                     sum += c * c;
                 }
                 out.At(x, y) = float3(eight(sum.x), eight(sum.y), eight(sum.z));
