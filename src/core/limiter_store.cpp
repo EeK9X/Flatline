@@ -1,4 +1,5 @@
 #include "limiter_store.h"
+#include "load_cap.h"
 
 #include <algorithm>
 #include <cmath>
@@ -138,16 +139,22 @@ void GameRules::Read(std::wistream& in) {
         rule.sdrHdrHighlights = f.size() >= 21 ? ToInt(f[20], 0, 0, 2) : rule.sdrHdr ? 1 : 0;
         // Field 22: join the game as it starts (1.81).
         if (f.size() >= 22) rule.joinAtStart = ToInt(f[21], 0, 0, 1) != 0;
+        // Fields 23 and 24: the load-based cap (1.90).
+        if (f.size() >= 24) {
+            rule.loadCap = ToInt(f[22], 0, 0, 1) != 0;
+            rule.loadCapLow = ToInt(f[23], kLoadCapDefaultLowFps, kLoadCapMinFps, kLoadCapMaxFps);
+        }
         m_rules[LowerName(f[0])] = rule;
     }
 }
 
 void GameRules::Write(std::wostream& out) const {
-    out << L"# Flatline limiter rules: exe|mode (0 off, 1 manual, 2 NVIDIA recommended)|manual fps|unused|engine (0 default, 1 driver, 2 Flatline, 3 game's own)|anti-cheat override (1: in-game limiter allowed)|pacing|motion clarity (0 off, 1 black frames, 2 CRT beam, 3 Pulsar-style)|motion fps (0 auto)|motion display Hz (0 as is, 120)|HDR fix|black floor|tonemap|peak nits (0 display)|brightness %|SDR to HDR|SDR to HDR peak nits (0 default)|bright-scene limit|sRGB curve|game's HDR peak nits (0 none, -1 display)|SDR to HDR highlights (0 off, 1 normal, 2 bright colors)|join at start (1: another tool wraps the game's swap chains)\n";
+    out << L"# Flatline limiter rules: exe|mode (0 off, 1 manual, 2 NVIDIA recommended)|manual fps|unused|engine (0 default, 1 driver, 2 Flatline, 3 game's own)|anti-cheat override (1: in-game limiter allowed)|pacing|motion clarity (0 off, 1 black frames, 2 CRT beam, 3 Pulsar-style)|motion fps (0 auto)|motion display Hz (0 as is, 120)|HDR fix|black floor|tonemap|peak nits (0 display)|brightness %|SDR to HDR|SDR to HDR peak nits (0 default)|bright-scene limit|sRGB curve|game's HDR peak nits (0 none, -1 display)|SDR to HDR highlights (0 off, 1 normal, 2 bright colors)|join at start (1: another tool wraps the game's swap chains)|lower the cap in heavy scenes|lowest cap\n";
     for (const auto& [exe, rule] : m_rules)
         out << exe << L'|' << static_cast<int>(rule.mode) << L'|' << rule.manualFps << L"|0|" << static_cast<int>(rule.engine) << L'|' << (rule.antiCheatOverride ? 1 : 0) << L'|' << rule.pacing << L'|' << rule.motionMode << L'|' << rule.motionFps << L'|' << rule.motionHz
             << L'|' << (rule.hdrFix ? 1 : 0) << L'|' << (rule.hdrBlackFloor ? 1 : 0) << L'|' << (rule.hdrTonemap ? 1 : 0) << L'|' << rule.hdrPeakNits << L'|' << rule.hdrBrightness
-            << L'|' << (rule.sdrHdr ? 1 : 0) << L'|' << rule.sdrHdrPeakNits << L'|' << (rule.sdrHdrLimit ? 1 : 0) << L'|' << (rule.sdrHdrSrgb ? 1 : 0) << L'|' << rule.hdrGamePeakNits << L'|' << rule.sdrHdrHighlights << L'|' << (rule.joinAtStart ? 1 : 0) << L'\n';
+            << L'|' << (rule.sdrHdr ? 1 : 0) << L'|' << rule.sdrHdrPeakNits << L'|' << (rule.sdrHdrLimit ? 1 : 0) << L'|' << (rule.sdrHdrSrgb ? 1 : 0) << L'|' << rule.hdrGamePeakNits << L'|' << rule.sdrHdrHighlights << L'|' << (rule.joinAtStart ? 1 : 0)
+            << L'|' << (rule.loadCap ? 1 : 0) << L'|' << rule.loadCapLow << L'\n';
 }
 
 bool DriverBackup::Has(const std::wstring& exe) const { return m_entries.count(LowerName(exe)) != 0; }
@@ -215,6 +222,8 @@ std::wstring WriteAppProfile(const std::wstring& exe, const GameRule& rule) {
     out << L"sdr-hdr-srgb=" << (rule.sdrHdrSrgb ? 1 : 0) << L"\n";
     out << L"sdr-hdr-highlights=" << (rule.sdrHdrHighlights == 2 ? L"bright-colors" : rule.sdrHdrHighlights == 1 ? L"normal" : L"off") << L"\n";
     out << L"join-at-start=" << (rule.joinAtStart ? 1 : 0) << L"\n";
+    out << L"load-cap=" << (rule.loadCap ? 1 : 0) << L"\n";
+    out << L"load-cap-low=" << rule.loadCapLow << L"\n";
     return out.str();
 }
 
@@ -253,6 +262,8 @@ bool ReadAppProfile(const std::wstring& text, std::wstring& exe, GameRule& rule)
         else if (key == L"sdr-hdr-srgb") rule.sdrHdrSrgb = ToInt(value, 0, 0, 1) != 0;
         else if (key == L"sdr-hdr-highlights") { rule.sdrHdrHighlights = lower == L"bright-colors" ? 2 : lower == L"normal" ? 1 : 0; highlightsSeen = true; }
         else if (key == L"join-at-start") rule.joinAtStart = ToInt(value, 0, 0, 1) != 0;
+        else if (key == L"load-cap") rule.loadCap = ToInt(value, 0, 0, 1) != 0;
+        else if (key == L"load-cap-low") rule.loadCapLow = ToInt(value, kLoadCapDefaultLowFps, kLoadCapMinFps, kLoadCapMaxFps);
     }
     if (!highlightsSeen && rule.sdrHdr) rule.sdrHdrHighlights = 1;   // A profile from before 1.51.
     return !exe.empty();
