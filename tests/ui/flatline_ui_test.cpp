@@ -53,7 +53,7 @@ constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the 
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
-constexpr int kLimiterSection = 5, kIdDriverPacing = 2170;   // 1.57: NVIDIA driver low latency
+constexpr int kIdDriverPacing = 2170;   // 1.57: NVIDIA driver low latency (Overview since 1.91)
 constexpr int kIdLoadCap = 2200, kIdLoadCapLow = 2201;   // 1.90: the load-based cap on the Overview, Experimental build only
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
@@ -1175,19 +1175,18 @@ int wmain(int argc, wchar_t** argv) {
               L"Shortcuts: unchecking hides them again and keeps no setting");
         Click(main, kIdSectionFirst + kShortcutsSection, 600);
     }
-    // NVIDIA driver low latency, in both builds since 1.88: offered, off by default, and saved.
+    // NVIDIA driver low latency, in both builds since 1.88: off by default, and saved. On the Overview since 1.91, only
+    // where it works: no NVIDIA card or game here, so the box stays hidden and gets its clicks as messages.
     {
-        Click(main, kIdSectionFirst + kLimiterSection, 800);
         HWND box = Control(main, kIdDriverPacing);
         const auto on = [&] { return Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"\ndriverpacing.on=1"); };
-        Check(box && IsWindowVisible(box) && !Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
-              L"Limiter: NVIDIA driver pacing is offered, not labeled (experimental), and off by default");
+        Check(box && GetParent(box) == Control(main, kIdPageFirst) && !Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
+              L"Overview: NVIDIA driver pacing is on the page, not labeled (experimental), and off by default");
+        Check(box && !(GetWindowLongPtrW(box, GWL_STYLE) & WS_VISIBLE), L"Overview: NVIDIA driver pacing stays hidden without an NVIDIA card and a game");
         Click(main, kIdDriverPacing, 800);
-        Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED && on(), L"Limiter: turning NVIDIA driver pacing on is saved");
-        Shot(main, L"07-limiter-driver-pacing-dark");
+        Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED && on(), L"Overview: turning NVIDIA driver pacing on is saved");
         Click(main, kIdDriverPacing, 800);
-        Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED && !on(), L"Limiter: unchecking it keeps no setting");
-        Click(main, kIdSectionFirst + kLimiterSection, 600);
+        Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED && !on(), L"Overview: unchecking it keeps no setting");
     }
 
     HWND expHeader = Control(main, kIdSectionFirst + kExperimentalSection);
