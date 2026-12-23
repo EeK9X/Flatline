@@ -126,6 +126,12 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     a crash, in the Stable build and on uninstall (1.93). Unit: other_gpu_tests (amd_*). UI: `--other-gpu` run.
     A real AMD card: reports from users.
 
+## Publishing
+
+40. Merging a new version into main puts its zips on the `builds` branch and makes the GitHub release with the same zips
+    and their checksums. An Experimental-only version leaves Stable alone. Script tests: `tests/publish_test.sh`,
+    `tests/release_files_test.sh` (Linux CI).
+
 ## Uninstall
 
 30. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.

@@ -26,6 +26,9 @@ for name in $(grep -oE 'package/[A-Za-z0-9-]+-LICENSE\.(txt|md)' .github/workflo
 done
 report "uninstall removes every license file" "$missing"
 
+# Merging a version publishes it with its notes (tools/publish.sh), so they have to be there.
+report "docs/CHANGES.md has notes for this version" "$(bash tools/release-files.sh --check 2>&1)"
+
 # Privacy: no absolute personal paths or e-mail addresses (APP_RULES "Privacy").
 report "no personal paths or e-mail" "$(files | xargs -r grep -nIE '([A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9._-]{2,}|/home/[a-z][a-z0-9_-]+/|/Users/[A-Za-z][A-Za-z0-9_-]+/|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(com|net|org|me|io))' 2>/dev/null | grep -viE 'Users\\\\?(<you>|Public|Default|runneradmin)|/home/runner/|noreply@|@users\.noreply|example\.(com|org)|git@github\.com|https?://[a-z]+@')"
 
