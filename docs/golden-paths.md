@@ -141,8 +141,18 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 ## Publishing
 
 40. Merging a new version into main puts its zips on the `builds` branch and makes the GitHub release with the same zips
-    and their checksums. An Experimental-only version leaves Stable alone. Script tests: `tests/publish_test.sh`,
+    and their checksums. The Linux preview goes with Stable. An Experimental-only version leaves both alone. Script tests: `tests/publish_test.sh`,
     `tests/release_files_test.sh` (Linux CI).
+
+## Linux (docs/LINUX.md, a preview)
+
+41. `flatline --cap 100 <game>` holds a Vulkan game at 100 fps, remembers the cap, takes a new one while the game runs,
+    stays out of games with anti-cheat, writes a report even when the game is killed, and nothing outside its folder.
+    Test: `tests/linux/layer_test.sh` (Linux CI; a Windows game under Wine in the session). Unit: `tests/linux/launch_tests.cpp`.
+42. The Linux window gives the line for Steam, saves the cap of the game shown, shows the running game live, opens reports,
+    keeps its settings, checks for updates at most once a day, removes only Flatline's own files after naming the games that
+    still have the line, and cuts nothing off at any text size, Dark or Light. Test: `tests/linux/window_test.cpp`. Unit:
+    `tests/linux/store_tests.cpp`.
 
 ## Uninstall
 

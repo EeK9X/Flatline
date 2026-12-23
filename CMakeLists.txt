@@ -295,6 +295,67 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
 endif()
 
 # ---------------------------------------------------------------------------
+# Flatline for Linux (docs/LINUX.md): the `flatline` command and its Vulkan layer
+# ---------------------------------------------------------------------------
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT FLATLINE_PACER_ONLY)
+    # The layer loads into games, so it needs nothing but libc: the C++ runtime is built in and no symbol but the
+    # Vulkan loader's one is visible.
+    option(FLATLINE_LINUX_32 "Build the layer for 32-bit games too (needs g++-multilib)" OFF)
+    set(FLATLINE_LAYERS FlatlineLayer)
+    if(FLATLINE_LINUX_32)
+        list(APPEND FLATLINE_LAYERS FlatlineLayer32)
+    endif()
+    foreach(layer ${FLATLINE_LAYERS})
+        add_library(${layer} MODULE
+            src/linux/layer.cpp
+            src/linux/limiter.cpp
+            src/linux/profile.cpp
+            src/core/frame_pacer.cpp
+            src/core/limiter_store.cpp
+        )
+        target_include_directories(${layer} PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
+        target_compile_features(${layer} PRIVATE cxx_std_20)
+        target_compile_definitions(${layer} PRIVATE VK_NO_PROTOTYPES _FILE_OFFSET_BITS=64)
+        target_compile_options(${layer} PRIVATE -Wall -Wextra -Werror -fvisibility=hidden -fvisibility-inlines-hidden)
+        target_link_options(${layer} PRIVATE -static-libstdc++ -static-libgcc -Wl,--exclude-libs,ALL -Wl,--no-undefined -Wl,-z,nodelete)
+        set(FLATLINE_LAYER_FILE lib${layer}.so)
+        set(FLATLINE_LAYER_ARCH 64)
+        if(layer STREQUAL "FlatlineLayer32")
+            set(FLATLINE_LAYER_ARCH 32)
+            target_compile_options(${layer} PRIVATE -m32 -msse2 -mfpmath=sse)
+            target_link_options(${layer} PRIVATE -m32)
+        endif()
+        set(FLATLINE_LAYER_FOLDER ${CMAKE_BINARY_DIR}/linux/share/vulkan/implicit_layer.d)
+        set_target_properties(${layer} PROPERTIES LIBRARY_OUTPUT_DIRECTORY ${FLATLINE_LAYER_FOLDER})
+        configure_file(src/linux/layer.json.in ${FLATLINE_LAYER_FOLDER}/${layer}.json @ONLY)
+    endforeach()
+
+    add_library(flatline_linux STATIC src/linux/launch.cpp src/linux/limiter.cpp src/linux/profile.cpp src/linux/store.cpp)
+    target_link_libraries(flatline_linux PUBLIC spikebuster_core)
+    target_compile_options(flatline_linux PRIVATE -Wall -Wextra -Werror)
+    add_executable(flatline_command src/linux/main.cpp)
+    target_link_libraries(flatline_command PRIVATE flatline_linux)
+    target_compile_definitions(flatline_command PRIVATE FLATLINE_LINUX_VERSION="${SPIKEBUSTER_VERSION}")
+    target_compile_options(flatline_command PRIVATE -Wall -Wextra -Werror)
+    target_link_options(flatline_command PRIVATE -static-libstdc++ -static-libgcc)
+    set_target_properties(flatline_command PROPERTIES OUTPUT_NAME flatline RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/linux)
+
+    # The window, with the Qt from tools/linux/build-qt.sh (the approved version, no other).
+    set(FLATLINE_QT "" CACHE PATH "Folder with the Qt from tools/linux/build-qt.sh; empty: build without the window")
+    if(FLATLINE_QT)
+        find_package(Qt6 6.12.1 EXACT REQUIRED COMPONENTS Widgets Network PATHS ${FLATLINE_QT} NO_DEFAULT_PATH)
+        add_library(flatline_window STATIC src/linux/window.cpp src/linux/widgets.cpp)
+        target_link_libraries(flatline_window PUBLIC flatline_linux Qt6::Widgets)
+        target_compile_definitions(flatline_window PUBLIC FLATLINE_LINUX_VERSION="${SPIKEBUSTER_VERSION}" QT_NO_KEYWORDS)
+        target_compile_options(flatline_window PRIVATE -Wall -Wextra -Werror)
+        add_executable(flatline_window_app src/linux/window_main.cpp)
+        target_link_libraries(flatline_window_app PRIVATE flatline_window Qt6::Network)
+        target_compile_options(flatline_window_app PRIVATE -Wall -Wextra -Werror)
+        set_target_properties(flatline_window_app PROPERTIES OUTPUT_NAME flatline-window RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/linux/window)
+    endif()
+endif()
+
+# ---------------------------------------------------------------------------
 # Unit tests (pure logic; build and run on any platform)
 # ---------------------------------------------------------------------------
 if(SPIKEBUSTER_BUILD_TESTS)
@@ -338,6 +399,28 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/property_tests.cpp
     )
     target_link_libraries(spikebuster_tests PRIVATE spikebuster_core)
+    if(TARGET flatline_linux)
+        target_sources(spikebuster_tests PRIVATE tests/linux/launch_tests.cpp tests/linux/store_tests.cpp)
+        target_link_libraries(spikebuster_tests PRIVATE flatline_linux)
+        if(FLATLINE_QT)
+            add_executable(linux_window_test tests/linux/window_test.cpp)
+            target_link_libraries(linux_window_test PRIVATE flatline_window)
+            target_compile_options(linux_window_test PRIVATE -Wall -Wextra -Werror)
+            add_test(NAME linux_window COMMAND linux_window_test ${CMAKE_BINARY_DIR}/window-pictures)
+            set_tests_properties(linux_window PROPERTIES ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+        endif()
+        # The whole way in a real process: `flatline`, the Vulkan loader, the layer and a small game that draws to no
+        # window. Needs the Vulkan loader and any Vulkan driver (Mesa's software one is enough).
+        find_library(VULKAN_LOADER NAMES vulkan libvulkan.so.1)
+        if(VULKAN_LOADER)
+            add_executable(linux_test_game tests/linux/test_game.cpp)
+            target_include_directories(linux_test_game PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
+            target_compile_features(linux_test_game PRIVATE cxx_std_20)
+            target_compile_options(linux_test_game PRIVATE -Wall -Wextra -Werror -Wno-missing-field-initializers)
+            target_link_libraries(linux_test_game PRIVATE ${VULKAN_LOADER})
+            add_test(NAME linux_layer COMMAND bash ${CMAKE_CURRENT_SOURCE_DIR}/tests/linux/layer_test.sh ${CMAKE_BINARY_DIR}/linux $<TARGET_FILE:linux_test_game>)
+        endif()
+    endif()
     if(MSVC)
         target_compile_options(spikebuster_tests PRIVATE /W4 /WX /EHsc /utf-8)
     else()
