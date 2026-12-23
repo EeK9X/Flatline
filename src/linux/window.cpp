@@ -449,7 +449,6 @@ void Window::ShowOverview() {
                            "It couldn't find the game's folder, so it couldn't look for anti-cheat, and a limiter running inside a game with anti-cheat could get you banned. Use the frame limit in the game's own settings." :
                            "It uses " + Q(game->antiCheat) + ", and a limiter running inside the game could get you banned. Use the frame limit in the game's own settings.\n\n"
                            "Take Flatline's line out of this game's Launch Options in Steam. It does nothing here.");
-    ReadCap();
     ShowNumbers();
 }
 
@@ -517,6 +516,7 @@ void Window::PickGame() {
         connect(menu->addAction(Q(game.name).replace('&', "&&") + "\t" + when), &QAction::triggered, this, [this, name = game.name] {
             if (m_saveCap.isActive()) { m_saveCap.stop(); SaveCap(); }
             m_game = name;
+            ReadCap();
             ShowOverview();
         });
     }

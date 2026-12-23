@@ -30,14 +30,6 @@ namespace {
 constexpr char kGraphHeading[] = "Longest frame in each of ";
 constexpr size_t kReportLabelWidth = 20;
 
-std::string LocalTime(const char* format, time_t when) {
-    tm local{};
-    localtime_r(&when, &local);
-    char text[64];
-    std::strftime(text, sizeof text, format, &local);
-    return text;
-}
-
 // The end of a frame log, or all of it. It may still be growing.
 bool ReadFrameLog(int fd, Session& session, size_t most) {
     struct stat info{};
@@ -116,6 +108,14 @@ bool Drawing(const fs::path& start) {
 bool Running(const fs::path& start) { return Waiting(start) || Drawing(start); }
 
 } // namespace
+
+std::string LocalTime(const char* format, time_t when) {
+    tm local{};
+    localtime_r(&when, &local);
+    char text[64];
+    std::strftime(text, sizeof text, format, &local);
+    return text;
+}
 
 Values LoadValues(const std::string& path) {
     Values values;

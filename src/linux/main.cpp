@@ -46,21 +46,12 @@ constexpr char kHelp[] =
 volatile sig_atomic_t g_child = 0;
 void PassOn(int signal) { if (g_child > 0) kill(static_cast<pid_t>(g_child), signal); }
 
-std::string LocalTime(const char* format) {
-    const time_t now = time(nullptr);
-    tm local{};
-    localtime_r(&now, &local);
-    char text[64];
-    std::strftime(text, sizeof text, format, &local);
-    return text;
-}
-
 // Steam shows no output, so what happened at each start is kept in a file. Only the last start.
 void Say(const std::string& data, const std::string& text) {
     std::fprintf(stderr, "Flatline: %s\n", text.c_str());
     std::error_code error;
     fs::create_directories(data, error);
-    std::ofstream(data + "/last-start.txt", std::ios::trunc) << LocalTime("%Y-%m-%d %H:%M:%S") << "  " << text << "\n";
+    std::ofstream(data + "/last-start.txt", std::ios::trunc) << LocalTime("%Y-%m-%d %H:%M:%S", time(nullptr)) << "  " << text << "\n";
 }
 
 // Turns the layer on for the game about to start. The Vulkan loader looks for layers in the folders of XDG_DATA_DIRS,
@@ -116,8 +107,9 @@ int main(int argc, char** argv) {
     const char* home = std::getenv("HOME");
     const std::string local = LocalPath(game.path, prefix ? prefix : std::string(home ? home : "") + "/.wine");
     const std::string antiCheat = options.allowAntiCheat ? "" : FindAntiCheat({local, game.name, game.steamAppId});
-    RememberGame(data, {game.name, static_cast<int64_t>(time(nullptr)), antiCheat, local.empty() && !options.allowAntiCheat});
-    if (local.empty() && !options.allowAntiCheat) {
+    const bool notChecked = local.empty() && !options.allowAntiCheat;
+    RememberGame(data, {game.name, static_cast<int64_t>(time(nullptr)), antiCheat, notChecked});
+    if (notChecked) {
         Say(data, "couldn't find the folder of " + game.path + " to check it for anti-cheat, so Flatline stayed out of the game.");
     } else if (!antiCheat.empty()) {
         Say(data, game.name + " uses " + antiCheat + ", so Flatline stayed out of it. Use the game's own frame limit.");

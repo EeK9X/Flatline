@@ -4,12 +4,15 @@
 #include "linux/launch.h"
 
 #include <cstdint>
+#include <ctime>
 #include <map>
 #include <string>
 #include <utility>
 #include <vector>
 
 namespace flatline::linux_app {
+
+std::string LocalTime(const char* format, time_t when);
 
 // Small "key=value" files. An unreadable one is empty.
 using Values = std::map<std::string, std::string>;

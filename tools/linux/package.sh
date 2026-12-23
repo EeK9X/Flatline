@@ -5,7 +5,6 @@ set -euo pipefail
 [ $# = 3 ] || { echo "Usage: $0 <build folder> <Qt folder> <new folder>" >&2; exit 2; }
 root=$(cd "$(dirname "$0")/../.." && pwd)
 build=$1 qt=$2 out=$3
-root_list=$(mktemp)
 [ ! -e "$out" ] || { echo "$out is already there." >&2; exit 1; }
 mkdir -p "$out/window/lib" "$out/window/plugins" "$out/window/licenses"
 cp "$build/linux/flatline" "$out/"
@@ -43,4 +42,5 @@ cp "$root/tools/linux/QT.txt" "$out/window/licenses/README.txt"
 for package in libxcb-cursor0 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 libxcb-util1 libxkbcommon-x11-0; do
     cp "/usr/share/doc/$package/copyright" "$out/window/licenses/$package.txt"
 done
-(cd "$out" && find . -type f -printf '%P\n' | sort > "$root_list" && mv "$root_list" window/files.txt)   # For Remove Flatline.
+files=$(find "$out" -type f -printf '%P\n' | sort)   # What Remove Flatline deletes.
+echo "$files" > "$out/window/files.txt"
