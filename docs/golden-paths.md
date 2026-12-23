@@ -141,10 +141,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 ## Publishing
 
 40. Merging a new version into main puts its zips on the `builds` branch and makes the GitHub release with the same zips
-    and their checksums. An Experimental-only version leaves Stable alone. Script tests: `tests/publish_test.sh`,
+    and their checksums. The Linux preview goes with Stable. An Experimental-only version leaves both alone. Script tests: `tests/publish_test.sh`,
     `tests/release_files_test.sh` (Linux CI).
 
-## Linux (docs/LINUX.md, not released)
+## Linux (docs/LINUX.md, a preview)
 
 41. `flatline --cap 100 <game>` holds a Vulkan game at 100 fps, remembers the cap, takes a new one while the game runs,
     stays out of games with anti-cheat, writes a report even when the game is killed, and nothing outside its folder.

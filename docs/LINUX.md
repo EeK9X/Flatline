@@ -1,11 +1,13 @@
 # Flatline for Linux
 
 A first version for testers: a frame limiter for Vulkan games and for Windows games on Proton, with live frame times and a
-report after each session. It isn't part of the releases yet.
+report after each session. It's a preview: it has been tested with a small test game, and not yet with real games, real
+graphics cards or a VRR screen. If something goes wrong, use Send feedback in Settings, under About.
 
 ## Try it
 
-1. Put the Flatline folder in your home folder and open the file `flatline` in it. If your file manager doesn't start it, open
+1. Download `Flatline-<version>-linux-preview.tar.gz` from the [latest release](https://github.com/EeK9X/Flatline/releases/latest)
+   (1.96 or newer) and unpack it in your home folder. Then open the file `flatline` in it. If your file manager doesn't start it, open
    a terminal in the folder and type `./flatline`.
 2. The window shows a line for Steam. Copy it, then in Steam right-click a game, choose Properties, and paste it under Launch
    Options. The line is the same for every game.

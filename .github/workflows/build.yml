@@ -502,8 +502,25 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
+    container: debian:12   # The Linux download is made here: its older system libraries let it run on more systems.
+    defaults:
+      run:
+        shell: bash
+    env:
+      SPIKEBUSTER_BUILD_NUMBER: ${{ github.run_number }}
     steps:
+      # Vulkan (loader, Mesa's software driver, g++-multilib) is for the Linux layer's test: docs/LINUX.md.
+      - name: Tools
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends ca-certificates git jq zip unzip zstd locales fonts-dejavu-core libvulkan1 mesa-vulkan-drivers >/dev/null
+          localedef -i de_DE -f UTF-8 de_DE.UTF-8
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+
       - uses: actions/checkout@v4
+
+      - name: Tools for the Linux version
+        run: apt-get install -y -qq --no-install-recommends $(cat tools/linux/packages.txt) >/dev/null
 
       - name: Rule checks (US English, themed dialogs, fonts follow Windows, no personal paths)
         run: |
@@ -513,22 +530,17 @@ jobs:
       - name: Publishing tests
         run: bash tests/publish_test.sh && bash tests/release_files_test.sh
 
-      # Flatline for Linux (docs/LINUX.md): the Vulkan loader and Mesa's software driver run its layer test, and
-      # g++-multilib builds the layer for 32-bit games.
-      - name: Vulkan for the Linux layer
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libvulkan1 mesa-vulkan-drivers fonts-dejavu-core locales $(cat tools/linux/packages.txt) >/dev/null && sudo localedef -i de_DE -f UTF-8 de_DE.UTF-8
-
       # Qt for the window: built from qt.io's source once (about 15 minutes), then kept until the script changes.
       - name: Find Qt from an earlier run
         id: qt
         uses: actions/cache@v4
         with:
           path: ~/flatline-qt
-          key: qt-${{ runner.os }}-${{ hashFiles('tools/linux/build-qt.sh', 'tools/linux/packages.txt', 'tools/linux/qt-notices.py') }}
+          key: qt-debian12-${{ hashFiles('tools/linux/build-qt.sh', 'tools/linux/packages.txt', 'tools/linux/qt-notices.py') }}
 
       - name: Build Qt
         if: steps.qt.outputs.cache-hit != 'true'
-        run: set -o pipefail; bash tools/linux/build-qt.sh ~/flatline-qt 2>&1 | tail -3
+        run: bash tools/linux/build-qt.sh ~/flatline-qt 2>&1 | tail -3
 
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLATLINE_LINUX_32=ON -DFLATLINE_QT=$HOME/flatline-qt
@@ -538,6 +550,20 @@ jobs:
 
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
+
+      # The folder people download, tested as they get it.
+      - name: Pack the Linux version
+        run: |
+          mkdir pack
+          bash tools/linux/package.sh build ~/flatline-qt pack/Flatline
+          bash tests/linux/layer_test.sh pack/Flatline build/linux_test_game
+          tar czf Flatline-linux-preview.tar.gz --owner=0 --group=0 -C pack Flatline
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-preview
+          path: Flatline-linux-preview.tar.gz
+          if-no-files-found: error
 
       - name: Pictures of the Linux window
         if: always()
@@ -555,7 +581,7 @@ jobs:
       - name: Vulkan shaders
         continue-on-error: true
         run: |
-          sudo apt-get install -y -qq glslang-tools spirv-tools >/dev/null
+          apt-get install -y -qq glslang-tools spirv-tools >/dev/null
           cp src/pacer/motion_spirv.h /tmp/motion_spirv.committed.h
           bash tools/build-shaders.sh
           mkdir -p spirv-out && cp src/pacer/motion_spirv.h spirv-out/
@@ -575,7 +601,7 @@ jobs:
   # If this fails, "Re-run failed jobs" finishes it with the same zips.
   publish:
     name: Publish a new version
-    needs: windows
+    needs: [windows, linux-tests]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -598,8 +624,12 @@ jobs:
         with:
           name: Flatline-${{ env.VERSION }}-experimental-portable
           path: files/experimental
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-preview
+          path: files/linux
       - name: Pack
-        run: bash tools/release-files.sh "$VERSION" files/stable files/experimental files/dist
+        run: bash tools/release-files.sh "$VERSION" files/stable files/experimental files/dist files/linux/Flatline-linux-preview.tar.gz
       - name: Publish
         run: bash tools/publish.sh Flatline "$LINE" files/dist
 

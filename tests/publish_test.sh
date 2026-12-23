@@ -50,6 +50,11 @@ put() {   # <folder> <version> <suffix>
   jq -n --arg v "$2" --arg z "App-$2$3-portable.zip" --arg s "$(sha256sum "$1/App-$2$3-portable.zip" | cut -d' ' -f1)" --arg n "- notes $2$3" \
     '{version:$v,zip:$z,sha256:$s,notes:$n}' > "$1/latest$3.json"
 }
+linux() {   # <folder> <version>
+  echo "linux $2" > "$1/App-$2-linux-preview.tar.gz"
+  jq -n --arg v "$2" --arg z "App-$2-linux-preview.tar.gz" --arg s "$(sha256sum "$1/App-$2-linux-preview.tar.gz" | cut -d' ' -f1)" \
+    '{version:$v,zip:$z,sha256:$s,notes:"- notes"}' > "$1/latest-linux.json"
+}
 publish() { bash "$src/tools/publish.sh" App "$1" "$t/dist" > "$t/out" 2>&1; }
 builds() { git -C "$t/origin" ls-tree --name-only builds | tr '\n' ' '; }
 tip() { git -C "$t/origin" rev-parse builds; }
@@ -107,6 +112,15 @@ setup; before=$(tip); put "$t/dist" 1.92.5 ""; FAIL_LOOKUP=1 publish 1.92; rc=$?
 check "an unclear answer from GitHub stops it, nothing published" '[ $rc != 0 ] && [ "$(tip)" = "$before" ] && ! grep -q "release create" "$GH_LOG"'
 mkdir "$RELEASES/v1.92.5"; publish 1.92; rc=$?
 check "a released version never gets other files on the branch" '[ $rc != 0 ] && [ "$(tip)" = "$before" ]'
+setup; put "$t/dist" 1.92.5 ""; linux "$t/dist" 1.92.5; publish 1.92; rc=$?
+r=$RELEASES/v1.92.5
+check "Linux preview: on the branch and the release, with its checksum and marked as a preview" '[ $rc = 0 ] && [ "$(builds)" = "App-1.92.5-linux-preview.tar.gz App-1.92.5-portable.zip latest-linux.json latest.json presets " ] && (cd "$r" && sha256sum -c --quiet SHA256SUMS.txt && [ "$(wc -l < SHA256SUMS.txt)" = 2 ]) && grep -q "linux-preview.tar.gz. is a preview for Linux" "$r/notes"'
+rm -rf "$t/dist"; put "$t/dist" 1.93.6 -experimental; publish 1.93; rc=$?
+check "Linux preview: an Experimental-only version leaves it on the branch and off its release" '[ $rc = 0 ] && builds | grep -q "App-1.92.5-linux-preview.tar.gz" && ! grep -q linux "$RELEASES/v1.93.6/notes"'
+rm -rf "$t/dist"; put "$t/dist" 1.94.7 ""; linux "$t/dist" 1.94.7; publish 1.94; rc=$?
+check "Linux preview: the next one replaces it" '[ $rc = 0 ] && [ "$(builds)" = "App-1.94.7-linux-preview.tar.gz App-1.94.7-portable.zip latest-linux.json latest.json presets " ]'
+before=$(tip); rm -rf "$t/dist"; put "$t/dist" 1.95.8 ""; linux "$t/dist" 1.95.8; echo changed > "$t/dist/App-1.95.8-linux-preview.tar.gz"; publish 1.95; rc=$?
+check "Linux preview: one that does not match its checksum is refused" '[ $rc != 0 ] && [ "$(tip)" = "$before" ]'
 # GitHub refuses a tag on a commit whose workflow files differ from main's (seen with 1.93.316).
 later() { echo "$2" > "$1"; mkdir -p .github; echo new > .github/ci.yml; g add .; g commit -qm later; git push -q origin HEAD:main; GITHUB_SHA=$(git rev-parse HEAD); }
 setup; put "$t/dist" 1.92.5 ""; first=$GITHUB_SHA; FAIL_CREATE=1 publish 1.92
