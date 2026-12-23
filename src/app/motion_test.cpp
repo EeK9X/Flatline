@@ -984,7 +984,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     // a slow start (HDR on CI's WARP) then saw the game finish its frames first ("never started").
     // Steady motion, or strobing at any rate: the game draws once per 2.5 refreshes, and moves by the time that takes. Its
     // middle bars then go 2.4 pixels a refresh, which the pictures on the screen must show.
-    constexpr double kSteadyFrame = 2.5, kSteadyMove = 2.4;
+    constexpr double kSteadyFrame = 2.5, kSteadyMove = 1.6;   // (Bars 24 pixels apart: told apart also when a frame is left out.)
     FramePace pace;
     auto ranEnough = [&] {
         LARGE_INTEGER now{};

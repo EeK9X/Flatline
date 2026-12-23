@@ -1496,7 +1496,9 @@ void Presenter::Run() {
         }
         const double busy = static_cast<double>(done - turnStart);
         m_turn = m_turn > 0 ? m_turn + (busy - m_turn) * 0.05 : busy;
-        const bool notHeld = m_lock.Update(static_cast<double>(done), busy, m_clock.period, m_surplus) || m_testStandby;
+        // Steady motion always sets its own pace: drawn shortly before each refresh, with the newest
+        // frame, and the graphics card compares frames in the time between.
+        const bool notHeld = m_lock.Update(static_cast<double>(done), busy, m_clock.period, m_surplus) || m_testStandby || Steady();
         m_surplus = 0;
         m_latching = false;
         if (notHeld) {
