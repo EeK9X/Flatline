@@ -1,7 +1,7 @@
 {
-  "version": "1.96.361",
-  "zip": "Flatline-1.96.361-experimental-portable.zip",
-  "sha256": "3b230458b28375e3444726094c6ec06314de1d4bf9616006866aad64935d95ed",
+  "version": "1.97.391",
+  "zip": "Flatline-1.97.391-experimental-portable.zip",
+  "sha256": "cd9c108b1009817a9c8cba154598d91104b6c2215f1beb28b531962b5343c845",
   "channel": "experimental",
-  "notes": "- Nothing new to test\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed\n- Includes everything in Stable 1.96"
+  "notes": "- New on the Motion tab: Steady motion. It makes movement smoother and sharper without flicker and without dimming the picture. Flatline works out where everything in the game is moving and shows a new picture on every refresh of your display, also while the game itself runs slower. It works with games at any frame rate, and doesn't wait for the next game frame as frame generation does. Something new, such as a shot you fire, can take up to one refresh longer to show\n- Steady motion is for DirectX 11 and 12 games in borderless or windowed mode, and is off until you pick it for a game. Fast things can have small errors around their edges. The split screen shows the difference\n- While it is on for a game, Flatline sets Fixed Refresh in that game's NVIDIA profile, which turns G-SYNC off there. Turning it off puts that back\n- Steady motion has passed Flatline's own tests, but it hasn't been tried on a real graphics card yet. Reports are welcome (Settings > About > Send feedback)\n- Black frames and CRT beam still only measure: nothing is darkened or strobed\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Includes everything in Stable 1.96"
 }
