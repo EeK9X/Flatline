@@ -40,6 +40,10 @@ done
 # Known Wine differences: these checks fail under Wine but pass on Windows CI. Each needs a reason.
 known=(
   "the overlay shortcut is Alt+F by default"  # Wine's hotkey control returns no text
+  "and ignores them"                          # Wine loads DLLs from the app folder whatever the exe asks
+  "the task starts this copy"                 # Wine's Task Scheduler doesn't keep the task's program
+  "the task starts the copy in Program Files"
+  "leaves the task with the one in Program Files"
 )
 
 # --- The Windows build -----------------------------------------------------------------------------------------
@@ -79,7 +83,7 @@ version=${folder##*/Flatline-}; version=${version%-portable}
 # --- The UI test, built from this checkout -----------------------------------------------------------------------
 x86_64-w64-mingw32-g++ -std=c++20 -O1 -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -static \
   -o "$work/flatline_ui_test.exe" tests/ui/flatline_ui_test.cpp \
-  -ldwmapi -lshell32 -lole32 -luuid -luser32 -lgdi32 -lcomctl32 || exit 100
+  -ldwmapi -lshell32 -lole32 -loleaut32 -luuid -luser32 -lgdi32 -lcomctl32 || exit 100
 if [ -n "$other" ]; then
   x86_64-w64-mingw32-g++ -std=c++20 -O1 -shared -static -DUNICODE -D_UNICODE -Isrc -o "$work/fake_gpu_driver.dll" tests/ui/fake_gpu_driver.cpp || exit 100
   extra=(--other-gpu "Z:$work/fake_gpu_driver.dll")

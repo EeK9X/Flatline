@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.93 LANGUAGES C CXX)
+project(Flatline VERSION 1.94 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -70,6 +70,7 @@ add_library(spikebuster_core STATIC
     src/core/trace_loss.cpp
     src/core/update.cpp
     src/core/test_switches.cpp
+    src/core/safe_paths.cpp
     src/core/feedback.cpp
     src/core/upscaler.cpp
 )
@@ -260,6 +261,8 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
     target_include_directories(Flatline PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
     # The UAC level comes from spikebuster.manifest, not the linker's asInvoker default.
     target_link_options(Flatline PRIVATE /MANIFESTUAC:NO)
+    # Windows' own DLLs come from System32 only, never from Flatline's folder (1.94; CI checks the flag).
+    target_link_options(Flatline PRIVATE /DEPENDENTLOADFLAG:0x800)
     target_compile_options(Flatline PRIVATE /W4 /EHsc /utf-8 /permissive-)
     # These files include PresentMon or NVAPI headers, which are not /W4 clean.
     set_source_files_properties(src/app/presentation_etw.cpp src/app/presentmon_log.cpp src/app/nvidia_drs.cpp src/app/sensors.cpp PROPERTIES COMPILE_OPTIONS "/W0")
@@ -280,7 +283,7 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
     add_executable(flatline_ui_test tests/ui/flatline_ui_test.cpp)
     target_compile_definitions(flatline_ui_test PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
     target_compile_options(flatline_ui_test PRIVATE /W4 /WX /EHsc /utf-8 /permissive-)
-    target_link_libraries(flatline_ui_test PRIVATE dwmapi shell32 ole32 user32 gdi32)
+    target_link_libraries(flatline_ui_test PRIVATE dwmapi shell32 ole32 oleaut32 user32 gdi32)
     target_compile_features(flatline_ui_test PRIVATE cxx_std_20)
     # Stand-in AMD and Intel driver for the UI test's --other-gpu run. Not shipped.
     add_library(fake_gpu_driver SHARED tests/ui/fake_gpu_driver.cpp)
@@ -368,6 +371,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/update_tests.cpp
         tests/moved_settings_tests.cpp
         tests/test_switches_tests.cpp
+        tests/safe_paths_tests.cpp
         tests/feedback_tests.cpp
         tests/limiter_tests.cpp
         tests/game_join_tests.cpp

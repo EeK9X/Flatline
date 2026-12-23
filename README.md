@@ -126,6 +126,8 @@ No. The limiter, measurements, overlay and HDR tools work on any card. The limit
 
 On AMD and Intel cards the G-SYNC tab is called FreeSync or VRR. Those parts are only tested against a stand-in driver so far, not a real card. If you own one, a report from Settings > About > **Send feedback** helps a lot.
 
+If you turn on **Start with Windows**, Flatline offers to move itself to `C:\Program Files\Flatline Portable` first, settings included. It starts as administrator at sign-in, and files there can only be changed by an administrator. You can also keep it where it is.
+
 ## Updates
 
 When Flatline starts it waits about 10 seconds and looks once for a newer version, at most once a day. That contacts GitHub (one small file), so GitHub sees your IP address; nothing runs between starts, and a newer version is only announced in Settings > About and on the tray icon, never downloaded or installed without you. Turn it off with **Settings > About > Check at startup**. You can also open Settings > About and click **Check for updates**; if a new version exists, click **Install update**. Your settings are kept. Settings > About > **Update channel** picks Stable (the default) or Experimental.

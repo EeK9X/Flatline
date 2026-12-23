@@ -1,5 +1,7 @@
 #include "nvidia_vrr.h"
 
+#include "../core/gsync.h"
+
 #include <setupapi.h>
 #include <devguid.h>
 #include <algorithm>
@@ -174,6 +176,7 @@ bool RestoreBackup(std::wstring& error) {
         for (auto it = backup.begin(); it != backup.end();) {
             if (it->first.rfind(prefix, 0) != 0) { ++it; continue; }
             const std::wstring name = it->first.substr(prefix.size());
+            if (!core::IsGsyncTweakValue(name)) { it = backup.erase(it); continue; }   // Not one of Flatline's.
             std::optional<uint32_t> original;
             if (it->second != L"absent") {
                 try { original = static_cast<uint32_t>(std::stoul(it->second, nullptr, 16)); } catch (...) { ++it; continue; }

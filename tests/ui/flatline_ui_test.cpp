@@ -16,6 +16,7 @@
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
+#include <taskschd.h>
 
 #include <cstdio>
 #include <cwctype>
@@ -39,7 +40,7 @@ constexpr UINT kPressMessage = WM_APP + 0x3A1;
 constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3;
 constexpr int kIdTabFirst = 1001, kIdPageFirst = 1011, kTabCount = 7;
 constexpr int kSettingsTab = 6;
-constexpr int kIdCloseToTray = 1401;
+constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
 constexpr int kIdAboutText = 1650, kIdAboutCheck = 1651, kIdAboutStatus = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
@@ -304,6 +305,50 @@ HANDLE Start(const fs::path& exe, const std::wstring& args) {
     info.nShow = SW_SHOWNORMAL;
     if (!ShellExecuteExW(&info)) return nullptr;
     return info.hProcess;
+}
+
+// The program the Start with Windows task runs, as its XML names it; empty when there is no task.
+std::wstring StartupTask() {
+    std::wstring found;
+    const HRESULT init = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    static const CLSID scheduler{0x0f87369f, 0xa4e5, 0x4cfc, {0xbd, 0x3e, 0x73, 0xe6, 0x15, 0x45, 0x72, 0xdd}};
+    ITaskService* service = nullptr;
+    if (SUCCEEDED(CoCreateInstance(scheduler, nullptr, CLSCTX_INPROC_SERVER, __uuidof(ITaskService), reinterpret_cast<void**>(&service))) && service) {
+        VARIANT none{};
+        ITaskFolder* folder = nullptr;
+        IRegisteredTask* task = nullptr;
+        BSTR root = SysAllocString(L"\\"), name = SysAllocString(L"Flatline"), xml = nullptr;
+        if (SUCCEEDED(service->Connect(none, none, none, none)) && SUCCEEDED(service->GetFolder(root, &folder)) && folder &&
+            SUCCEEDED(folder->GetTask(name, &task)) && task && SUCCEEDED(task->get_Xml(&xml)) && xml) {
+            const std::wstring text = xml;
+            const size_t start = text.find(L"<Command>"), end = text.find(L"</Command>");
+            found = start == std::wstring::npos || end == std::wstring::npos ? L"?" : text.substr(start + 9, end - start - 9);
+        }
+        for (BSTR s : {root, name, xml}) SysFreeString(s);
+        if (task) task->Release();
+        if (folder) folder->Release();
+        service->Release();
+    }
+    if (SUCCEEDED(init)) CoUninitialize();
+    return found;
+}
+
+// Flatline's main window in a process that runs this exe.
+BOOL CALLBACK FindFlatline(HWND hwnd, LPARAM param) {
+    auto* found = reinterpret_cast<std::pair<fs::path, HWND>*>(param);
+    wchar_t cls[64] = {}, path[1024] = {};
+    GetClassNameW(hwnd, cls, 64);
+    if (wcscmp(cls, L"Flatline.Settings") != 0 || !IsWindowVisible(hwnd)) return TRUE;
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, [&] { DWORD pid = 0; GetWindowThreadProcessId(hwnd, &pid); return pid; }());
+    DWORD size = 1024;
+    if (process && QueryFullProcessImageNameW(process, 0, path, &size) && _wcsicmp(path, found->first.c_str()) == 0) found->second = hwnd;
+    if (process) CloseHandle(process);
+    return found->second == nullptr;
+}
+HWND WaitFlatline(const fs::path& exe, int ms) {
+    std::pair<fs::path, HWND> found{exe, nullptr};
+    for (int waited = 0; waited <= ms && !found.second; waited += 200) { EnumWindows(FindFlatline, reinterpret_cast<LPARAM>(&found)); if (!found.second) Sleep(200); }
+    return found.second;
 }
 
 bool WaitExit(HANDLE process, int ms, DWORD* code = nullptr) {
@@ -1396,7 +1441,7 @@ int wmain(int argc, wchar_t** argv) {
     // Test switches (src/core/test_switches.h): FLATLINE_TEST_NOW sets the clock, FLATLINE_TEST_BUILDS gives the
     // update information from a folder instead of GitHub, FLATLINE_TEST_OPEN opens Settings > About.
     {
-        const fs::path builds = g_out / L"builds";
+        const fs::path builds = app / L"test-builds";   // Test files count only inside Flatline's folder (1.94).
         fs::create_directories(builds);
         const auto publish = [&](const std::string& v, const std::string& sha = std::string(64, 'a')) {
             for (const bool exp : {false, true}) {
@@ -1479,12 +1524,13 @@ int wmain(int argc, wchar_t** argv) {
 
         for (const wchar_t* name : {L"FLATLINE_TEST_NOW", L"FLATLINE_TEST_BUILDS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
         SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", L"1");
+        fs::remove_all(builds, ec);
     }
 
     // --- Send feedback (1.86) ----------------------------------------------------------------------------------
     // FLATLINE_TEST_LINKS writes the address to a file instead of opening the browser.
     {
-        const fs::path links = g_out / L"links.txt";
+        const fs::path links = app / L"test-links.txt";
         SetEnvironmentVariableW(L"FLATLINE_TEST_LINKS", links.c_str());
         SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", L"settings/about");
         HANDLE proc = Start(exe, L"");
@@ -1499,6 +1545,7 @@ int wmain(int argc, wchar_t** argv) {
         Kill(proc);
         CloseHandle(proc);
         const std::wstring url = ReadFileText(links);
+        fs::remove(links, ec);
         Log(L"  feedback link: " + url.substr(0, 300));
         const std::wstring number = version.substr(0, version.find(L' '));
         Check(Contains(url, L"https://github.com/EeK9X/Flatline/issues/new?body="), L"Send feedback opens a new Flatline issue on GitHub");
@@ -1512,6 +1559,142 @@ int wmain(int argc, wchar_t** argv) {
         const std::wstring saved = ReadFileText(app / L"Profiles" / L"Flatline.ini");
         Check(Contains(saved, L"\ningamekeys.pacing=Alt+F") && Contains(saved, L"\ndriverpacing.on=1") && !Contains(saved, L"exp.ingamekeys") && !Contains(saved, L"exp.driverpacing"),
               L"Moved to Stable: the settings are saved under their new names");
+    }
+
+    // --- Windows' own DLLs come from System32 only (1.94) --------------------------------------------------------
+    const auto close = [&](HANDLE proc, HWND win) {   // Close, and OK if it asks about the tray.
+        PostMessageW(win, WM_CLOSE, 0, 0);
+        if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+        WaitExit(proc, 20000);
+    };
+    {
+        // Files another program could leave beside Flatline.exe: loading one would stop Flatline from starting.
+        const wchar_t* const planted[] = {L"dwmapi.dll", L"version.dll", L"uxtheme.dll", L"winhttp.dll", L"d3d11.dll", L"d3dcompiler_47.dll"};
+        for (const wchar_t* name : planted) std::ofstream(app / name, std::ios::binary | std::ios::trunc) << "not a DLL";
+        HANDLE proc = Start(exe, L"");
+        HWND win = proc ? WaitWindow(Pid(proc), L"Flatline.Settings", 20000) : nullptr;
+        Check(win != nullptr, L"Flatline starts with other DLLs named like Windows' in its folder, and ignores them");
+        if (win) {
+            Pause(1000);
+            close(proc, win);
+        }
+        Kill(proc);
+        CloseHandle(proc);
+        for (const wchar_t* name : planted) fs::remove(app / name, ec);
+    }
+
+    // --- Start with Windows, and the move to Program Files (1.94) --------------------------------------------------
+    wchar_t* programFiles = nullptr;
+    fs::path moved;
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &programFiles))) moved = fs::path(programFiles) / L"Flatline Portable";
+    CoTaskMemFree(programFiles);
+    const bool canMove = !moved.empty() && !fs::exists(moved) && StartupTask().empty();
+    Check(canMove, L"this PC has no Flatline in Program Files and no Flatline startup task (this test makes and removes both)");
+    if (canMove) {
+        const fs::path saved = g_out / L"app-saved";
+        fs::copy(app, saved, fs::copy_options::recursive, ec);
+        const fs::path report = L"Reports\\flatline-report-uitest.txt";
+        fs::create_directories(app / L"Reports", ec);
+        std::ofstream(app / report, std::ios::binary) << "kept";
+        SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", L"settings/general");
+        HANDLE proc = Start(exe, L"");
+        HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        const auto ask = [&](int answer) {
+            ClickLater(win, kIdStartWithWindows);
+            HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 5000);
+            const std::wstring text = asked ? DialogText(asked) : L"";
+            if (asked && answer == IDCANCEL) Pause(700), Shot(asked, L"11-move-to-program-files");
+            if (asked) Press(asked, answer);
+            Pause(1500);
+            return text;
+        };
+        if (win) {
+            Pause(1500);
+            const std::wstring text = ask(IDCANCEL);
+            Log(L"  dialog: " + text.substr(0, 700));
+            Check(Contains(text, L"Move Flatline to Program Files?") && Contains(text, L"[100] ") && Contains(text, L"[101] ") && Contains(text, moved.wstring()),
+                  L"Start with Windows offers to move Flatline to Program Files first");
+            Check(StartupTask().empty() && !fs::exists(moved), L"Cancel leaves Start with Windows off and moves nothing");
+            ask(101);
+            Check(Contains(StartupTask(), exe.wstring()) && !fs::exists(moved), L"turned on without moving: the task starts this copy");
+            // Turned on before 1.94: no answer is saved yet, so the offer shows once when the window opens.
+            const fs::path settings = app / L"Profiles" / L"Flatline.ini";
+            const auto reopen = [&] {
+                proc = Start(exe, L"");
+                win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+                HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 3000);
+                const std::wstring offer = asked ? DialogText(asked) : L"";
+                if (asked) Press(asked, 101);
+                Pause(1000);
+                return offer;
+            };
+            const auto quit = [&] { close(proc, win); Kill(proc); CloseHandle(proc); };
+            quit();
+            {
+                std::ifstream in(settings, std::ios::binary);
+                std::string iniText((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                in.close();
+                const size_t at = iniText.find("startupMoveAsked=1");
+                Check(at != std::string::npos, L"the answer is saved");
+                if (at != std::string::npos) std::ofstream(settings, std::ios::binary | std::ios::trunc) << iniText.erase(at, 18);
+            }
+            Check(Contains(reopen(), L"[101] Leave it here"), L"Start with Windows on from before: the move is offered when the window opens");
+            quit();
+            Check(reopen().empty(), L"and only once");
+            Check(!StartupTask().empty(), L"leaving it there keeps Start with Windows on");
+            ClickLater(win, kIdStartWithWindows);
+            Pause(1500);
+            Check(StartupTask().empty(), L"turning Start with Windows off asks nothing and removes the task");
+            ask(100);
+            Check(WaitExit(proc, 20000), L"moving closes the old copy");
+        }
+        Kill(proc);
+        CloseHandle(proc);
+        SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", nullptr);
+        const fs::path movedExe = moved / L"Flatline.exe";
+        HWND newWin = WaitFlatline(movedExe, 30000);
+        Check(newWin != nullptr, L"Flatline starts again from Program Files");
+        Pause(3000);
+        Check(Contains(StartupTask(), movedExe.wstring()), L"the task starts the copy in Program Files");
+        Check(ReadFileText(moved / report) == L"kept" && fs::exists(moved / L"Profiles" / L"Flatline.ini") && fs::exists(moved / L"Flatline-portable.ini"),
+              L"settings and reports moved along");
+        for (int waited = 0; waited < 30000 && fs::exists(app); waited += 500) Sleep(500);
+        Check(!fs::exists(app), L"nothing is left in the old folder");
+        if (newWin) {
+            DWORD pid = 0;
+            GetWindowThreadProcessId(newWin, &pid);
+            HANDLE now = OpenProcess(SYNCHRONIZE | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+            Check(!WaitWindow(pid, L"Flatline.Dialog", 1000), L"the moved copy asks nothing");
+            close(now, newWin);
+            Kill(now);
+            CloseHandle(now);
+        }
+        // Another copy, unzipped somewhere else, doesn't take the task over.
+        fs::remove_all(app, ec);
+        fs::copy(saved, app, fs::copy_options::recursive, ec);
+        proc = Start(exe, L"");
+        win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        Pause(1500);
+        Check(win && Contains(StartupTask(), movedExe.wstring()), L"another copy leaves the task with the one in Program Files");
+        if (win) close(proc, win);
+        Kill(proc);
+        CloseHandle(proc);
+        // Uninstall the copy in Program Files: everything it made goes.
+        proc = Start(movedExe, L"--uninstall");
+        for (int i = 0; i < 4 && WaitForSingleObject(proc, 0) == WAIT_TIMEOUT; ++i) {
+            HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 10000);
+            if (!asked) break;
+            const std::wstring text = DialogText(asked);
+            if (i == 0) Check(Contains(text, L"The Start with Windows task"), L"uninstall lists the startup task");
+            Press(asked, i == 0 ? 201 : IDOK);
+            Pause(500);
+        }
+        WaitExit(proc, 20000);
+        Kill(proc);
+        CloseHandle(proc);
+        for (int waited = 0; waited < 20000 && fs::exists(moved); waited += 500) Sleep(500);
+        Check(!fs::exists(moved) && StartupTask().empty(), L"uninstall removes the copy in Program Files and the task");
+        fs::remove_all(saved, ec);
     }
 
     // --- Uninstall: Cancel -----------------------------------------------------------------------------------

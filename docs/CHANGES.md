@@ -5,6 +5,19 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 1.94
+### Stable
+- Start with Windows now offers to move Flatline to Program Files first, with its settings, logs and reports. Only an administrator can change files there. If you already use Start with Windows, Flatline asks once, when you open it
+- Links, the license and Windows settings pages open without Flatline's administrator rights
+- Restore from a folder leaves out a reports folder on another computer, unless it's the one you already use
+- Smaller checks on the files Flatline loads and reads
+
+### Experimental
+- Nothing new to test
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Apps that flicker and Cap with Radeon Chill for AMD cards (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed
+- Includes everything in Stable 1.94
+
 ## 1.93
 ### Stable
 - On AMD and Intel cards the G-SYNC tab is now called FreeSync or VRR. It shows the card, whether VRR is on and its range, as the driver reports them, and what you can change by hand on AMD. The NVIDIA-only lists and buttons are hidden there. Not yet tried on a real AMD or Intel card, so reports are welcome (Settings > About > Send feedback)

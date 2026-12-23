@@ -10,6 +10,8 @@
 //                                          (a file named "limited" there: the API's hourly limit is reached)
 //   FLATLINE_TEST_LINKS=<file>             web links are added to this file instead of opening the browser
 //   FLATLINE_TEST_NO_AUTO_CHECK=1          no update check at start (1.79)
+//
+// The folder and the file must be inside Flatline's own folder (1.94); anywhere else they are ignored.
 #pragma once
 
 #include <optional>

@@ -36,6 +36,10 @@ const std::array<GsyncTweak, kGsyncTweakCount>& GsyncTweaks() {
 
 const GsyncTweak& GsyncTweakFor(GsyncTweakId id) { return GsyncTweaks()[static_cast<size_t>(id)]; }
 
+bool IsGsyncTweakValue(const std::wstring& valueName) {
+    return std::any_of(GsyncTweaks().begin(), GsyncTweaks().end(), [&](const GsyncTweak& t) { return valueName == t.valueName; });
+}
+
 const std::vector<GsyncWatched>& GsyncWatchedValues() {
     static const std::vector<GsyncWatched> watched{
         {L"VRRAlwaysOn", 0, L"VRR stays on outside games (a common cause of desktop flicker)"},

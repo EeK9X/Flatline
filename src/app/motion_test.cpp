@@ -74,9 +74,11 @@ int IntArg(const std::vector<std::wstring>& args, size_t index, int fallback) {
 // Loads FlatlinePacer.dll (it hooks Present here as in a game) and opens its block.
 core::PacerBlock* LoadPacer(std::wstring& error) {
     // The DLL hooks DXGI only when it is loaded already.
-    LoadLibraryW(L"dxgi.dll");
-    LoadLibraryW(L"d3d11.dll");
-    LoadLibraryW(L"d3d12.dll");
+    LoadSystemDll(L"dxgi.dll");
+    LoadSystemDll(L"d3d11.dll");
+    LoadSystemDll(L"d3d12.dll");
+    // It asks for this one by name alone, as it must in a game: with Windows' own loaded here, that is the one it gets.
+    LoadSystemDll(L"d3dcompiler_47.dll");
     if (!LoadLibraryW((ExeFolder() / L"FlatlinePacer.dll").c_str())) { error = L"FlatlinePacer.dll is missing. Keep it in the same folder as Flatline.exe."; return nullptr; }
     wchar_t name[64]{};
     swprintf(name, std::size(name), L"%ls%lu", core::kPacerBlockPrefix, GetCurrentProcessId());
@@ -174,7 +176,7 @@ using CreateD3D11Fn = decltype(&D3D11CreateDevice);
 using CreateD3D12Fn = HRESULT(WINAPI*)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**);
 
 IDXGIFactory2* MakeFactory() {
-    HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
+    HMODULE dxgi = LoadSystemDll(L"dxgi.dll");
     auto create = dxgi ? reinterpret_cast<CreateFactory2Fn>(GetProcAddress(dxgi, "CreateDXGIFactory2")) : nullptr;
     IDXGIFactory2* factory = nullptr;
     if (create) create(0, __uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory));
@@ -194,7 +196,7 @@ public:
         motionApi = core::kMotionApiD3D11;
         scale_ = hdr ? 10.0f : 1.0f;
         name = L"Direct3D 11";
-        HMODULE module = LoadLibraryW(L"d3d11.dll");
+        HMODULE module = LoadSystemDll(L"d3d11.dll");
         auto create = module ? reinterpret_cast<CreateD3D11Fn>(GetProcAddress(module, "D3D11CreateDevice")) : nullptr;
         if (!create) { error = L"Direct3D 11 is missing."; return false; }
         const D3D_FEATURE_LEVEL levels[]{D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0};
@@ -263,7 +265,7 @@ public:
         motionApi = core::kMotionApiD3D12;
         scale_ = hdr ? 10.0f : 1.0f;
         name = L"Direct3D 12";
-        HMODULE module = LoadLibraryW(L"d3d12.dll");
+        HMODULE module = LoadSystemDll(L"d3d12.dll");
         auto create = module ? reinterpret_cast<CreateD3D12Fn>(GetProcAddress(module, "D3D12CreateDevice")) : nullptr;
         IDXGIFactory2* factory = MakeFactory();
         if (!create || !factory) { error = L"Direct3D 12 is missing."; SafeRelease(factory); return false; }
@@ -492,7 +494,7 @@ bool LoadApi(core::PacerBlock* block, Api api) {
     case Api::OpenGl: dll = L"opengl32.dll"; bit = core::kPacerApiOpenGl; break;
     default: return true;   // DXGI: loaded before the DLL (LoadPacer).
     }
-    if (!LoadLibraryW(dll)) return false;
+    if (!LoadSystemDll(dll)) return false;
     for (int i = 0; i < 200 && !(block->apis & bit); ++i) Sleep(25);
     return (block->apis & bit) != 0;
 }
@@ -1446,9 +1448,9 @@ int RunProbeSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     if (args.empty()) return 2;
     std::wofstream out(std::filesystem::path(args[0]) / L"result.txt");
     // Direct3D 12 loaded too: before 1.81 the DLL then made a throwaway swap chain for each.
-    HMODULE dxgi = LoadLibraryW(L"dxgi.dll");
-    LoadLibraryW(L"d3d12.dll");
-    HMODULE d3d11 = LoadLibraryW(L"d3d11.dll");
+    HMODULE dxgi = LoadSystemDll(L"dxgi.dll");
+    LoadSystemDll(L"d3d12.dll");
+    HMODULE d3d11 = LoadSystemDll(L"d3d11.dll");
     auto createDevice = d3d11 ? reinterpret_cast<PFN_D3D11_CREATE_DEVICE>(GetProcAddress(d3d11, "D3D11CreateDevice")) : nullptr;
     ID3D11Device* device{};
     if (!createDevice || FAILED(createDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, nullptr)) || !device) {
