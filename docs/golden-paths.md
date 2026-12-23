@@ -125,6 +125,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     checked apps, and always put the user's values back: when the game or app closes, when Flatline closes, after
     a crash, in the Stable build and on uninstall (1.93). Unit: other_gpu_tests (amd_*). UI: `--other-gpu` run.
     A real AMD card: reports from users.
+41. A DirectX 10 game is told apart from a DirectX 11 one: the overlay names it, and Low latency pacing doesn't wait for
+    a signal it never gives (bug fixed in 1.95). Self-test: `--latency-selftest` (d3d10-cut, d3d10-loadcap).
 
 ## Publishing
 

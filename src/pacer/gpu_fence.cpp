@@ -73,7 +73,7 @@ std::atomic<ULONG> g_d3d9Refs{};
 bool MarkerDone(Marker& marker) {
     switch (g_ring.api) {
     case Api::D3D9: return marker.d3d9->GetData(nullptr, 0, D3DGETDATA_FLUSH) != S_FALSE;   // An error (device lost): nothing to wait for.
-    case Api::D3D10: return marker.d3d10->GetData(nullptr, 0, 0) != S_FALSE;
+    case Api::D3D10: return marker.d3d10->GetData(nullptr, 0, D3D10_ASYNC_GETDATA_DONOTFLUSH) != S_FALSE;
     case Api::OpenGl:
         if (g_gl.clientWaitSync(marker.gl, 0, 0) == kGlTimeoutExpired) return false;
         g_gl.deleteSync(marker.gl);
@@ -228,10 +228,9 @@ void SetUpLocked(IDXGISwapChain* swapChain, IUnknown* device, bool d3d12) {
 
 bool MarkFrame(IDXGISwapChain* swapChain, bool submit) {
     if (!swapChain) return false;
-    // Direct3D 10 (1.95). Asked after Direct3D 11, as in DxgiApi (pacer_dll.cpp).
+    // Direct3D 10 (1.95): asked first, its device answers for Direct3D 11 too (d3d_device.h).
     ID3D10Device* d3d10 = nullptr;
-    if (ID3D11Device* d3d11 = Direct3D11Device(swapChain)) d3d11->Release();
-    else if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D10Device), reinterpret_cast<void**>(&d3d10))) && d3d10) {
+    if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D10Device), reinterpret_cast<void**>(&d3d10))) && d3d10) {
         AcquireSRWLockExclusive(&g_lock);
         ReleaseLocked();
         const bool marked = submit && MarkD3D10Locked(d3d10);

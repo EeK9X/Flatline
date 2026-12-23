@@ -1232,32 +1232,6 @@ int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     HWND window = MakeWindow(instance, RECT{60, 60, 60 + w, 60 + h}, false, L"Flatline latency self-test");
     std::unique_ptr<Renderer> renderer = MakeRenderer(block, api, window, w, h, true, false, error);
     if (!renderer) { out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n"; return 10; }
-    if (api == Api::D3D10 || api == Api::D3D11) {   // DIAGNOSTIC (not to be merged): what each interface answers.
-        auto* chain = static_cast<RendererDxgi*>(renderer.get())->swapChain;
-        ID3D11Device* d11 = nullptr;
-        ID3D10Device* d10 = nullptr;
-        const HRESULT h11 = chain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&d11)), h10 = chain->GetDevice(__uuidof(ID3D10Device), reinterpret_cast<void**>(&d10));
-        out << L"diag get11=" << std::hex << h11 << L" get10=" << h10 << L"\n";
-        if (d11) {
-            ID3D10Device* q10 = nullptr;
-            out << L"diag q10from11=" << d11->QueryInterface(__uuidof(ID3D10Device), reinterpret_cast<void**>(&q10));
-            SafeRelease(q10);
-            ID3D11DeviceContext* c = nullptr;
-            d11->GetImmediateContext(&c);
-            UINT mask = 0x5A0F1E2D, views = 7; FLOAT f[4]{}; ID3D11BlendState* b = nullptr; D3D11_PRIMITIVE_TOPOLOGY t = static_cast<D3D11_PRIMITIVE_TOPOLOGY>(77);
-            c->OMGetBlendState(&b, f, &mask); c->RSGetViewports(&views, nullptr); c->IAGetPrimitiveTopology(&t);
-            out << L" 11: mask=" << mask << L" views=" << views << L" topology=" << static_cast<int>(t) << L" type=" << c->GetType() << L" flags=" << c->GetContextFlags() << L" factor=" << f[0] << L"\n";
-            SafeRelease(b); SafeRelease(c);
-        }
-        if (d10) {
-            UINT mask = 0x5A0F1E2D, views = 7; FLOAT f[4]{}; ID3D10BlendState* b = nullptr; D3D10_PRIMITIVE_TOPOLOGY t = static_cast<D3D10_PRIMITIVE_TOPOLOGY>(77);
-            d10->OMGetBlendState(&b, f, &mask); d10->RSGetViewports(&views, nullptr); d10->IAGetPrimitiveTopology(&t);
-            out << L"diag 10: mask=" << mask << L" views=" << views << L" topology=" << static_cast<int>(t) << L" factor=" << f[0] << L"\n";
-            SafeRelease(b);
-        }
-        out << std::dec;
-        SafeRelease(d10); SafeRelease(d11);
-    }
     // Heavy frames: many clears of the whole window (WARP fills them on the CPU's other cores).
     std::vector<Layer> layers;
     // Direct3D 10: light frames, so a wait for the GPU that never ends (20 ms at least) shows in the frame rate.
@@ -1540,9 +1514,6 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
     // Vulkan and full OpenGL have no driver on the runner: tools/wine-loadcap.sh runs those.
     for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d12", 1}, Run{L"d3d10", 0}, Run{L"d3d9", 0}, Run{L"d3d9ex", 1}, Run{L"opengl", 0}}) loadCap(run);
     // Direct3D 11 (WARP runs frames ahead): the cut must leave fewer frames waiting.
-    SetEnvironmentVariableW(L"FLATLINE_DIAG_OLD", L"1");   // DIAGNOSTIC (not to be merged)
-    runOne(runs[4], L"DIAG-d3d10-cut-old");
-    SetEnvironmentVariableW(L"FLATLINE_DIAG_OLD", nullptr);
     auto& off = results[L"d3d11-nocut"];
     auto& on = results[L"d3d11-cut"];
     // WARP shares the runner's CPU with other jobs, so one run's frame rate can swing by 20% on its own.

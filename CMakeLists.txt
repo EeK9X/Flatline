@@ -111,7 +111,6 @@ if(WIN32)
         src/core/driver_pacing.cpp
         src/pacer/nv_sleep.cpp
         src/core/motion.cpp
-        src/pacer/d3d_device.cpp
         src/pacer/gpu_fence.cpp
         src/pacer/color_space.cpp
         src/pacer/sdr_hdr.cpp

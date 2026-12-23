@@ -626,17 +626,14 @@ void NotePresentApi(uint32_t api, void* caller) {
     else if (!block->presentApi) block->presentApi = api;   // Only a runtime presents so far: better than nothing.
 }
 
-// Direct3D 10, 11 or 12, from the device behind a DXGI swap chain. ID3D10Device's IID
-// is spelled out: d3d10.h can't be included next to the headers above (d3d10_1.h order).
-constexpr GUID kIidD3D10Device{0x9B7E4C0F, 0x342C, 0x4106, {0xA1, 0x9F, 0x4F, 0x27, 0x04, 0xF6, 0x89, 0xF0}};
-
+// Direct3D 10, 11 or 12, from the device behind a DXGI swap chain.
 uint32_t DxgiApi(IDXGISwapChain* swapChain) {
     // A DXGI swap chain belongs to Direct3D 10, 11 or 12. Some Direct3D 12 runtimes (WARP)
     // don't hand out the queue through GetDevice, so 12 is what's left.
     uint32_t api = core::kMotionApiD3D12;
     IUnknown* device = nullptr;
     if ((device = flatline::Direct3D11Device(swapChain)) != nullptr) api = core::kMotionApiD3D11;
-    else if (SUCCEEDED(swapChain->GetDevice(kIidD3D10Device, reinterpret_cast<void**>(&device))) && device) api = core::kMotionApiD3D10;
+    else if (SUCCEEDED(swapChain->GetDevice(flatline::kIidD3D10Device, reinterpret_cast<void**>(&device))) && device) api = core::kMotionApiD3D10;
     if (device) device->Release();
     return api;   // Asked on every present (a QueryInterface): a freed swap chain's address can come back as another API's.
 }
