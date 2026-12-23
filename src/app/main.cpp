@@ -6587,6 +6587,11 @@ int LiveCapNow() {
     return on ? LiveCapFps() : 0;
 }
 
+// 1.57: the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
+core::DriverPacingRequest DriverPacingWanted(int cap) {
+    return core::DriverPacingFor(ExpOn(core::kDriverPacingSetting), EffectivePacing() == 1, cap, CurrentReflex());
+}
+
 // 1.90, Experimental: why the cap never moves in this game although its box is checked.
 core::LoadCapBlock LoadCapBlockNow(int cap) {
     static DWORD pid = 0;
@@ -6604,7 +6609,7 @@ core::LoadCapBlock LoadCapBlockNow(int cap) {
     s.gameReflex = CurrentReflex() == core::ReflexSupport::Yes;
     s.frameGeneration = frameGeneration;
     s.motionClarity = MotionWantedNow();
-    s.driverPacing = core::DriverPacingFor(ExpOn(core::kDriverPacingSetting), EffectivePacing() == 1, cap, CurrentReflex()) == core::DriverPacingRequest::On;
+    s.driverPacing = DriverPacingWanted(cap) == core::DriverPacingRequest::On;
     s.capFps = cap;
     s.lowFps = RuleFor(g_limiterExe).loadCapLow;
     return core::LoadCapBlocked(s);
@@ -6633,10 +6638,9 @@ std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap) {
 
 void ApplyGpuCut() {
     pc::SetGpuCut(GpuCutWanted());
-    // 1.57: the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
-    pc::SetDriverPacing(core::DriverPacingFor(ExpOn(core::kDriverPacingSetting), EffectivePacing() == 1,
-                                              LiveCapNow(), CurrentReflex()));
-    const bool lowers = LoadCapChecked() && LiveCapNow() > 0 && LoadCapBlockNow(LiveCapNow()) == core::LoadCapBlock::None;
+    const int cap = LiveCapNow();
+    pc::SetDriverPacing(DriverPacingWanted(cap));
+    const bool lowers = LoadCapChecked() && cap > 0 && LoadCapBlockNow(cap) == core::LoadCapBlock::None;
     pc::SetLoadCap(lowers ? RuleFor(g_limiterExe).loadCapLow : 0);
 }
 
