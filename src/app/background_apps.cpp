@@ -74,6 +74,15 @@ bool ServiceConfig(SC_HANDLE service, DWORD& startType, std::wstring& path, bool
     return true;
 }
 
+// The command of an entry in a Run key: empty when there is no such entry, "?" when it can't be read.
+std::wstring RunCommand(const RunKey& key, const std::wstring& name) {
+    wchar_t text[4097]{};
+    DWORD size = sizeof(text);
+    const DWORD view = key.view == KEY_WOW64_32KEY ? RRF_SUBKEY_WOW6432KEY : RRF_SUBKEY_WOW6464KEY;
+    const LSTATUS status = RegGetValueW(key.root, key.run, name.c_str(), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND | view, nullptr, text, &size);
+    return status == ERROR_SUCCESS ? text : status == ERROR_FILE_NOT_FOUND ? L"" : L"?";
+}
+
 bool WaitForState(SC_HANDLE service, DWORD state, DWORD timeoutMs) {
     const ULONGLONG until = GetTickCount64() + timeoutMs;
     SERVICE_STATUS_PROCESS status{};
@@ -215,11 +224,20 @@ bool Restore(const std::wstring& app, std::vector<core::BackgroundChange>& note,
         if (!app.empty() && c.app != app) { kept.push_back(c); continue; }
         bool done = true;
         if (c.kind == Kind::Service) {
-            ScHandle service(manager.h ? OpenServiceW(manager.h, c.name.c_str(), SERVICE_CHANGE_CONFIG | SERVICE_START | SERVICE_QUERY_STATUS) : nullptr);
+            ScHandle service(manager.h ? OpenServiceW(manager.h, c.name.c_str(), SERVICE_QUERY_CONFIG | SERVICE_CHANGE_CONFIG | SERVICE_START | SERVICE_QUERY_STATUS) : nullptr);
             if (!service.h) {
                 if (GetLastError() == ERROR_SERVICE_DOES_NOT_EXIST) { summary += L"• " + c.name + L": no longer installed\n"; continue; }
                 done = false; error = L"Couldn't open the service " + c.name + Code(GetLastError()) + L".";
             } else {
+                DWORD startType = 0;
+                std::wstring path;
+                bool delayed = false;
+                if (!ServiceConfig(service.h, startType, path, delayed)) { ok = false; error = L"Couldn't read the service " + c.name + L"."; kept.push_back(c); continue; }
+                if (!core::UndoMayChange(path)) {   // Not one Flatline stops: said once, and the note goes.
+                    ok = false;
+                    error = L"The service " + c.name + L" now runs a program Flatline doesn't know, so Flatline left it as it is. You can set how it starts in Windows' Services app.";
+                    continue;
+                }
                 if (!ChangeServiceConfigW(service.h, SERVICE_NO_CHANGE, c.before, SERVICE_NO_CHANGE, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr)) {
                     done = false; error = L"Couldn't restore " + c.name + Code(GetLastError()) + L".";
                 } else {
@@ -234,6 +252,12 @@ bool Restore(const std::wstring& app, std::vector<core::BackgroundChange>& note,
             }
         } else {
             const RunKey* key = FindRunKey(c.where);
+            const std::wstring command = key ? RunCommand(*key, c.name) : std::wstring();
+            if (!command.empty() && !core::UndoMayChange(command)) {
+                ok = false;
+                error = L"The startup entry " + c.name + L" now starts a program Flatline doesn't know, so Flatline left it off. You can turn it on in Task Manager > Startup apps.";
+                continue;
+            }
             if (key) {
                 const auto before = core::FromHex(c.beforeData);
                 const LSTATUS status = WriteApproved(*key, c.name, c.before && !before.empty() ? &before : nullptr);

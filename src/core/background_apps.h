@@ -38,6 +38,9 @@ bool NoteSafe(const std::wstring& field);
 std::wstring FormatBackgroundChanges(const std::vector<BackgroundChange>& changes);
 std::vector<BackgroundChange> ParseBackgroundChanges(const std::wstring& text);
 
+// Whether undo may change a service or startup entry, by the program it runs: only the apps above, whatever the note says.
+bool UndoMayChange(const std::wstring& command);
+
 // Task Manager's StartupApproved value: 12 bytes, the first one 2 (on) or 3 (off).
 bool StartupApprovedIsOff(const std::vector<unsigned char>& data);
 

@@ -198,14 +198,14 @@ bool OpenThroughDesktop(const std::wstring& target) {
 
 } // namespace
 
-void OpenLink(HWND owner, const std::wstring& url) {
-    // Only web and Store links: a list row can't make Flatline run a file.
-    if (url.rfind(L"https://", 0) != 0 && url.rfind(L"ms-windows-store://", 0) != 0) return;
-    if (!OpenThroughDesktop(url)) ShellExecuteW(owner, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+bool OpenLink(const std::wstring& url) {
+    // Only these links: a list row can't make Flatline run a file.
+    if (url.rfind(L"https://", 0) != 0 && url.rfind(L"ms-windows-store://", 0) != 0 && url.rfind(L"ms-settings:", 0) != 0) return false;
+    return OpenThroughDesktop(url);
 }
 
-void OpenCalibrationApp(HWND owner) {
-    OpenLink(owner, L"ms-windows-store://pdp/?ProductId=9N7F2SM5D1LR");
+bool OpenTextFile(const std::filesystem::path& file) {
+    return file.extension() == L".txt" && OpenThroughDesktop(file.wstring());
 }
 
 } // namespace spikebuster::hdr

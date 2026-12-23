@@ -319,6 +319,9 @@ jobs:
           $runtime = $exe | Where-Object { $_ -match '^\s+(msvcp|vcruntime|api-ms-win-crt-)\S*\.dll\s*$' }
           if ($runtime) { Write-Error "Flatline.exe needs C runtime DLLs: $($runtime.Trim() -join ', ')"; exit 1 }
           Write-Host "Flatline.exe needs no C runtime DLL"
+          $flags = & $dumpbin.FullName /loadconfig build/Release/Flatline.exe | Where-Object { $_ -match 'Dependent\s*Load\s*Flag' }
+          if ("$flags" -notmatch '^\s*0*800\s') { Write-Error "Flatline.exe doesn't limit Windows' DLLs to System32: $flags"; exit 1 }
+          Write-Host "Flatline.exe loads Windows' DLLs from System32 only"
           foreach ($dll in @("build/Release/FlatlinePacer.dll", "build32/Release/FlatlinePacer32.dll")) {
             $imports = & $dumpbin.FullName /dependents $dll
             $imports | Write-Host
@@ -356,17 +359,12 @@ jobs:
           Copy-Item third_party/crt-beam-simulator/LICENSE.txt package/CRT-Beam-Simulator-LICENSE.txt
           Copy-Item third_party/lottes-rbf/LICENSE.txt package/Lottes-RBF-LICENSE.txt
           Copy-Item third_party/pumbo-autohdr/LICENSE.md package/PumboAutoHDR-LICENSE.md
-          # The v2.6.1 tag has no GitHub release, so take the console exe from the
-          # newest release that ships one, preferring a 2.6.x build.
-          $assets = gh api "repos/GameTechDev/PresentMon/releases?per_page=30" --jq '.[] | .tag_name as $t | .assets[] | "\($t) \(.name)"'
-          Write-Host "PresentMon release assets:"; $assets | ForEach-Object { Write-Host "  $_" }
-          $candidates = $assets | Where-Object { ($_ -split ' ')[1] -match '^PresentMon-2\.[0-9.]+-x64\.exe$' }
-          $pick = ($candidates | Where-Object { $_ -match ' PresentMon-2\.6\.' } | Select-Object -First 1)
-          if (-not $pick) { $pick = $candidates | Select-Object -First 1 }
-          if (-not $pick) { Write-Error "No PresentMon 2.x console executable found in recent releases"; exit 1 }
-          $tag, $console = $pick -split ' '
-          Write-Host "Using $console from release $tag"
+          # One exact file: a new PresentMon version is a change to these three lines.
+          $tag = "v2.6.1"; $console = "PresentMon-2.6.1-x64.exe"
+          $sha256 = "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a"
           gh release download $tag -R GameTechDev/PresentMon --pattern $console -D presentmon
+          $got = (Get-FileHash "presentmon/$console" -Algorithm SHA256).Hash
+          if ($got -ne $sha256) { Write-Error "$console from $tag has SHA-256 $got, not $sha256"; exit 1 }
           Copy-Item "presentmon/$console" package/PresentMon.exe
           Copy-Item third_party/PresentMon/LICENSE.txt package/PresentMon-LICENSE.txt
           Copy-Item LICENSE.txt package/Flatline-LICENSE.txt
