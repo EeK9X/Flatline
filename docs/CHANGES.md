@@ -5,6 +5,17 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 1.95
+### Stable
+- Fixed: Low latency pacing could hold DirectX 10 games to a low frame rate. Flatline took them for DirectX 11 games and waited for an answer from the graphics card that never came. The overlay now says DirectX 10 for them as well
+- The text size slider is now a plain line with the circle, without dots at each step. The five sizes are the same
+
+### Experimental
+- Lower the cap in heavy scenes now also works in DirectX 9 and 10, OpenGL 3.2 or newer, and Vulkan. A Vulkan game that was already running needs one restart. Not yet tried in real games, so reports are welcome (Settings > About > Send feedback)
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed. The report (Ctrl+Alt+D) says whether strobing would be safe on your display
+- Includes everything in Stable 1.95
+
 ## 1.94
 ### Stable
 - Start with Windows now offers to move Flatline to Program Files first, with its settings, logs and reports. Only an administrator can change files there. If you already use Start with Windows, Flatline asks once, when you open it

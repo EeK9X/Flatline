@@ -16,6 +16,7 @@
 #include "core/hdr.h"
 #include "core/sdr_hdr.h"
 #include "pacer/color_space.h"
+#include "pacer/d3d_device.h"
 #include "pacer/motion_loop.h"
 
 namespace flatline::sdrhdr {
@@ -1021,7 +1022,7 @@ bool ShouldConvert(IUnknown* device, const Shape& shape, IUnknown* factory, HWND
         if (QueueDesc(target.queue).Type != D3D12_COMMAND_LIST_TYPE_DIRECT) { WriteState(core::kSdrHdrUnsupported, core::kSdrHdrReasonFormat); return false; }
     } else {
         target.queue = nullptr;
-        if (!g_d3d11Hooked || FAILED(device->QueryInterface(__uuidof(ID3D11Device), reinterpret_cast<void**>(&target.device))) || !target.device ||
+        if (!g_d3d11Hooked || (target.device = Direct3D11Device(device)) == nullptr ||
             target.device->GetFeatureLevel() < D3D_FEATURE_LEVEL_10_0) {
             SafeRelease(target.device);
             WriteState(core::kSdrHdrUnsupported, core::kSdrHdrReasonApi);
@@ -1535,7 +1536,7 @@ void BeforePresent(IDXGISwapChain* swapChain) {
         s_checked = swapChain;
         IUnknown* device = nullptr;
         s_supported = (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D12CommandQueue), reinterpret_cast<void**>(&device))) && device) ||
-                      (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&device))) && device);
+                      (device = Direct3D11Device(swapChain)) != nullptr;
         SafeRelease(device);
     }
     if (!s_supported) { WriteState(core::kSdrHdrUnsupported, core::kSdrHdrReasonApi); return; }

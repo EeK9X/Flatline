@@ -17,6 +17,7 @@
 
 #include "core/hdr.h"
 #include "pacer/color_space.h"
+#include "pacer/d3d_device.h"
 #include "pacer/sdr_hdr.h"
 
 #include <algorithm>
@@ -828,8 +829,7 @@ Engine* EnsureEngine(IDXGISwapChain* swapChain) {
     if (!g_engine) {
         HRESULT hr = S_OK;
         Engine* created = nullptr;
-        ID3D11Device* d11 = nullptr;
-        if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&d11))) && d11) {
+        if (ID3D11Device* d11 = Direct3D11Device(swapChain)) {
             d11->Release();
             auto* engine = new D3D11Engine();
             if (engine->Init(swapChain)) created = engine;

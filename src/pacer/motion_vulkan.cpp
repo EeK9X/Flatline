@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "core/motion.h"
+#include "pacer/gpu_fence.h"
 #include "pacer/motion_loop.h"
 #include "pacer/motion_spirv.h"
 
@@ -1011,6 +1012,7 @@ void ForgetSwapchain(VkSwapchainKHR handle) {
 }
 
 void ForgetDevice(VkDevice device) {
+    gpufence::ForgetVulkan(device);
     Lock lock;
     if (g_engine && g_engine->DeviceHandle() == device) { DestroyEngine(); g_engineSwapchain = VK_NULL_HANDLE; Reset(); }
     Device* d = FindDevice(device);
@@ -1147,6 +1149,24 @@ bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent) {
             hook(target, reinterpret_cast<void*>(&DestroySurfaceDetour), reinterpret_cast<void**>(&g_destroySurface));
     }
     return ok && g_createDevice != nullptr;
+}
+
+bool FindQueue(VkQueue queue, QueueInfo& info) {
+    Lock lock;
+    for (const auto& d : g_devices) {
+        for (const auto& [handle, family] : d->queues) {
+            if (handle != queue) continue;
+            info.device = d->device;
+            info.flags = family < d->families.size() ? d->families[family].queueFlags : 0;
+            info.queueSubmit = d->vkQueueSubmit;
+            info.createFence = d->vkCreateFence;
+            info.destroyFence = d->vkDestroyFence;
+            info.resetFences = d->vkResetFences;
+            info.waitForFences = d->vkWaitForFences;
+            return true;
+        }
+    }
+    return false;
 }
 
 bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, VkResult& result) {
