@@ -292,43 +292,6 @@ public:
         if (FAILED(device_->CreateTexture2D(&texture, nullptr, &fill_)) || FAILED(device_->CreateRenderTargetView(fill_, nullptr, &rtv_))) { error = L"Couldn't make a picture."; return false; }
         return true;
     }
-    // DIAGNOSTIC (not to be merged): how long an event query takes to say done, asked in several ways.
-    void Probe(std::wostream& out, const std::vector<Layer>& layers) {
-        ID3D11Device* d11 = nullptr;
-        out << L"probe d3d11Device=" << SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&d11))) << L"\n";
-        SafeRelease(d11);
-        LARGE_INTEGER f{}, a{}, b{};
-        QueryPerformanceFrequency(&f);
-        const wchar_t* names[]{L"noflush-null", L"flush-null", L"noflush-bool", L"flush-bool", L"flush-null-aftersleep", L"flush-null-nopresent"};
-        for (int variant = 0; variant < 6; ++variant) {
-            for (int i = 0; i < 4; ++i) {
-                D3D10_QUERY_DESC desc{D3D10_QUERY_EVENT, 0};
-                ID3D10Query* query = nullptr;
-                if (FAILED(device_->CreateQuery(&desc, &query))) { out << L"probe no query\n"; return; }
-                Draw(layers);
-                query->End();
-                device_->Flush();
-                QueryPerformanceCounter(&a);
-                if (variant == 4) Sleep(30);
-                const UINT flags = variant == 0 || variant == 2 ? D3D10_ASYNC_GETDATA_DONOTFLUSH : 0;
-                BOOL done = FALSE;
-                HRESULT hr = S_FALSE;
-                int asks = 0;
-                double ms = 0;
-                do {
-                    hr = variant == 2 || variant == 3 ? query->GetData(&done, sizeof(done), flags) : query->GetData(nullptr, 0, flags);
-                    ++asks;
-                    QueryPerformanceCounter(&b);
-                    ms = 1000.0 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(f.QuadPart);
-                    if (hr == S_FALSE) Sleep(0);
-                } while (hr == S_FALSE && ms < 100);
-                HRESULT after = S_FALSE;
-                if (variant != 5) { swapChain->Present(0, 0); after = query->GetData(nullptr, 0, 0); }
-                out << L"probe " << names[variant] << L" hr=" << std::hex << hr << L" ms=" << std::dec << ms << L" asks=" << asks << L" done=" << done << L" afterPresent=" << std::hex << after << std::dec << L"\n";
-                query->Release();
-            }
-        }
-    }
     ~Renderer10() override { SafeRelease(rtv_); SafeRelease(fill_); SafeRelease(back_); SafeRelease(swapChain); SafeRelease(device_); }
     bool Draw(const std::vector<Layer>& layers) override {
         const float bg[4]{kBackground.r, kBackground.g, kBackground.b, 1};
@@ -1269,6 +1232,32 @@ int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     HWND window = MakeWindow(instance, RECT{60, 60, 60 + w, 60 + h}, false, L"Flatline latency self-test");
     std::unique_ptr<Renderer> renderer = MakeRenderer(block, api, window, w, h, true, false, error);
     if (!renderer) { out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n"; return 10; }
+    if (api == Api::D3D10 || api == Api::D3D11) {   // DIAGNOSTIC (not to be merged): what each interface answers.
+        auto* chain = static_cast<RendererDxgi*>(renderer.get())->swapChain;
+        ID3D11Device* d11 = nullptr;
+        ID3D10Device* d10 = nullptr;
+        const HRESULT h11 = chain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&d11)), h10 = chain->GetDevice(__uuidof(ID3D10Device), reinterpret_cast<void**>(&d10));
+        out << L"diag get11=" << std::hex << h11 << L" get10=" << h10 << L"\n";
+        if (d11) {
+            ID3D10Device* q10 = nullptr;
+            out << L"diag q10from11=" << d11->QueryInterface(__uuidof(ID3D10Device), reinterpret_cast<void**>(&q10));
+            SafeRelease(q10);
+            ID3D11DeviceContext* c = nullptr;
+            d11->GetImmediateContext(&c);
+            UINT mask = 0x5A0F1E2D, views = 7; FLOAT f[4]{}; ID3D11BlendState* b = nullptr; D3D11_PRIMITIVE_TOPOLOGY t = static_cast<D3D11_PRIMITIVE_TOPOLOGY>(77);
+            c->OMGetBlendState(&b, f, &mask); c->RSGetViewports(&views, nullptr); c->IAGetPrimitiveTopology(&t);
+            out << L" 11: mask=" << mask << L" views=" << views << L" topology=" << static_cast<int>(t) << L" type=" << c->GetType() << L" flags=" << c->GetContextFlags() << L" factor=" << f[0] << L"\n";
+            SafeRelease(b); SafeRelease(c);
+        }
+        if (d10) {
+            UINT mask = 0x5A0F1E2D, views = 7; FLOAT f[4]{}; ID3D10BlendState* b = nullptr; D3D10_PRIMITIVE_TOPOLOGY t = static_cast<D3D10_PRIMITIVE_TOPOLOGY>(77);
+            d10->OMGetBlendState(&b, f, &mask); d10->RSGetViewports(&views, nullptr); d10->IAGetPrimitiveTopology(&t);
+            out << L"diag 10: mask=" << mask << L" views=" << views << L" topology=" << static_cast<int>(t) << L" factor=" << f[0] << L"\n";
+            SafeRelease(b);
+        }
+        out << std::dec;
+        SafeRelease(d10); SafeRelease(d11);
+    }
     // Heavy frames: many clears of the whole window (WARP fills them on the CPU's other cores).
     std::vector<Layer> layers;
     // Direct3D 10: light frames, so a wait for the GPU that never ends (20 ms at least) shows in the frame rate.
@@ -1393,7 +1382,6 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
         }
         return scene(static_cast<int>(clears));
     };
-    if (api == Api::D3D10) { static_cast<Renderer10*>(renderer.get())->Probe(out, scene(1)); static_cast<Renderer10*>(renderer.get())->Probe(out, scene(20)); }
     const auto easy = scene(1), medium = lasting(0.008), heavy = lasting(0.026);
     if (api == Api::OpenGl && !renderer->shaders) {
         block->targetMilliFps = 60 * 1000;
