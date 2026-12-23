@@ -46,6 +46,7 @@ add_library(spikebuster_core STATIC
     src/core/latency.cpp
     src/core/limiter_store.cpp
     src/core/low_latency.cpp
+    src/core/load_cap.cpp
     src/core/driver_pacing.cpp
     src/core/motion.cpp
     src/core/moved_settings.cpp
@@ -104,6 +105,7 @@ if(WIN32)
         src/pacer/motion_d3d9.cpp
         src/core/frame_pacer.cpp
         src/core/low_latency.cpp
+        src/core/load_cap.cpp
         src/core/driver_pacing.cpp
         src/pacer/nv_sleep.cpp
         src/core/motion.cpp
@@ -317,6 +319,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/sdr_hdr_tests.cpp
         tests/reshade_preset_tests.cpp
         tests/low_latency_tests.cpp
+        tests/load_cap_tests.cpp
         tests/driver_pacing_tests.cpp
         tests/property_tests.cpp
     )

@@ -90,6 +90,9 @@ struct GameRule {
     // Flatline's limiter joins this game as it starts (core/game_join.h). Set by
     // Flatline when it finds that, never by the user.
     bool joinAtStart = false;
+    // 1.90 (Experimental): the cap steps down in heavy scenes, to loadCapLow at the least (core/load_cap.h).
+    bool loadCap = false;
+    int loadCapLow = 90;
 };
 
 // Per-app profile file (Profiles\Apps\<exe>.ini), one key per line:
@@ -100,6 +103,7 @@ struct GameRule {
 //   hdr-game-peak=0 (1.50)
 //   sdr-hdr=0|1  sdr-hdr-peak=0  sdr-hdr-limit=0|1  sdr-hdr-srgb=0|1 (1.43)
 //   join-at-start=0|1 (1.81)
+//   load-cap=0|1  load-cap-low=90 (1.90)
 //   sdr-hdr-highlights=off|normal|bright-colors (1.51)
 std::wstring WriteAppProfile(const std::wstring& exe, const GameRule& rule);
 // False when the text names no exe.
