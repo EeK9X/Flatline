@@ -279,6 +279,16 @@ struct PacerBlock {
     // Flatline.exe hides its own overlay window while this is its latest picture or one before.
     uint32_t motionOsdShown;
     uint32_t motionOsdReserved;
+
+    // The load-based cap (1.90, DLL version 19000 and later; core/load_cap.h).
+    int32_t loadCapLowMilliFps;   // The lowest cap, 1/1000 fps; 0 = off (targetMilliFps holds). Written by the app.
+    int32_t loadCapState;         // LoadCapState. This and the rest are written by the DLL.
+    int32_t loadCapNowMilliFps;   // The step in force, 1/1000 fps; 0 while off.
+    int32_t loadCapWorkUs;        // Measured frame work: start to the GPU's finish (90th percentile), microseconds; 0 = not known yet.
+    uint32_t loadCapDrops;        // Times the cap stepped down and up since the game started.
+    uint32_t loadCapRaises;
+    uint64_t loadCapFrames;       // Frames watched, and those not finished in time.
+    uint64_t loadCapMissed;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).

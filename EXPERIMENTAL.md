@@ -12,8 +12,10 @@ remove). A feature moves to Stable only with EeK's go.
 | --- | --- | --- |
 | **1. Game-time cleanup** (one feature, EeK 2026-12-10). Keep overlays out of games: deny "execute" to INTERACTIVE on the chosen overlays' DLLs, re-blocked when the overlay app updates. Stop RGB and sensor apps: services to Manual and stopped, startup entries off, Restore puts back the noted state. Before and after: compares each game's sessions in `Data\sessions.csv` before and after the last experimental change (3+ sessions of 60 s or more each side, medians) | 2026-12-06 (1.48) | (1) changes file permissions, services and startup entries outside the app folder; (4) CI can't test it against real overlays, apps and games; (10) new design |
 | **2. Motion clarity, rebuilt**: "Allow motion clarity in games (experimental)" on the Motion tab. Black frames and CRT beam shown by Flatline's own presenter thread and window inside the game, one picture per refresh, paced by the display (docs/MOTION_CLARITY.md, section 0). Direct3D 11 and 12, borderless or windowed. Off in every build since 1.56 after flicker, half-lit screens and frame drops | 2026-12-11 (1.60) | flicker; per-frame work in the game; a window, device and thread of Flatline's own inside the game; CI can't test it on a real graphics card and display; EeK won't validate it by eye |
+| **3. Lower the cap in heavy scenes**: "Lower the cap in heavy scenes (experimental)" on the Overview, saved per game. Your cap stays the highest value; when the game can't hold it, Flatline's limiter steps down (at most 4 steps, to the lowest cap picked beside the box) and goes back up after 15 seconds with room. DirectX 11 and 12, Flatline's limiter only (`src/core/load_cap.h`) | 2026-12-23 (1.90) | per-frame work in the game (a GPU fence, and one frame in 8 timed); CI can't test real games; new behavior of the frame rate |
 
 Check-in dates: feature 1: 2026-12-20 (14 days), 2027-01-20 (45 days). Feature 2: 2026-12-25, 2027-01-25.
+Feature 3: 2027-01-06, 2027-02-06.
 EeK won't test the overlay, RGB app and before/after parts of feature 1 by hand, so its check-in rests on the
 automated tests (unit tests and the Experimental UI tests on CI) and what they cover.
 
@@ -52,6 +54,10 @@ Experimental channel Stable and says "No experimental features right now" (1.70)
 - **Background apps**: `exp.bgapps.state` notes each service's start type (and delayed start)
   and whether it ran, and each startup entry's previous StartupApproved bytes. Restore writes
   those back (or removes the value when there was none) and starts the services that ran.
+- **Lower the cap in heavy scenes**: nothing is changed outside the game's limiter. Unchecking the box
+  gives the normal cap back with the game's next frame. The Stable build never asks the limiter for it;
+  the game keeps its two profile lines (`load-cap`, `load-cap-low`), which do nothing there. The saved
+  cap itself is never written.
 - **Motion clarity**: nothing is changed outside the game. Unchecking the box (or the shortcut,
   closing the game, or starting the Stable build) removes Flatline's window and thread with the
   game's next frame; the game presents as before. Each game's saved mode stays in its profile

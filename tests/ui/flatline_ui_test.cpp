@@ -52,6 +52,7 @@ constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdIt
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
 constexpr int kLimiterSection = 5, kIdDriverPacing = 2170;   // 1.57: NVIDIA driver low latency
+constexpr int kIdLoadCap = 2200, kIdLoadCapLow = 2201;   // 1.90: the load-based cap on the Overview, Experimental build only
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
 constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
@@ -668,6 +669,18 @@ int wmain(int argc, wchar_t** argv) {
                                  + (fit.outside ? L" (" + std::to_wstring(fit.outside) + L" outside, first " + fit.first + L")" : L""));
         DisabledText disabled{0, {}};
         if (page) EnumChildWindows(page, FindDisabledText, reinterpret_cast<LPARAM>(&disabled));
+        if (tab == 0) {
+            // 1.90: the load-based cap is per game, off, and only in the Experimental build.
+            HWND box = Control(main, kIdLoadCap), low = Control(main, kIdLoadCapLow);
+            if (!Contains(version, L"Experimental")) {
+                Check(!box && !low, L"Overview: Stable has no load-based cap");
+            } else {
+                Check(box && IsWindowVisible(box) && Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
+                      L"Overview: the load-based cap is offered, labeled (experimental), and off by default");
+                Check(low && IsWindowVisible(low) && Text(low) == L"to 90 fps", L"Overview: its lowest cap starts at 90 fps");
+                Check(box && low && !IsWindowEnabled(box) && !IsWindowEnabled(low), L"Overview: the load-based cap waits for a game");
+            }
+        }
         Check(disabled.count == 0, L"tab " + std::wstring(kTabNames[tab]) + L": no text drawn embossed (disabled label)"
                                    + (disabled.count ? L" (" + std::to_wstring(disabled.count) + L", first " + disabled.first + L")" : L""));
         if (tab == kOverlayTab) {

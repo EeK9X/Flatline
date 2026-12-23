@@ -38,6 +38,7 @@
 
 #include "core/frame_pacer.h"
 #include "core/driver_pacing.h"
+#include "core/load_cap.h"
 #include "core/low_latency.h"
 #include "core/pacer_protocol.h"
 #include "core/hdr.h"
@@ -127,6 +128,18 @@ struct Waiter {
             return;
         }
     }
+
+    // 1.90: sleeps until `event` is set or `until` (coarse: no spin). True when the event came.
+    bool WaitEventUntil(HANDLE event, int64_t until) {
+        Init();
+        const int64_t left = until - Qpc();
+        if (left <= 0 || !timer) return WaitForSingleObject(event, 0) == WAIT_OBJECT_0;
+        LARGE_INTEGER due{};
+        due.QuadPart = -std::max<LONGLONG>(1, static_cast<LONGLONG>(static_cast<double>(left) * 10'000'000.0 / static_cast<double>(g_qpcFrequency)));
+        if (!SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0)) return false;
+        const HANDLE handles[2]{event, timer};
+        return WaitForMultipleObjects(2, handles, FALSE, 100) == WAIT_OBJECT_0;
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -160,6 +173,83 @@ bool g_fenceFrame = false;        // The frame just presented was marked with a 
 int64_t g_markQpc = 0;           // When the frame just presented was marked.
 int64_t g_prevMarkQpc = 0;       // When the frame before it was marked.
 
+// The load-based cap (1.90, Experimental; core/load_cap.h). Off unless the app asks.
+core::LoadCap* g_loadCap{};
+bool g_loadOn = false;            // This frame is watched (asked for, Direct3D 11 or 12).
+int64_t g_loadStart = 0;          // When the game was let go for the frame it is making (0: unknown).
+double g_loadCpuTicks = 0;        // That frame's start to its Present.
+int64_t g_loadDone = 0;           // When the GPU finished it (0: not seen, or not timed).
+uint32_t g_loadCount = 0;
+
+// Before Present: marks the end of the frame's GPU work, and hands it over before the
+// limiter holds the frame. Every 8th frame is timed: the wait for the frame's slot then
+// also wakes when the GPU is done (in Smooth; Low latency times it in its wait after Present).
+void LoadCapBeforeWait(core::PacerBlock* block, IDXGISwapChain* swapChain, int64_t arrived) {
+    g_loadOn = false;
+    if (block->loadCapLowMilliFps <= 0 || block->targetMilliFps <= 0) {
+        if (block->loadCapState != static_cast<int32_t>(core::LoadCapState::Off)) {
+            block->loadCapState = static_cast<int32_t>(core::LoadCapState::Off);
+            block->loadCapNowMilliFps = 0;
+            g_loadCap->Reset();   // Turned on again: from the user's cap.
+            if (block->pacingPoint != static_cast<int32_t>(core::PacingPoint::LowLatency)) flatline::gpufence::Forget();
+        }
+        g_loadStart = 0;
+        return;
+    }
+    g_fenceFrame = swapChain && flatline::gpufence::MarkFrame(swapChain, true);
+    g_prevMarkQpc = g_markQpc;
+    g_markQpc = g_fenceFrame ? Qpc() : 0;
+    if (!g_fenceFrame) {
+        block->loadCapState = static_cast<int32_t>(core::LoadCapState::NoSignal);
+        block->loadCapNowMilliFps = 0;
+        g_loadStart = 0;
+        return;
+    }
+    g_loadOn = true;
+    g_loadCpuTicks = g_loadStart > 0 ? static_cast<double>(arrived - g_loadStart) : 0;
+    g_loadDone = 0;
+}
+
+bool LoadCapTimesThisFrame() { return g_loadOn && g_loadStart > 0 && g_loadCount % core::LoadCap::kSampleEvery == 0; }
+
+// Notes when the GPU finishes the frame, if that is before `until`. Returns well before it:
+// the limiter's own exact wait does the rest.
+void LoadCapTimeFrame(int64_t until) {
+    if (g_loadDone || !LoadCapTimesThisFrame()) return;
+    if (!flatline::gpufence::NewestDone()) {
+        const int64_t stop = until - g_qpcFrequency / 667;   // 1.5 ms.
+        if (stop <= Qpc()) return;
+        const HANDLE event = flatline::gpufence::NewestDoneEvent();
+        if (!event || !g_waiter.WaitEventUntil(event, stop) || !flatline::gpufence::NewestDone()) return;
+    }
+    g_loadDone = Qpc();
+}
+
+// The game is let go for its next frame: judge the one it just handed over.
+void LoadCapFrameEnd(core::PacerBlock* block) {
+    if (!g_loadOn) return;
+    const int64_t now = Qpc();
+    if (g_loadStart > 0 && g_pacer->Active()) {
+        core::LoadCapFrame frame;
+        frame.now = now;
+        frame.intervalTicks = g_pacer->IntervalTicks();
+        frame.cpuTicks = g_loadCpuTicks;
+        frame.gpuPending = !flatline::gpufence::NewestDone();
+        // Not done by the limiter's last look: it took (about) all the time there was.
+        if (LoadCapTimesThisFrame()) frame.workTicks = static_cast<double>((g_loadDone ? g_loadDone : now) - g_loadStart);
+        g_loadCap->OnFrame(frame);
+        block->loadCapFrames = block->loadCapFrames + 1;
+        block->loadCapMissed = g_loadCap->Missed();
+        block->loadCapDrops = g_loadCap->Drops();
+        block->loadCapRaises = g_loadCap->Raises();
+        block->loadCapWorkUs = static_cast<int32_t>(TicksToUs(g_loadCap->WorkTicks()));
+        block->loadCapNowMilliFps = static_cast<int32_t>(g_loadCap->StepFps() * 1000.0 + 0.5);
+        block->loadCapState = static_cast<int32_t>(core::LoadCapState::Running);
+    }
+    ++g_loadCount;
+    g_loadStart = now;
+}
+
 void UpdateLowLatencyStatsLocked(core::PacerBlock* block, bool lowLatency, bool cutOn, bool fence, bool cutting) {
     if (!lowLatency) {
         block->gpuCutState = static_cast<int32_t>(core::GpuCutState::Off);
@@ -187,6 +277,7 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
     if (!block || !g_pacer) return;
     const bool lowLatency = block->pacingPoint == static_cast<int32_t>(core::PacingPoint::LowLatency);
     if (!lowLatency && !beforePresent) {
+        LoadCapFrameEnd(block);   // 1.90: Smooth lets the game go right after Present.
         // 1.57: left Low latency while the NVIDIA driver paced: turn its mode off.
         if (flatline::nvsleep::Active()) {
             core::DriverPacingState state{};
@@ -199,8 +290,13 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
     const bool cutOn = lowLatency && block->dllVersion >= 13900 && block->gpuCut != 0;
 
     AcquireSRWLockExclusive(&g_lock);
-    const int32_t milliFps = block->targetMilliFps;
+    int32_t milliFps = block->targetMilliFps;
     const int32_t ramp = block->ramp;
+    if (g_loadOn && block->loadCapLowMilliFps > 0) {
+        // 1.90: the load-based cap picks the step; the user's cap is the highest.
+        g_loadCap->Configure(milliFps / 1000.0, block->loadCapLowMilliFps / 1000.0);
+        milliFps = static_cast<int32_t>(g_loadCap->TargetFps() * 1000.0 + 0.5);
+    }
     if (milliFps != g_appliedMilliFps || ramp != g_appliedRamp) {
         g_pacer->SetTarget(milliFps > 0 ? milliFps / 1000.0 : 0.0, ramp != 0);
         g_appliedMilliFps = milliFps;
@@ -272,8 +368,10 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
         }
         UpdateLowLatencyStatsLocked(block, true, cutOn, fence && flatline::gpufence::Supported(), cutting);
         ReleaseSRWLockExclusive(&g_lock);
+        LoadCapTimeFrame(release);   // 1.90: when does the GPU finish this frame?
         const int64_t now = Qpc();
         if (release > now) g_waiter.WaitUntil(release);
+        LoadCapFrameEnd(block);
         AcquireSRWLockExclusive(&g_lock);
         g_gameStart = Qpc();
         if (g_pacer->Active()) g_avgWaitTicks = g_avgWaitTicks * 0.95 + static_cast<double>(g_gameStart - arrived) * 0.05;
@@ -295,6 +393,7 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
         WriteHookName(api);
         ReleaseSRWLockExclusive(&g_lock);
         g_fenceFrame = false;
+        g_loadOn = false;
         return;
     }
 
@@ -303,7 +402,11 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
     const int64_t deadline = g_pacer->Deadline(arrived);
     ReleaseSRWLockExclusive(&g_lock);
 
-    if (deadline > arrived) g_waiter.WaitUntil(deadline);
+    LoadCapBeforeWait(block, swapChain, arrived);   // 1.90: does nothing unless the app asked.
+    if (deadline > arrived) {
+        LoadCapTimeFrame(deadline);
+        g_waiter.WaitUntil(deadline);
+    }
 
     AcquireSRWLockExclusive(&g_lock);
     const int64_t released = Qpc();
@@ -330,7 +433,9 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
 
     // Marks the end of this frame's GPU work (Direct3D 11.3+ and 12), for the
     // queue reading and the GPU lag cut. Other APIs: no fence.
-    if (lowLatency) {
+    if (g_loadOn) {
+        // 1.90: marked before the wait already (LoadCapBeforeWait).
+    } else if (lowLatency) {
         g_fenceFrame = swapChain && flatline::gpufence::MarkFrame(swapChain);
         g_prevMarkQpc = g_markQpc;
         g_markQpc = g_fenceFrame ? Qpc() : 0;
@@ -1495,6 +1600,8 @@ DWORD WINAPI InstallHooks(void*) {
     g_lead = &lead;
     static core::GpuQueueEstimator gpuCut(g_qpcFrequency);
     g_gpuCut = &gpuCut;
+    static core::LoadCap loadCap(g_qpcFrequency);
+    g_loadCap = &loadCap;
     flatline::motion::Host host;
     host.block = g_block;
     host.qpcFrequency = g_qpcFrequency;

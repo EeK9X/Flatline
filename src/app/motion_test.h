@@ -29,6 +29,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine);
 int RunLatencySelfTest(const std::wstring& commandLine);
 // --latency-selftest-run <folder> <d3d11|d3d12> <cut 0|1>: one run.
 int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine);
+// --loadcap-selftest-run <folder> <d3d11|d3d12> <low latency 0|1> (1.90): the load-based cap; run by --latency-selftest too.
+int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine);
 
 // --probe-selftest <folder> (1.81): a running game whose swap chains another tool
 // wraps the way ReShade does (the DXGI factory's function table entries replaced).

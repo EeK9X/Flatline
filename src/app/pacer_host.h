@@ -13,6 +13,7 @@
 
 #include "core/driver_pacing.h"
 #include "core/hdr.h"
+#include "core/load_cap.h"
 #include "core/osd_share.h"
 #include "core/pacer_protocol.h"
 
@@ -122,6 +123,12 @@ struct HostStatus {
     // NVIDIA driver low latency (DLL 1.57 and later; core/driver_pacing.h).
     core::DriverPacingState driverPacingState = core::DriverPacingState::Off;
     int32_t driverIntervalUs = 0;
+    // The load-based cap (DLL 1.90 and later; core/load_cap.h).
+    core::LoadCapState loadCapState = core::LoadCapState::Off;
+    double loadCapFps = 0;           // The step in force.
+    int32_t loadCapWorkUs = 0;
+    uint32_t loadCapDrops = 0, loadCapRaises = 0;
+    uint64_t loadCapFrames = 0, loadCapMissed = 0;
     // HDR status of the game's DXGI swap chain (DLL 1.41 and later; core/hdr.h).
     core::HdrSignal hdrSignal = core::HdrSignal::Unknown;
     int32_t hdrColorSpace = -1;
@@ -188,6 +195,8 @@ DWORD AttachedProcess();
 void SetCap(double fps, core::PacingPoint point, bool ramp);
 // Low latency's GPU lag cut on or off (DLL 1.39 and later; PacerBlock::gpuCut).
 void SetGpuCut(bool on);
+// 1.90: the lowest cap for heavy scenes, 0 = the cap never moves (DLL 1.90 and later; PacerBlock::loadCapLowMilliFps).
+void SetLoadCap(int lowFps);
 // 1.57: NVIDIA driver low latency (DLL 1.57 and later; PacerBlock::driverPacing).
 void SetDriverPacing(core::DriverPacingRequest request);
 

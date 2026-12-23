@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.88 LANGUAGES C CXX)
+project(Flatline VERSION 1.90 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -46,6 +46,7 @@ add_library(spikebuster_core STATIC
     src/core/latency.cpp
     src/core/limiter_store.cpp
     src/core/low_latency.cpp
+    src/core/load_cap.cpp
     src/core/driver_pacing.cpp
     src/core/motion.cpp
     src/core/moved_settings.cpp
@@ -102,6 +103,7 @@ if(WIN32)
         src/pacer/motion_d3d9.cpp
         src/core/frame_pacer.cpp
         src/core/low_latency.cpp
+        src/core/load_cap.cpp
         src/core/driver_pacing.cpp
         src/pacer/nv_sleep.cpp
         src/core/motion.cpp
@@ -314,6 +316,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/sdr_hdr_tests.cpp
         tests/reshade_preset_tests.cpp
         tests/low_latency_tests.cpp
+        tests/load_cap_tests.cpp
         tests/driver_pacing_tests.cpp
         tests/property_tests.cpp
     )
