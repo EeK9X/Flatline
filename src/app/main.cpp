@@ -8895,14 +8895,19 @@ bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error);
 const wchar_t* AboutCredits() {
     return L"Third-party code: PresentMon (Intel, MIT), NVAPI (NVIDIA, MIT), MinHook (BSD 2-clause), Vulkan-Headers (Apache 2.0 and MIT), "
            L"cereal (BSD 3-clause) and concurrentqueue (simplified BSD).\n\n"
-           L"Overlay ideas: CapFrameX (MIT).\n"
+           L"Overlay: the OLED pixel shift comes from CapFrameX (MIT), and Tiles follows its design.\n"
+           L"Make this game HDR: the highlight curve from PumboAutoHDR by Filippo Tarpini (MIT), with a color blend by MaxG3D.\n"
            L"G-SYNC research: Orbmu2k (NvidiaGsyncTweaks) and u/PykeFeed.\n"
            L"Motion clarity: the CRT beam simulator by Mark Rejhon (Blur Busters) and Timothy Lottes (MIT); "
            L"the sharper rolling scan from Timothy Lottes' rolling black frame shaders (MIT).\n"
            L"Low latency pacing ideas: ReLimiter (MIT), LatencyFleX (Apache 2.0).\n"
-           L"HDR ideas: Luma and PumboAutoHDR by Filippo Tarpini.\n\n"
+           L"In-game limiter and driver pacing ideas: RTSS and Special K.\n"
+           L"Stutter analysis ideas: Stuttometer (pauses, uneven pacing) and stutter-guard (dropped frame data, the second MPO setting).\n"
+           L"Check other apps and blocking overlays: ideas from ZeroHook.\n"
+           L"Motion clarity ideas: BFI Presenter and ShaderBeam.\n"
+           L"HDR ideas: Luma by Filippo Tarpini.\n\n"
            L"NVIDIA and Reflex are trademarks of NVIDIA Corporation. Flatline isn't made or endorsed by NVIDIA.\n\n"
-           L"The PresentMon, MinHook, CapFrameX, Vulkan-Headers, CRT beam simulator and Lottes rolling black frame license files are in the Flatline folder.";
+           L"The PresentMon, MinHook, CapFrameX, Vulkan-Headers, CRT beam simulator, Lottes rolling black frame and PumboAutoHDR license files are in the Flatline folder.";
 }
 
 // 1.79: the check at start. At most one a day, with its own switch in About (on by default). No timer runs
@@ -14322,7 +14327,8 @@ void ScheduleFolderRemoval(bool removeProfiles) {
     const auto folder = ExeFolder();
     std::wstring command = L"/d /c ping -n 4 127.0.0.1 >nul";
     const wchar_t* const files[] = {L"Flatline.exe", L"FlatlinePacer.dll", L"FlatlinePacer32.dll", L"PresentMon.exe", L"Flatline-LICENSE.txt",
-                                    L"CapFrameX-LICENSE.txt", L"MinHook-LICENSE.txt", L"PresentMon-LICENSE.txt", L"Vulkan-Headers-LICENSE.md", kPortableConfig};
+                                    L"CapFrameX-LICENSE.txt", L"MinHook-LICENSE.txt", L"PresentMon-LICENSE.txt", L"Vulkan-Headers-LICENSE.md",
+                                    L"CRT-Beam-Simulator-LICENSE.txt", L"Lottes-RBF-LICENSE.txt", L"PumboAutoHDR-LICENSE.md", kPortableConfig};
     for (const wchar_t* file : files)
         command += L" & del /f /q " + Quoted(folder / file) + L" " + Quoted(folder / (std::wstring(file) + L".old*")) + L" 2>nul";   // .old, .old1..: left by updates.
     command += L" & rd /s /q " + Quoted(folder / L"Data") + L" 2>nul";
