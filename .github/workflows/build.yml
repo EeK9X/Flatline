@@ -543,7 +543,7 @@ jobs:
         run: bash tools/linux/build-qt.sh ~/flatline-qt 2>&1 | tail -3
 
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLATLINE_LINUX_32=ON -DFLATLINE_QT=$HOME/flatline-qt
+        run: cmake -G Ninja -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLATLINE_LINUX_32=ON -DFLATLINE_QT=$HOME/flatline-qt
 
       - name: Build
         run: cmake --build build --parallel
