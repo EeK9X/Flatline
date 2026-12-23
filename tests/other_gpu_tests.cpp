@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <cstdlib>
+#include <cstdio>
 #include <cstring>
 
 using namespace spikebuster::core;
@@ -30,9 +31,9 @@ AdlApi Api() {
         if (bytes < static_cast<int>(3 * sizeof(AdlAdapterInfo))) return -1;
         for (int i = 0; i < 3; ++i) {
             list[i].index = i; list[i].bus = i < 2 ? 3 : 9; list[i].vendorId = i < 2 ? 1002 : 8086; list[i].present = fake.present;
-            std::strcpy(list[i].udid, i < 2 ? "PCI_CARD_A" : "PCI_CARD_B");
-            std::strcpy(list[i].adapterName, i < 2 ? "AMD Radeon RX 7900 XTX" : "Other");
-            std::strcpy(list[i].displayName, i == 0 ? "\\\\.\\DISPLAY1" : "\\\\.\\DISPLAY2");
+            std::snprintf(list[i].udid, sizeof(list[i].udid), "%s", i < 2 ? "PCI_CARD_A" : "PCI_CARD_B");
+            std::snprintf(list[i].adapterName, sizeof(list[i].adapterName), "%s", i < 2 ? "AMD Radeon RX 7900 XTX" : "Other");
+            std::snprintf(list[i].displayName, sizeof(list[i].displayName), "%s", i == 0 ? "\\\\.\\DISPLAY1" : "\\\\.\\DISPLAY2");
         }
         return 0;
     };
