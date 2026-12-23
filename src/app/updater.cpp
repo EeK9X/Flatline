@@ -1,5 +1,6 @@
 #include "updater.h"
 
+#include "../core/safe_paths.h"
 #include "../core/test_switches.h"
 
 #include <winhttp.h>
@@ -98,7 +99,7 @@ Response GetBuildsFile(const std::wstring& name) {
         // Tests only: FLATLINE_TEST_BUILDS gives the update information from a folder and nothing else: any other file
         // (a zip) is "not found", so a test never reaches GitHub or downloads a build. A file named "limited" in that
         // folder makes the API answer that its limit is reached.
-        const std::wstring testFolder = TestSwitch(L"FLATLINE_TEST_BUILDS");
+        const std::wstring testFolder = TestSwitchPath(L"FLATLINE_TEST_BUILDS");
         if (!testFolder.empty()) {
             Response local;
             std::error_code ec;
@@ -216,6 +217,19 @@ std::wstring TestSwitch(const wchar_t* name) {
     std::array<wchar_t, 1024> value{};
     const DWORD length = GetEnvironmentVariableW(name, value.data(), static_cast<DWORD>(value.size()));
     return length && length < value.size() ? std::wstring(value.data(), length) : std::wstring();
+}
+
+std::wstring TestSwitchPath(const wchar_t* name) {
+    const std::wstring value = TestSwitch(name);
+    if (value.empty()) return {};
+    std::array<wchar_t, 32768> exe{};
+    const DWORD length = GetModuleFileNameW(nullptr, exe.data(), static_cast<DWORD>(exe.size()));
+    if (!length || length >= exe.size()) return {};
+    std::error_code ec;   // Real paths, so a link inside the folder can't lead out of it.
+    const auto folder = std::filesystem::weakly_canonical(std::filesystem::path(exe.data()).parent_path(), ec);
+    if (ec) return {};
+    const auto path = std::filesystem::weakly_canonical(value, ec);
+    return !ec && core::PathInside(folder.wstring(), path.wstring()) ? path.wstring() : std::wstring();
 }
 
 void SetDataFolder(std::filesystem::path folder) { g_data = std::move(folder); }

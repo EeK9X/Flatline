@@ -11,7 +11,7 @@ Flatline 1.18 and later. "Portable" is the zip (the default download); "installe
 | Portable settings (`Flatline-portable.ini`: where the settings copy is) | the folder | — | yes |
 | Session log, driver backup, Verify captures | `Data` in the folder | `%LOCALAPPDATA%\Flatline` | yes (the driver backup is kept with the profiles when the caps are kept) |
 | Saved reports | `Reports` in the folder, or the folder picked in Settings | `Documents\Flatline`, or the folder picked | asks (only Flatline's own report files) |
-| Start with Windows (opt-in) | Task Scheduler task "Flatline" | same | yes |
+| Start with Windows (opt-in) | Task Scheduler task "Flatline"; Flatline offers to move its folder to `C:\Program Files\Flatline` first (1.94), and then removes its files from the old folder | the task | yes (a copy elsewhere leaves the task of the copy in Program Files alone) |
 | Driver frame-rate caps | NVIDIA driver profile of each capped game (Max Frame Rate) | same | asks: remove (restores each game's original value) or keep |
 | G-SYNC driver values (opt-in, G-SYNC tab) | `vrrFrameSplitBehavior`, `enableVrrFrameSmoothing`, `vrrDeflickerMaxUs`, `vrrMonAdj`, `minVrrCursorFPS` in the NVIDIA adapter's driver key (`HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\000N`); their old values in `Data\gsync-backup.ini` | same; backup in `%LOCALAPPDATA%\Flatline` | yes: always put back as they were before Flatline |
 | AMD switches (opt-in, Experimental build) | FreeSync and Radeon Chill in the AMD driver, only while a checked app or a capped game runs; old values in `Data\amd-backup.ini` meanwhile | same; backup in `%LOCALAPPDATA%\Flatline` | yes: always put back as they were |

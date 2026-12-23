@@ -49,6 +49,8 @@ struct GsyncTweak {
 
 const std::array<GsyncTweak, kGsyncTweakCount>& GsyncTweaks();
 const GsyncTweak& GsyncTweakFor(GsyncTweakId id);
+// One of the values above: undo changes no other, whatever its backup file says.
+bool IsGsyncTweakValue(const std::wstring& valueName);
 
 // Values another tool may have changed. Flatline never writes them; the report
 // lists them when they are set, because some cause flicker (VRRAlwaysOn).

@@ -110,7 +110,7 @@ public:
     bool Init(HWND window, int width, int height) {
         motionApi = core::kMotionApiVulkan;
         name = L"Vulkan";
-        HMODULE loader = LoadLibraryW(L"vulkan-1.dll");
+        HMODULE loader = LoadLibraryExW(L"vulkan-1.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         auto getInstanceProc = loader ? reinterpret_cast<PFN_vkGetInstanceProcAddr>(GetProcAddress(loader, "vkGetInstanceProcAddr")) : nullptr;
         if (!getInstanceProc) return Fail(L"Vulkan isn't installed (vulkan-1.dll is missing).");
         auto createInstance = reinterpret_cast<PFN_vkCreateInstance>(getInstanceProc(nullptr, "vkCreateInstance"));
@@ -502,7 +502,7 @@ public:
     bool Init(HWND window, int width, int height, bool ex, bool vsync) {
         motionApi = core::kMotionApiD3D9;
         name = ex ? L"Direct3D 9Ex" : L"Direct3D 9";
-        HMODULE module = LoadLibraryW(L"d3d9.dll");
+        HMODULE module = LoadLibraryExW(L"d3d9.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!module) return Fail(L"Direct3D 9 is missing.");
         D3DPRESENT_PARAMETERS pp{};
         pp.BackBufferWidth = static_cast<UINT>(width);
@@ -629,7 +629,7 @@ public:
         window_ = window;
         width_ = width;
         height_ = height;
-        module_ = LoadLibraryW(L"opengl32.dll");
+        module_ = LoadLibraryExW(L"opengl32.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
         if (!module_) return Fail(L"OpenGL is missing.");
         bool ok = true;
         const auto load = [&](auto& fn, const char* proc) {

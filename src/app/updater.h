@@ -26,6 +26,8 @@ constexpr wchar_t kRepo[] = L"EeK9X/Flatline";   // The one place the repository
 
 // A test switch's value (core/test_switches.h), or empty when unset.
 std::wstring TestSwitch(const wchar_t* name);
+// The same for a file or folder: empty unless it is inside Flatline's own folder (1.94).
+std::wstring TestSwitchPath(const wchar_t* name);
 
 // Folder for the download (the app's Data folder).
 void SetDataFolder(std::filesystem::path folder);

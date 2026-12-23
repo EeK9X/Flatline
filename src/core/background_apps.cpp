@@ -36,6 +36,8 @@ std::optional<std::wstring> BackgroundAppFromCommand(const std::wstring& command
     return SensorAppFromProcess(exe);
 }
 
+bool UndoMayChange(const std::wstring& command) { return BackgroundAppFromCommand(command).has_value(); }
+
 bool NoteSafe(const std::wstring& field) { return field.find_first_of(L"|;\n\r") == std::wstring::npos; }
 
 namespace {
