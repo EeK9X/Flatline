@@ -803,14 +803,15 @@ int Presenter::Missed(int64_t wake) {
     const bool known = call.at && call.count == st.PresentCount;
     const uint32_t shown = known ? call.picture : st.PresentCount;
     const uint32_t shownRefresh = known && call.standby && m_haveStats && shown == m_seenPresent ? m_seenPresentRefresh : st.PresentRefreshCount;
-    if (hr == S_OK && known && call.standby && st.PresentCount != m_standbyShown) {
+    core::DisplayLook look;
+    look.timed = hr == S_OK && st.SyncQPCTime.QuadPart > 0 && st.PresentCount > 0 && (known || !m_standbys);
+    if (look.timed) m_clock.Observe(st.SyncRefreshCount, static_cast<double>(st.SyncQPCTime.QuadPart));
+    // Only by a display that reports its timing: without it the count doesn't say what went up.
+    if (look.timed && known && call.standby && st.PresentCount != m_standbyShown) {
         m_standbyShown = st.PresentCount;
         m_standbyCheck.Shown();
         m_standbyFails = m_standbyFails || !m_standbyCheck.Works();
     }
-    core::DisplayLook look;
-    look.timed = hr == S_OK && st.SyncQPCTime.QuadPart > 0 && st.PresentCount > 0 && (known || !m_standbys);
-    if (look.timed) m_clock.Observe(st.SyncRefreshCount, static_cast<double>(st.SyncQPCTime.QuadPart));
     look.now = static_cast<double>(wake);
     look.shownPicture = shown;
     look.shownRefresh = shownRefresh;
