@@ -55,7 +55,7 @@ cbuffer Params : register(b0) {
     float fixSourcePq;  // 1.50: PQ of the game's peak after brightness (the fit's source).
     float fixMaxLum;    // The display target's PQ as a fraction of fixSourcePq.
     float fixKnee;      // BT.2390's knee, same scale.
-    float reserved0;
+    float soft;         // 1.89: share of the steady picture mixed in (core::StrobeEase; 0: full strobing).
 };
 
 Texture2D<float4> frame0 : register(t0);   // Game frame c.
@@ -190,6 +190,7 @@ float4 PS(float4 pos : SV_Position) : SV_Target {
                  + Spread(L1, Sharpen(s - ratio - o, sharp) + o + phase, a, b, cap, keep)
                  + Spread(L2, Sharpen(s - 2.0 * ratio - o, sharp) + o + phase, a, b, cap, keep);
     if (hold > 0 && windowStart > 0.5) light = max(light, Decode(c0.rgb) * hold);
+    light = lerp(light, Decode(c0.rgb) * gain, soft);
     return float4(Encode(light), 1);
 }
 

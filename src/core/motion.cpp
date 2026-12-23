@@ -1,4 +1,5 @@
 #include "core/motion.h"
+#include "core/strobe_guard.h"
 
 #include <algorithm>
 #include <cmath>
@@ -252,6 +253,25 @@ std::wstring MotionLatencyText(const MotionReport& r) {
     return out;
 }
 
+std::wstring MotionProofText(const MotionReport& r) {
+    std::wstring out = L"Proof that strobing would be safe here: ";
+    switch (static_cast<StrobeProof>(r.proofState)) {
+        case StrobeProof::Proven: out += L"stands, " + std::to_wstring(r.proofClean) + L" s without a miss"; break;
+        case StrobeProof::GaveUp: out += L"given up until the game restarts"; break;
+        default: out += std::to_wstring(r.proofClean) + L" of " + std::to_wstring(r.proofNeeded) + L" s without a miss"; break;
+    }
+    out += L"; reached " + std::to_wstring(r.proofs) + (r.proofs == 1 ? L" time" : L" times") + L", then lost " + std::to_wstring(r.proofFailures);
+    switch (static_cast<StrobeFault>(r.proofLast)) {
+        case StrobeFault::None: break;
+        case StrobeFault::NoTiming: out += L"; last miss: the display reported no timing"; break;
+        case StrobeFault::Repeat: out += L"; last miss: a refresh without a new picture"; break;
+        case StrobeFault::Lost: out += L"; last miss: a picture that was never shown"; break;
+        case StrobeFault::Period: out += L"; last miss: a longer or shorter refresh"; break;
+        case StrobeFault::Stalled: out += L"; last miss: no new picture for several refreshes"; break;
+    }
+    return out + (r.standby ? L"; a steady picture waits behind each one" : L"; no steady picture in waiting");
+}
+
 std::wstring MotionBlinkText(const MotionReport& r) {
     const uint64_t blinks = r.landSlips + r.periodLong + r.periodShort;
     const double seconds = r.refreshHz > 0 ? static_cast<double>(r.landPictures) / r.refreshHz : 0;
@@ -353,6 +373,7 @@ std::wstring MotionReportText(const MotionReport& r) {
         out += L"\n";
         if (r.dllVersion >= kMotionPeriodDll) out += L"  " + MotionBlinkText(r) + L"\n";
         if (r.dllVersion >= kMotionLatchDll) out += L"  " + MotionLatencyText(r) + L"\n";
+        if (r.dllVersion >= kMotionProofDll) out += L"  " + MotionProofText(r) + L"\n";
         // 1.75: G-SYNC can only change the refresh of a window shown by independent flip.
         if (!r.ownModel.empty() || !r.gameModel.empty())
             out += L"  How Windows shows the pictures: Flatline's window " + (r.ownModel.empty() ? std::wstring(L"not seen") : r.ownModel) +
