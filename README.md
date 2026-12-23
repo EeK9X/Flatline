@@ -32,6 +32,8 @@ Flatline at 4K, Dark theme, with sample data (made-up game and values). Click a 
 
 Get `Flatline-<version>-portable.zip` from the [latest release](https://github.com/EeK9X/Flatline/releases/latest). The Experimental build is there too (`Flatline-<version>-experimental-portable.zip`), and each release lists the SHA-256 of its zips if you want to check the download.
 
+From version 1.96 on there is also a preview for Linux, not yet tried with real games: [Flatline for Linux](docs/LINUX.md).
+
 ## Quick start
 
 1. Unzip the folder anywhere you can write to (for example `Documents\Flatline`) and run `Flatline.exe`.

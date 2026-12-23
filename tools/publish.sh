@@ -5,6 +5,7 @@
 # <dist> holds latest.json and its zip (Stable), latest-experimental.json and its zip (Experimental), or both:
 # - both, or Stable alone (no experimental features: the Experimental files leave the branch): a normal release;
 # - Experimental alone: a pre-release, so "Latest" and the branch's Stable files stay as they are.
+# latest-linux.json and its tar.gz, a preview for Linux, may come with Stable and are on the same release.
 # <dist>/presets, when there is one, replaces the branch's presets folder.
 # A release someone already made is left alone. Tests: tests/publish_test.sh.
 # Usage: tools/publish.sh <app> <line> <dist>   (needs gh, GH_TOKEN, GITHUB_REPOSITORY and GITHUB_SHA)
@@ -30,11 +31,13 @@ tag_commit() { gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/v$v"
 
 # The files must match each other: a zip named after its version, with the checksum the app will check.
 check_files() {
-  local dir=$1 json zip v
-  for json in latest latest-experimental; do
+  local dir=$1 json zip v name
+  for json in latest latest-experimental latest-linux; do
     [ -f "$dir/$json.json" ] || continue
     v=$(version "$dir/$json.json"); zip=$(jq -r .zip "$dir/$json.json")
-    [ "$zip" = "$app-$v${json#latest}-portable.zip" ] || fail "$json.json: unexpected file name $zip for version $v"
+    name=$app-$v${json#latest}-portable.zip
+    if [ $json = latest-linux ]; then name=$app-$v-linux-preview.tar.gz; fi
+    [ "$zip" = "$name" ] || fail "$json.json: unexpected file name $zip for version $v"
     [ -n "$(jq -r '.notes // ""' "$dir/$json.json")" ] || fail "$json.json has no notes"
     [ "$(sha256sum "$dir/$zip" | cut -d' ' -f1)" = "$(jq -r .sha256 "$dir/$json.json")" ] || fail "$zip doesn't match the checksum in $json.json"
   done
@@ -49,7 +52,7 @@ cd "$work/builds"
 # branch's last commit says what they were built from; files put there by hand don't.
 # <what to do when GitHub refuses the tag>: fail or warn
 make_release() {
-  local commit v zips kind tag refused=$1
+  local commit v zips kind tag files linux refused=$1
   commit=$(git log -1 --format=%B | sed -n 's/^Built from \([0-9a-f]\{40\}\)$/\1/p')
   [ -n "$commit" ] || { echo "The builds branch was last changed by hand: no release made"; return; }
   check_files .
@@ -62,7 +65,9 @@ make_release() {
   zips=() kind=--prerelease
   if [ "$(version latest.json)" = "$v" ]; then zips+=("$app-$v-portable.zip"); kind=--latest; fi
   if [ "$(version latest-experimental.json)" = "$v" ]; then zips+=("$app-$v-experimental-portable.zip"); fi
-  sha256sum "${zips[@]}" > "$work/SHA256SUMS.txt"
+  files=("${zips[@]}") linux=
+  if [ $kind = --latest ] && [ "$(version latest-linux.json)" = "$v" ]; then linux=$app-$v-linux-preview.tar.gz; files+=("$linux"); fi
+  sha256sum "${files[@]}" > "$work/SHA256SUMS.txt"
   {
     if [ $kind = --latest ]; then
       printf "## What's new\n\n"; notes latest.json
@@ -80,6 +85,9 @@ make_release() {
       printf -- '- `%s` adds the test features, all off by default: [EXPERIMENTAL.md](https://github.com/%s/blob/main/EXPERIMENTAL.md).\n' "${zips[1]}" "$GITHUB_REPOSITORY"
     else printf -- '`%s`\n' "${zips[0]}"; fi
     printf '\nUnzip it anywhere and run `%s.exe`. Windows may warn you the first time: [First run on Windows](https://github.com/%s#first-run-on-windows).\n' "$app" "$GITHUB_REPOSITORY"
+    if [ -n "$linux" ]; then
+      printf '\n`%s` is a preview for Linux. It has not been tried with real games yet, so reports are welcome: [how to use it](https://github.com/%s/blob/main/docs/LINUX.md).\n' "$linux" "$GITHUB_REPOSITORY"
+    fi
     printf '\n## SHA-256\n\n```\n'; cat "$work/SHA256SUMS.txt"; printf '```\n'
   } > "$work/notes.md"
 
@@ -92,7 +100,7 @@ make_release() {
       return
     fi
   fi
-  if ! gh release create "v$v" "${zips[@]}" "$work/SHA256SUMS.txt" -R "$GITHUB_REPOSITORY" --verify-tag \
+  if ! gh release create "v$v" "${files[@]}" "$work/SHA256SUMS.txt" -R "$GITHUB_REPOSITORY" --verify-tag \
        --title "$app $v" --notes-file "$work/notes.md" $kind; then
     if released "$v"; then echo "Someone else published v$v first"; return; fi
     gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/v$v" >/dev/null || true   # so that the next run tries again
@@ -114,9 +122,10 @@ if [ $published = no ]; then
     [ "$(printf '%s\n' "$v" "$new" | sort -V | tail -1)" = "$new" ] || fail "$new is older than the published $v"
   done
   make_release warn   # an earlier version whose release failed gets it before its files leave the branch
-  if [ -f "$dist/latest.json" ]; then rm -f latest*.json "$app"-*-portable.zip
+  if [ -f "$dist/latest.json" ]; then rm -f latest*.json "$app"-*-portable.zip "$app"-*-linux-preview.tar.gz
   else rm -f latest-experimental.json "$app"-*-experimental-portable.zip; fi
   cp "$dist"/latest*.json "$dist/$app"-*-portable.zip .
+  if [ -f latest-linux.json ] && [ -f "$dist/latest-linux.json" ]; then cp "$dist/$(jq -r .zip latest-linux.json)" .; fi
   if [ -d "$dist/presets" ]; then rm -rf presets; cp -r "$dist/presets" .; fi
   git add -A
   git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \

@@ -519,14 +519,58 @@ jobs:
       - name: Publishing tests
         run: bash tests/publish_test.sh && bash tests/release_files_test.sh
 
+      # Flatline for Linux (docs/LINUX.md): the Vulkan loader and Mesa's software driver run its layer test, and
+      # g++-multilib builds the layer for 32-bit games.
+      - name: Vulkan for the Linux layer
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libvulkan1 mesa-vulkan-drivers fonts-dejavu-core locales $(cat tools/linux/packages.txt) >/dev/null && sudo localedef -i de_DE -f UTF-8 de_DE.UTF-8
+
+      # The Linux download comes first: the tests use its Qt, built from qt.io's source once (about 15 minutes) and then
+      # kept until the scripts change.
+      - name: Find Qt from an earlier run
+        id: qt
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/linux/qt
+          key: qt-debian12-${{ hashFiles('tools/linux/build-qt.sh', 'tools/linux/packages.txt', 'tools/linux/qt-notices.py') }}
+
+      - name: Make the Linux download
+        env:
+          SPIKEBUSTER_BUILD_NUMBER: ${{ github.run_number }}
+        run: bash tools/linux/release.sh ~/linux
+
+      - name: Keep Qt, also when a test below fails
+        if: steps.qt.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/linux/qt
+          key: qt-debian12-${{ hashFiles('tools/linux/build-qt.sh', 'tools/linux/packages.txt', 'tools/linux/qt-notices.py') }}
+
       - name: Configure
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLATLINE_LINUX_32=ON -DFLATLINE_QT=$HOME/linux/qt
 
       - name: Build
         run: cmake --build build --parallel
 
       - name: Unit tests
         run: ctest --test-dir build --output-on-failure
+
+      - name: Test the Linux download
+        run: bash tests/linux/layer_test.sh ~/linux/Flatline build/linux_test_game
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-preview
+          path: ~/linux/Flatline-linux-preview.tar.gz
+          if-no-files-found: error
+
+      - name: Pictures of the Linux window
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-window
+          path: build/window-pictures/
+          if-no-files-found: ignore
 
       # Vulkan shaders (1.34): rebuilds src/pacer/motion_spirv.h from the GLSL
       # sources and says when the committed file is out of date. The result is
@@ -555,7 +599,7 @@ jobs:
   # If this fails, "Re-run failed jobs" finishes it with the same zips.
   publish:
     name: Publish a new version
-    needs: windows
+    needs: [windows, linux-tests]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -578,8 +622,12 @@ jobs:
         with:
           name: Flatline-${{ env.VERSION }}-experimental-portable
           path: files/experimental
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-preview
+          path: files/linux
       - name: Pack
-        run: bash tools/release-files.sh "$VERSION" files/stable files/experimental files/dist
+        run: bash tools/release-files.sh "$VERSION" files/stable files/experimental files/dist files/linux/Flatline-linux-preview.tar.gz
       - name: Publish
         run: bash tools/publish.sh Flatline "$LINE" files/dist
 

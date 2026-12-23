@@ -5,6 +5,10 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 1.96
+### Stable
+- New: a preview of Flatline for Linux, with a frame limiter and frame-time reports for Vulkan games and for Windows games on Proton. It has not been tried with real games yet, so reports are welcome. Nothing changes on Windows
+
 ## 1.95
 ### Stable
 - Fixed: Low latency pacing could hold DirectX 10 games to a low frame rate. Flatline took them for DirectX 11 games and waited for an answer from the graphics card that never came. The overlay now says DirectX 10 for them as well
