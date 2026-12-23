@@ -1068,7 +1068,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     auto ranEnough = [&] {
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
-        return freeze ? ms(start, now) > 7000.0 : game ? runFrames >= 160 || ms(start, now) > 20000.0 : (running && runFrames >= 60) || ms(start, now) > 8000.0;
+        return freeze ? ms(start, now) > 7000.0 : game ? runFrames >= 320 || ms(start, now) > 20000.0 : (running && runFrames >= 60) || ms(start, now) > 8000.0;
     };
     // Steady motion: a part of the picture where nothing moves, on the screen itself, from before the presenter's first picture to after its last.
     const bool still = steady && supported && !hdr;
@@ -1303,7 +1303,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             std::sort(levels.begin(), levels.end());
             constexpr size_t kStray = 2;   // As in the freeze runs.
             const bool looked = levels.size() > 100;
-            const int low = looked ? levels[kStray] : 0, high = looked ? levels[levels.size() - 1 - kStray] : 0;
+            const bool any = levels.size() > 2 * kStray;
+            const int low = any ? levels[kStray] : 0, high = any ? levels[levels.size() - 1 - kStray] : 0;
             out << L"\nscreenSamples=" << levels.size() << L"\nscreenLevel=" << low << L" to " << high << L"\nproof=" << block->motionProofState << L"\nproofClean=" << block->motionProofClean;
             need(looked, L"the screen was hardly looked at");
             need(low >= 126 && high <= 130, L"the picture got darker or brighter before the display had passed the check");
