@@ -96,7 +96,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     driver: EeK's PC (no NVIDIA card on CI).
 35. The load-based cap (Experimental, off by default) goes down in heavy scenes, comes back after 15 seconds with
     room, stays between the user's two limits, and turned off gives the normal cap back at once (1.90).
-    Unit: load_cap_tests (steps, excluded games, whole play sessions). Self-test: `--latency-selftest`
+    It waits 8 seconds after a loading screen before it steps down, and tries a step that is close when the GPU may
+    have lowered its clock.
+    Unit: load_cap_tests (steps, excluded games, loading screens, tries, whole play sessions). Self-test: `--latency-selftest`
     (DirectX 11 and 12, also its cost per frame). UI: tab Overview (only in Experimental, labeled, off).
 
 ## Uninstall

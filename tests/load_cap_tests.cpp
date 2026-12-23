@@ -31,8 +31,9 @@ enum class Kind { Fixed, Chase, Steps };
 
 // A game on a 144 Hz VRR display with Smooth pacing. gpuMs(seconds) is the GPU's time for
 // a frame; the CPU needs 4 ms and hands over the GPU's work from 30% of that on. The GPU
-// keeps at most one frame waiting.
-Result Play(Kind kind, double cap, double low, double seconds, unsigned seed, const std::function<double(double)>& gpuMs, double noise = 1) {
+// keeps at most one frame waiting. With time to spare it lowers its clock, so a frame takes
+// up to `slowest` times as long, as far as that keeps the GPU 80% busy.
+Result Play(Kind kind, double cap, double low, double seconds, unsigned seed, const std::function<double(double)>& gpuMs, double noise = 1, double slowest = 1) {
     std::mt19937 rng(seed);
     auto normal = [&] {   // Box-Muller: the same numbers with every standard library.
         const double u = (rng() + 1.0) / 4294967297.0, v = rng() / 4294967296.0;
@@ -52,7 +53,8 @@ Result Play(Kind kind, double cap, double low, double seconds, unsigned seed, co
         out.lowest = std::min(out.lowest, now);
         if (start >= second) { out.caps.push_back(now); ++second; }
         drift = 0.97 * drift + 0.243 * normal() * 0.03;
-        const double gpu = gpuMs(start - 1) * (1 + drift + 0.015 * normal()) / 1000;
+        const double fullSpeed = gpuMs(start - 1) * (1 + drift + 0.015 * normal()) / 1000;
+        const double gpu = fullSpeed * std::clamp(0.8 / (now * fullSpeed), 1.0, slowest);
         const double cpu = (4.0 + 0.3 * normal()) / 1000;
         const double arrived = start + cpu;
         const double interval = pacer.IntervalTicks();
@@ -186,14 +188,13 @@ TEST(LoadCapWaitsLongerAfterARaiseThatFails) {
     CHECK_EQ(load.HoldSeconds(), LoadCap::kMaxHoldSeconds);
 }
 
-TEST(LoadCapIgnoresPausesAndLoneSlowFrames) {
+TEST(LoadCapIgnoresLoneSlowFrames) {
     LoadCap load(static_cast<int64_t>(kTps));
     load.Configure(138, 90);
     int64_t now = 1'000'000;
     for (int i = 0; i < 20000; ++i) {
         const double interval = kTps / load.TargetFps();
-        // A slow frame in every 10, and a loading screen of 3 s in every 500.
-        now += static_cast<int64_t>(i % 500 == 499 ? 3 * kTps : interval);
+        now += static_cast<int64_t>(interval);
         LoadCapFrame f;
         f.now = now;
         f.intervalTicks = interval;
@@ -203,6 +204,60 @@ TEST(LoadCapIgnoresPausesAndLoneSlowFrames) {
     }
     CHECK_EQ(load.Drops(), 0u);
     CHECK_EQ(load.TargetFps(), 138.0);
+}
+
+// Seconds from the end of a 3 s loading screen to the first step down (-1: none), when every
+// frame is late for `lateSeconds` after it.
+double DropAfterLoading(double lateSeconds) {
+    LoadCap load(static_cast<int64_t>(kTps));
+    load.Configure(138, 90);
+    int64_t now = 1'000'000;
+    for (int i = 0; i < 1000; ++i) {
+        now += static_cast<int64_t>(kTps / 138);
+        load.OnFrame({now, kTps / 138, kTps / 400, false, kTps / 200});
+    }
+    const int64_t loaded = now += static_cast<int64_t>(3 * kTps);
+    while (now < loaded + 30 * kTps) {
+        const bool late = now < loaded + lateSeconds * kTps;
+        load.OnFrame({now, kTps / load.TargetFps(), kTps / 400, late, kTps / 200});
+        if (load.Drops()) return static_cast<double>(now - loaded) / kTps;
+        now += static_cast<int64_t>(kTps / (late ? 100 : 138));
+    }
+    return -1;
+}
+
+TEST(LoadCapWaitsAfterALoadingScreen) {
+    CHECK_EQ(DropAfterLoading(5), -1.0);     // Stutter right after a load: any scene has it.
+    const double heavy = DropAfterLoading(30);
+    CHECK(heavy >= LoadCap::kSettleSeconds && heavy < LoadCap::kSettleSeconds + 0.5);   // Still late then: a heavy scene.
+}
+
+TEST(LoadCapClimbsBackWhenTheGpuLoweredItsClock) {
+    // Heavy from 30 to 90 s, then 5.6 ms (6.4 at the lower clock): 120 fps fits once the GPU speeds up again.
+    const auto r = Play(Kind::Steps, 138, 90, 300, 1, [](double t) { return t >= 30 && t < 90 ? 9.6 : 5.6; }, 1, 1.15);
+    CHECK_EQ(r.caps[80], 90.0);
+    CHECK(r.caps[250] > 118);
+}
+
+TEST(LoadCapSeldomTriesAStepThatDoesNotFit) {
+    // Half an hour just too heavy for the next step: the tries get rarer.
+    const auto r = Play(Kind::Steps, 138, 90, 1800, 1, [](double) { return 8.2; });
+    CHECK(r.movesPerMinute < 0.5);
+    CHECK(r.unevenPct < 0.1);
+    CHECK(r.fps < 92);
+
+    LoadCap load(static_cast<int64_t>(kTps));
+    load.Configure(104, 90);
+    int64_t now = 1'000'000;
+    for (int i = 0; now < 3600 * kTps; ++i) {
+        const double interval = kTps / load.TargetFps();
+        const bool heavy = load.TargetFps() > 95;
+        now += static_cast<int64_t>(heavy ? interval * 1.1 : interval);
+        load.OnFrame({now, interval, interval * 0.4, heavy, i % LoadCap::kSampleEvery == 0 ? interval * (heavy ? 1.0 : 0.88) : -1});
+    }
+    CHECK_EQ(load.TrySeconds(), LoadCap::kMaxTrySeconds);
+    CHECK(load.Raises() >= 5 && load.Raises() <= 12);
+    CHECK_EQ(load.HoldSeconds(), LoadCap::kHoldSeconds);   // A failed try doesn't slow normal raises.
 }
 
 TEST(LoadCapDropsNoFurtherThanNeededAtLowFrameRates) {
