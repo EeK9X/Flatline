@@ -19,6 +19,10 @@ What the Motion tab does, why it is built this way, and where it stops. Written 
 
 It goes forward from the newest frame, never between two frames, so no frame waits for the one after it. Frame generation and TV motion smoothing do wait, which is why they add lag.
 
+**What it costs in lag.** What moves is where it should be, so movement is less late than without it (table below). Something new, such as a muzzle flash, needs its frame compared first. A frame that comes too late for that before a refresh shows on the next one, so new things are later by about the time of one comparison on average, and by one refresh at most.
+
+**Light.** Pixels between two others are mixed in light, not as the game encoded them. Even so, a bright line 2 pixels wide on a dark background comes out up to 8% darker when it falls between two pixels. That is the largest change found; it was 14% when mixed as encoded.
+
 **Timing** (`core::AdvanceClock`). A game hands its frames over unevenly even when its world moves evenly. The clock smooths that, finds how far on each refresh is from the newest frame, and leaves out frames that were presented twice. After 1.25 frames without a new one the picture stops, so a hitch looks like a hitch and nothing flies off.
 
 **One source for the math.** The shaders and the unit tests compile the same text: HLSL on the graphics card, C++ in `tests/advance_cpu.h`. `tests/steady_gpu_test.cpp` compares the two on Direct3D.

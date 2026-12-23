@@ -990,6 +990,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         QueryPerformanceCounter(&now);
         return freeze ? ms(start, now) > 7000.0 : (running && runFrames >= 60) || ms(start, now) > 8000.0;
     };
+    // Steady motion: a part of the picture where nothing moves, on the screen itself, from before the presenter's first picture to after its last.
+    const bool still = steady && supported && !hdr;
     ScreenWatch watch;
     if (freeze) {
         POINT middle{w / 2, h / 2};
@@ -1000,6 +1002,12 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         x += ownRate ? kSteadyFrame * kSteadyMove : 6.0;
         if (ownRate) pace.Wait(kSteadyFrame / std::max(hz, 1.0));
         if (frame % 5 == 0) shareOsd();
+        // The game shows its own pictures by now, and the presenter is still starting.
+        if (frame == 3 && still) {
+            POINT empty{w * 3 / 4, h / 24};
+            ClientToScreen(window, &empty);
+            watch.Start(empty);
+        }
         // Halfway: what a game does on alt-tab (Direct3D 9 Reset, which fails if
         // Flatline still holds video memory on the device).
         if (frame == 75) resetResult = renderer->ResetDevice();
@@ -1212,6 +1220,15 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(runPictures > 0 && runFast * 2 > runPictures, L"pictures the display didn't hold weren't counted");
             need(endOwnWaits > 0, L"the presenter never waited for the refresh itself");
             need(endOwnPace == 1, L"the presenter didn't take over the pace on a display that doesn't hold it");
+        }
+        if (still) {
+            std::vector<int> levels;
+            for (const auto& s : watch.samples) levels.push_back(s.level);
+            std::sort(levels.begin(), levels.end());
+            const int usual = levels.empty() ? 0 : levels[levels.size() / 2];
+            out << L"\nscreenSamples=" << levels.size() << L"\nscreenLevel=" << usual << L" (" << (levels.empty() ? 0 : levels.front()) << L" to " << (levels.empty() ? 0 : levels.back()) << L")";
+            need(levels.size() > 100, L"the screen was hardly looked at");
+            need(!levels.empty() && levels.front() >= usual - 2 && levels.back() <= usual + 2, L"a still part of the picture changed on the screen (this is what flickers)");
         }
         if (freeze) {
             // Gray drawn at half the light of the lit picture: dark, steady and lit are far apart on the screen.

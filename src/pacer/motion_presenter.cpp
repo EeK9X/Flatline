@@ -332,6 +332,7 @@ private:
     int64_t m_lastSyncTime = 0;
     int m_landSettle = 0;       // 1.72: looks after the window went up that the landing check leaves out.
     core::PresentLead m_lead;   // 1.77: how long before the vblank pictures go out.
+    int m_unseen = 0;           // 1.97: pictures until the window may be seen (Show).
     bool m_latching = false;    // 1.77: the next picture goes out m_lead before the vblank.
     static constexpr int kLandSettle = 3;
     // arrival (1.77): a new game frame's hand-over, else 0; latched: presented m_lead before the vblank.
@@ -485,7 +486,8 @@ bool Presenter::Init() {
     // Opaque: the game below stays hidden. 1.77's see-through window let the game go to the
     // display by independent flip, and G-SYNC followed it. Since 1.80 fixed refresh in the
     // game's driver profile keeps G-SYNC off instead (core::MotionNeedsGameRestart).
-    SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA);
+    // (See-through until it has a picture to show: Show.)
+    SetLayeredWindowAttributes(m_window, 0, 1, LWA_ALPHA);
 
     m_clock.Reset(static_cast<double>(host.qpcFrequency) / 120.0);
     m_lead.Reset(static_cast<double>(host.qpcFrequency) / 1000.0);
@@ -540,7 +542,11 @@ void Presenter::Pump() {
 }
 
 void Presenter::Hide(core::MotionState state) {
-    if (m_shown) { ShowWindow(m_window, SW_HIDE); m_shown = false; }
+    if (m_shown) {
+        ShowWindow(m_window, SW_HIDE);
+        SetLayeredWindowAttributes(m_window, 0, 1, LWA_ALPHA);
+        m_shown = false;
+    }
     g_guard.Restart();
     if (m_active) {
         m_active = false;
@@ -655,6 +661,9 @@ bool Presenter::DrawOsd(ID3D11RenderTargetView* target) {
 void Presenter::Show() {
     if (m_shown) return;
     m_shown = true;
+    // 1.97: Windows puts the window up at once, still empty or with the picture from before it was
+    // hidden. So it is see-through (1 of 255) until its second picture is on the way.
+    m_unseen = 2;
     // 1.72: the display's count starts over here. The time the window was hidden
     // isn't refreshes the display skipped (the 1.68 check counted 2,430 of those
     // over three window switches), and the first pictures land wherever they can.
@@ -669,11 +678,11 @@ void Presenter::Show() {
 }
 
 // The game's window: is it in front, where is it, and what does its display
-// refresh at. Ten times a second.
+// refresh at. A hundred times a second (1.97), so the picture follows a moved window.
 void Presenter::Track(int64_t now) {
     if (now < m_trackAt) return;
     const int64_t freq = HostInfo().qpcFrequency;
-    m_trackAt = now + freq / 10;
+    m_trackAt = now + freq / 100;
     HWND game = nullptr;
     {
         Lock lock;
@@ -1075,15 +1084,19 @@ void Presenter::CompareUntil(int64_t deadline) {
     SleepUntil(deadline);
 }
 
+// Where the display holds this thread, a picture is drawn this far into a refresh at the latest
+// (a share of it): the newest frame still gets in, and there is time left to draw.
+constexpr double kLateDraw = 0.4;
+
 // When the picture drawn now will be on the screen: a refresh by the display's own clock.
 double Presenter::NextShown(int64_t now) const {
     const double period = m_clock.period;
     const double at = static_cast<double>(now);
     if (period <= 0) return at;
     const double from = static_cast<double>(m_timed && m_lastSyncTime ? m_lastSyncTime : m_lastOwnWait ? m_lastOwnWait : now);
-    // Drawn shortly before a refresh (m_latching) or right after one.
+    // Drawn shortly before a refresh (m_latching) or in the first half of one (kLateDraw).
     const double passed = (at - from) / period;
-    return from + period * ((m_latching ? std::floor(passed) : std::floor(passed + 0.5)) + 1.0);
+    return from + period * ((m_latching ? std::floor(passed) : std::floor(passed + 0.25)) + 1.0);
 }
 
 // The pictures are only worth it while the graphics card has the time for them beside the
@@ -1470,6 +1483,7 @@ void Presenter::Run() {
         const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, m_standbyOut ? DXGI_PRESENT_RESTART : 0);
         m_standbyOut = false;
         const int64_t done = Qpc();
+        if (m_unseen > 0 && --m_unseen == 0) SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA);
         if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival, m_latching, count - m_standbys, false};
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
@@ -1502,6 +1516,10 @@ void Presenter::Run() {
             }
             m_lock.Waited();
             m_wake = Qpc();
+        } else if (m_advance && m_clock.period > 0) {
+            // The display holds this thread, which now is right after a refresh. Waiting for the
+            // comparison, and for frames that still come, shows them a refresh sooner.
+            CompareUntil(done + static_cast<int64_t>(kLateDraw * m_clock.period - m_drawing.showSeconds * static_cast<double>(host.qpcFrequency)));
         }
         if (!m_readFence) g_readsDone.store(m_picture, std::memory_order_relaxed);
         // The logic counts the picture on screen and those waiting; DXGI counts
@@ -1509,7 +1527,8 @@ void Presenter::Run() {
         // The steady picture in waiting (1.89) takes a place of its own.
         if (const int depth = plan.queueDepth + (m_standbyOut ? 1 : 0); depth != m_depth && m_dxgiDevice) {
             m_depth = depth;
-            m_dxgiDevice->SetMaximumFrameLatency(static_cast<UINT>(std::max(1, m_depth - 1)));
+            // Steady motion: always one. A longer queue covers for missed refreshes, which only strobing has to fear, and adds a refresh of lag.
+            m_dxgiDevice->SetMaximumFrameLatency(static_cast<UINT>(Steady() ? 1 : std::max(1, m_depth - 1)));
         }
         WriteBlock(plan);
     }

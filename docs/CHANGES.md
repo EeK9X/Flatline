@@ -10,7 +10,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 none
 
 ### Experimental
-- New on the Motion tab: Steady motion. It makes movement smoother and sharper without flicker and without dimming the picture. Flatline works out where everything in the game is moving and shows a new picture on every refresh of your display, also while the game itself runs slower. It works with games at any frame rate, and holds no frame back
+- New on the Motion tab: Steady motion. It makes movement smoother and sharper without flicker and without dimming the picture. Flatline works out where everything in the game is moving and shows a new picture on every refresh of your display, also while the game itself runs slower. It works with games at any frame rate, and doesn't wait for the next game frame as frame generation does. Something new, such as a shot you fire, can take up to one refresh longer to show
 - Steady motion is for DirectX 11 and 12 games in borderless or windowed mode, and is off until you pick it for a game. Fast things can have small errors around their edges. The split screen shows the difference
 - While it is on for a game, Flatline sets Fixed Refresh in that game's NVIDIA profile, which turns G-SYNC off there. Turning it off puts that back
 - Steady motion has passed Flatline's own tests, but it hasn't been tried on a real graphics card yet. Reports are welcome (Settings > About > Send feedback)

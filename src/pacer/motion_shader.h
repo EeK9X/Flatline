@@ -124,6 +124,11 @@ float3 Decode(float3 v) {
     return Grade(l * peakScale);
 }
 
+// ... also with the colors outside sRGB, which scRGB writes as values below zero (1.97).
+float3 DecodeAll(float3 v) {
+    return encoding > 0.5 && encoding < 1.5 ? Grade(clamp(v, -65504.0, 65504.0) * peakScale) : Decode(v);
+}
+
 float3 Encode(float3 n) {
     if (encoding < 0.5) return srgbView > 0.5 ? saturate(n) : pow(saturate(n), 1.0 / gamma);
     if (encoding < 1.5) return n / peakScale;
@@ -168,7 +173,7 @@ float4 PS(float4 pos : SV_Position) : SV_Target {
     float k = ratio * gain;
     if (pos.x < splitX) {
         // Comparison half: the game as it is, at the same average brightness.
-        return float4(Encode(Decode(c0.rgb) * gain), 1);
+        return float4(Encode(DecodeAll(c0.rgb) * gain), 1);
     }
     float width, height;
     frame0.GetDimensions(width, height);

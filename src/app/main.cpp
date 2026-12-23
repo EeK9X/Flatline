@@ -10745,7 +10745,7 @@ std::wstring MotionModeInfoText(core::MotionMode mode, double hz) {
     case core::MotionMode::Steady:
         return L"Smoother and sharper movement, no flicker, full brightness.\n\n"
                L"Flatline compares the game's last two frames to see what moves and where to. Then it shows a new picture on every refresh (" + persistence + L"), "
-               L"with everything moved on to where it should be at that moment. No frame is held back to do this, so the controls stay as quick as they were.\n\n"
+               L"with everything moved on to where it should be at that moment. It never waits for a later game frame, as frame generation does. Something new, such as a shot you fire, can take up to one refresh longer to show.\n\n"
                L"The new pictures are a good guess. Look for small errors around the edges of fast things. The higher the game's own frame rate, the fewer there are.";
     default:
         return L"The game as usual. Pick a mode to try it. Each game keeps its own.";
