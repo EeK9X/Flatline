@@ -13,7 +13,7 @@ struct UpdateInfo {
     std::string version;   // "1.18.70"
     std::string notes;     // Plain text, \n for new lines.
     std::string zip;       // "Flatline-1.18.70-portable.zip"
-    std::string sha256;    // 64 hex digits, or empty.
+    std::string sha256;    // 64 hex digits, or empty (then Install refuses it).
 };
 
 // Reads the four fields; nullopt when version or zip is missing or a value is malformed.
@@ -55,6 +55,10 @@ std::wstring ToExperimentalText(const std::wstring& installed, const std::wstrin
 // `experimental`: the Experimental file, if it exists and could be read; `stable`: latest.json.
 bool ExperimentalChannelEmpty(const std::optional<UpdateInfo>& experimental, const UpdateInfo& stable);
 
+// 1.92: just after a publish, the plain address can give the old Experimental file next to the new Stable one, which
+// would read as an empty channel and offer to go back to Stable. `limited`: the files came from the plain address.
+bool ExperimentalFileMayBeBehind(const std::optional<UpdateInfo>& experimental, const UpdateInfo& stable, bool limited);
+
 // What the update check says when the Experimental channel is empty: the channel gives Stable.
 std::wstring NoExperimentalText();
 
@@ -69,6 +73,28 @@ bool AutoCheckDue(bool enabled, long long lastCheck, long long now);
 // Whether a start-up check's offer deserves a notice: only a newer build on the user's own channel.
 // An offer to switch channel, "up to date" and every error stay silent.
 bool AutoNoticeWanted(UpdateOffer offer);
+
+// 1.92: where the builds branch's files come from. GitHub's API always gives the newest file but allows 60 requests
+// an hour per internet address; the plain address has no such hourly count but can be about 5 minutes behind.
+enum class BuildsSource { Api, Plain };
+std::wstring BuildsFileUrl(BuildsSource source, const std::wstring& repo, const std::wstring& name);
+// GitHub's answers when a limit is reached.
+constexpr bool GitHubLimited(unsigned long status) { return status == 403 || status == 429; }
+// Asks the API first, and the plain address only when the API says its limit is reached. `limited` remembers that for
+// the rest of the same check, because GitHub asks apps not to keep calling the API then. `get(source)` returns a
+// response with a `status` (0: no answer). When the plain address gives no answer either, the limit is the reason to show.
+template <class Get>
+auto GetFromBuilds(Get&& get, bool& limited) {
+    if (limited) return get(BuildsSource::Plain);
+    auto api = get(BuildsSource::Api);
+    if (!GitHubLimited(api.status)) return api;
+    limited = true;
+    auto plain = get(BuildsSource::Plain);
+    return plain.status ? plain : api;
+}
+
+// Whether a download may be installed: its SHA-256 is the published one. No published SHA-256 means no (1.92).
+bool DownloadVerified(const std::string& published, const std::string& actual);
 
 // Lower-case hex of 32 bytes.
 std::string HexDigest(const unsigned char* bytes, size_t size);

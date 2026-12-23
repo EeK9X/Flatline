@@ -3,7 +3,8 @@
 // Runs when the user clicks, and (1.79, can be turned off) once at start, at most once a day; never on a
 // timer, and nothing downloads or installs without a click. Reads
 // latest.json and the portable zip from the `builds` branch of the app's own
-// GitHub repository through the contents API (WinHTTP, no extra library).
+// GitHub repository through the contents API (WinHTTP, no extra library), or
+// from raw.githubusercontent.com when the API says its hourly limit is reached.
 // The repository is public, so no sign-in or token is sent.
 //
 // Install: download into Data\update, check the SHA-256, unpack with Windows'
