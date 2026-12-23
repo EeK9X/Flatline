@@ -1564,7 +1564,7 @@ int wmain(int argc, wchar_t** argv) {
     // --- Windows' own DLLs come from System32 only (1.94) --------------------------------------------------------
     {
         // Files another program could leave beside Flatline.exe: loading one would stop Flatline from starting.
-        const wchar_t* const planted[] = {L"dwmapi.dll", L"version.dll", L"uxtheme.dll", L"winhttp.dll", L"d3d11.dll"};
+        const wchar_t* const planted[] = {L"dwmapi.dll", L"version.dll", L"uxtheme.dll", L"winhttp.dll", L"d3d11.dll", L"d3dcompiler_47.dll"};
         for (const wchar_t* name : planted) std::ofstream(app / name, std::ios::binary | std::ios::trunc) << "not a DLL";
         HANDLE proc = Start(exe, L"");
         HWND win = proc ? WaitWindow(Pid(proc), L"Flatline.Settings", 20000) : nullptr;
@@ -1583,7 +1583,7 @@ int wmain(int argc, wchar_t** argv) {
     // --- Start with Windows, and the move to Program Files (1.94) --------------------------------------------------
     wchar_t* programFiles = nullptr;
     fs::path moved;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &programFiles))) moved = fs::path(programFiles) / L"Flatline";
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &programFiles))) moved = fs::path(programFiles) / L"Flatline Portable";
     CoTaskMemFree(programFiles);
     const bool canMove = !moved.empty() && !fs::exists(moved) && StartupTask().empty();
     Check(canMove, L"this PC has no Flatline in Program Files and no Flatline startup task (this test makes and removes both)");
@@ -1634,11 +1634,11 @@ int wmain(int argc, wchar_t** argv) {
             quit();
             {
                 std::ifstream in(settings, std::ios::binary);
-                std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                std::string saved((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
                 in.close();
-                const size_t at = text.find("startupMoveAsked=1");
+                const size_t at = saved.find("startupMoveAsked=1");
                 Check(at != std::string::npos, L"the answer is saved");
-                if (at != std::string::npos) std::ofstream(settings, std::ios::binary | std::ios::trunc) << text.erase(at, 18);
+                if (at != std::string::npos) std::ofstream(settings, std::ios::binary | std::ios::trunc) << saved.erase(at, 18);
             }
             Check(Contains(reopen(), L"[101] Leave it here"), L"Start with Windows on from before: the move is offered when the window opens");
             quit();

@@ -27,27 +27,38 @@ TEST(PathInsideRefusesStepsUpAndPartPaths) {
     CHECK(!PathInside(L"Flatline", L"Flatline\\links.txt"));
 }
 
-TEST(NetworkPathsAreToldFromLocalOnes) {
-    CHECK(IsNetworkPath(L"\\\\server\\share"));
-    CHECK(IsNetworkPath(L"//server/share"));
-    CHECK(IsNetworkPath(L" \"\\\\server\\share\""));
-    CHECK(IsNetworkPath(L"\\\\?\\UNC\\server\\share"));
-    CHECK(!IsNetworkPath(L"C:\\Reports"));
-    CHECK(!IsNetworkPath(L"\\\\?\\C:\\Reports"));
-    CHECK(!IsNetworkPath(L""));
+TEST(OnlyDriveLettersAreLocalPaths) {
+    CHECK(IsLocalPath(L"C:\\Reports"));
+    CHECK(IsLocalPath(L" d:/Reports "));
+    CHECK(IsLocalPath(L"\\\\?\\C:\\Reports"));
+    CHECK(!IsLocalPath(L"\\\\server\\share"));
+    CHECK(!IsLocalPath(L"//server/share"));
+    CHECK(!IsLocalPath(L"\v\\\\server\\share"));
+    CHECK(!IsLocalPath(L"\"\\\\server\\share\""));
+    CHECK(!IsLocalPath(L"\\\\?\\UNC\\server\\share"));
+    CHECK(!IsLocalPath(L"\\??\\UNC\\server\\share"));
+    CHECK(!IsLocalPath(L"\\\\.\\UNC\\server\\share"));
+    CHECK(!IsLocalPath(L"Reports"));
+    CHECK(!IsLocalPath(L""));
 }
 
 TEST(RestoredSettingsLeaveOutNetworkFolders) {
-    CHECK(RestoredSettings("theme=1\nreportFolder=\\\\other\\share\nhotkey=Alt+F\n", "") == "theme=1\nhotkey=Alt+F\n");
-    CHECK(RestoredSettings("ReportFolder = //other/share\r\ntheme=1\r\n", "") == "theme=1\r\n");
-    // The network folder in use now stays, and so does any folder on this PC.
-    CHECK(RestoredSettings("reportFolder=\\\\nas\\reports\n", "\\\\nas\\reports") == "reportFolder=\\\\nas\\reports\n");
-    CHECK(RestoredSettings("reportFolder=D:\\Reports", "") == "reportFolder=D:\\Reports");
-    CHECK(RestoredSettings("exp.overlayblock.files=C:\\a.dll|\\\\other\\b.dll|C:\\c.dll\nx=1\n", "") ==
+    CHECK(RestoredSettings("theme=1\nreportFolder=\\\\other\\share\nhotkey=Alt+F\n", L"") == "theme=1\nhotkey=Alt+F\n");
+    CHECK(RestoredSettings("ReportFolder = //other/share\r\ntheme=1\r\n", L"") == "theme=1\r\n");
+    // LoadSettings trims every kind of space, so these say the same.
+    CHECK(RestoredSettings("\vreportFolder\f=\v\\\\other\\share\n", L"") == "");
+    CHECK(RestoredSettings("reportFolder=\\??\\UNC\\other\\share\n", L"") == "");
+    // The network folder in use now stays, accented letters included, and so does any folder on this PC.
+    CHECK(RestoredSettings("reportFolder=\\\\nas\\reports\n", L"\\\\NAS\\reports\\") == "reportFolder=\\\\nas\\reports\n");
+    CHECK(RestoredSettings("reportFolder=\\\\nas\\Caf\xE9\n", L"\\\\nas\\Caf\u00E9") == "reportFolder=\\\\nas\\Caf\xE9\n");
+    CHECK(RestoredSettings("reportFolder=D:\\Reports", L"") == "reportFolder=D:\\Reports");
+    CHECK(RestoredSettings("reportFolder=\nx=1\n", L"") == "reportFolder=\nx=1\n");
+    CHECK(RestoredSettings("exp.overlayblock.files=C:\\a.dll|\\\\other\\b.dll|C:\\c.dll\nx=1\n", L"") ==
           "exp.overlayblock.files=C:\\a.dll|C:\\c.dll\nx=1\n");
-    CHECK(RestoredSettings("exp.overlayblock.files=\\\\other\\b.dll\nx=1\n", "") == "x=1\n");
-    CHECK(RestoredSettings("", "") == "");
-    CHECK(RestoredSettings("=\n==\nnothing", "") == "=\n==\nnothing");
+    CHECK(RestoredSettings("exp.overlayblock.files=\\\\other\\b.dll\nx=1\n", L"") == "x=1\n");
+    CHECK(RestoredSettings("exp.overlayblock.files=C:\\a.dll|C:\\c.dll\r\nx=1\n", L"") == "exp.overlayblock.files=C:\\a.dll|C:\\c.dll\r\nx=1\n");
+    CHECK(RestoredSettings("", L"") == "");
+    CHECK(RestoredSettings("=\n==\nnothing", L"") == "=\n==\nnothing");
 }
 
 TEST(TaskCommandReadsTheProgram) {

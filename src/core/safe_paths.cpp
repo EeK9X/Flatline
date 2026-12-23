@@ -1,5 +1,8 @@
 #include "core/safe_paths.h"
 
+#include "core/text.h"
+
+#include <algorithm>
 #include <cwctype>
 #include <utility>
 
@@ -28,12 +31,12 @@ bool IsFull(const std::wstring& plain) {
     return (plain.size() >= 2 && plain[1] == L':' && (plain.size() == 2 || plain[2] == L'\\')) || plain.rfind(L"\\\\", 0) == 0;
 }
 
-std::string Trimmed(const std::string& text) {
-    const size_t first = text.find_first_not_of(" \t\r");
-    return first == std::string::npos ? std::string() : text.substr(first, text.find_last_not_of(" \t\r") - first + 1);
+// Flatline.ini holds one byte per letter (LoadSettings and SaveSettings read and write it that way).
+std::wstring Wide(const std::string& bytes) {
+    std::wstring text;
+    for (const char c : bytes) text += static_cast<wchar_t>(static_cast<unsigned char>(c));
+    return text;
 }
-
-std::wstring Wide(const std::string& text) { return {text.begin(), text.end()}; }   // Only its first characters matter here.
 
 } // namespace
 
@@ -43,46 +46,37 @@ bool PathInside(const std::wstring& folder, const std::wstring& path) {
     return inner.size() > outer.size() + 1 && inner.compare(0, outer.size(), outer) == 0 && inner[outer.size()] == L'\\';
 }
 
-bool IsNetworkPath(const std::wstring& path) {
-    const size_t first = path.find_first_not_of(L" \t\"");
-    if (first == std::wstring::npos) return false;
-    const std::wstring plain = Plain(path.substr(first));
-    if (plain.rfind(L"\\\\", 0) != 0) return false;
-    // \\?\C:\folder is a folder on this PC.
-    return !(plain.size() >= 6 && plain.compare(0, 4, L"\\\\?\\") == 0 && std::iswalpha(plain[4]) && plain[5] == L':');
+bool IsLocalPath(const std::wstring& path) {
+    const std::wstring plain = Plain(Trim(path));
+    const size_t at = plain.rfind(L"\\\\?\\", 0) == 0 ? 4 : 0;
+    return plain.size() >= at + 2 && plain[at] >= L'a' && plain[at] <= L'z' && plain[at + 1] == L':' &&
+           (plain.size() == at + 2 || plain[at + 2] == L'\\');
 }
 
-std::string RestoredSettings(const std::string& ini, const std::string& currentReportFolder) {
+std::string RestoredSettings(const std::string& ini, const std::wstring& currentReportFolder) {
     std::string out;
-    size_t start = 0;
-    while (start < ini.size()) {
-        size_t end = ini.find('\n', start);
-        end = end == std::string::npos ? ini.size() : end + 1;
+    for (size_t start = 0; start < ini.size();) {
+        const size_t newline = ini.find('\n', start), end = newline == std::string::npos ? ini.size() : newline + 1;
         const std::string line = ini.substr(start, end - start);
         start = end;
         const size_t equals = line.find('=');
-        std::string key = Trimmed(line.substr(0, equals));
-        for (auto& c : key) if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
-        if (equals != std::string::npos && key == "reportfolder") {
-            const size_t last = line.find_last_not_of("\r\n");
-            const std::string value = Trimmed(line.substr(equals + 1, last - equals));
-            if (IsNetworkPath(Wide(value)) && value != currentReportFolder) continue;
-        }
-        if (equals != std::string::npos && key == "exp.overlayblock.files") {
-            const size_t last = line.find_last_not_of("\r\n");
-            const std::string value = line.substr(equals + 1, last - equals);
+        if (equals == std::string::npos) { out += line; continue; }
+        const std::wstring key = Lower(Trim(Wide(line.substr(0, equals)))), value = Trim(Wide(line.substr(equals + 1)));
+        if (key == L"reportfolder") {
+            if (value.empty() || IsLocalPath(value) || Plain(value) == Plain(currentReportFolder)) out += line;
+        } else if (key == L"exp.overlayblock.files") {
             std::string kept;
-            for (size_t at = 0; at <= value.size();) {
-                size_t bar = value.find('|', at);
-                if (bar == std::string::npos) bar = value.size();
-                const std::string file = value.substr(at, bar - at);
-                if (!Trimmed(file).empty() && !IsNetworkPath(Wide(file))) kept += (kept.empty() ? "" : "|") + file;
+            std::string rest = line.substr(equals + 1);
+            while (!rest.empty() && (rest.back() == '\n' || rest.back() == '\r')) rest.pop_back();
+            for (size_t at = 0; at <= rest.size();) {
+                const size_t bar = std::min(rest.find('|', at), rest.size());
+                const std::string file = rest.substr(at, bar - at);
+                if (IsLocalPath(Wide(file))) kept += (kept.empty() ? "" : "|") + file;
                 at = bar + 1;
             }
-            if (!kept.empty()) out += line.substr(0, equals + 1) + kept + "\n";
-            continue;
-        }
-        out += line;
+            if (kept == rest) out += line;
+            else if (!kept.empty()) out += line.substr(0, equals + 1) + kept + "\n";
+        } else out += line;
     }
     return out;
 }

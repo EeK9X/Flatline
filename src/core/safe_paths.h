@@ -11,12 +11,13 @@ namespace spikebuster::core {
 // direction of slashes don't matter. False for a path holding "..".
 bool PathInside(const std::wstring& folder, const std::wstring& path);
 
-// A path on another computer (\\server\share). Windows signs in to that computer when the path is opened.
-bool IsNetworkPath(const std::wstring& path);
+// A full path on this PC: a drive letter first (C:\folder, or \\?\C:\folder). Anything else can lead to another
+// computer (\\server\share), and Windows signs in to that computer when the path is opened.
+bool IsLocalPath(const std::wstring& path);
 
 // Settings > General > Restore from a folder: the text of the Flatline.ini to use. The file may come from someone
-// else, so network folders in it are left out, except the reports folder in use now (`currentReportFolder`, UTF-8).
-std::string RestoredSettings(const std::string& ini, const std::string& currentReportFolder);
+// else, so a folder that isn't on this PC is left out, except the reports folder in use now.
+std::string RestoredSettings(const std::string& ini, const std::wstring& currentReportFolder);
 
 // The program a Task Scheduler task runs, from the task's XML: its <Command> without quotes. Empty when there is none.
 std::wstring TaskCommand(const std::wstring& xml);

@@ -988,7 +988,11 @@ void LoadSettings() {
         g_settings.overlayOpacityPct = std::clamp(static_cast<int>(std::lround(legacyOpacity * 100.0 / 255.0 / 5.0)) * 5, 0, 100);
 }
 
+// The settings files on disk belong to the Flatline started next (Restore from a folder, the move to Program Files).
+bool g_settingsFrozen = false;
+
 bool SaveSettings() {
+    if (g_settingsFrozen) return true;
     {
         auto& st = g_settings.overlayStyles[static_cast<size_t>(core::OsdStyleSlot(g_settings.overlayItems))];
         st = {g_settings.overlayPt, g_settings.overlayOpacityPct, g_settings.overlayLayout};
@@ -6028,6 +6032,7 @@ void LoadGameRules() {
 }
 
 void SaveGameRules() {
+    if (g_settingsFrozen) return;
     std::error_code ec;
     const auto folder = AppProfilesFolder();
     std::filesystem::create_directories(folder, ec);
@@ -14599,19 +14604,24 @@ void ChangeSettingsCopy(int choice) {
     LayoutSettingsControls(g_settingsWindow);
 }
 
-bool g_skipSaveOnExit = false;   // Restore from a folder: the restored files must not be overwritten on exit.
-
-// 1.94: restored settings can come from someone else, so network folders in them are left out (core/safe_paths.h),
-// except the reports folder in use now. False when something was left out.
-bool CleanRestoredSettings() {
-    std::ifstream in(SettingsPath(), std::ios::binary);
+// 1.94: restored settings can come from someone else, so folders on another computer are left out of them
+// (core/safe_paths.h), except the reports folder in use now. False when the file couldn't be written.
+bool CleanRestoredSettings(bool& leftOut) {
+    const auto path = SettingsPath();
+    std::ifstream in(path, std::ios::binary);
     std::ostringstream text;
     text << in.rdbuf();
+    const bool read = in.is_open() && !in.bad();
     in.close();
-    const std::string before = text.str(), after = core::RestoredSettings(before, Utf8(g_settings.reportFolder));
-    if (after == before) return true;
-    std::ofstream(SettingsPath(), std::ios::binary | std::ios::trunc) << after;
-    return false;
+    const std::string after = core::RestoredSettings(text.str(), g_settings.reportFolder);
+    leftOut = after != text.str();
+    SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);   // A read-only copy could never be saved again.
+    if (!read) return false;
+    if (!leftOut) return true;
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << after;
+    out.close();
+    return !out.fail();
 }
 
 // Settings > General > Restore from a folder: copies Flatline.ini and the per-game
@@ -14625,12 +14635,18 @@ void RestoreSettingsFromFolder() {
     }
     if (spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"Replace your current settings and per-game caps with the ones in this folder? Flatline restarts to load them.",
                     kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
-    if (!CopyFolder(folder, ProfilesFolder())) { spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"The settings couldn't be copied.", kAppName, MB_OK | MB_ICONWARNING); return; }
-    if (!CleanRestoredSettings())
+    g_settingsFrozen = true;   // Nothing here may write over the restored files.
+    bool leftOut = false;
+    if (!CopyFolder(folder, ProfilesFolder()) || !CleanRestoredSettings(leftOut)) {
+        g_settingsFrozen = false;
+        SaveSettings();   // The settings in use go back over a half-restored file.
+        spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"The settings couldn't be copied.", kAppName, MB_OK | MB_ICONWARNING);
+        return;
+    }
+    if (leftOut)
         spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"These settings named a folder on another computer. Flatline left that out, so settings from someone else can't make it connect there.\n\n"
                         L"If the folder is yours, pick it again in Settings > Reports.", kAppName, MB_OK | MB_ICONINFORMATION);
     MirrorSettings();
-    g_skipSaveOnExit = true;
     ShellExecuteW(nullptr, L"open", (ExeFolder() / L"Flatline.exe").c_str(), L"--restart", ExeFolder().c_str(), SW_SHOWNORMAL);
     DestroyWindow(g_settingsWindow);
 }
@@ -14678,22 +14694,22 @@ constexpr const wchar_t* kPortableFiles[] = {L"Flatline.exe", L"FlatlinePacer.dl
 // named: the folder itself goes only when nothing else is left in it. removeReports: they were copied elsewhere.
 void ScheduleFolderRemoval(bool removeProfiles, bool removeReports = false, int waitSeconds = 3) {
     const auto folder = ExeFolder();
-    std::wstring command = L"/d /c ping -n " + std::to_wstring(waitSeconds + 1) + L" 127.0.0.1 >nul";
+    std::array<wchar_t, MAX_PATH> system{};
+    GetSystemDirectoryW(system.data(), static_cast<UINT>(system.size()));
+    // Full paths, and System32 as the current folder: cmd looks there first for a program without one.
+    std::wstring command = L"/d /c " + std::wstring(system.data()) + L"\\ping.exe -n " + std::to_wstring(waitSeconds + 1) + L" 127.0.0.1 >nul";
     for (const wchar_t* file : kPortableFiles)
         command += L" & del /f /q " + Quoted(folder / file) + L" " + Quoted(folder / (std::wstring(file) + L".old*")) + L" 2>nul";   // .old, .old1..: left by updates.
     command += L" & rd /s /q " + Quoted(folder / L"Data") + L" 2>nul";
     if (removeProfiles) command += L" & rd /s /q " + Quoted(FolderProfilesFolder()) + L" 2>nul";
     command += (removeReports ? L" & rd /s /q " : L" & rd ") + Quoted(folder / L"Reports") + L" 2>nul & rd " + Quoted(folder) + L" 2>nul";
-    std::array<wchar_t, MAX_PATH> system{};
-    GetSystemDirectoryW(system.data(), static_cast<UINT>(system.size()));
     std::wstring line = Quoted(std::filesystem::path(system.data()) / L"cmd.exe") + L" " + command;
     // CREATE_NO_WINDOW only: DETACHED_PROCESS cancels it, and ping then opens a visible console.
     STARTUPINFOW startup{sizeof(startup)};
     startup.dwFlags = STARTF_USESHOWWINDOW;
     startup.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION process{};
-    const auto parent = folder.parent_path().wstring();
-    if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, parent.c_str(), &startup, &process)) {
+    if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, system.data(), &startup, &process)) {
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
     }
@@ -14705,10 +14721,11 @@ void ScheduleFolderRemoval(bool removeProfiles, bool removeReports = false, int 
 
 bool StartupFolderOpenToAll() { return IsPortable() && !InProgramFiles(ExeFolder()); }
 
+// Not "Flatline": the setup program installs there, and its copy keeps settings elsewhere.
 std::filesystem::path ProgramFilesFlatline() {
     PWSTR folder = nullptr;
     std::filesystem::path result;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &folder)) && folder) result = std::filesystem::path(folder) / L"Flatline";
+    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &folder)) && folder) result = std::filesystem::path(folder) / L"Flatline Portable";
     if (folder) CoTaskMemFree(folder);
     return result;
 }
@@ -14731,26 +14748,30 @@ bool CopyPlainFiles(const std::filesystem::path& from, const std::filesystem::pa
     return !ec;
 }
 
-// Copies this portable folder to Program Files\Flatline, starts that copy with Start with Windows on, then removes
+// Copies this portable folder to Program Files, starts that copy with Start with Windows on, then removes
 // Flatline's files here and closes. On any problem the new folder goes and this copy stays as it is.
 bool MoveToProgramFiles(std::wstring& problem) {
     namespace fs = std::filesystem;
     const auto folder = ExeFolder(), target = ProgramFilesFlatline();
     std::error_code ec;
     if (target.empty()) { problem = L"Windows didn't say where Program Files is."; return false; }
-    if (LimiterHasGame()) { problem = L"Close your game first, then try again."; return false; }
+    if (LimiterGameRunning()) { problem = L"Close your game first, then try again."; return false; }
+    if (g_updateBusy) { problem = L"Flatline is checking for or installing an update. Try again when it's done."; return false; }
     if (fs::exists(target, ec) && !(fs::is_directory(target, ec) && fs::is_empty(target, ec))) {
         problem = L"There is already a Flatline folder there:\n" + target.wstring() + L"\n\nIf you don't need it, uninstall that copy or delete the folder, then try again.";
         return false;
     }
-    // A reports folder picked inside Reports moves along; anywhere else it stays where it is.
+    // A reports folder picked inside this one's folders moves along; anywhere else it stays where it is.
     const std::wstring reportsBefore = g_settings.reportFolder;
-    const auto reports = folder / L"Reports";
-    if (Lower(reportsBefore) == Lower(reports.wstring())) g_settings.reportFolder.clear();
-    else if (core::PathInside(reports.wstring(), reportsBefore)) g_settings.reportFolder = (target / L"Reports" / reportsBefore.substr(reports.wstring().size() + 1)).wstring();
+    for (const wchar_t* sub : {L"Profiles", L"Data", L"Reports"}) {
+        const std::wstring from = (folder / sub).wstring();
+        if (Lower(reportsBefore) == Lower(from) || core::PathInside(from, reportsBefore))
+            g_settings.reportFolder = (target / sub).wstring() + reportsBefore.substr(from.size());
+    }
     SaveSettings();
     SaveGameRules();
-    bool ok = (fs::create_directories(target, ec), !ec);
+    g_settingsFrozen = true;   // The new copy has them from here on.
+    bool ok = (fs::create_directories(target, ec), !ec) && fs::exists(folder / L"Flatline.exe", ec) && fs::exists(folder / L"FlatlinePacer.dll", ec);
     for (const wchar_t* file : kPortableFiles)
         if (ok && fs::exists(folder / file, ec)) ok = fs::copy_file(folder / file, target / file, ec) && !ec;
     for (const wchar_t* sub : {L"Profiles", L"Data", L"Reports"})
@@ -14768,12 +14789,12 @@ bool MoveToProgramFiles(std::wstring& problem) {
     }
     if (!ok) {
         fs::remove_all(target, ec);
+        g_settingsFrozen = false;
         g_settings.reportFolder = reportsBefore;
         SaveSettings();
         problem = L"Flatline couldn't copy itself to Program Files. Nothing was changed.";
         return false;
     }
-    g_skipSaveOnExit = true;   // Saved above; the new copy has it.
     ScheduleFolderRemoval(true, true, 10);
     DestroyWindow(g_settingsWindow);
     return true;
@@ -14813,7 +14834,7 @@ bool AskStartupPlace(bool alreadyOn) {
 
 // Start with Windows turned on before 1.94 from an open folder: asked once, when the window opens.
 void OfferStartupMove() {
-    if (g_settings.startupMoveAsked || !g_startWithWindows || !StartupFolderOpenToAll() || LimiterHasGame()) return;
+    if (g_settings.startupMoveAsked || !g_startWithWindows || !StartupFolderOpenToAll() || LimiterGameRunning()) return;
     g_settings.startupMoveAsked = true;
     SaveSettings();
     AskStartupPlace(true);
@@ -17008,7 +17029,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (g_controls.exclusions) g_settings.exclusions = ControlText(g_controls.exclusions);
         if (g_controls.allow) g_settings.alwaysGames = ControlText(g_controls.allow);
         KillTimer(window, kSaveTimer);
-        if (!g_skipSaveOnExit) SaveSettings();
+        SaveSettings();
         KillTimer(window, kAnalyzerTimer);
         if (g_verifyProcess) AbortVerification(L"");
         if (g_monitoring) {

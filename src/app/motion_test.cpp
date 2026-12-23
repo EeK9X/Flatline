@@ -77,6 +77,8 @@ core::PacerBlock* LoadPacer(std::wstring& error) {
     LoadLibraryExW(L"dxgi.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     LoadLibraryExW(L"d3d11.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     LoadLibraryExW(L"d3d12.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
+    // It asks for this one by name alone, as it must in a game: with Windows' own loaded here, that is the one it gets.
+    LoadLibraryExW(L"d3dcompiler_47.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!LoadLibraryW((ExeFolder() / L"FlatlinePacer.dll").c_str())) { error = L"FlatlinePacer.dll is missing. Keep it in the same folder as Flatline.exe."; return nullptr; }
     wchar_t name[64]{};
     swprintf(name, std::size(name), L"%ls%lu", core::kPacerBlockPrefix, GetCurrentProcessId());

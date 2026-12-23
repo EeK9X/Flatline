@@ -126,7 +126,7 @@ No. The limiter, measurements, overlay and HDR tools work on any card. The limit
 
 On AMD and Intel cards the G-SYNC tab is called FreeSync or VRR. Those parts are only tested against a stand-in driver so far, not a real card. If you own one, a report from Settings > About > **Send feedback** helps a lot.
 
-If you turn on **Start with Windows**, Flatline offers to move itself to `C:\Program Files\Flatline` first, settings included. It starts as administrator at sign-in, and files there can only be changed by an administrator. You can also keep it where it is.
+If you turn on **Start with Windows**, Flatline offers to move itself to `C:\Program Files\Flatline Portable` first, settings included. It starts as administrator at sign-in, and files there can only be changed by an administrator. You can also keep it where it is.
 
 ## Updates
 

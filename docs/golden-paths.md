@@ -72,7 +72,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     takes the startup task over (1.94). Unit: StartWithWindowsStaysWithTheProtectedCopy, TaskCommandReadsTheProgram,
     PathInsideNeedsTheWholeFolderName, PathInsideRefusesStepsUpAndPartPaths. UI: Start with Windows.
 42. Restored settings and undo notes change only what Flatline itself changes, and name no folder on another computer
-    (1.94). Unit: RestoredSettingsLeaveOutNetworkFolders, NetworkPathsAreToldFromLocalOnes,
+    (1.94). Unit: RestoredSettingsLeaveOutNetworkFolders, OnlyDriveLettersAreLocalPaths,
     UndoTouchesOnlyAppsFlatlineStops, GsyncBackupHoldsOnlyFlatlinesValues.
 
 21. Settings > About > Send feedback opens a new GitHub issue that names only the Flatline version and edition

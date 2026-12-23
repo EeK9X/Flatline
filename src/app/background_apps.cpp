@@ -237,7 +237,11 @@ bool Restore(const std::wstring& app, std::vector<core::BackgroundChange>& note,
                 std::wstring path;
                 bool delayed = false;
                 if (!ServiceConfig(service.h, startType, path, delayed)) { ok = false; error = L"Couldn't read the service " + c.name + L"."; kept.push_back(c); continue; }
-                if (!core::UndoMayChange(path)) continue;   // Not one Flatline stops: the note is wrong, so it goes.
+                if (!core::UndoMayChange(path)) {   // Not one Flatline stops: said once, and the note goes.
+                    ok = false;
+                    error = L"The service " + c.name + L" now runs a program Flatline doesn't know, so Flatline left it as it is. You can set how it starts in Windows' Services app.";
+                    continue;
+                }
                 if (!ChangeServiceConfigW(service.h, SERVICE_NO_CHANGE, c.before, SERVICE_NO_CHANGE, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr, nullptr)) {
                     done = false; error = L"Couldn't restore " + c.name + Code(GetLastError()) + L".";
                 } else {
@@ -253,7 +257,11 @@ bool Restore(const std::wstring& app, std::vector<core::BackgroundChange>& note,
         } else {
             const RunKey* key = FindRunKey(c.where);
             const std::wstring command = key ? RunCommand(*key, c.name) : std::wstring();
-            if (!command.empty() && !core::UndoMayChange(command)) continue;
+            if (!command.empty() && !core::UndoMayChange(command)) {
+                ok = false;
+                error = L"The startup entry " + c.name + L" now starts a program Flatline doesn't know, so Flatline left it off. You can turn it on in Task Manager > Startup apps.";
+                continue;
+            }
             if (key) {
                 const auto before = core::FromHex(c.beforeData);
                 const LSTATUS status = WriteApproved(*key, c.name, c.before && !before.empty() ? &before : nullptr);
