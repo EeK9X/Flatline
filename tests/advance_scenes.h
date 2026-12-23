@@ -91,8 +91,8 @@ struct Bars {
     int BandHeight() const { return (height - height / 6 - height / 12) / 3; }
 
     double Moved(int band, double x) const { return x * (band == 0 ? 0.5 : band); }
-    int BarAt(int band, int bar, double x) const {
-        return static_cast<int>(std::lround(bar * Spacing() + std::fmod(Moved(band, x), static_cast<double>(Spacing()))));
+    int BarAt(int band, int number, double x) const {
+        return static_cast<int>(std::lround(number * Spacing() + std::fmod(Moved(band, x), static_cast<double>(Spacing()))));
     }
 
     Picture Draw(double x) const {
