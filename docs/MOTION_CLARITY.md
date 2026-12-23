@@ -2,6 +2,43 @@
 
 What the Motion tab does, why it is built this way, and where it stops. Written for the Samsung S90F (QD-OLED, 4K 144 Hz, G-SYNC compatible) on an RTX 4090, but it applies to any display of 110 Hz or more.
 
+## 0a. Steady motion (1.97): sharp movement without dark frames
+
+**The idea.** A display that holds each picture until the next one smears movement by the time each picture stays up. Black frames shorten that time by darkening, which costs light and flickers. The other way is a new picture on every refresh. At 144 Hz each one is then up for 6.9 ms, exactly as long as the lit refresh of black frames at 144 Hz, so movement is as sharp, with all of the light and nothing to flicker. Games rarely draw 144 frames a second. Steady motion makes up the difference: it shows the newest game frame with everything moved on to where it will be when the refresh is on the screen.
+
+**Why it suits OLED and G-SYNC users.** The display runs at one fixed rate while the game runs at any rate, so the gamma change that makes OLEDs flicker under VRR can't happen. Strobing and VRR exclude each other for that reason; this needs neither.
+
+**What it can't do.** One refresh is the shortest a picture can stay up without darkening. NVIDIA's Pulsar lights a backlight for about 1 ms, which no software can do on a 144 Hz OLED. The clarity grows with the display's rate: 4.2 ms at 240 Hz, 2.1 ms at 480 Hz.
+
+**How it works** (`src/core/advance_code.h`, `src/pacer/steady_drawing.cpp`):
+
+1. Each new game frame is compared with the one before, in small blocks, from coarse to fine, on the graphics card. The result is where each block came from.
+2. Blocks that disagree with their neighbors take the neighbor's answer when it fits as well. Things that stay put on the screen (a HUD) are told apart from what moves behind them.
+3. For each refresh the movement is carried on, and each pixel of the new picture looks up what lands there. Where something in front uncovers what is behind, the picture before fills in.
+4. Cuts, flashes and menus are shown as they are. A frame on its own refresh is shown bit for bit.
+
+It goes forward from the newest frame, never between two frames, so no frame waits for the one after it. Frame generation and TV motion smoothing do wait, which is why they add lag.
+
+**Timing** (`core::AdvanceClock`). A game hands its frames over unevenly even when its world moves evenly. The clock smooths that, finds how far on each refresh is from the newest frame, and leaves out frames that were presented twice. After 1.25 frames without a new one the picture stops, so a hitch looks like a hitch and nothing flies off.
+
+**One source for the math.** The shaders and the unit tests compile the same text: HLSL on the graphics card, C++ in `tests/advance_cpu.h`. `tests/steady_gpu_test.cpp` compares the two on Direct3D.
+
+**Measured in simulation** (`tests/steady_motion_tests.cpp`; a street with a player, a fence, a HUD and text):
+
+| | The game as it is | Steady motion |
+| --- | --- | --- |
+| Pictures in between, against what the game would have drawn | 22 to 27 dB | 39 to 41 dB |
+| 60 fps at 120 Hz to an eye that follows the movement, against a real 120 fps (the ground, moving evenly) | 29 dB | 103 dB |
+| How far things are from their place at 120 to 240 Hz | 1.9 to 9.8 ms | 0.04 to 0.4 ms (1.5 ms for a very uneven game) |
+| How old movement on the screen is, 60 fps at 144 Hz | 18.7 ms | 11.3 ms |
+| Light of the whole picture, off the true value by at most | 0.12% | 0.10% (black frames: 100%) |
+
+**If the graphics card is too busy** for it (more than half its time, ten seconds in a row), it stops, says so on the Motion tab, and the game goes on as usual.
+
+**Strobing at any frame rate** (behind `core::kMotionStrobeReleased`, so off in every build). The same moved-on pictures let black frames and CRT beam keep their own steady time while the game runs at any rate. The game is not held any more, which was the lag of the fixed rates, and 60 fps on a 144 Hz display no longer needs a switch to 120 Hz. In the simulation a 60 fps game strobed 72 times a second comes to 54 dB of one that really draws 72, against 25 dB without. What strobing can't escape is its own flicker: at 72 times a second most people see it on a bright screen, and it takes about 90 or more to fade. That needs a 180 Hz display or faster.
+
+**Not checked yet**: a real graphics card and display (time per frame at 4K, how real games look), and games with frame generation.
+
 ## 0. Rebuilt in 1.60 (Experimental only, off by default)
 
 **1.64: check only. Nothing is strobed in any released build.**
@@ -207,7 +244,7 @@ All three run in FlatlinePacer.dll, inside the game. The DLL takes over the game
 
 60 fps is 2.4 refreshes at 144 Hz. Only the CRT beam can split refreshes like that; black frames and Pulsar-style ran a 60 fps game at 72 fps, which it can't reach, so they paused again and again, and each pause changed the brightness (a 60 fps console port with menus and loading at 58 to 60 fps showed this all the time). So every mode now offers **60 fps · display at 120 Hz**: while the game runs, Flatline runs the display at 120 Hz (`ChangeDisplaySettingsEx` with `CDS_FULLSCREEN`, a temporary mode Windows never saves) and every 60 fps frame gets exactly 2 refreshes, as 72 fps does at 144 Hz. The display goes back to Windows' own setting when the game closes, when motion clarity is turned off, when monitoring pauses and when Flatline exits; if Flatline is closed some other way, Windows restores its own setting itself, and a restart always does. At 120 Hz G-SYNC's top end is 120, well inside its range. The choice is only offered on displays above 125 Hz that have a 120 Hz mode at the same resolution and where 60 isn't already a whole share of the refresh (it is at 120 and 240 Hz). A TV may go dark for a moment at each switch; switching before the game sets up its graphics (when Flatline joins it as it starts) keeps that to the start.
 
-**Auto** is the default frame rate. It runs the full rate (refresh ÷ 2) while the game keeps up. A game that runs at about 60 fps (50 to 64) but can't hold the full rate, shown by a pause in black frames or CRT beam, or by Pulsar-style slowing to about 60 for 5 seconds, gets 60 fps at 120 Hz instead, saved for that game, with a toast. A game with Flatline's own cap at 60 fps or less gets it from the start. Why not 60 fps at 120 Hz for every game: at 144 Hz, 72 fps flickers less (72 against 60 Hz) and moves more smoothly.
+**Auto** is the default frame rate. Since 1.97 it leaves the game at its own rate and moves each lit picture on to its moment (section 0a). Until then it held the game to refresh ÷ 2, or to 60 fps at 120 Hz.
 
 ### Pauses (1.31)
 
@@ -330,7 +367,7 @@ PresentMon sees every refresh the DLL presents. The DLL writes the start time of
 - **DirectX 9 games on other swap chains**: only the device's main swap chain gets motion clarity; extra windows run as usual.
 - **Some DirectX 12 games**: Flatline's added refreshes use the game's own swap chain buffers. Almost every engine asks the swap chain which buffer to draw into next, but a game that counts its buffers itself would draw into the wrong one (a jumping picture or old frames). Turn motion clarity off for such a game. DirectX 11 games can't have this problem.
 - **Displays below 110 Hz**: no room for a dark refresh at a frame rate that doesn't flicker badly.
-- **Games that can't hold the frame rate**: motion clarity pauses (see Pauses). 60 fps games: use 60 fps at 120 Hz (Auto picks it). Otherwise lower the game's settings, or pick a lower rate.
+- **Games that can't hold the frame rate**: motion clarity pauses (see Pauses). 60 fps games: use Auto (1.97), or 60 fps at 120 Hz. Otherwise lower the game's settings, or pick a lower rate.
 - **Other frame rate caps** (RTSS, the NVIDIA app, the game's own) below the refresh rate hold the added refreshes back. RTSS starts with MSI Afterburner; give the game no RTSS limit, or one above the refresh rate.
 - **Frame generation** works (the generated frames count as game frames) but adds its own lag.
 - **Flicker**: these modes flicker at 55 to 72 Hz. They are off by default, warn before the first use, and should not be used by anyone with photosensitive epilepsy or flicker sensitivity.

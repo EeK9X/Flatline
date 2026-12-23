@@ -80,15 +80,6 @@ constexpr bool MotionStrobes(MotionMode mode) { return mode != MotionMode::Off &
 // contentMilliHz 0 when the mode can't run.
 MotionRate PickMotionRate(MotionMode mode, double refreshHz, int contentFps, int displayHz = 0, bool displayHas120 = false);
 
-// Auto (the default frame rate, 1.31): full rate (refresh / 2) for games that
-// reach it; a game that holds about 60 fps but not the full rate gets 60 fps at
-// 120 Hz instead. True for a measured game frame rate that fits 60 fps.
-bool MotionAutoFits60(double gameFps);
-// 1.60: the game doesn't hold the motion clarity rate. `late` is the number of
-// cycles that showed the frame before again, `shown` the game frames shown, both
-// over the same second or so. A 60 fps game on a 72 fps scan is late in 1 of 6
-// cycles; a game that hitches now and then stays far below 1 in 10.
-bool MotionGameBehind(uint64_t late, uint64_t shown);
 // 1.60: what the Motion tab's status adds while motion clarity runs (each part
 // starts with " · "; empty when all is well). `hold`: the strobing is held steady
 // now after the display skipped refreshes; `holds`: how often that happened;

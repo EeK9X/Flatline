@@ -4,6 +4,7 @@
 #include "check.h"
 
 #include "advance_scenes.h"
+#include "core/refresh_pacing.h"
 #include "core/steady_motion.h"
 
 #include <algorithm>
@@ -15,6 +16,7 @@
 using namespace advancescene;
 using advancecpu::Advance;
 using spikebuster::core::AdvanceClock;
+using spikebuster::core::DisplayPacedMotion;
 
 namespace {
 
@@ -294,4 +296,55 @@ TEST(SteadyMotionEndsInAHitch) {
     CHECK(std::fabs(advance - AdvanceClock::kMost) < 1e-9);
     clock.Take(clock.Stamp(last + 400), false);
     CHECK(clock.For(last + 410, 1000.0 / 120) == 0);
+}
+
+// 1.97: black frames and CRT beam no longer need the game at a share of the refresh rate. (Behind
+// core::kMotionStrobeReleased, like all strobing.)
+TEST(StrobingKeepsItsOwnTimeAtAnyFrameRate) {
+    constexpr double kHz = 144, kRefresh = 1000 / kHz;
+    for (double ratio : {2.0, 3.0})
+        for (const auto& game : {Limited(60, 1.5), Limited(30, 0.5), Free(50, 110, 0.10), Free(130, 200, 0.05)}) {
+            DisplayPacedMotion motion;
+            motion.Reset(ratio, 1000, false);
+            size_t next = 0;
+            int refreshes = 0, cycles = 0;
+            for (double t = 100; t < game.back().ready - 200; t += kRefresh) {
+                for (; next < game.size() && game[next].handed <= t; ++next)
+                    CHECK(motion.Publish(motion.AcquireWriteSlot(next), next + 1, game[next].handed) <= game[next].handed);   // The game is never held.
+                const auto plan = motion.BeginRefresh(t, kRefresh, 0, next);
+                if (!plan.show) continue;
+                // Lit, dark (, dark), lit ... whatever the game does.
+                CHECK(plan.newCycle == (refreshes % static_cast<int>(ratio) == 0));
+                CHECK(plan.windowStart == refreshes % static_cast<int>(ratio));
+                CHECK(!plan.hold);
+                cycles += plan.newCycle;
+                ++refreshes;
+            }
+            CHECK(cycles > 200);
+        }
+}
+
+TEST(StrobedPicturesAreMovedOnToo) {
+    // A 60 fps game lit 72 times a second (every second refresh of 144 Hz), as an eye that follows
+    // the movement sees it: against a game that really draws 72.
+    constexpr double kStrobe = 72;
+    Street scene;
+    const Box ground{40, 222, 380, 266};
+    Advance advance;
+    Play(advance, scene, 6);
+    Picture now = scene.Draw(1 + 6 / kFps);
+    std::vector<Picture> asIs, moved, real;
+    int frame = 6;
+    for (int k = 0; k < 6; ++k) {
+        const double at = 6 + k * kFps / kStrobe;
+        while (frame + 1 <= at + 1e-9) { now = scene.Draw(1 + ++frame / kFps); advance.Frame(now); }
+        asIs.push_back(now);
+        moved.push_back(advance.Show(static_cast<float>(at - frame)));
+        real.push_back(scene.Draw(1 + at / kFps));
+    }
+    const Picture seenReal = Seen(real, -scene.speed, kStrobe, 0.5);
+    const double plain = Closeness(Seen(asIs, -scene.speed, kStrobe, 0.5), seenReal, ground);
+    const double ours = Closeness(Seen(moved, -scene.speed, kStrobe, 0.5), seenReal, ground);
+    printf("  against a real 72 fps: as is %.1f dB, moved on %.1f dB\n", plain, ours);
+    CHECK(ours > plain + 10);
 }

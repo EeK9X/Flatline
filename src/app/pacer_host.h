@@ -158,6 +158,7 @@ struct MotionRequest {
     int gammaMilli = 0;
     bool compare = false;
     bool lcd = false;               // 1.34: the display is an LCD (image-retention guard).
+    bool anyRate = false;           // 1.97: strobe at any frame rate (PacerBlock::motionAnyRate).
     int crtScan = 0;                // 1.49: CRT beam's scan, core::CrtScan (0 rolling, 1 global refresh).
     bool operator==(const MotionRequest&) const = default;
 };

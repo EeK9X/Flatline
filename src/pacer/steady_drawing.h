@@ -7,6 +7,9 @@
 // compiled on one of their own.
 #pragma once
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <d3d11.h>
 
 #include <atomic>

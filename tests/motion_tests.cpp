@@ -221,10 +221,6 @@ TEST(Motion60At120Hz) {
     CHECK(!PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, false).fractional);
     // Without a 120 Hz mode a saved 120 Hz choice falls back to the first offered.
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 0, 120, false).contentMilliHz, 72000);
-    CHECK(MotionAutoFits60(58.0));
-    CHECK(MotionAutoFits60(60.0));
-    CHECK(!MotionAutoFits60(70.0));
-    CHECK(!MotionAutoFits60(45.0));
 }
 
 TEST(MotionGammaRoundTrip) {
@@ -605,15 +601,6 @@ TEST(SharpRollingLcdGuardShiftStillSlides) {
         const double expected = std::max(0.0, std::min(start + 1.5, std::floor(start + 0.5) + 1.0) - std::max(start + 0.5, std::floor(start + 0.5)));
         CHECK(Near(out[0], expected));
     }
-}
-
-// 1.60: Auto moves a game to 60 fps at 120 Hz when it keeps missing the full rate.
-TEST(MotionGameBehindNeedsASteadyShareOfLateCycles) {
-    CHECK(MotionGameBehind(12, 60));     // 60 fps on a 72 fps scan: 1 cycle in 6 repeats.
-    CHECK(!MotionGameBehind(0, 72));     // Holds the rate.
-    CHECK(!MotionGameBehind(3, 69));     // A hitch.
-    CHECK(!MotionGameBehind(5, 5));      // Too few frames to tell (loading, paused).
-    CHECK(MotionGameBehind(36, 36));     // Half the rate.
 }
 
 // 1.63: on the first real PC motion clarity never started, and neither the

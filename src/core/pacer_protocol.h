@@ -306,7 +306,9 @@ struct PacerBlock {
     uint32_t steadyCompareMicros; // What the graphics card needs for each game frame,
     uint32_t steadyShowMicros;    // and for each refresh, microseconds; 0: not measured yet.
     int32_t steadyAdvanceMilli;   // How far the last picture was moved on, 1/1000 game frame.
-    int32_t steadyReserved;
+    // Black frames and CRT beam at any frame rate (1.97): the strobing keeps its own time, the game is never held for it,
+    // and each picture shown is moved on to its refresh, as in steady motion. 0: the game is held to motionContentMilliHz.
+    int32_t motionAnyRate;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).

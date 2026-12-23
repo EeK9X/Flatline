@@ -6144,7 +6144,6 @@ void SyncMotionDisplay();
 void RestoreMotionDisplay();
 bool SwitchMotionDisplay(DWORD pid, const std::wstring& exe);
 void SwitchMotionDisplayAtStart(DWORD pid, const std::wstring& exe);
-void MotionAutoTick(const pc::HostStatus& live);
 void MotionNoticeTick(const pc::HostStatus& live);
 void MotionTick();
 bool MotionPaces(const pc::HostStatus& live);
@@ -6953,7 +6952,6 @@ void LimiterStep() {
     MotionTick();
     MotionNoticeTick(live);   // Also when it can't run: that is when it matters most.
     if (motionWanted && MotionPaces(live)) {
-        MotionAutoTick(live);
         // Motion clarity sets the game's pace (each refresh is a present): a driver cap
         // below the refresh rate would hold it back. Flatline removes its own; the
         // driver only drops a cap when the game starts, so say once when that's needed.
@@ -10249,14 +10247,15 @@ bool MotionDisplayHas120() {
     return g_has120;
 }
 
-// 120 when the game runs at 60 fps with the display at 120 Hz: chosen, picked
-// by Auto, or Auto with Flatline's own cap for the game at 60 fps or less.
+// 1.97: Auto strobes a game at whatever rate it runs. Picking a rate holds the game to it instead
+// (its own frames, exactly as it drew them).
+bool MotionAnyRate(const std::wstring& exe) { return core::MotionStrobes(MotionModeFor(exe)) && RuleFor(exe).motionFps == 0; }
+
+// 120 when the game is held to 60 fps with the display at 120 Hz.
 int MotionHzFor(const std::wstring& exe) {
     if (!core::MotionStrobes(MotionModeFor(exe))) return 0;
     const auto rule = RuleFor(exe);
-    if (rule.motionHz == core::kMotion120Hz) return core::kMotion120Hz;
-    if (rule.motionFps == 0 && rule.mode == core::LimiterMode::Manual && rule.manualFps > 0 && rule.manualFps <= 62) return core::kMotion120Hz;
-    return 0;
+    return rule.motionFps != 0 && rule.motionHz == core::kMotion120Hz ? core::kMotion120Hz : 0;
 }
 
 // 1.56 turned motion clarity off in every build: each added refresh was presented from
@@ -10305,6 +10304,7 @@ pc::MotionRequest MotionRequestFor(const std::wstring& exe) {
     request.contentMilliHz = rate.contentMilliHz;
     request.compare = g_settings.motionCompare;
     if (!core::MotionStrobes(mode)) return request;   // The rest is about dark refreshes.
+    request.anyRate = MotionAnyRate(exe);
     const int saved = MotionGainSetting(mode);
     request.gainMilli = saved > 0 ? saved * 10 : 0;
     request.gammaMilli = g_settings.motionGamma * 10;
@@ -10329,8 +10329,8 @@ bool MotionRunning(const pc::HostStatus& live) {
            (live.motionState == core::MotionState::Running || live.motionState == core::MotionState::Paused);
 }
 
-// ... and sets the game's pace. Steady motion shows a game at any rate, so its limiter goes on as usual.
-bool MotionPaces(const pc::HostStatus& live) { return core::MotionStrobes(CurrentMotionMode()) && MotionRunning(live); }
+// ... and sets the game's pace. Not in the modes that show a game at any rate: its limiter goes on as usual.
+bool MotionPaces(const pc::HostStatus& live) { return core::MotionStrobes(CurrentMotionMode()) && !MotionAnyRate(g_limiterExe) && MotionRunning(live); }
 
 // Only for the game the limiter follows: a game Flatline joined as it started
 // (OnGameStart) keeps its settings until the limiter follows it.
@@ -10649,14 +10649,6 @@ void MotionGamesOffMenu() {
     if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
 }
 
-// Auto frame rate (1.31): a game that can't hold the full rate but runs at
-// about 60 fps gets 60 fps at 120 Hz, saved for the game. 1.60: the presenter
-// counts the cycles that had to show the frame before again (motionLate); more
-// than one in five for 5 s means the game doesn't hold the rate.
-uint64_t g_motionAutoLate = 0, g_motionAutoFrames = 0;
-DWORD g_motionAutoPid = 0;
-ULONGLONG g_motionAutoSlowSince = 0;
-
 // 1.63: says in the game, once, that motion clarity is showing or that it
 // can't run here. On the first real PC it never started and nothing on screen
 // said so: the game just ran as usual.
@@ -10691,34 +10683,6 @@ void MotionNoticeTick(const pc::HostStatus& live) {
         ShowToast(L"Motion clarity is on for this game, check only: the picture is unchanged and nothing flickers. It measures while you play." + restart + off, monitor);
     else
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
-}
-
-void MotionAutoTick(const pc::HostStatus& live) {
-    const auto mode = CurrentMotionMode();
-    const double hz = MotionDisplayHz();
-    if (!LimiterGameRunning() || !core::MotionStrobes(mode) || RuleFor(g_limiterExe).motionFps != 0 ||
-        MotionHzFor(g_limiterExe) == core::kMotion120Hz || !core::MotionOffers120(hz, MotionDisplayHas120())) {
-        g_motionAutoSlowSince = 0;
-        return;
-    }
-    if (g_motionAutoPid != g_limiterPid) { g_motionAutoPid = g_limiterPid; g_motionAutoLate = live.motionLate; g_motionAutoFrames = live.motionFrames; g_motionAutoSlowSince = 0; }
-    const uint64_t late = live.motionLate - std::min(live.motionLate, g_motionAutoLate);
-    const uint64_t shown = live.motionFrames - std::min(live.motionFrames, g_motionAutoFrames);
-    g_motionAutoLate = live.motionLate;
-    g_motionAutoFrames = live.motionFrames;
-    const ULONGLONG now = GetTickCount64();
-    const bool behind = live.motionState == core::MotionState::Running && !live.motionHold && core::MotionGameBehind(late, shown);
-    if (!behind) g_motionAutoSlowSince = 0;
-    else if (!g_motionAutoSlowSince) g_motionAutoSlowSince = now;
-    const bool slow = g_motionAutoSlowSince && now - g_motionAutoSlowSince >= 5000;
-    if (!slow || !core::MotionAutoFits60(g_limiterRecentFps)) return;
-    g_motionAutoSlowSince = 0;
-    SaveMotionRule([](core::GameRule& rule) { rule.motionHz = core::kMotion120Hz; });
-    ShowToast(L"Motion clarity: 60 fps game · display at 120 Hz while it runs", g_snapshot.valid ? g_snapshot.monitor : nullptr);
-    ApplyMotion();
-    SyncMotionDisplay();
-    SyncMotionControls();
-    if (g_settingsWindow && g_activeTab == kMotionTab) LayoutSettingsControls(g_settingsWindow);
 }
 
 std::wstring MotionHintText() {
@@ -10820,24 +10784,15 @@ std::wstring MotionRateInfoText(core::MotionMode mode) {
     if (rate.contentMilliHz <= 0) return L"";
     const std::wstring native = core::FormatFps(hz) + L" Hz";
     if (rate.displayHz == core::kMotion120Hz) {
-        std::wstring text;
-        if (rule.motionFps == 0 && rule.motionHz != core::kMotion120Hz)
-            text = L"Auto: 60 fps with the display at 120 Hz, because Flatline's cap for this game is " + std::to_wstring(rule.manualFps) + L" fps.";
-        else if (rule.motionFps == 0)
-            text = L"Auto: 60 fps at 120 Hz, because this game runs at about 60 fps.";
-        else
-            text = L"For 60 fps games: each frame gets 2 refreshes, and G-SYNC stays well inside its range.";
+        std::wstring text = L"For 60 fps games: each frame gets 2 refreshes.";
         text += L"\n\nWhile the game runs, the display switches to 120 Hz, then back to " + native + L" when the game closes. "
                 L"The screen may go black for a moment at each switch.";
         if (!g_motionSwitchError.empty()) text += L"\n\nCouldn't switch the display: " + g_motionSwitchError + L". The game runs at " + native + L".";
         return text;
     }
-    if (rule.motionFps != 0) return L"";
-    const std::wstring full = core::FormatFps(rate.contentMilliHz / 1000.0) + L" fps";
-    if (core::MotionOffers120(hz, MotionDisplayHas120()))
-        return L"Auto: " + full + L" while the game keeps up.\n\n"
-               L"If a game stays near 60 fps, Auto switches it to 60 fps at 120 Hz and remembers that for the game.";
-    return L"Auto: " + core::MotionRateLabel(mode, rate) + L".";
+    if (rule.motionFps != 0) return L"The game is held to this rate, and its frames are shown exactly as it drew them.";
+    return L"Auto: the game runs at its own frame rate, and the screen lights up " + core::FormatFps(rate.contentMilliHz / 1000.0) +
+           L" times a second. Each picture is moved on to the moment it lights up, as in Steady motion.";
 }
 
 // Under the Brightness slider: what the current position does.
@@ -11070,7 +11025,8 @@ std::wstring MotionStatusText() {
         if (g_motionDriverCapped && g_motionCheckedPid == g_limiterPid)
             return L"Restart the game once.\n\nIt started with an NVIDIA driver cap below your refresh rate, which holds motion clarity back. Flatline has removed its cap for this game.";
         std::wstring text = L"On · " + MotionApiName(live.motionApi);
-        text += L" · " + core::FormatFps(rate.contentMilliHz / 1000.0) + L" fps, " + core::FormatFps(live.motionRatio) + L" refreshes each";
+        text += L" · " + core::FormatFps(rate.contentMilliHz / 1000.0) + (MotionAnyRate(g_limiterExe) ? L" lit pictures a second, one every " : L" fps, ") + core::FormatFps(live.motionRatio) +
+                (MotionAnyRate(g_limiterExe) ? L" refreshes" : L" refreshes each");
         if (live.motionRefreshHz > 0) text += L" at " + core::FormatFps(live.motionRefreshHz) + L" Hz";
         if (g_motionSwitch.active) text += L" (display switched from " + core::FormatFps(g_motionSwitch.originalHz) + L" Hz)";
         text += live.motionHdr ? (live.motionPeakNits > 0 ? L" · HDR, " + std::to_wstring(live.motionPeakNits) + L" nits peak" : std::wstring(L" · HDR")) : std::wstring(L" · SDR");

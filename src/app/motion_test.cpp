@@ -811,15 +811,17 @@ double BarsAt(const SavedPicture& p, int spacing, int left, int right) {
 // 1.97, steady motion, from the pictures it put on the screen: each one moved on by one refresh's
 // worth of the game's motion (`move` pixels), though the game drew one per 2.5 refreshes, and all
 // of them as bright as the game's own. Split screen: only the right half, and the left as the game drew it.
+// `litOnly`: strobed at any rate, so the lit pictures have to do that.
 template <class Out, class Need>
-void CheckSteady(const std::filesystem::path& folder, const std::vector<core::CaptureLine>& lines, double move, int spacing, bool stalls, bool split,
+void CheckSteady(const std::filesystem::path& folder, const std::vector<core::CaptureLine>& lines, double move, int spacing, bool stalls, bool split, bool litOnly,
                  uint64_t advanced, uint64_t pictures, Out& out, Need&& need) {
     need(advanced * 10 >= pictures * 7, L"most pictures weren't moved on to their refresh");
-    int steps = 0, even = 0, held = 0, saved = 0;
+    int steps = 0, even = 0, held = 0, saved = 0, refreshes = 0;
     double before = -1, darkest = 1e9, brightest = 0, was = 0;
     for (const auto& line : lines) {
         SavedPicture picture;
-        if (line.saved < 0 || !ReadSaved(folder, line.saved, picture)) continue;
+        refreshes += 1 + line.missed;   // Since the picture before.
+        if (line.saved < 0 || (litOnly && (line.hold || !line.newCycle)) || !ReadSaved(folder, line.saved, picture)) continue;
         const double light = std::accumulate(picture.light.begin(), picture.light.end(), 0.0) / static_cast<double>(picture.light.size());
         darkest = std::min(darkest, light);
         brightest = std::max(brightest, light);
@@ -829,16 +831,16 @@ void CheckSteady(const std::filesystem::path& folder, const std::vector<core::Ca
         const double left = BarsAt(picture, spacing, spacing, 3 * spacing);
         if (saved > 1) {
             ++steps;
-            const double refreshes = 1 + line.missed;
             if (std::fabs(step(before, at) - refreshes * move) <= 0.35 * move) ++even;
             if (std::fabs(step(was, left)) < 0.1) ++held;
         }
         before = at;
         was = left;
+        refreshes = 0;
     }
     out << L"\nsteadyPictures=" << saved << L"\nsteadyEven=" << even << L" of " << steps << L"\nsteadyHeld=" << held << L"\nsteadyLight=" << darkest << L" to " << brightest;
     need(steps >= 20, L"too few pictures were saved to see the motion");
-    need(brightest > 0 && brightest - darkest < 0.05 * brightest, L"steady motion changed the picture's brightness (this is what flickers)");
+    need(brightest > 0 && brightest - darkest < 0.05 * brightest, L"the pictures' brightness changed (this is what flickers)");
     if (!stalls) need(even * 10 >= steps * 7, L"the motion on the screen wasn't even");
     if (split) need(held * 10 >= steps * 4, L"the left half wasn't left as the game drew it");
     else if (!stalls) need(held * 10 <= steps, L"pictures were repeated instead of moved on");
@@ -866,6 +868,7 @@ enum Variant {
     kFreezeNoSync = 12,   // ... on a display that shows the newest picture instead of queuing them.
     kFreezeBare = 13,  // ... without the steady picture: the test must see a black or a bright screen, or it proves nothing.
     kEase = 14,        // 1.89: strobing starts gently, as in a game (the other runs strobe fully at once).
+    kAnyRate = 15,     // 1.97: strobing a game that runs at a rate of its own.
 };
 
 // 1.89: what the screen itself shows at one point, from Windows' own picture of the desktop.
@@ -907,8 +910,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const int variant = IntArg(args, 3, 0);
     const bool compare = variant == kSplit;
     const bool check = variant == kCheck, noSync = variant == kNoSync;
-    const bool freeze = variant >= kFreeze && variant <= kFreezeBare, ease = variant == kEase;
-    const bool flat = variant >= kFlat && !noSync;   // The check run too: an even gray picture, to see it unchanged.
+    const bool freeze = variant >= kFreeze && variant <= kFreezeBare, ease = variant == kEase, anyRate = variant == kAnyRate;
+    const bool flat = variant >= kFlat && !noSync && !anyRate;   // The check run too: an even gray picture, to see it unchanged.
     const bool stalls = variant == kStalls;
     const int crtScan = variant == kGlobal || variant == kFlatGlobal ? static_cast<int>(core::CrtScan::Global)
                       : variant == kSharp || variant == kFlatSharp ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
@@ -926,6 +929,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const double hz = MonitorHz(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY));
     // The mode is on before the renderer starts, as when Flatline joins a game
     // with a motion mode as it starts. Whatever the runner's display: half its refresh.
+    block->motionAnyRate = anyRate ? 1 : 0;
+    const bool ownRate = steady || anyRate;   // The game isn't held, and each picture is moved on to its refresh.
     SetMotion(block, mode, static_cast<int>(hz * 500), 0, 2200, compare, crtScan);
     std::unique_ptr<Renderer> renderer = MakeRenderer(block, api, window, w, h, true, false, error, hdr);
     if (!renderer) {
@@ -974,7 +979,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     // 1.85: the run ends by its frame count only once the presenter has run for a while (up to 8 s):
     // covered by the presenter's window, a game's presents may stop waiting for the display, and
     // a slow start (HDR on CI's WARP) then saw the game finish its frames first ("never started").
-    // Steady motion: the game draws once per 2.5 refreshes, and moves by the time that takes. Its
+    // Steady motion, or strobing at any rate: the game draws once per 2.5 refreshes, and moves by the time that takes. Its
     // middle bars then go 2.4 pixels a refresh, which the pictures on the screen must show.
     constexpr double kSteadyFrame = 2.5, kSteadyMove = 2.4;
     FramePace pace;
@@ -990,8 +995,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         watch.Start(middle);
     }
     for (int frame = 0; (frame < frames || !ranEnough()) && Pump(); ++frame) {
-        x += steady ? kSteadyFrame * kSteadyMove : 6.0;
-        if (steady) pace.Wait(kSteadyFrame / std::max(hz, 1.0));
+        x += ownRate ? kSteadyFrame * kSteadyMove : 6.0;
+        if (ownRate) pace.Wait(kSteadyFrame / std::max(hz, 1.0));
         if (frame % 5 == 0) shareOsd();
         // Halfway: what a game does on alt-tab (Direct3D 9 Reset, which fails if
         // Flatline still holds video memory on the device).
@@ -1005,7 +1010,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             Sleep(frame % 25 == 24 ? 120 : (random >> 24) % 6);
         }
         QueryPerformanceCounter(&t1);
-        last = renderer->Present(steady ? 0 : 1);
+        last = renderer->Present(ownRate ? 0 : 1);
         QueryPerformanceCounter(&t2);
         if (frame > 0) {
             const double draw = ms(t0, t1), present = ms(t1, t2);
@@ -1247,7 +1252,13 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         const double contentFps = refreshHz / std::max(2, whole);
         if (steady) {
             need(gameFps >= (stalls ? 0.5 : 0.8) * refreshHz / kSteadyFrame, L"the game lost frame rate");
-            CheckSteady(folder, lines, kSteadyMove, w / 8, stalls, compare, endAdvanced, runPictures, out, need);
+            CheckSteady(folder, lines, kSteadyMove, w / 8, stalls, compare, false, endAdvanced, runPictures, out, need);
+        } else if (anyRate) {
+            need(gameFps >= 0.8 * refreshHz / kSteadyFrame, L"the game lost frame rate");
+            need(endGateMicros == 0, L"strobing at any rate held the game back");
+            need(cadence.cycles >= 20, L"it hardly strobed");
+            // CRT beam shows part of the picture on each refresh: where the bars are can't be read from one.
+            if (mode == core::MotionMode::BlackFrames) CheckSteady(folder, lines, kSteadyMove, w / 8, false, false, true, endAdvanced, runPictures, out, need);
         } else if (freeze) {
             // The presenter stopped on purpose: no pace to check.
         } else if (!stalls) {
@@ -1820,10 +1831,11 @@ int RunSelfTest(const std::wstring& commandLine) {
                      // 1.97: steady motion.
                      {L"d3d11", 4, kPlain}, {L"d3d11", 4, kSplit}, {L"d3d11", 4, kHdr}, {L"d3d11", 4, kStalls}, {L"d3d11", 4, kCheck}, {L"d3d11", 4, kNoSync},
                      {L"d3d12", 4, kPlain}, {L"d3d12", 4, kHdr}, {L"d3d12", 4, kCheck}, {L"d3d9", 4, kPlain},
+                     {L"d3d11", 1, kAnyRate}, {L"d3d11", 2, kAnyRate}, {L"d3d12", 1, kAnyRate},
                      // 1.89: a presenter that freezes while strobing.
                      {L"d3d11", 1, kFreeze}, {L"d3d11", 1, kFreezeNoSync}, {L"d3d11", 1, kFreezeBare}, {L"d3d11", 1, kEase},
                      {L"vulkan", 1, kPlain}, {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
-    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease"};
+    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate"};
     // Optional second argument: only these APIs ("d3d11,d3d12").
     const std::wstring only = args.size() > 1 ? L"," + args[1] + L"," : std::wstring();
     std::wofstream summary(folder / L"results.txt");
@@ -1835,7 +1847,7 @@ int RunSelfTest(const std::wstring& commandLine) {
         std::filesystem::create_directories(sub, ec);
         // The even gray runs save whole cycles for the light check, and keep strobing whatever the runner's timing.
         SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", (sub.wstring() + (run.mode == 4 ? run.variant == kCheck ? L"|60|check" : run.variant == kNoSync ? L"|60|nosync|lock" : L"|60"
-                                                                               : run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
+                                                                               : run.variant == kAnyRate ? L"|60|nohold" : run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
                                                                                : run.variant == kFreeze ? L"|12|nohold|standby|freeze" : run.variant == kFreezeNoSync ? L"|12|nohold|nosync|standby|freeze"
                                                                                : run.variant == kFreezeBare ? L"|12|nohold|standby|freeze|bare" : run.variant == kEase ? L"|12|nohold|ease"
                                                                                : run.variant >= kFlat ? L"|12|nohold" : L"|4")).c_str());

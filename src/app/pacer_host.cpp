@@ -406,9 +406,11 @@ void SetMotionLocked(const MotionRequest& request) {
     if (b->motionMode == mode && b->motionContentMilliHz == request.contentMilliHz && b->motionGainMilli == request.gainMilli &&
         b->motionGammaMilli == request.gammaMilli && b->motionCompare == (request.compare ? 1 : 0) &&
         (b->dllVersion < 13400 || b->motionLcd == (request.lcd ? 1 : 0)) &&
-        (b->dllVersion < 14900 || b->motionCrtScan == request.crtScan)) return;
+        (b->dllVersion < 14900 || b->motionCrtScan == request.crtScan) &&
+        (b->dllVersion < core::kMotionSteadyDll || b->motionAnyRate == (request.anyRate ? 1 : 0))) return;
     if (b->dllVersion >= 13400) b->motionLcd = request.lcd ? 1 : 0;
     if (b->dllVersion >= 14900) b->motionCrtScan = request.crtScan;
+    if (b->dllVersion >= core::kMotionSteadyDll) b->motionAnyRate = request.anyRate ? 1 : 0;
     b->motionContentMilliHz = request.contentMilliHz;
     b->motionGainMilli = request.gainMilli;
     b->motionGammaMilli = request.gammaMilli;

@@ -64,8 +64,6 @@ MotionRate PickMotionRate(MotionMode mode, double refreshHz, int contentFps, int
     return *best;
 }
 
-bool MotionAutoFits60(double gameFps) { return gameFps >= 50.0 && gameFps <= 64.0; }
-bool MotionGameBehind(uint64_t late, uint64_t shown) { return late + shown >= 20 && late * 10 > late + shown; }
 
 std::wstring MotionHealthText(bool hold, uint64_t holds, uint64_t missed, bool selfPaced) {
     std::wstring text;
