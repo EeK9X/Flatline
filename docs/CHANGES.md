@@ -7,7 +7,14 @@ Say what changed for people using Flatline, one short line each. "none" under St
 
 ## 1.96
 ### Stable
-- New: a preview of Flatline for Linux, with a frame limiter and frame-time reports for Vulkan games and for Windows games on Proton. It has not been tried with real games yet, so reports are welcome. Nothing changes on Windows
+- New: a preview of Flatline for Linux, with a frame limiter and frame-time reports for Vulkan games and for Windows games on Proton. It has not been tried with real games yet, so reports are welcome
+- Security fix for Windows: Flatline could load a fake copy of a few Windows system files if another program had put one in Flatline's folder. It now always uses the ones in Windows' own folder
+
+### Experimental
+- Nothing new to test
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed
+- Includes everything in Stable 1.96
 
 ## 1.95
 ### Stable

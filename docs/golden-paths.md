@@ -104,7 +104,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
     Flatline.exe and both limiter DLLs name their maker and version.
     CI: Check every Flatline file names its maker and version.
-43. Flatline.exe loads Windows' DLLs from System32 only, and a release holds the exact PresentMon file named in the
+43. Flatline.exe loads Windows' DLLs from System32 only, also the ones those DLLs load (1.96), and a release holds the exact PresentMon file named in the
     build (1.94). CI: Check FlatlinePacer.dll imports, Package Flatline with PresentMon console. UI: Windows' own DLLs.
 
 34. Features that moved to Stable in 1.88 (in-game shortcuts, NVIDIA driver low latency, Prefer layered) are off by
