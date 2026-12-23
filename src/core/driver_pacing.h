@@ -1,6 +1,6 @@
-// Flatline core (1.57, Experimental): NVIDIA driver low latency.
+// Flatline core (1.57): NVIDIA driver low latency.
 //
-// With "Let the NVIDIA driver pace Low latency" on (Experimental build only),
+// With "Let the NVIDIA driver pace Low latency" on,
 // Low latency pacing hands the cap to the NVIDIA driver instead of Flatline's
 // own timer, as RTSS's "NVIDIA Reflex" limiter mode does: FlatlinePacer.dll
 // calls NvAPI_D3D_SetSleepMode (low latency mode on, minimum frame interval =
@@ -39,9 +39,9 @@ enum class DriverPacingState : int32_t {
     Failed = 5,        // The driver refused the setting: Flatline paces.
 };
 
-// The request for the current game. `settingOn`: the Experimental setting;
+// The request for the current game. `settingOn`: the setting (off by default);
 // `lowLatency`: Low latency pacing; `capFps`: the live cap (0: no cap).
-DriverPacingRequest DriverPacingFor(bool experimentalBuild, bool settingOn, bool lowLatency, double capFps, ReflexSupport reflex);
+DriverPacingRequest DriverPacingFor(bool settingOn, bool lowLatency, double capFps, ReflexSupport reflex);
 
 // The driver's minimum frame interval for a cap in 1/1000 fps, in whole
 // microseconds rounded to nearest (0: no cap).

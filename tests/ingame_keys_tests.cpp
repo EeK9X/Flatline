@@ -1,4 +1,4 @@
-// 1.81 (Experimental): in-game shortcuts for the cap and pacing.
+// 1.81: in-game shortcuts for the cap and pacing.
 #include "check.h"
 
 #include "core/ingame_keys.h"

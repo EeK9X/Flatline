@@ -50,7 +50,8 @@ constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
-constexpr int kShortcutsSection = 1, kIdExpInGameKeys = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts (Experimental build)
+constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
+constexpr int kLimiterSection = 5, kIdDriverPacing = 2170;   // 1.57: NVIDIA driver low latency
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
 constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
@@ -886,37 +887,47 @@ int wmain(int argc, wchar_t** argv) {
         Check(!reportFree, L"Shortcuts: the report shortcut (Ctrl+Alt+D) is held everywhere");
     }
 
-    // 1.81: in-game shortcuts for the cap and pacing, Experimental build only, off by default.
+    // 1.81: in-game shortcuts for the cap and pacing, off by default; in both builds since 1.88.
     // Like the overlay shortcut they are held only while a game is in front.
     {
         Click(main, kIdSectionFirst + kShortcutsSection, 800);
-        HWND box = Control(main, kIdExpInGameKeys);
+        HWND box = Control(main, kIdInGameKeysOn);
         auto field = [&](int i) { HWND f = Control(main, kIdInGameKeyFirst + i); return f && IsWindowVisible(f) ? f : nullptr; };
         const auto ini = [&] { return ReadFileText(app / L"Profiles" / L"Flatline.ini"); };
-        if (!experimental) {
-            Check(!box || !IsWindowVisible(box), L"Shortcuts: Stable has no in-game shortcuts");
-        } else {
-            Check(box && IsWindowVisible(box) && Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
-                  L"Shortcuts: in-game shortcuts are offered, labeled (experimental), and off by default");
-            Check(!field(0), L"Shortcuts: their keys stay hidden while the box is off");
-            Click(main, kIdExpInGameKeys, 800);
-            const bool shown = field(0) && field(1) && field(2) && field(3);
-            Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED && shown, L"Shortcuts: checking the box shows the 4 in-game shortcuts");
-            Check(shown && Text(field(0)) == L"Alt+Plus" && Text(field(1)) == L"Alt+Minus" && Text(field(2)) == L"Alt+0" && Text(field(3)) == L"Alt+P",
-                  L"Shortcuts: the in-game defaults are Alt+Plus, Alt+Minus, Alt+0 and Alt+P");
-            Check(Contains(ini(), L"exp.ingamekeys.on=1"), L"Shortcuts: turning in-game shortcuts on is saved");
-            const bool pacingFree = RegisterHotKey(nullptr, 0x4D35, MOD_ALT, 'P') != FALSE;
-            if (pacingFree) UnregisterHotKey(nullptr, 0x4D35);
-            const bool capUpFree = RegisterHotKey(nullptr, 0x4D36, MOD_ALT, VK_OEM_PLUS) != FALSE;
-            if (capUpFree) UnregisterHotKey(nullptr, 0x4D36);
-            Check(pacingFree && capUpFree, L"Shortcuts: no game in front, so Alt+P and Alt+Plus stay free for other apps");
-            Check(Contains(ReportText(main), L"In-game shortcuts (experimental): Cap up Alt+Plus"), L"Shortcuts: the report lists the in-game shortcuts");
-            Shot(main, L"07-shortcuts-ingame-keys-dark");
-            Click(main, kIdExpInGameKeys, 800);
-            Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED && !field(0) && !Contains(ini(), L"exp.ingamekeys.on"),
-                  L"Shortcuts: unchecking hides them again and keeps no setting");
-        }
+        Check(box && IsWindowVisible(box) && !Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
+              L"Shortcuts: in-game shortcuts are offered, not labeled (experimental), and off by default");
+        Check(!field(0), L"Shortcuts: their keys stay hidden while the box is off");
+        Click(main, kIdInGameKeysOn, 800);
+        const bool shown = field(0) && field(1) && field(2) && field(3);
+        Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED && shown, L"Shortcuts: checking the box shows the 4 in-game shortcuts");
+        Check(shown && Text(field(0)) == L"Alt+Plus" && Text(field(1)) == L"Alt+Minus" && Text(field(2)) == L"Alt+0" && Text(field(3)) == L"Alt+P",
+              L"Shortcuts: the in-game defaults are Alt+Plus, Alt+Minus, Alt+0 and Alt+P");
+        Check(Contains(ini(), L"\ningamekeys.on=1"), L"Shortcuts: turning in-game shortcuts on is saved");
+        const bool pacingFree = RegisterHotKey(nullptr, 0x4D35, MOD_ALT, 'P') != FALSE;
+        if (pacingFree) UnregisterHotKey(nullptr, 0x4D35);
+        const bool capUpFree = RegisterHotKey(nullptr, 0x4D36, MOD_ALT, VK_OEM_PLUS) != FALSE;
+        if (capUpFree) UnregisterHotKey(nullptr, 0x4D36);
+        Check(pacingFree && capUpFree, L"Shortcuts: no game in front, so Alt+P and Alt+Plus stay free for other apps");
+        Check(Contains(ReportText(main), L"In-game shortcuts: Cap up Alt+Plus"), L"Shortcuts: the report lists the in-game shortcuts");
+        Shot(main, L"07-shortcuts-ingame-keys-dark");
+        Click(main, kIdInGameKeysOn, 800);
+        Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED && !field(0) && !Contains(ini(), L"ingamekeys.on"),
+              L"Shortcuts: unchecking hides them again and keeps no setting");
         Click(main, kIdSectionFirst + kShortcutsSection, 600);
+    }
+    // NVIDIA driver low latency, in both builds since 1.88: offered, off by default, and saved.
+    {
+        Click(main, kIdSectionFirst + kLimiterSection, 800);
+        HWND box = Control(main, kIdDriverPacing);
+        const auto on = [&] { return Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"\ndriverpacing.on=1"); };
+        Check(box && IsWindowVisible(box) && !Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
+              L"Limiter: NVIDIA driver pacing is offered, not labeled (experimental), and off by default");
+        Click(main, kIdDriverPacing, 800);
+        Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED && on(), L"Limiter: turning NVIDIA driver pacing on is saved");
+        Shot(main, L"07-limiter-driver-pacing-dark");
+        Click(main, kIdDriverPacing, 800);
+        Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED && !on(), L"Limiter: unchecking it keeps no setting");
+        Click(main, kIdSectionFirst + kLimiterSection, 600);
     }
 
     HWND expHeader = Control(main, kIdSectionFirst + kExperimentalSection);
@@ -1038,6 +1049,10 @@ int wmain(int argc, wchar_t** argv) {
         if (motionFixed != std::string::npos) bytes.insert(motionFixed + 16, "screamer.exe");
         const auto motionFixedOff = bytes.find("motionFixedOff=");
         if (motionFixedOff != std::string::npos) bytes.insert(motionFixedOff + 15, "screamer.exe");
+        // 1.88: settings saved by 1.87's Experimental build, with the pacing key on the overlay's shortcut.
+        // Without a chosen update channel (after going back to Stable the switches would stay off).
+        if (const auto channel = bytes.find("updateChannel="); channel != std::string::npos) bytes.erase(channel, bytes.find('\n', channel) + 1 - channel);
+        bytes += "exp.ingamekeys.on=1\nexp.ingamekeys.pacing=Alt+F\nexp.driverpacing.on=1\n";
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
@@ -1074,6 +1089,17 @@ int wmain(int argc, wchar_t** argv) {
         Check(Contains(statusText, L"Fixed refresh is on for: Google Chrome") || Contains(statusText, L"NVIDIA"),
               L"Apps that flicker: the status line lists the apps that are set");
         Shot(main, L"08b-apps-that-flicker");
+        // 1.88: in-game shortcuts and driver pacing keep what the Experimental build had saved.
+        Click(main, kIdTabFirst + kSettingsTab, 1200);
+        HWND inGame = Control(main, kIdInGameKeysOn), pacingKey = Control(main, kIdInGameKeyFirst + 3), driver = Control(main, kIdDriverPacing);
+        Check(inGame && SendMessageW(inGame, BM_GETCHECK, 0, 0) == BST_CHECKED && pacingKey && Text(pacingKey) == L"Alt+F" &&
+              driver && SendMessageW(driver, BM_GETCHECK, 0, 0) == BST_CHECKED, L"Moved to Stable: settings from the Experimental build carry over");
+        // Turning the shortcuts on names one that another Flatline shortcut already uses.
+        Click(main, kIdInGameKeysOn, 800);
+        ClickLater(main, kIdInGameKeysOn);
+        HWND clash = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+        Check(clash && Contains(DialogText(clash), L"Pacing (Alt+F): That's the overlay shortcut"), L"Shortcuts: turning them on names a clash with another Flatline shortcut");
+        if (clash) Press(clash, IDOK);
         PostMessageW(main, WM_CLOSE, 0, 0);
         if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
     }
@@ -1170,7 +1196,15 @@ int wmain(int argc, wchar_t** argv) {
         for (const wchar_t* name : {L"FLATLINE_TEST_LINKS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
     }
 
+    {
+        const std::wstring saved = ReadFileText(app / L"Profiles" / L"Flatline.ini");
+        Check(Contains(saved, L"\ningamekeys.pacing=Alt+F") && Contains(saved, L"\ndriverpacing.on=1") && !Contains(saved, L"exp.ingamekeys") && !Contains(saved, L"exp.driverpacing"),
+              L"Moved to Stable: the settings are saved under their new names");
+    }
+
     // --- Uninstall: Cancel -----------------------------------------------------------------------------------
+    // 1.88: a present method change made up here (no NVIDIA card on the test machine) is on the list of what is put back.
+    std::ofstream(app / L"Data" / L"present-method-backup.ini", std::ios::binary | std::ios::trunc) << "global|Base Profile|0|0|0|0\n";
     process = Start(exe, L"--uninstall");
     dialog = WaitWindow(Pid(process), L"Flatline.Dialog", 30000);
     Check(dialog != nullptr, L"Flatline.exe --uninstall asks first");
@@ -1179,6 +1213,7 @@ int wmain(int argc, wchar_t** argv) {
         const std::wstring text = DialogText(dialog);
         Log(L"  dialog: " + text.substr(0, 300));
         Check(Contains(text, L"Uninstall Flatline?"), L"uninstall question");
+        Check(Contains(text, L"present method (put back as before)") && !Contains(text, L"Experimental changes"), L"uninstall lists the present method, and only what changed");
         Check(Contains(text, L"[200] Uninstall and keep my settings") && Contains(text, L"[201] Uninstall and delete everything")
               && Contains(text, L"[2] Cancel"), L"keep, delete everything and Cancel are offered");
         Press(dialog, IDCANCEL);
@@ -1189,6 +1224,7 @@ int wmain(int argc, wchar_t** argv) {
     CloseHandle(process);
     Pause(2000);
     Check(fs::exists(exe) && fs::exists(app / L"Flatline-portable.ini"), L"Cancel removes nothing");
+    fs::remove(app / L"Data" / L"present-method-backup.ini", ec);
 
     // --- Uninstall and delete everything ------------------------------------------------------------------------
     const int consoleBaseline = VisibleConsoleWindows();

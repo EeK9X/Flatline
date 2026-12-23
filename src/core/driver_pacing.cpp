@@ -7,8 +7,8 @@
 
 namespace spikebuster::core {
 
-DriverPacingRequest DriverPacingFor(bool experimentalBuild, bool settingOn, bool lowLatency, double capFps, ReflexSupport reflex) {
-    if (!experimentalBuild || !settingOn || !lowLatency || capFps <= 0) return DriverPacingRequest::Off;
+DriverPacingRequest DriverPacingFor(bool settingOn, bool lowLatency, double capFps, ReflexSupport reflex) {
+    if (!settingOn || !lowLatency || capFps <= 0) return DriverPacingRequest::Off;
     // Unknown (files still being read) counts as no Reflex: the DLL also asks the
     // driver whether the game sleeps on its own before it turns anything on.
     if (reflex == ReflexSupport::Yes) return DriverPacingRequest::LeaveAlone;
@@ -34,7 +34,7 @@ uint32_t DriverIntervalRamp::Step(uint32_t targetUs, bool ramp) {
 
 const wchar_t* DriverPacingText(DriverPacingState state) {
     switch (state) {
-    case DriverPacingState::Active: return L"The NVIDIA driver paces this game (experimental).";
+    case DriverPacingState::Active: return L"The NVIDIA driver paces this game.";
     case DriverPacingState::NotNvidia: return L"NVIDIA driver pacing needs an NVIDIA graphics card, so Flatline paces.";
     case DriverPacingState::NotSupported: return L"NVIDIA driver pacing needs a 64-bit DirectX 11 or 12 game, so Flatline paces.";
     case DriverPacingState::GameReflex: return L"This game uses NVIDIA Reflex itself, so Flatline leaves the driver alone and paces.";

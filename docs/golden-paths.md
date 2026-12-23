@@ -73,7 +73,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 25. Motion clarity on for a game sets fixed refresh in its NVIDIA profile, and off takes it out (1.80).
     Unit: MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile. UI: Close, drag-size not kept
     (motionFixedApps saved). The driver change itself: EeK's report (no NVIDIA card on CI).
-26. In-game shortcuts (Experimental, off by default): on, they show 4 free keys, are saved, and stay free while
+26. In-game shortcuts (off by default): on, they show 4 free keys, are saved, and stay free while
     no game is in front (1.81). Unit: ingame_keys_tests. UI: Experimental section (Shortcuts checks).
 27. The Motion tab names the game in front, what Flatline changed for it in the driver, and the games it is on
     in (1.84). Unit: MotionTabSaysWhatFlatlineChangedInTheDriver. UI: Experimental section (Motion checks).
@@ -86,6 +86,14 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Unit: strobe_guard_tests, ThisBuildCannotStrobeInAGame. Self-test: `--motion-selftest` (freeze and ease runs).
 29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
+    Flatline.exe and both limiter DLLs name their maker and version.
+    CI: Check every Flatline file names its maker and version.
+
+34. Features that moved to Stable in 1.88 (in-game shortcuts, NVIDIA driver low latency, Prefer layered) are off by
+    default and keep the settings they had in the Experimental build; after going back to Stable they stay off.
+    Unit: moved_settings_tests. UI: Experimental section (Shortcuts and Limiter checks);
+    Close (saved settings carry over); Uninstall: Cancel (lists the present method). The present method in a real
+    driver: EeK's PC (no NVIDIA card on CI).
 
 ## Uninstall
 

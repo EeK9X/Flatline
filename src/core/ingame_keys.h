@@ -1,4 +1,4 @@
-// In-game shortcuts (1.81, Experimental, off by default): change the game's cap
+// In-game shortcuts (1.81, off by default): change the game's cap
 // and pacing without leaving the game, with a message on the overlay. Pure
 // rules and text; no Windows headers. Held only while a game is in front, like
 // the overlay shortcut (core/shortcut_defaults.h lists the keys other tools use).

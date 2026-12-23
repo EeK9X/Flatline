@@ -1,4 +1,4 @@
-// FlatlinePacer.dll (1.57, Experimental): NVIDIA driver low latency
+// FlatlinePacer.dll (1.57): NVIDIA driver low latency
 // (core/driver_pacing.h). Talks to the NVIDIA driver through NVAPI (MIT):
 // NvAPI_D3D_SetSleepMode turns the driver's low latency mode on with the cap as
 // its minimum frame interval, NvAPI_D3D_Sleep lets the driver hold the game at

@@ -66,6 +66,7 @@
 #include "../core/latency.h"
 #include "../core/limiter_store.h"
 #include "../core/motion.h"
+#include "../core/moved_settings.h"
 #include "../core/osd.h"
 #include "../core/shortcut_defaults.h"
 #include "../core/overlays.h"
@@ -112,7 +113,7 @@ constexpr int kOverviewTab = 0, kOverlayTab = 1, kAnalyzerTab = 2, kGsyncTab = 3
 constexpr int kHotkeyId = 0x5249;            // Alt+F (1.63; before: Ctrl+Alt+R): the overlay, held only while a game is in front.
 constexpr int kDiagnosticsHotkeyId = 0x5250; // Ctrl+Alt+D
 constexpr int kNotGameHotkeyId = 0x5251;     // Ctrl+Alt+N (1.21)
-constexpr int kInGameKeyIdFirst = 0x5253;    // 1.81 (Experimental): cap up, cap down, cap on and off, pacing (0x5253-0x5256), held only while a game is in front.
+constexpr int kInGameKeyIdFirst = 0x5253;    // 1.81: cap up, cap down, cap on and off, pacing (0x5253-0x5256), held only while a game is in front.
 constexpr int kMotionHotkeyId = 0x5252;      // Alt+M (1.63; before: Ctrl+Alt+M): motion clarity on and off in the game, held only while a game is in front.
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kForegroundChangedMessage = WM_APP + 2;
@@ -222,14 +223,14 @@ enum : int {
     kIdPresetHeader = 2120, kIdPresetHint, kIdPresetImport, kIdPresetStatus,
     // Settings > Experimental (1.48, Experimental build only).
     kIdExpHint = 2140, kIdExpOverlayBlock, kIdExpOverlayChoose, kIdExpBgApps, kIdExpBgChoose, kIdExpCompare,
-    // G-SYNC tab: Vulkan/OpenGL present method (1.53); the check box is Experimental only.
-    kIdPresentHeader = 2160, kIdPresentStatus, kIdExpPresent,
-    // Settings > Limiter: NVIDIA driver low latency (1.57, Experimental build only).
-    kIdExpDriverPacing = 2170,
+    // G-SYNC tab: Vulkan/OpenGL present method (1.53).
+    kIdPresentHeader = 2160, kIdPresentStatus, kIdPresentLayered,
+    // Settings > Limiter: NVIDIA driver low latency (1.57).
+    kIdDriverPacing = 2170,
     // Motion tab: motion clarity itself (1.60, Experimental build only).
     kIdExpMotion = 2180,
-    // Settings > Shortcuts: in-game shortcuts (1.81, Experimental build only).
-    kIdExpInGameKeys = 2190, kIdInGameKeyLabelFirst = 2191, kIdInGameKeyFirst = 2195,   // 4 labels, 4 fields
+    // Settings > Shortcuts: in-game shortcuts (1.81).
+    kIdInGameKeysOn = 2190, kIdInGameKeyLabelFirst = 2191, kIdInGameKeyFirst = 2195,   // 4 labels, 4 fields
 };
 constexpr int kMaxFlickerApps = 24;
 constexpr int kHdrModLinks = 3;
@@ -450,8 +451,8 @@ struct Controls {
     HWND exclusionsHint{}, showBuiltIn{}, allowLabel{}, allow{}, browseAllow{}, allowHint{};
     HWND reportFolderLabel{}, reportFolder{}, reportBrowse{}, reportOpen{}, reportDelete{};
     HWND driverHint{}, removeCaps{}, openProfiles{}, capNewGames{}, gpuCut{};
-    HWND expDriverPacing{};   // 1.57, Experimental build only.
-    HWND expInGameKeys{};     // 1.81, Experimental build only: the check box, then the 4 shortcuts.
+    HWND driverPacing{};      // 1.57
+    HWND inGameKeysOn{};      // 1.81: the check box, then the 4 shortcuts.
     HWND inGameKeyLabels[4]{}, inGameKeys[4]{};
     HWND expMotion{};         // 1.60, Experimental build only.
     HWND notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
@@ -461,7 +462,7 @@ struct Controls {
     std::array<HWND, 2> pacings{};       // Smooth, Low latency
     HWND gsyncHint{}, gsyncStatus{}, gsyncRestart{}, gsyncApplyAgain{}, gsyncDefaults{};
     HWND flickerHeader{}, flickerHint{}, flickerAdd{}, flickerStatus{}, flickerRemove{};   // 1.38; Remove 1.65
-    HWND presentHeader{}, presentStatus{}, expPresent{};                  // 1.53
+    HWND presentHeader{}, presentStatus{}, presentLayered{};              // 1.53
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
     HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutFeedback{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
@@ -939,9 +940,10 @@ void LoadSettings() {
             else if (key == L"updatechannel") g_settings.updateChannel = std::clamp(std::stoi(value), -1, 1);
             else if (key == L"autoupdatecheck") g_settings.autoUpdateCheck = std::stoi(value) != 0;
             else if (key == L"lastupdatecheck") g_settings.lastUpdateCheck = std::max(0LL, std::stoll(value));
-            else if (key.rfind(L"exp.", 0) == 0) g_settings.experimental[key] = value;
+            else if (key.rfind(L"exp.", 0) == 0 || core::IsMovedSetting(key)) g_settings.experimental[key] = value;
         } catch (...) {}
     }
+    core::MoveTestedSettings(g_settings.experimental, !kExperimentalBuild && g_settings.updateChannel == 0);   // 1.88.
     g_settings.overlayItems = core::MigrateOsdMask(g_settings.overlayItems, itemsVersion);
     // 1.63: shortcuts still on the old three-key defaults move to Alt+F and Alt+M; chosen ones stay.
     g_settings.hotkey = core::UpgradeShortcut(g_settings.hotkey, shortcutDefaults, core::kOverlayShortcut161, core::kOverlayShortcut,
@@ -4405,7 +4407,7 @@ bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlicker
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
-    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdExpPresent || id == kIdExpDriverPacing || id == kIdExpMotion || id == kIdExpInGameKeys || id == kIdAboutAuto; }
+    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdDriverPacing || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdAboutAuto; }
 
 int OverviewMinHeight();
 
@@ -4695,16 +4697,14 @@ bool FlickerRemovable();
 bool LimiterHasGame();
 bool g_hdrFixCompare = false;   // 1.42: HDR fixes split screen (until Flatline closes).
 
-// 1.48 Experimental features' settings ("exp." keys, see Settings::experimental).
+// 1.48 Experimental features' settings ("exp." keys, see Settings::experimental), and those of
+// features that have moved to Stable (core/moved_settings.h).
 constexpr wchar_t kExpOverlayOn[] = L"exp.overlayblock.on";
 constexpr wchar_t kExpOverlayIds[] = L"exp.overlayblock.ids";
 constexpr wchar_t kExpOverlayFiles[] = L"exp.overlayblock.files";
 constexpr wchar_t kExpBgAppsOn[] = L"exp.bgapps.on";
 constexpr wchar_t kExpBgAppsNote[] = L"exp.bgapps.state";
 constexpr wchar_t kExpCompareSince[] = L"exp.compare.since";
-constexpr wchar_t kExpPresentOn[] = L"exp.presentmethod.on";   // 1.53
-constexpr wchar_t kExpDriverPacingOn[] = L"exp.driverpacing.on";   // 1.57: NVIDIA driver low latency.
-constexpr wchar_t kExpInGameKeysOn[] = L"exp.ingamekeys.on";      // 1.81: in-game shortcuts for the cap and pacing.
 constexpr wchar_t kExpMotionOn[] = L"exp.motion.on";               // 1.60: motion clarity, rebuilt.
 
 // Vulkan/OpenGL present method (1.53): the driver's global value (core::PresentMethod), -1 not read yet.
@@ -4722,18 +4722,18 @@ void SetExpValue(const wchar_t* key, const std::wstring& value) {
 }
 bool ExpOn(const wchar_t* key) { return ExpValue(key) == L"1"; }
 
-// 1.81 (Experimental): in-game shortcuts for the cap and pacing (core/ingame_keys.h).
-// Each is an "exp." key: missing means the default, "none" means cleared.
+// 1.81: in-game shortcuts for the cap and pacing (core/ingame_keys.h). In a key's setting,
+// missing means the default and "none" means cleared.
 struct InGameKey { const wchar_t* setting; const wchar_t* fallback; const wchar_t* label; bool repeats; };
 enum InGameKeySlot : size_t { kCapUpKey, kCapDownKey, kCapToggleKey, kPacingKey };   // Order of kInGameKeys.
 constexpr InGameKey kInGameKeys[4]{
-    {L"exp.ingamekeys.capup", core::kCapUpShortcut, L"Cap up", true},
-    {L"exp.ingamekeys.capdown", core::kCapDownShortcut, L"Cap down", true},
-    {L"exp.ingamekeys.captoggle", core::kCapToggleShortcut, L"Cap on and off", false},
-    {L"exp.ingamekeys.pacing", core::kPacingShortcut, L"Pacing", false},
+    {core::kInGameCapUpSetting, core::kCapUpShortcut, L"Cap up", true},
+    {core::kInGameCapDownSetting, core::kCapDownShortcut, L"Cap down", true},
+    {core::kInGameCapToggleSetting, core::kCapToggleShortcut, L"Cap on and off", false},
+    {core::kInGamePacingSetting, core::kPacingShortcut, L"Pacing", false},
 };
 bool g_inGameKeyHeld[4]{};
-bool InGameKeysOn() { return kExperimentalBuild && ExpOn(kExpInGameKeysOn); }
+bool InGameKeysOn() { return ExpOn(core::kInGameKeysSetting); }
 std::wstring InGameKeyText(size_t i) {
     const auto it = g_settings.experimental.find(kInGameKeys[i].setting);
     if (it == g_settings.experimental.end()) return kInGameKeys[i].fallback;
@@ -4820,10 +4820,10 @@ bool CheckState(int id) {
     case kIdSdrHdrSrgb: return LimiterHasGame() && RuleFor(g_limiterExe).sdrHdrSrgb;
     case kIdExpOverlayBlock: return ExpOn(kExpOverlayOn);
     case kIdExpBgApps: return ExpOn(kExpBgAppsOn);
-    case kIdExpPresent: return ExpOn(kExpPresentOn);
-    case kIdExpDriverPacing: return ExpOn(kExpDriverPacingOn);
+    case kIdPresentLayered: return spikebuster::nvidia::PresentMethodChanged();
+    case kIdDriverPacing: return ExpOn(core::kDriverPacingSetting);
     case kIdExpMotion: return ExpOn(kExpMotionOn);
-    case kIdExpInGameKeys: return ExpOn(kExpInGameKeysOn);
+    case kIdInGameKeysOn: return ExpOn(core::kInGameKeysSetting);
     default: return false;
     }
 }
@@ -6574,8 +6574,8 @@ int LiveCapNow() {
 
 void ApplyGpuCut() {
     pc::SetGpuCut(GpuCutWanted());
-    // 1.57 (Experimental): the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
-    pc::SetDriverPacing(core::DriverPacingFor(kExperimentalBuild, ExpOn(kExpDriverPacingOn), EffectivePacing() == 1,
+    // 1.57: the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
+    pc::SetDriverPacing(core::DriverPacingFor(ExpOn(core::kDriverPacingSetting), EffectivePacing() == 1,
                                               LiveCapNow(), CurrentReflex()));
 }
 
@@ -7271,11 +7271,9 @@ std::wstring LimiterReport() {
                 << L", GPU per frame " << FormatNumber(live.gpuFrameUs / 1000.0, 2) << L" ms, frames waiting for the GPU "
                 << (live.gpuQueuedMilli < 0 ? std::wstring(L"unknown") : FormatNumber(live.gpuQueuedMilli / 1000.0, 2))
                 << L", extra wait " << FormatNumber(live.gpuCutWaitUs / 1000.0, 2) << L" ms, frames cut " << live.gpuCutFrames << L"\n";
-            if (kExperimentalBuild) {
-                const wchar_t* driver = core::DriverPacingText(live.driverPacingState);
-                out << L"NVIDIA driver pacing (experimental): setting " << (ExpOn(kExpDriverPacingOn) ? L"on" : L"off") << L", "
-                    << (driver ? driver : L"off.") << L" Driver interval " << FormatNumber(live.driverIntervalUs / 1000.0, 3) << L" ms\n";
-            }
+            const wchar_t* driverPacing = core::DriverPacingText(live.driverPacingState);
+            out << L"NVIDIA driver pacing: setting " << (ExpOn(core::kDriverPacingSetting) ? L"on" : L"off") << L", "
+                << (driverPacing ? driverPacing : L"off.") << L" Driver interval " << FormatNumber(live.driverIntervalUs / 1000.0, 3) << L" ms\n";
         }
         // 1.63: with any pacing, and without a game. (1.60 wrote it only with Low
         // latency pacing, so the first report from a real PC had no motion line.)
@@ -7284,13 +7282,11 @@ std::wstring LimiterReport() {
     std::wstring line, tip;
     LimiterStatusText(line, tip);
     out << L"Status: " << line << L"\n";
-    if (kExperimentalBuild) {   // 1.81
-        out << L"In-game shortcuts (experimental): ";
-        if (!InGameKeysOn()) out << L"off\n";
-        else for (size_t i = 0; i < std::size(kInGameKeys); ++i)
-            out << kInGameKeys[i].label << L" " << (InGameKeyText(i).empty() ? std::wstring(L"none") : InGameKeyText(i)) << (g_inGameKeyHeld[i] ? L" (held)" : L"")
-                << (i + 1 < std::size(kInGameKeys) ? L", " : L"\n");
-    }
+    out << L"In-game shortcuts: ";
+    if (!InGameKeysOn()) out << L"off\n";
+    else for (size_t i = 0; i < std::size(kInGameKeys); ++i)
+        out << kInGameKeys[i].label << L" " << (InGameKeyText(i).empty() ? std::wstring(L"none") : InGameKeyText(i)) << (g_inGameKeyHeld[i] ? L" (held)" : L"")
+            << (i + 1 < std::size(kInGameKeys) ? L", " : L"\n");
     {
         const auto advice = GsyncCapAdvice(DesiredCapFps());
         if (!advice.empty()) out << L"Frame doubling: " << advice << L"\n";
@@ -8596,37 +8592,36 @@ void SyncFlickerControls();
 void MarkExperimentalChange();
 
 // Vulkan/OpenGL present method (1.53): the value now and the suggestion. The check box
-// (Experimental build) shows while Flatline's change is in place or the value isn't layered yet.
+// shows while Flatline's change is in place or the value isn't layered yet. It is checked
+// while the old value is noted in this copy's Data folder (nv::PresentMethodChanged), so it
+// always says what Flatline can undo; there is no setting to disagree with the driver.
 void SyncPresentControls() {
     auto& c = g_controls;
     if (!c.presentStatus) return;
     const bool read = g_presentMethod >= 0;
     std::wstring status = read ? core::PresentMethodStatus(g_presentMethod)
                                : (nv::Driver().checked && !nv::Driver().available ? core::PresentMethodStatus(-1) : L"Vulkan/OpenGL present method: checking\u2026");
-    if (read && kExperimentalBuild && g_presentMethod != static_cast<int>(core::PresentMethod::Layered))
+    if (read && g_presentMethod != static_cast<int>(core::PresentMethod::Layered))
         status += L" Or check the box below, and Flatline sets it for you.";
-    if (ExpOn(kExpPresentOn) && g_presentMethod == static_cast<int>(core::PresentMethod::Layered))
+    if (nv::PresentMethodChanged() && g_presentMethod == static_cast<int>(core::PresentMethod::Layered))
         status = L"Vulkan/OpenGL present method: Prefer layered on DXGI swapchain, set by Flatline. Uncheck to put back what was there before.";
     if (!g_presentError.empty()) status += L"\n" + g_presentError;
     SetTextIfChanged(c.presentStatus, status);
-    if (c.expPresent) EnableWindow(c.expPresent, !g_presentBusy && read);
-    if (c.expPresent) InvalidateRect(c.expPresent, nullptr, FALSE);
+    EnableWindow(c.presentLayered, !g_presentBusy && read);
+    InvalidateRect(c.presentLayered, nullptr, FALSE);
 }
 
 bool PresentToggleShown() {
-    return kExperimentalBuild && g_controls.expPresent && g_presentMethod >= 0 &&
-           (ExpOn(kExpPresentOn) || g_presentMethod != static_cast<int>(core::PresentMethod::Layered));
+    return g_presentMethod >= 0 &&
+           (nv::PresentMethodChanged() || g_presentMethod != static_cast<int>(core::PresentMethod::Layered));
 }
 
-// Experimental: sets Prefer layered (the old state is recorded first) or puts the old state back.
+// Sets Prefer layered (the old state is recorded first) or puts the old state back.
 void TogglePresentMethod() {
-    if (!kExperimentalBuild || g_presentBusy) return;
-    const bool on = !ExpOn(kExpPresentOn);
-    SetExpValue(kExpPresentOn, on ? L"1" : L"");
-    SaveSettings();
+    if (g_presentBusy) return;
     g_presentBusy = true;
     g_presentError.clear();
-    nv::RequestPresentMethod(on);
+    nv::RequestPresentMethod(!nv::PresentMethodChanged());
     SyncPresentControls();
 }
 
@@ -8635,11 +8630,6 @@ void HandlePresentResult(const nv::DrsResult& r) {
     if (change) g_presentBusy = false;
     if (r.presentMethod >= 0) g_presentMethod = r.presentMethod;
     g_presentError = r.ok ? L"" : r.message;
-    if (change && r.ok) MarkExperimentalChange();
-    if (change && !r.ok && r.requestedFps == 1) {   // Not set: the box goes back off.
-        SetExpValue(kExpPresentOn, L"");
-        SaveSettings();
-    }
     if (!g_settingsWindow) return;
     SyncPresentControls();
     LayoutSettingsControls(g_settingsWindow);
@@ -9103,7 +9093,6 @@ void SyncExperimentalControls() {
     auto& c = g_controls;
     if (c.expOverlayBlock) InvalidateRect(c.expOverlayBlock, nullptr, FALSE);
     if (c.expBgApps) InvalidateRect(c.expBgApps, nullptr, FALSE);
-    if (c.expPresent) { InvalidateRect(c.expPresent, nullptr, FALSE); EnableWindow(c.expPresent, !g_presentBusy && g_presentMethod >= 0); }
     if (c.expOverlayChoose) EnableWindow(c.expOverlayChoose, ExpOn(kExpOverlayOn));
     if (c.expBgChoose) EnableWindow(c.expBgChoose, ExpOn(kExpBgAppsOn));
 }
@@ -9205,22 +9194,15 @@ bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error) {
     bool ok = UnblockAllOverlays(summary, error);
     std::wstring bgError;
     if (!RestoreAllBackgroundApps(summary, bgError)) { ok = false; error = bgError; }
-    if (nv::PresentMethodChanged()) {
-        std::wstring presentError;
-        if (nv::RestorePresentMethodNow(presentError)) summary += L"Vulkan/OpenGL present method is back as it was.\n";
-        else { ok = false; error = presentError; }
-        nv::RequestPresentMethodRead();
-    }
     SetExpValue(kExpOverlayOn, L"");
     SetExpValue(kExpBgAppsOn, L"");
-    SetExpValue(kExpPresentOn, L"");
     SaveSettings();
     SyncExperimentalControls();
     return ok;
 }
 
 bool HasExperimentalChanges() {
-    return !ExpValue(kExpOverlayFiles).empty() || !ExpValue(kExpBgAppsNote).empty() || nv::PresentMethodChanged();
+    return !ExpValue(kExpOverlayFiles).empty() || !ExpValue(kExpBgAppsNote).empty();
 }
 
 void ShowExperimentalResult(const wchar_t* heading, const std::wstring& summary, const std::wstring& error, const wchar_t* nothing) {
@@ -9435,7 +9417,7 @@ void StartExperimentalFeatures() {
         ApplyOverlayBlocks(nullptr, nullptr);
         return;
     }
-    if (!HasExperimentalChanges() && !ExpOn(kExpOverlayOn) && !ExpOn(kExpBgAppsOn) && !ExpOn(kExpPresentOn)) return;
+    if (!HasExperimentalChanges() && !ExpOn(kExpOverlayOn) && !ExpOn(kExpBgAppsOn)) return;
     std::wstring summary, error;
     RevertExperimentalFeatures(summary, error);
     ShowExperimentalResult(L"Experimental features were turned off",
@@ -9547,11 +9529,9 @@ int LayoutSettingsPage(int w) {
         y = FlowButtons({c.uninstall}, y, w) + Ui(8);   // Its own row, apart from the everyday buttons; it asks before removing anything.
     }
     open = header(1);
-    SetVisible({c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction}, open);
-    if (c.expInGameKeys) {   // 1.81, Experimental build: the 4 fields show while the box is checked.
-        SetVisible(c.expInGameKeys, open);
-        for (size_t i = 0; i < std::size(kInGameKeys); ++i) SetVisible({c.inGameKeyLabels[i], c.inGameKeys[i]}, open && InGameKeysOn());
-    }
+    SetVisible({c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction, c.inGameKeysOn}, open);
+    // 1.81: the 4 in-game shortcuts show while their box is checked.
+    for (size_t i = 0; i < std::size(kInGameKeys); ++i) SetVisible({c.inGameKeyLabels[i], c.inGameKeys[i]}, open && InGameKeysOn());
     if (open) {
         const int fieldH = std::min(row, UiTextHeight() + Ui(10));
         labelRow(c.hotkeyLabel, c.hotkey, fieldW, fieldH);
@@ -9560,13 +9540,11 @@ int LayoutSettingsPage(int w) {
         Place(c.reportActionLabel, 0, y, labelW, row);
         PlaceCombo(c.reportAction, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.reportAction))), row);
         y += row + Ui(8);
-        if (c.expInGameKeys) {
-            Place(c.expInGameKeys, 0, y, w, row);
-            y += row + Ui(4);
-            if (InGameKeysOn()) {
-                for (size_t i = 0; i < std::size(kInGameKeys); ++i) labelRow(c.inGameKeyLabels[i], c.inGameKeys[i], fieldW, fieldH);
-                y += Ui(4);
-            }
+        Place(c.inGameKeysOn, 0, y, w, row);
+        y += row + Ui(4);
+        if (InGameKeysOn()) {
+            for (size_t i = 0; i < std::size(kInGameKeys); ++i) labelRow(c.inGameKeyLabels[i], c.inGameKeys[i], fieldW, fieldH);
+            y += Ui(4);
         }
     }
     open = header(2);
@@ -9622,17 +9600,14 @@ int LayoutSettingsPage(int w) {
         y = FlowButtons({c.reportBrowse, c.reportOpen, c.reportDelete}, y, w) + Ui(8);
     }
     open = header(5);
-    if (c.expDriverPacing) SetVisible(c.expDriverPacing, open);
-    SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps}, open);
+    SetVisible({c.capNewGames, c.gpuCut, c.driverPacing, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps}, open);
     if (open) {
         Place(c.capNewGames, 0, y, w, row);
         y += row + Ui(4);
         Place(c.gpuCut, 0, y, w, row);
         y += row + Ui(8);
-        if (c.expDriverPacing) {
-            Place(c.expDriverPacing, 0, y, w, row);
-            y += row + Ui(8);
-        }
+        Place(c.driverPacing, 0, y, w, row);
+        y += row + Ui(8);
         Place(c.antiCheatLabel, 0, y, labelW, row);
         PlaceCombo(c.antiCheatEngine, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.antiCheatEngine))), row);
         y += row + Ui(8);
@@ -9816,10 +9791,10 @@ int LayoutGsyncPage(int w) {
         Place(c.presentStatus, 0, y, w, statusH);
         y += statusH + Ui(8);
         const bool toggle = PresentToggleShown();
-        if (c.expPresent) SetVisible(c.expPresent, toggle);
+        SetVisible(c.presentLayered, toggle);
         if (toggle) {
             const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));
-            Place(c.expPresent, 0, y, w, itemH);
+            Place(c.presentLayered, 0, y, w, itemH);
             y += itemH + Ui(8);
         }
     }
@@ -10238,7 +10213,7 @@ void ToggleMotionInGame() {
     if (g_settingsWindow && g_activeTab == kMotionTab) LayoutSettingsControls(g_settingsWindow);
 }
 
-// 1.81 (Experimental): an in-game shortcut. Cap steps wait 400 ms before they are
+// 1.81: an in-game shortcut. Cap steps wait 400 ms before they are
 // saved and sent to the driver (as the Overview's slider), so holding the key is
 // cheap; Flatline's own limiter follows each step at once.
 void InGameKeyPressed(size_t i) {
@@ -10278,12 +10253,21 @@ void InGameKeyPressed(size_t i) {
 }
 
 void ToggleInGameKeys() {
-    SetExpValue(kExpInGameKeysOn, ExpOn(kExpInGameKeysOn) ? L"" : L"1");
-    if (g_controls.expInGameKeys) InvalidateRect(g_controls.expInGameKeys, nullptr, FALSE);
-    RegisterInGameKeys(InGameKeysOn());   // Turning it on says if a key is taken by another app.
+    SetExpValue(core::kInGameKeysSetting, ExpOn(core::kInGameKeysSetting) ? L"" : L"1");
+    InvalidateRect(g_controls.inGameKeysOn, nullptr, FALSE);
     // Not a change for Before and after: the keys alone don't change how a game runs.
     SaveSettings();
     LayoutSettingsControls(g_settingsWindow);
+    // Turning it on says if a key is taken: by another of Flatline's shortcuts, or by another app.
+    if (InGameKeysOn())
+        for (size_t i = 0; i < std::size(kInGameKeys); ++i)
+            if (const wchar_t* taken = ShortcutTakenBy(g_controls.inGameKeys[i], InGameKeyText(i))) {
+                spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, (std::wstring(kInGameKeys[i].label) + L" (" + InGameKeyText(i) + L"): " + taken).c_str(),
+                                                       L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
+                RegisterInGameKeys(false);
+                return;
+            }
+    RegisterInGameKeys(InGameKeysOn());
 }
 
 // 1.84: "Turn off in a game…": the games with motion clarity on; the one picked is turned
@@ -12832,12 +12816,10 @@ void CreateSettingsControls(HWND window) {
         c.reportAction = AddCombo(p, kIdReportAction);
         for (const auto* item : {L"Copy", L"Save to folder", L"Copy and save"}) SendMessageW(c.reportAction, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.reportAction, CB_SETCURSEL, static_cast<WPARAM>(std::clamp(g_settings.reportGameAction, 0, 2)), 0);
-        if (kExperimentalBuild) {
-            c.expInGameKeys = AddButton(p, kIdExpInGameKeys, L"In-game shortcuts for the cap and pacing (experimental)");
-            for (size_t i = 0; i < std::size(kInGameKeys); ++i) {
-                c.inGameKeyLabels[i] = AddLabel(p, kIdInGameKeyLabelFirst + static_cast<int>(i), kInGameKeys[i].label);
-                c.inGameKeys[i] = AddHotkeyField(p, kIdInGameKeyFirst + static_cast<int>(i), InGameKeyText(i));
-            }
+        c.inGameKeysOn = AddButton(p, kIdInGameKeysOn, L"In-game shortcuts for the cap and pacing");
+        for (size_t i = 0; i < std::size(kInGameKeys); ++i) {
+            c.inGameKeyLabels[i] = AddLabel(p, kIdInGameKeyLabelFirst + static_cast<int>(i), kInGameKeys[i].label);
+            c.inGameKeys[i] = AddHotkeyField(p, kIdInGameKeyFirst + static_cast<int>(i), InGameKeyText(i));
         }
         section(2);
         c.vrrLabel = AddLabel(p, kIdVrrLabel, L"VRR minimum");
@@ -12878,7 +12860,7 @@ void CreateSettingsControls(HWND window) {
         section(5);
         c.capNewGames = AddButton(p, kIdCapNewGames, L"Cap new games at the recommended rate");
         c.gpuCut = AddButton(p, kIdGpuCut, L"Cut extra lag when the GPU is maxed out");
-        if (kExperimentalBuild) c.expDriverPacing = AddButton(p, kIdExpDriverPacing, L"Let the NVIDIA driver pace Low latency (experimental)");
+        c.driverPacing = AddButton(p, kIdDriverPacing, L"Let the NVIDIA driver pace Low latency");
         c.antiCheatLabel = AddLabel(p, kIdAntiCheatLabel, L"Anti-cheat");
         c.antiCheatEngine = AddCombo(p, kIdAntiCheatEngine);
         for (const auto* item : {L"Driver cap", L"Game's own limiter"}) SendMessageW(c.antiCheatEngine, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
@@ -12929,8 +12911,7 @@ void CreateSettingsControls(HWND window) {
         section(kExperimentalSection);
         c.expHint = AddText(p, kIdExpHint, L"These features are still being tested. Each stays off until you turn it on. "
                                             L"Turning it off, going back to Stable or uninstalling Flatline undoes what it changed.\n\n"
-                                            L"Where to turn them on: here (overlays, RGB and sensor apps), the G-SYNC tab (Vulkan/OpenGL present method), "
-                                            L"Settings > Limiter (NVIDIA driver pacing) and the Motion tab (motion clarity).", true);
+                                            L"Where to turn them on: here (overlays, RGB and sensor apps) and the Motion tab (motion clarity).", true);
         c.expOverlayBlock = AddButton(p, kIdExpOverlayBlock, L"Keep overlays out of games (experimental)");
         c.expOverlayChoose = AddButton(p, kIdExpOverlayChoose, L"Choose overlays…");
         c.expBgApps = AddButton(p, kIdExpBgApps, L"Stop RGB and sensor apps (experimental)");
@@ -12973,7 +12954,7 @@ void CreateSettingsControls(HWND window) {
         c.presentHeader = AddLabel(p, kIdPresentHeader, L"Vulkan and OpenGL games", SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
         c.presentStatus = AddText(p, kIdPresentStatus, L"", true);
         SetWindowLongPtrW(c.presentStatus, GWL_STYLE, GetWindowLongPtrW(c.presentStatus, GWL_STYLE) | SS_NOTIFY);   // Hover shows why.
-        if (kExperimentalBuild) c.expPresent = AddButton(p, kIdExpPresent, L"Prefer layered on DXGI swapchain (experimental)");
+        c.presentLayered = AddButton(p, kIdPresentLayered, L"Prefer layered on DXGI swapchain");
         // 1.38: apps that flicker.
         c.flickerHeader = AddLabel(p, kIdFlickerHeader, L"Apps that flicker");
         c.flickerHint = AddText(p, kIdFlickerHint, L"Checked apps run at a fixed refresh rate with G-SYNC off, which stops the constant flicker some apps cause on OLED VRR screens. Games aren't affected. Applies the next time each app starts.", true);
@@ -13167,7 +13148,7 @@ void CreateSettingsControls(HWND window) {
             : L"Makes motion clarity available. Turn it on for each game below or with the shortcut in the game. This version only checks the timing: the picture is unchanged and nothing flickers.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n" + driver;
         AddTooltip(c.expMotion, tip.c_str());
     }
-    if (c.expDriverPacing) AddTooltip(c.expDriverPacing, L"Low latency pacing only, NVIDIA graphics cards, 64-bit DirectX 11 and 12 games.\nThe NVIDIA driver caps the frame rate and starts each frame just in time, as RTSS's NVIDIA Reflex mode does.\n\u2022 Games with NVIDIA Reflex of their own are left alone: turn it on in the game instead.\n\u2022 Nothing is saved in the driver: unchecking it, closing the game or going back to Stable ends it.");
+    AddTooltip(c.driverPacing, L"Low latency pacing only, NVIDIA graphics cards, 64-bit DirectX 11 and 12 games.\nThe NVIDIA driver caps the frame rate and starts each frame just in time, as RTSS's NVIDIA Reflex mode does.\n\u2022 Games with NVIDIA Reflex of their own are left alone: turn it on in the game instead.\n\u2022 Nothing is saved in the driver: unchecking it or closing the game ends it.");
     AddTooltip(c.gpuCut, L"Low latency pacing only.\nFrames no longer wait in line for the GPU, so your input shows up sooner.\n\u2022 Costs a few % fps.\n\u2022 Can rarely cause small stutters.");
     AddTooltip(c.powerYellow, L"Overlay POWER value turns yellow at or above this. Color only, no alert.");
     AddTooltip(c.powerRed, L"Overlay POWER value turns red at or above this. Color only, no alert.");
@@ -13198,15 +13179,13 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.analyzerReset, L"Log this session and start a new one.");
     AddTooltip(c.hotkey, L"Works while a game is in front; in other apps the keys stay theirs.\nClick, then press keys. Backspace clears.");
     AddTooltip(c.reportHotkey, L"Click, then press keys. Backspace clears.");
-    if (c.expInGameKeys) {
-        AddTooltip(c.expInGameKeys, L"Change this game's cap and pacing without leaving the game; the overlay says what changed.\n"
-                                    L"Works while a game is in front; in other apps the keys stay theirs.\nUnchecking it frees the keys.");
-        const wchar_t* tips[]{L"Raises this game's cap by 1 fps. Hold to keep going.\nClick, then press keys. Backspace clears.",
-                              L"Lowers this game's cap by 1 fps. Hold to keep going.\nClick, then press keys. Backspace clears.",
-                              L"Turns this game's cap off, and back on at the same number.\nClick, then press keys. Backspace clears.",
-                              L"Switches this game between Smooth and Low latency pacing.\nClick, then press keys. Backspace clears."};
-        for (size_t i = 0; i < std::size(kInGameKeys); ++i) AddTooltip(c.inGameKeys[i], tips[i]);
-    }
+    AddTooltip(c.inGameKeysOn, L"Change this game's cap and pacing without leaving the game; the overlay says what changed.\n"
+                                L"Works while a game is in front; in other apps the keys stay theirs.\nUnchecking it frees the keys.");
+    const wchar_t* tips[]{L"Raises this game's cap by 1 fps. Hold to keep going.\nClick, then press keys. Backspace clears.",
+                          L"Lowers this game's cap by 1 fps. Hold to keep going.\nClick, then press keys. Backspace clears.",
+                          L"Turns this game's cap off, and back on at the same number.\nClick, then press keys. Backspace clears.",
+                          L"Switches this game between Smooth and Low latency pacing.\nClick, then press keys. Backspace clears."};
+    for (size_t i = 0; i < std::size(kInGameKeys); ++i) AddTooltip(c.inGameKeys[i], tips[i]);
     AddTooltip(c.reportAction, L"What the report shortcut does.");
     AddTooltip(c.notGameHotkey, L"Stops treating the app in front as a game, or undoes it.\nClick, then press keys. Backspace clears.");
     AddTooltip(c.antiCheatEngine, L"What games with anti-cheat use (Flatline's own limiter can't load into them):\n\u2022 Driver cap: the NVIDIA driver holds the cap.\n\u2022 Game's own limiter: Flatline sets no cap and shows the target to set in the game.");
@@ -13223,7 +13202,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.gsyncRestart, L"The driver reads these settings when it starts.\nRestarting it applies them without restarting Windows.");
     AddTooltip(c.presentHeader, core::PresentMethodTip());
     AddTooltip(c.presentStatus, core::PresentMethodTip());
-    if (c.expPresent) AddTooltip(c.expPresent, L"Sets the NVIDIA global Vulkan/OpenGL present method for all games.\nUnchecking it, going back to Stable or uninstalling Flatline puts back what was there before.\nApplies the next time each game starts.");
+    AddTooltip(c.presentLayered, L"Sets the NVIDIA global Vulkan/OpenGL present method for all games.\nUnchecking it or uninstalling Flatline puts back what was there before.\nApplies the next time each game starts.");
     AddTooltip(c.gsyncApplyAgain, L"Write your G-SYNC choices to the driver again.");
     AddTooltip(c.gsyncDefaults, L"Remove Flatline's G-SYNC changes so the driver uses NVIDIA's own values.\nDoesn't change Apps that flicker: uncheck an app there.");
     AddTooltip(c.flickerAdd, L"Pick an open app or a program on disk to add to the list and fix.");
@@ -14280,7 +14259,8 @@ int RunUninstall(bool fromSetup, bool silent) {
         std::wstring removed = L"This removes:\n- Flatline, its logs and its Verify captures";
         if (g_startWithWindows || StartupTaskExists()) removed += L"\n- The Start with Windows task";
         if (gsyncChanged) removed += L"\n- Flatline's G-SYNC driver changes (put back as before)";
-        if (HasExperimentalChanges()) removed += L"\n- Experimental changes: blocked overlays, stopped background apps and the Vulkan/OpenGL present method (put back as before)";
+        if (HasExperimentalChanges()) removed += L"\n- Experimental changes: blocked overlays and stopped background apps (put back as before)";
+        if (nv::PresentMethodChanged()) removed += L"\n- Flatline's change to the Vulkan/OpenGL present method (put back as before)";
         const std::wstring keepText = L"Uninstall and keep my settings\nSettings and per-game caps stay in " + keepAt.wstring()
             + (reports.empty() ? L"." : L". Saved reports are kept.");
         std::wstring deleteText = L"Uninstall and delete everything\nAlso deletes your settings and per-game caps";
@@ -14363,6 +14343,13 @@ int RunUninstall(bool fromSetup, bool silent) {
         std::wstring error;
         if (!RevertExperimentalFeatures(experimentalUndone, error)) problems += error + L"\n";
     }
+    // Vulkan/OpenGL present method (1.53): a system change, always put back.
+    bool presentRestored = false;
+    if (nv::PresentMethodChanged()) {
+        std::wstring error;
+        presentRestored = nv::RestorePresentMethodNow(error);
+        if (!presentRestored) problems += error + L"\n";
+    }
     // Settings.
     std::filesystem::path keptAt;
     bool folderProfilesSafe = true;   // False when keeping failed: the portable Profiles folder then stays.
@@ -14407,6 +14394,7 @@ int RunUninstall(bool fromSetup, bool silent) {
         if (capsLeft) line(L"The NVIDIA driver caps were kept.");
         if (gsyncRestored) line(L"G-SYNC driver settings are back as they were. Restart Windows to apply them.");
         if (!experimentalUndone.empty()) line(L"Blocked overlays and stopped background apps are back as they were.");
+        if (presentRestored) line(L"The Vulkan/OpenGL present method is back as it was.");
         if (fixedApps > 0) line(fixedApps == 1 ? std::wstring(L"G-SYNC is back on for the app you fixed for flicker.")
                                                : L"G-SYNC is back on for the " + std::to_wstring(fixedApps) + L" apps you fixed for flicker.");
         if (portable && choice == kKeep && !reports.empty() && ReportFolder() == ExeFolder() / L"Reports")
@@ -15913,19 +15901,18 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdExpOverlayBlock: if (click) ToggleOverlayBlock(); return true;
     case kIdExpOverlayChoose: if (click) ChooseOverlays(); return true;
     case kIdExpBgApps: if (click) ToggleBackgroundApps(); return true;
-    case kIdExpPresent: if (click) TogglePresentMethod(); return true;
-    case kIdExpDriverPacing:
+    case kIdPresentLayered: if (click) TogglePresentMethod(); return true;
+    case kIdDriverPacing:
         if (click) {
-            SetExpValue(kExpDriverPacingOn, ExpOn(kExpDriverPacingOn) ? L"" : L"1");
+            SetExpValue(core::kDriverPacingSetting, ExpOn(core::kDriverPacingSetting) ? L"" : L"1");
             InvalidateRect(control, nullptr, FALSE);
             SaveSettings();
-            MarkExperimentalChange();
             ApplyGpuCut();
             UpdateLimiterUi();
         }
         return true;
     case kIdExpMotion: if (click) ToggleExpMotion(); return true;
-    case kIdExpInGameKeys: if (click) ToggleInGameKeys(); return true;
+    case kIdInGameKeysOn: if (click) ToggleInGameKeys(); return true;
     case kIdExpBgChoose: if (click) ChooseBackgroundApps(); return true;
     case kIdExpCompare: if (click) ShowBeforeAfter(); return true;
     case kIdAboutChannel: if (code == CBN_SELCHANGE) ChangeUpdateChannel(static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0))); return true;

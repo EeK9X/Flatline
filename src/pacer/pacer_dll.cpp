@@ -211,7 +211,7 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
     if (!beforePresent) {
         // Low latency, after Present: when may the game start its next frame?
         ReleaseSRWLockExclusive(&g_lock);
-        // 1.57 (Experimental): the NVIDIA driver paces instead (core/driver_pacing.h).
+        // 1.57: the NVIDIA driver paces instead (core/driver_pacing.h).
         // It holds the game inside NvAPI_D3D_Sleep, so Flatline's own waits stand aside.
         {
             const auto request = static_cast<core::DriverPacingRequest>(block->driverPacing);
