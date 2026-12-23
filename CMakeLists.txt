@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.88 LANGUAGES C CXX)
+project(Flatline VERSION 1.89 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -57,6 +57,7 @@ add_library(spikebuster_core STATIC
     src/core/presentation.cpp
     src/core/reflex.cpp
     src/core/refresh_pacing.cpp
+    src/core/strobe_guard.cpp
     src/core/motion_capture_check.cpp
     src/core/hdr.cpp
     src/core/hdr_fix.cpp
@@ -98,6 +99,7 @@ if(WIN32)
         src/pacer/motion_dxgi.cpp
         src/pacer/motion_presenter.cpp
         src/core/refresh_pacing.cpp
+        src/core/strobe_guard.cpp
         src/pacer/motion_vulkan.cpp
         src/pacer/motion_d3d9.cpp
         src/core/frame_pacer.cpp
@@ -308,6 +310,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/game_filter_tests.cpp
         tests/motion_tests.cpp
         tests/refresh_sim_tests.cpp
+        tests/strobe_guard_tests.cpp
         tests/reflex_tests.cpp
         tests/hdr_tests.cpp
         tests/hdr_fix_tests.cpp

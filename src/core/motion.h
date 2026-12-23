@@ -215,6 +215,10 @@ struct MotionReport {
     int32_t ageMinMicros = 0, ageMaxMicros = 0, ageAvgMicros = 0;
     int32_t leadMicros = 0;
     uint32_t leadLates = 0;
+    // 1.89: the proof nothing strobes without (core::StrobeGuard; DLL 1.89 and later).
+    int32_t proofState = 0, proofLast = 0;
+    uint32_t proofFailures = 0, proofs = 0, proofClean = 0, proofNeeded = 0;   // The last two in seconds.
+    bool standby = false;          // A steady picture waits behind each one, for a PC that stops for a moment.
     // 1.75: how Windows shows Flatline's window and the game's own (covered) swap
     // chain, by PresentMon's present mode ("Hardware Composed: Independent Flip");
     // empty: not seen. G-SYNC can only vary the refresh of an independent flip.
@@ -232,6 +236,8 @@ std::wstring MotionBlinkText(const MotionReport& r);
 std::wstring PresentModeVrrText(const std::wstring& ownModel, const std::wstring& gameModel);
 // 1.77: the delay motion clarity adds (game frame to screen) and when pictures go out.
 std::wstring MotionLatencyText(const MotionReport& r);
+// 1.89: "Proof that strobing would be safe here: 45 of 120 s without a miss; ...".
+std::wstring MotionProofText(const MotionReport& r);
 
 // 1.68: the NVIDIA driver settings that decide whether a present waits for the
 // refresh, as they apply to the game: Flatline's presenter runs inside the game,
