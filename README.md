@@ -84,4 +84,25 @@ Developed by EeK9X. Support: [ko-fi.com/eek9x](https://ko-fi.com/eek9x).
 
 Found a bug or have an idea? **Settings > About > Send feedback** opens a new GitHub issue with your Flatline and Windows versions filled in. You can edit it before you submit, and nothing is sent until you do (it needs a free GitHub account).
 
-Third-party code (PresentMon, cereal, concurrentqueue, MinHook, NVAPI, Vulkan-Headers) and ported formulas (CapFrameX, Blur Busters CRT beam simulator, Timothy Lottes' rolling black frames) are listed with their licenses in [third_party/README.md](third_party/README.md).
+Flatline builds on other people's work. Thank you to everyone here.
+
+**Code and formulas in Flatline** (versions and licenses: [third_party/README.md](third_party/README.md))
+
+- [PresentMon](https://github.com/GameTechDev/PresentMon) by Intel: frame timing. It includes three fixes from CapFrameX's [CXPresentMon](https://github.com/DevTechProfile/CXPresentMon) and needs [cereal](https://github.com/USCiLab/cereal) and [concurrentqueue](https://github.com/cameron314/concurrentqueue).
+- [MinHook](https://github.com/TsudaKageyu/minhook), [NVAPI](https://github.com/NVIDIA/nvapi) and [Vulkan-Headers](https://github.com/KhronosGroup/Vulkan-Headers): the in-game limiter and the NVIDIA settings.
+- [CapFrameX](https://github.com/CXWorld/CapFrameX): the overlay's OLED pixel shift. The Tiles overlay style follows its design.
+- [CRT beam simulator](https://github.com/blurbusters/crt-beam-simulator) by Mark Rejhon (Blur Busters) and Timothy Lottes, and Lottes' rolling black frame shaders: the CRT beam in motion clarity.
+- [PumboAutoHDR](https://github.com/Filoppi/PumboAutoHDR) by Filippo Tarpini: the highlight curve in "Make this game HDR", with a color blend by MaxG3D.
+
+**Ideas only, no code copied**
+
+- [ReLimiter](https://github.com/RankFTW/ReLimiter) and [LatencyFleX](https://github.com/ishitatsuyuki/LatencyFleX): Low latency pacing.
+- RTSS (RivaTuner Statistics Server) and [Special K](https://github.com/SpecialKO/SpecialK): limiting from inside the game, and letting NVIDIA's driver pace the frames.
+- [Stuttometer](https://github.com/xdr0p/stuttometer): leaving pauses out of the stats, and counting uneven pacing.
+- [stutter-guard](https://github.com/Kareem-Shabaka/stutter-guard): flagging frame data that Windows dropped, and finding the second Windows setting that turns MPO off.
+- [ZeroHook](https://github.com/GS-ZeroHook/ZeroHook): the wider "Check other apps" list, and blocking overlays.
+- [NvidiaGsyncTweaks](https://github.com/Orbmu2k/NvidiaGsyncTweaks) by Orbmu2k, and u/PykeFeed on Reddit: research behind the G-SYNC tab.
+- [Luma](https://github.com/Filoppi/Luma-Framework) by Filippo Tarpini: HDR.
+- [BFI Presenter](https://github.com/artzox/BFI-Presenter) and [ShaderBeam](https://github.com/mausimus/ShaderBeam): motion clarity.
+
+Is something missing? Please open an issue and I'll add it.
