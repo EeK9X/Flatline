@@ -8,13 +8,15 @@ namespace spikebuster::core {
 LoadCap::LoadCap(int64_t ticksPerSecond) : m_tps(ticksPerSecond > 0 ? static_cast<double>(ticksPerSecond) : 1.0) {}
 
 void LoadCap::ClearFrames() { m_frames = m_frameAt = 0; }
-void LoadCap::ClearSamples() { m_samples = m_sampleAt = 0; m_work = 0; m_roomSince = 0; }
+void LoadCap::ClearSamples() { m_samples = m_sampleAt = 0; m_work = 0; m_roomSince = m_trySince = 0; }
 
 void LoadCap::Reset() {
     ClearFrames();
     ClearSamples();
-    m_last = m_changed = m_raisedAt = 0;
+    m_last = m_changed = m_raisedAt = m_settled = 0;
     m_hold = kHoldSeconds;
+    m_tryHold = kTrySeconds;
+    m_tried = false;
     m_level = m_steps - 1;
     m_fps = m_step[static_cast<size_t>(m_level)];
 }
@@ -42,6 +44,7 @@ void LoadCap::OnFrame(const LoadCapFrame& f) {
     m_last = f.now;
     if (gap <= 0 || gap > m_tps * 0.25) {
         // The first frame, or a pause (loading, Alt-Tab): nothing before it says anything about what comes.
+        if (gap >= kLongPauseSeconds * m_tps) m_settled = f.now + static_cast<int64_t>(kSettleSeconds * m_tps);
         ClearFrames();
         ClearSamples();
         return;
@@ -81,17 +84,20 @@ void LoadCap::OnFrame(const LoadCapFrame& f) {
     }
 
     const double sinceChange = m_changed > 0 ? static_cast<double>(f.now - m_changed) / m_tps : 1e9;
-    if (m_level > 0 && misses >= kFrames / 3 && sinceChange > 1.0) {
+    if (m_level > 0 && misses >= kFrames / 3 && sinceChange > 1.0 && f.now >= m_settled) {
         double sum = 0;
         for (int i = 0; i < m_frames; ++i) sum += m_gap[static_cast<size_t>(i)];
         const double reached = m_tps * m_frames / sum;
-        if (reached < m_low * 0.9) { m_roomSince = 0; return; }   // Far below the lowest cap: no step would help.
+        if (reached < m_low * 0.9) { m_roomSince = m_trySince = 0; return; }   // Far below the lowest cap: no step would help.
         // Too heavy: the next step down, or lower when the game doesn't reach that either.
         int level = m_level - 1;
         while (level > 0 && m_step[static_cast<size_t>(level)] > reached * 0.95) --level;
         m_level = level;
         m_fps = std::min(m_fps, StepFps());
-        m_hold = m_raisedAt > 0 && static_cast<double>(f.now - m_raisedAt) < 60 * m_tps ? std::min(kMaxHoldSeconds, m_hold * 2) : kHoldSeconds;
+        const bool failed = m_raisedAt > 0 && static_cast<double>(f.now - m_raisedAt) < 60 * m_tps;
+        if (m_tried) m_tryHold = failed ? std::min(kMaxTrySeconds, m_tryHold * 2) : kTrySeconds;
+        else m_hold = failed ? std::min(kMaxHoldSeconds, m_hold * 2) : kHoldSeconds;
+        m_tried = false;
         m_changed = f.now;
         ++m_drops;
         ClearFrames();
@@ -102,14 +108,26 @@ void LoadCap::OnFrame(const LoadCapFrame& f) {
     if (m_level + 1 >= m_steps || m_work <= 0) return;
     int fits = m_level;
     while (fits + 1 < m_steps && m_work <= kRoom * m_tps / m_step[static_cast<size_t>(fits + 1)]) ++fits;
-    if (fits == m_level || misses > 3) { m_roomSince = 0; return; }
-    if (!m_roomSince) { m_roomSince = f.now; m_roomStep = fits; }
-    m_roomStep = std::min(m_roomStep, fits);
-    if (static_cast<double>(f.now - m_roomSince) < m_hold * m_tps) return;
-    m_level = m_roomStep;
-    m_changed = m_raisedAt = f.now;
+    if (misses > 3) { m_roomSince = m_trySince = 0; return; }
+    const auto held = [&](int64_t since, double seconds) { return static_cast<double>(f.now - since) >= seconds * m_tps; };
+    const auto raise = [&](int level, bool tried) {
+        m_level = level;
+        m_tried = tried;
+        m_changed = m_raisedAt = f.now;
+        m_roomSince = m_trySince = 0;
+        ++m_raises;
+    };
+    if (fits > m_level) {
+        if (!m_roomSince) { m_roomSince = f.now; m_roomStep = fits; }
+        m_roomStep = std::min(m_roomStep, fits);
+        m_trySince = 0;   // Not a try: its own wait counts.
+        if (held(m_roomSince, m_hold)) raise(m_roomStep, false);
+        return;
+    }
     m_roomSince = 0;
-    ++m_raises;
+    if (m_work > TryTicks()) { m_trySince = 0; return; }
+    if (!m_trySince) m_trySince = f.now;
+    if (held(m_trySince, m_tryHold)) raise(m_level + 1, true);
 }
 
 LoadCapBlock LoadCapBlocked(const LoadCapSituation& s) {
