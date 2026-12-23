@@ -4,6 +4,7 @@
 //
 //   GrayCS, HalfCS   the new frame's small gray copy and its halves (mips 1..4)
 //   MatchCS          once per mip, coarse to fine: how far each cell moved
+//   RefineCS         makes that exact on the full picture
 //   ChangedCS, GatherCS, FollowCS   does the frame continue the one before, and is it the same one again?
 //   SettleCS         the motion that is used
 //   StillCS          pixels that stay put (score, map, crosshair)
@@ -47,7 +48,6 @@ cbuffer Steady : register(b0) {
 };
 Texture2D<float4> NowTexture : register(t0);
 Texture2D<float4> BeforeTexture : register(t1);
-Texture2D<float4> OlderTexture : register(t2);
 Texture2D<float2> GrayNowTexture : register(t3);
 Texture2D<float2> GrayBeforeTexture : register(t4);
 Texture2D<float4> RawTexture : register(t5);
@@ -68,7 +68,6 @@ int2 GrayAt(int level) { return max(GraySize >> level, int2(1, 1)); }
 float3 Seen(float3 c) { return LinearScale > 0.0f ? sqrt(saturate(c * LinearScale)) : saturate(c); }
 float3 Now(float2 at) { return Seen(NowTexture.SampleLevel(Smooth, at / float2(Size), 0).rgb); }
 float3 Before(float2 at) { return Seen(BeforeTexture.SampleLevel(Smooth, at / float2(Size), 0).rgb); }
-float3 Older(float2 at) { return Seen(OlderTexture.SampleLevel(Smooth, at / float2(Size), 0).rgb); }
 float3 Texel(int2 p, bool before) {
     int3 at = int3(Within(p, Size), 0);
     return before ? BeforeTexture.Load(at).rgb : NowTexture.Load(at).rgb;
@@ -165,6 +164,15 @@ void FollowCS(uint3 id : SV_DispatchThreadID) {
     float changed = 0.0f;
     [loop] for (int i = 0; i < blocks.x * blocks.y; ++i) changed = max(changed, Blocks.Load(int3(i % blocks.x, i / blocks.x, 0)));
     FollowOut[int2(0, 0)] = float2(FollowShare(), changed);
+}
+)hlsl";
+
+constexpr const char kSteadyRefineCode[] = R"hlsl(
+RWTexture2D<float4> ExactOut : register(u0);
+[numthreads(8, 8, 1)]
+void RefineCS(uint3 id : SV_DispatchThreadID) {
+    if (int(id.x) >= Cells.x || int(id.y) >= Cells.y) return;
+    ExactOut[id.xy] = RefineCell(int2(id.xy));
 }
 )hlsl";
 

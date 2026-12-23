@@ -927,7 +927,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     // Small: CI runners draw with WARP (the CPU), where a full-screen shader pass costs milliseconds.
     const bool ownRate = steady || anyRate;   // The game isn't held, and each picture is moved on to its refresh.
     // Smaller still for those: a CI runner has to compare the frames too.
-    const int w = ownRate ? 256 : 320, h = ownRate ? 144 : 180;
+    const int w = ownRate ? 192 : 320, h = ownRate ? 128 : 180;
     HWND window = MakeWindow(instance, RECT{80, 80, 80 + w, 80 + h}, false, L"Flatline motion self-test");
     const double hz = MonitorHz(MonitorFromWindow(window, MONITOR_DEFAULTTOPRIMARY));
     // The mode is on before the renderer starts, as when Flatline joins a game

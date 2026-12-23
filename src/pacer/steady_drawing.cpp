@@ -29,6 +29,7 @@ constexpr Code kCode[]{
     {kAdvanceMatchCode, kSteadyMatchCode, "MatchCS", "cs_5_0"},
     {"", kSteadyChangedCode, "ChangedCS", "cs_5_0"},
     {"", kSteadyGatherCode, "GatherCS", "cs_5_0"},
+    {kAdvanceRefineCode, kSteadyRefineCode, "RefineCS", "cs_5_0"},
     {kAdvanceSettleCode, kSteadyFollowCode, "FollowCS", "cs_5_0"},
     {kAdvanceSettleCode, kSteadySettleCode, "SettleCS", "cs_5_0"},
     {kAdvanceStillCode, kSteadyStillCode, "StillCS", "cs_5_0"},
@@ -139,7 +140,7 @@ void SteadyDrawing::Stop() {
     m_compareWatch.Release();
     m_showWatch.Release();
     SafeRelease(m_gray); SafeRelease(m_half); SafeRelease(m_match); SafeRelease(m_follow); SafeRelease(m_changed); SafeRelease(m_gather);
-    SafeRelease(m_settle); SafeRelease(m_still); SafeRelease(m_land); SafeRelease(m_vs); SafeRelease(m_show);
+    SafeRelease(m_refine); SafeRelease(m_settle); SafeRelease(m_still); SafeRelease(m_land); SafeRelease(m_vs); SafeRelease(m_show);
     SafeRelease(m_constants); SafeRelease(m_showConstants); SafeRelease(m_smooth);
     SafeRelease(m_ctx); SafeRelease(m_dev);
     m_made = m_failed = false;
@@ -147,7 +148,7 @@ void SteadyDrawing::Stop() {
 
 bool SteadyDrawing::MakeShaders() {
     HRESULT hr = S_OK;
-    ID3D11ComputeShader** const compute[]{&m_gray, &m_half, &m_match, &m_changed, &m_gather, &m_follow, &m_settle, &m_still, &m_land};
+    ID3D11ComputeShader** const compute[]{&m_gray, &m_half, &m_match, &m_changed, &m_gather, &m_refine, &m_follow, &m_settle, &m_still, &m_land};
     static_assert(std::size(compute) + 2 == std::size(kCode));
     for (size_t i = 0; i < std::size(compute) && SUCCEEDED(hr); ++i) hr = m_dev->CreateComputeShader(g_code[i]->GetBufferPointer(), g_code[i]->GetBufferSize(), nullptr, compute[i]);
     ID3DBlob* const vertex = g_code[std::size(compute)];
@@ -211,6 +212,7 @@ void SteadyDrawing::ReleaseImages() {
     for (auto& i : m_flow) i.Release();
     for (auto& i : m_stay) i.Release();
     for (auto& i : m_raw) i.Release();
+    m_exact.Release();
     for (auto& i : m_landing) i.Release();
     for (auto& i : m_blocks) i.Release();
     m_followShare.Release(); m_out.Release();
@@ -246,6 +248,7 @@ bool SteadyDrawing::Fit(UINT width, UINT height, DXGI_FORMAT format, int encodin
     for (auto& i : m_flow) ok = ok && Make(i, m_cellsWide, m_cellsHigh, kFour, kWrite);
     for (auto& i : m_stay) ok = ok && Make(i, width, height, DXGI_FORMAT_R8_UNORM, kWrite);
     for (UINT l = 0; l < kLevels; ++l) ok = ok && Make(m_raw[l], (std::max(1u, m_grayWidth >> l) + 3) / 4, (std::max(1u, m_grayHeight >> l) + 3) / 4, kFour, kWrite);
+    ok = ok && Make(m_exact, m_cellsWide, m_cellsHigh, kFour, kWrite);
     for (auto& i : m_landing) ok = ok && Make(i, m_cellsWide, m_cellsHigh, kFour, kWrite);
     ok = ok && Make(m_blocks[0], Groups(m_grayWidth), Groups(m_grayHeight), DXGI_FORMAT_R8_UNORM, kWrite) &&
          Make(m_blocks[1], Groups(Groups(m_grayWidth)), Groups(Groups(m_grayHeight)), DXGI_FORMAT_R8_UNORM, kWrite) &&
@@ -294,7 +297,7 @@ void SteadyDrawing::Compare(ID3D11Texture2D* frame) {
     if (!m_width || m_comparing) return;
     m_compareWatch.Read(m_ctx, compareSeconds);
     m_compareWatch.Begin(m_ctx);
-    m_ctx->CopyResource(m_frame[3].texture, frame);
+    m_ctx->CopyResource(m_frame[2].texture, frame);
     m_alone = m_frames == 0;
     if (m_alone) {
         const float nothing[4]{};
@@ -308,7 +311,7 @@ void SteadyDrawing::Compare(ID3D11Texture2D* frame) {
     m_ctx->CSSetSamplers(0, 1, &m_smooth);
     const auto view = [this](UINT slot, ID3D11ShaderResourceView* v) { m_ctx->CSSetShaderResources(slot, 1, &v); };
 
-    view(0, m_frame[3].view);
+    view(0, m_frame[2].view);
     view(9, m_stay[0].view);
     Run(m_gray, m_grayWidth, m_grayHeight, &m_grays[1].write[0], 1);
     for (int l = 1; l < kLevels; ++l) {
@@ -334,6 +337,10 @@ void SteadyDrawing::Compare(ID3D11Texture2D* frame) {
         Run(m_gather, Groups(Groups(m_grayWidth)), Groups(Groups(m_grayHeight)), &m_blocks[1].write, 1);
         view(14, m_blocks[1].view);
         view(5, m_raw[0].view);
+        if (m_scale > 1) {
+            Run(m_refine, m_cellsWide, m_cellsHigh, &m_exact.write, 1);
+            view(5, m_exact.view);
+        }
         Run(m_follow, 1, 1, &m_followShare.write, 1);
         view(10, m_followShare.view);
         Run(m_settle, m_cellsWide, m_cellsHigh, &m_flow[1].write, 1);
@@ -369,13 +376,13 @@ void SteadyDrawing::Keep(bool keep) {
     if (!m_comparing) return;
     m_comparing = false;
     if (!keep) return;
-    std::rotate(m_frame, m_frame + 3, m_frame + 4);   // It is 0 now, and the oldest one is written next.
+    std::rotate(m_frame, m_frame + 2, m_frame + 3);   // It is 0 now, and the oldest one is written next.
     std::swap(m_grays[0], m_grays[1]);
     if (!m_alone) {
         std::swap(m_flow[0], m_flow[1]);
         std::swap(m_stay[0], m_stay[1]);
     }
-    m_frames = std::min(m_frames + 1, 3);
+    m_frames = std::min(m_frames + 1, 2);
 }
 
 ID3D11ShaderResourceView* SteadyDrawing::Show(float advance, bool split) {
@@ -396,7 +403,6 @@ ID3D11ShaderResourceView* SteadyDrawing::Show(float advance, bool split) {
     ID3D11ShaderResourceView* views[14]{};
     views[0] = m_frame[0].view;
     views[1] = m_frame[std::min(1, m_frames - 1)].view;
-    views[2] = m_frame[std::min(2, m_frames - 1)].view;
     views[8] = m_stay[0].view;
     for (int i = 0; i < 3; ++i) views[11 + i] = m_landing[i].view;
     const D3D11_VIEWPORT viewport{0, 0, static_cast<float>(m_width), static_cast<float>(m_height), 0, 1};

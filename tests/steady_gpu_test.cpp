@@ -82,8 +82,10 @@ int main(int argc, char** argv) {
 
     Street scene;
     if (argc > 2) { scene.height = atoi(argv[2]); scene.width = scene.height * 16 / 9; }
+    drawing.smallHeight = hardware ? 540 : 90;   // Half the size, as at 1080p: every pass runs.
     Check(drawing.Fit(static_cast<UINT>(scene.width), static_cast<UINT>(scene.height), DXGI_FORMAT_R8G8B8A8_UNORM, 0, 0), "the images are made");
     advancecpu::Advance processor;
+    processor.smallHeight = drawing.smallHeight;
     using Result = flatline::motion::SteadyDrawing::Result;
     const auto play = [&](const Picture& p) {
         ID3D11Texture2D* texture = Upload(device, p);

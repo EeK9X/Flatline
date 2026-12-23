@@ -104,6 +104,7 @@ private:
     ID3D11ComputeShader* m_follow = nullptr;
     ID3D11ComputeShader* m_changed = nullptr;
     ID3D11ComputeShader* m_gather = nullptr;
+    ID3D11ComputeShader* m_refine = nullptr;
     ID3D11ComputeShader* m_settle = nullptr;
     ID3D11ComputeShader* m_still = nullptr;
     ID3D11ComputeShader* m_land = nullptr;
@@ -120,13 +121,14 @@ private:
     UINT m_grayWidth = 0, m_grayHeight = 0, m_cellsWide = 0, m_cellsHigh = 0;
     float m_scale = 1;
 
-    // The newest three frames (0 the newest) and the one being compared (3). The other
+    // The newest two frames (0 the newest) and the one being compared (2). The other
     // pairs: 0 belongs to the newest frame, 1 to the one being compared.
-    Image m_frame[4];
+    Image m_frame[3];
     GrayImage m_grays[2];
     Image m_flow[2];
     Image m_stay[2];
     Image m_raw[kLevels];
+    Image m_exact;
     Image m_blocks[2], m_followShare, m_landing[3], m_out;
     ID3D11Texture2D* m_answer = nullptr;   // m_followShare, for the processor.
     int m_frames = 0;

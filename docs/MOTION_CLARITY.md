@@ -12,7 +12,7 @@ What the Motion tab does, why it is built this way, and where it stops. Written 
 
 **How it works** (`src/core/advance_code.h`, `src/pacer/steady_drawing.cpp`):
 
-1. Each new game frame is compared with the one before, in small blocks, from coarse to fine, on the graphics card. The result is where each block came from.
+1. Each new game frame is compared with the one before, in small blocks, from coarse to fine, on the graphics card. The result is where each block came from. The comparison uses a small copy of the picture, and the answer is then made exact on the full picture, or lines 1 or 2 pixels wide at 4K would come out in the wrong place.
 2. Blocks that disagree with their neighbors take the neighbor's answer when it fits as well. Things that stay put on the screen (a HUD) are told apart from what moves behind them.
 3. For each refresh the movement is carried on, and each pixel of the new picture looks up what lands there. Where something in front uncovers what is behind, the picture before fills in.
    In patterns that repeat (fences, tiles, blinds) many motions fit. The one from the frame before is kept unless another fits clearly better, and the shortest one wins at first.

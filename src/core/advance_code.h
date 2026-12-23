@@ -13,6 +13,7 @@
 //
 //   MatchCell    per new frame, coarse to fine: how far each 4 x 4 cell of a small
 //                gray copy of the picture moved since the frame before.
+//   RefineCell   makes that exact on the full picture, where the small copy is smaller.
 //   SettleCell   replaces vectors that matched nothing (a part of the picture that
 //                was hidden before) by their neighbors', and averages equal ones.
 //   StillPixel   per new frame: pixels that stay put while the picture around them
@@ -123,7 +124,58 @@ float4 MatchCell(int2 cell, int level, int coarsest) {
 }
 )
 
-// Needs: RawFlow(int2) (MatchCell's result, finest level), CellsWide, CellsHigh, Follow()
+// Needs: RawFlow(int2) (MatchCell's result, finest level), PastFlow(float2), Now(float2), Before(float2),
+// WasStill(int2), scale.
+// Thin lines are blurred in the small copy: a cell's motion is made exact on the full picture.
+FL_CODE(kAdvanceRefineCode,
+
+float FullDiff(float2 middle, float2 move) {
+    float sum = 0.0f;
+    float weight = 0.5f;
+    FL_LOOP for (int i = 0; i < 64; ++i) {
+        float row = float(i / 8);
+        float2 at = middle + (float2(float(i % 8) + frac(row * 0.618f), row + 0.5f) - 4.0f) * scale;
+        float3 d = abs(Now(at) - Before(at - move));
+        float w = WasStill(int2(floor(at))) > 0.7f ? 0.0f : 1.0f;
+        sum += (d.x + d.y + d.z) * w / 3.0f;
+        weight += w;
+    }
+    return sum / weight;
+}
+
+struct Exact { float2 move; float cost; float raw; };
+
+Exact TryExact(Exact best, float2 move, float extra, float2 middle) {
+    if (move.x == best.move.x && move.y == best.move.y && best.cost < 1e8f) return best;
+    float raw = FullDiff(middle, move);
+    if (raw + extra < best.cost) { best.move = move; best.cost = raw + extra; best.raw = raw; }
+    return best;
+}
+
+float4 RefineCell(int2 cell) {
+    float4 own = RawFlow(cell);
+    float2 middle = (float2(float(cell.x), float(cell.y)) + 0.5f) * 4.0f * scale;
+    Exact best;
+    best.move = float2(own.x, own.y) * scale; best.cost = 1e9f; best.raw = 1e9f;
+    best = TryExact(best, best.move, 0.0f, middle);
+    FL_LOOP for (int i = 0; i < 9; ++i) {
+        float4 side = RawFlow(cell + int2(i % 3 - 1, i / 3 - 1) * 2);
+        if (i % 2 == 1) best = TryExact(best, float2(side.x, side.y) * scale, 0.001f, middle);
+    }
+    best = TryExact(best, PastFlow(float2(float(cell.x), float(cell.y)) + 0.5f) * scale, -0.004f, middle);
+    float stride = 0.5f * scale;
+    FL_LOOP for (int r = 0; r < 4; ++r) {
+        float2 c = best.move;
+        FL_LOOP for (int k = 0; k < 9; ++k) {
+            if (k % 2 == 1) best = TryExact(best, c + float2(float(k % 3 - 1), float(k / 3 - 1)) * stride, 0.0003f, middle);
+        }
+        stride *= 0.5f;
+    }
+    return float4(best.move.x / scale, best.move.y / scale, min(own.z, best.raw), own.w);
+}
+)
+
+// Needs: RawFlow(int2) (RefineCell's result), CellsWide, CellsHigh, Follow()
 // (FollowShare's result).
 // A cell is trusted when its match is good for how much detail it has.
 FL_CODE(kAdvanceSettleCode,
@@ -224,7 +276,7 @@ Landing LandCell(int2 cell, float advance) {
 }
 )
 
-// Needs: Flow1..3(int2 cell) (LandCell's three results), Now(float2), Before(float2), Older(float2)
+// Needs: Flow1..3(int2 cell) (LandCell's three results), Now(float2), Before(float2)
 // (the game's frames, full size, 0..1 as the eye sees them), Texel(int2, before) (a pixel of frame n
 // or n - 1 as the game encoded it), Still(int2) (StillPixel's result), scale, Curve (the power that
 // turns the game's encoding into light: 1, 2 or 6).
@@ -288,16 +340,6 @@ float Misfit(float2 at, float2 v) {
     return sum / 6.0f;
 }
 
-// The same for frame n - 1 against n - 2.
-float PastMisfit(float2 at, float2 v) {
-    float2 dx = float2(max(1.0f, scale * 1.5f), 0.0f);
-    float2 dy = float2(0.0f, dx.x);
-    float sum = 2.0f * Differs(Before(at), Older(at - v));
-    sum += Differs(Before(at + dx), Older(at + dx - v)) + Differs(Before(at - dx), Older(at - dx - v));
-    sum += Differs(Before(at + dy), Older(at + dy - v)) + Differs(Before(at - dy), Older(at - dy - v));
-    return sum / 6.0f;
-}
-
 // Which of the motions that arrive at `at` carries the pixel shown there.
 float2 PickMotion(float2 at, float advance, int2 cell) {
     float4 a = Flow1(cell);
@@ -322,17 +364,8 @@ float2 PickMotion(float2 at, float advance, int2 cell) {
     bool isB = bb <= ba + 0.002f && bb < 0.2f;
     if (isA && !isB) return va;
     if (isB && !isA) return vb;
-    // Both arrive: one covers the other. Neither does: a part that was hidden comes into view.
-    // Which is in front? Beside its edge in frame n - 1 lay a strip of the other one that it
-    // has covered since (both), or it covered a strip itself that shows now (neither); how
-    // that strip was moving from frame n - 2 on says whose it was.
-    float2 za = xa - vb * scale;
-    float2 zb = xb - va * scale;
-    float front = PastMisfit(za, va * scale) - PastMisfit(za, vb * scale) - PastMisfit(zb, vb * scale) + PastMisfit(zb, va * scale);
-    if (!isA && !isB) front = -front;
-    // If that doesn't say: the one with detail to go by. A plain part fits any motion.
-    bool aFront = abs(front) > 0.002f ? front > 0.0f : ab - aa >= ba - bb;
-    return aFront ? va : vb;
+    // Both arrive, or neither does: the one with detail to go by. A plain part fits any motion.
+    return ab - aa >= ba - bb ? va : vb;
 }
 
 float3 ShowPixel(int2 pixel, float advance) {

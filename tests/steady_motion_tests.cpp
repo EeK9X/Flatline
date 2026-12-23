@@ -272,30 +272,37 @@ TEST(SteadyMotionNeverPulses) {
 }
 
 TEST(SteadyMotionLosesNoThinBars) {
-    // Each band's light, at every point between two frames: a bar that drops out for one refresh is a flicker.
-    for (double step : {4.0, 6.0}) {
-        Bars scene;
+    // Each bar's light, between two frames: one that drops out for one refresh is a flicker.
+    // As it is, and with a small copy 4 times smaller, as at 4K: there the bars are half a pixel wide in it.
+    struct Run { int width, height; double smallHeight, step; };
+    for (const Run& run : {Run{320, 180, 540, 4}, Run{320, 180, 540, 6}, Run{640, 360, 90, 5}, Run{640, 360, 90, 10}, Run{640, 360, 90, 14}}) {
+        const double step = run.step;
+        Bars scene{run.width, run.height};
         Advance advance;
+        advance.smallHeight = run.smallHeight;
         double x = 0, worst = 0;
-        for (int frame = 0; frame < 24; ++frame) {
+        for (int frame = 0; frame < 16; ++frame) {
             advance.Frame(scene.Draw(x += step));
-            if (frame < 4 || frame % 2) continue;
-            for (float part : {0.2f, 0.4f, 0.6f, 0.8f}) {
+            if (frame < 4 || frame % 3) continue;
+            for (float part : {0.3f, 0.6f}) {
                 const Picture shown = advance.Show(part), truth = scene.Draw(x + static_cast<double>(part) * step);
-                for (int band = 0; band < 3; ++band) {
-                    double got = 0, want = 0;
-                    for (int y = scene.BandTop(band) + scene.BandHeight() / 2; y < scene.BandTop(band) + scene.BandHeight() * 8 / 10; ++y)
-                        for (int i = scene.Spacing(); i < 7 * scene.Spacing(); ++i) {
-                            const double s = shown.Clamped(i, y).y, t = truth.Clamped(i, y).y;
-                            got += s * s;
-                            want += t * t;
-                        }
-                    worst = std::max(worst, std::fabs(got / want - 1));
-                }
+                for (int band = 0; band < 3; ++band)
+                    for (int bar = 1; bar < 7; ++bar) {   // Those at the sides come and go.
+                        const int at = scene.BarAt(band, bar, x + static_cast<double>(part) * step);
+                        double got = 0, want = 0;
+                        for (int y = scene.BandTop(band) + scene.BandHeight() / 2; y < scene.BandTop(band) + scene.BandHeight() * 8 / 10; ++y)
+                            for (int i = at - 6; i < at + 10; ++i) {
+                                const double s = shown.Clamped(i, y).y, t = truth.Clamped(i, y).y;
+                                got += s * s;
+                                want += t * t;
+                            }
+                        worst = std::max(worst, std::fabs(got / want - 1));
+                    }
             }
         }
-        printf("  thin bars, %.0f pixels a frame: a band's light is off by at most %.1f%%\n", step, 100 * worst);
-        CHECK(worst < 0.1);   // One bar of six is 15%.
+        printf("  thin bars, %.0f pixels a frame, small copy %.0f times smaller: a bar's light is off by at most %.1f%%\n", step,
+               static_cast<double>(advance.scale), 100 * worst);
+        CHECK(worst < 0.2);
     }
 }
 

@@ -64,6 +64,7 @@ inline float saturate(float a) { return min(max(a, 0.0f), 1.0f); }
 inline float3 sqrt(float3 a) { return {std::sqrt(a.x), std::sqrt(a.y), std::sqrt(a.z)}; }
 inline float3 pow(float3 a, float3 b) { return {std::pow(a.x, b.x), std::pow(a.y, b.y), std::pow(a.z, b.z)}; }
 inline float2 floor(float2 a) { return {std::floor(a.x), std::floor(a.y)}; }
+inline float frac(float a) { return a - std::floor(a); }
 inline float2 lerp(float2 a, float2 b, float t) { return a + (b - a) * t; }
 inline float3 lerp(float3 a, float3 b, float t) { return a + (b - a) * t; }
 
@@ -110,21 +111,20 @@ class Advance {
 public:
     static constexpr int kLevels = 5;
     float scale = 1;
+    double smallHeight = 540;
     static constexpr float Curve = 2;   // The scenes are drawn as SDR.
 
     // A new game frame: everything that runs once per frame.
     void Frame(const Picture& frame) {
-        m_older = std::move(m_before);
         m_before = std::move(m_now);
         m_now = frame;
         std::swap(m_grayBefore, m_grayNow);
         std::swap(m_wasStill, m_still);
         std::swap(m_pastFlow, m_flow);
-        scale = static_cast<float>(std::max(1L, std::lround(frame.height / 540.0)));
+        scale = static_cast<float>(std::max(1L, std::lround(frame.height / smallHeight)));
         MakeGray();
         const bool first = m_before.px.empty() || m_before.width != m_now.width || m_before.height != m_now.height;
         if (first) { m_before = m_now; m_grayBefore = m_grayNow; }
-        if (m_older.px.size() != m_now.px.size()) m_older = m_before;
         const int cw = (m_grayNow[0].width + 3) / 4, ch = (m_grayNow[0].height + 3) / 4;
         if (first) { m_pastFlow.Size(cw, ch); m_wasStill = Plane{m_now.width, m_now.height, std::vector<float>(m_now.px.size())}; }
         for (int level = kLevels - 1; level >= 0; --level) {
@@ -134,6 +134,12 @@ public:
             m_raw = std::move(out);
         }
         CellsWide = cw; CellsHigh = ch;
+        if (scale > 1.5f) {
+            Field out;
+            out.Size(cw, ch);
+            Rows(ch, [&](int y) { for (int x = 0; x < cw; ++x) out.px[static_cast<size_t>(y) * cw + x] = RefineCell(int2(x, y)); });
+            m_raw = std::move(out);
+        }
         m_follow = FollowShare();
         m_flow.Size(cw, ch);
         Rows(ch, [&](int y) { for (int x = 0; x < cw; ++x) m_flow.px[static_cast<size_t>(y) * cw + x] = SettleCell(int2(x, y)); });
@@ -177,7 +183,6 @@ private:
     float4 Flow3(int2 c) const { return m_land[2].Clamped(c.x, c.y); }
     float3 Now(float2 p) const { return m_now.Linear(p); }
     float3 Before(float2 p) const { return m_before.Linear(p); }
-    float3 Older(float2 p) const { return m_older.Linear(p); }
     float3 Texel(int2 p, bool before) const { return (before ? m_before : m_now).Clamped(p.x, p.y); }
     float Follow() const { return m_follow; }
     float Still(int2 p) const { return m_still.Clamped(p.x, p.y); }
@@ -213,7 +218,7 @@ private:
         }
     }
 
-    Picture m_now, m_before, m_older;
+    Picture m_now, m_before;
     std::vector<Gray> m_grayNow, m_grayBefore;
     Field m_raw, m_flow, m_pastFlow, m_land[3];
     Plane m_still, m_wasStill;
