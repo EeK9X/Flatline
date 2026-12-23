@@ -1,6 +1,6 @@
 {
-  "version": "1.87.237",
-  "zip": "Flatline-1.87.237-portable.zip",
-  "sha256": "7e351dd7dc633279dc557fbadf2e3dcb52d56fc6df42ed55ad8964bbccc585d1",
-  "notes": "- The Analyzer warns when Windows dropped frame data on a busy PC, because the gap can look like a stutter. The report has the count\n- Analyzer > Presentation now finds both registry settings that turn off MPO (it missed one) and says where to delete it when the game's frames are being copied. Flatline only reads them"
+  "version": "1.88.259",
+  "zip": "Flatline-1.88.259-portable.zip",
+  "sha256": "bd3ff470ed61652cc4037bc963bfe0072687439cc3017f805d0d8f162b9188fa",
+  "notes": "- New in Stable, all off until you turn them on:\n- In-game shortcuts for the cap and pacing (Settings > Shortcuts)\n- NVIDIA driver low latency: the driver holds the cap in DirectX 11 and 12 games without their own Reflex (Settings > Limiter)\n- Prefer layered on DXGI swapchain for Vulkan and OpenGL games; unchecking it puts your old NVIDIA setting back (G-SYNC tab)\n- FlatlinePacer.dll and FlatlinePacer32.dll now show their maker and version in Windows"
 }

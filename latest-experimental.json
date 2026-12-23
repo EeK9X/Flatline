@@ -1,7 +1,7 @@
 {
-  "version": "1.87.237",
-  "zip": "Flatline-1.87.237-experimental-portable.zip",
-  "sha256": "23bc7283a6e5071119de49a187522512020d17df6d903f61920f5c3d24f8aabf",
+  "version": "1.88.259",
+  "zip": "Flatline-1.88.259-experimental-portable.zip",
+  "sha256": "e0cc45c56974bdb48847a48016eace6f3b38c2350f737e3b4f92a9e71bb3588b",
   "channel": "experimental",
-  "notes": "- Still here: the overlay is drawn inside motion clarity's picture, and the Motion tab counts how the display takes the pictures while you play\n- Still here: motion clarity per game, G-SYNC off for it in the NVIDIA driver (Fixed Refresh), and it only measures: nothing is darkened or strobed\n- Still here, off by default: in-game shortcuts (Settings > Shortcuts > In-game shortcuts for the cap and pacing)\n- Includes everything in Stable 1.87"
+  "notes": "- In-game shortcuts, NVIDIA driver low latency and Prefer layered on DXGI swapchain are now in Stable too. Your settings for them are kept\n- Still being tested, off by default: motion clarity per game (Motion tab). It only measures: nothing is darkened or strobed\n- Still being tested, off by default: keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Includes everything in Stable 1.88"
 }
