@@ -41,7 +41,7 @@ constexpr int kSettingsTab = 6;
 constexpr int kIdCloseToTray = 1401;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
-constexpr int kIdAboutText = 1650, kIdAboutStatus = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
+constexpr int kIdAboutText = 1650, kIdAboutCheck = 1651, kIdAboutStatus = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
@@ -1141,12 +1141,12 @@ int wmain(int argc, wchar_t** argv) {
     {
         const fs::path builds = g_out / L"builds";
         fs::create_directories(builds);
-        const auto publish = [&](const std::string& v) {
+        const auto publish = [&](const std::string& v, const std::string& sha = std::string(64, 'a')) {
             for (const bool exp : {false, true}) {
                 if (exp && !experimental) continue;
                 std::ofstream(builds / (exp ? L"latest-experimental.json" : L"latest.json"), std::ios::binary | std::ios::trunc)
                     << "{\"version\":\"" << v << "\",\"notes\":\"Test build\",\"zip\":\"Flatline-" << v
-                    << (exp ? "-experimental" : "") << "-portable.zip\",\"sha256\":\"\"}";
+                    << (exp ? "-experimental" : "") << "-portable.zip\",\"sha256\":\"" << sha << "\"}";
             }
         };
         // Starts Flatline at that time and returns About's status line once the check had time to run (it waits 10 s).
@@ -1186,6 +1186,39 @@ int wmain(int argc, wchar_t** argv) {
         Check(Contains(ReadFileText(ini), L"lastUpdateCheck=" + std::to_wstring(start)), L"the time of the day's check is kept");
         Check(Contains(statusAt(start + day, L"99.0.2"), L"Flatline 99.0.2"), L"Check at start checks again after a day");
         Check(!fs::exists(app / L"Data" / L"update"), L"Check at start downloads nothing");
+
+        // 1.92: Check for updates, then Install update; About must end up saying `expect`. The test folder has no zip, as
+        // when a publish has just replaced it.
+        SetEnvironmentVariableW(L"FLATLINE_TEST_NOW", std::to_wstring(start + day + 60).c_str());
+        const auto installSays = [&](const std::wstring& expect, const std::wstring& offered, const std::wstring& refused) {
+            HANDLE proc = Start(exe, L"");
+            HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+            if (win) {
+                Pause(1500);
+                ClickLater(win, kIdAboutCheck);
+                HWND offer = WaitWindow(Pid(proc), L"Flatline.Dialog", 10000);
+                Check(offer && Contains(DialogText(offer), L"99.0.2"), offered);
+                if (offer) {
+                    Press(offer, 100);   // Install update
+                    std::wstring line;
+                    for (int waited = 0; waited < 10000 && !Contains(line, expect); waited += 250) { Pause(250); line = Text(Control(win, kIdAboutStatus)); }
+                    Log(L"  About status: " + line);
+                    Check(Contains(line, expect), refused);
+                    if (HWND failed = WaitWindow(Pid(proc), L"Flatline.Dialog", 3000)) { Press(failed, IDCANCEL); Press(failed, IDOK); }
+                }
+                PostMessageW(win, WM_CLOSE, 0, 0);
+                if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+            }
+            Check(win && WaitExit(proc, 20000), L"Flatline quits after an update that wasn't installed");
+            Kill(proc);
+            CloseHandle(proc);
+        };
+        std::ofstream(builds / L"limited") << "1";
+        installSays(L"again in 5 minutes", L"Check for updates at GitHub's limit still offers the newer build",
+                    L"an update whose zip was replaced says when to check again");
+        fs::remove(builds / L"limited", ec);
+        publish("99.0.2", "");
+        installSays(L"no published SHA-256", L"Check for updates offers a build without a checksum", L"an update without a checksum is refused");
 
         for (const wchar_t* name : {L"FLATLINE_TEST_NOW", L"FLATLINE_TEST_BUILDS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
         SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", L"1");

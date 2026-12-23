@@ -7,6 +7,7 @@
 //                                          gpu-power about experimental)
 //   FLATLINE_TEST_NOW=<unix seconds>       the clock the once-a-day update check reads
 //   FLATLINE_TEST_BUILDS=<folder>          the update check reads latest*.json from this folder and never GitHub
+//                                          (a file named "limited" there: the API's hourly limit is reached)
 //   FLATLINE_TEST_LINKS=<file>             web links are added to this file instead of opening the browser
 //   FLATLINE_TEST_NO_AUTO_CHECK=1          no update check at start (1.79)
 #pragma once
