@@ -14865,9 +14865,9 @@ void FillPreviewData() {
 void SampleOverviewGame(core::LimiterEngine engine) {
     FillPreviewData();
     g_activeTab = kOverviewTab;
-    g_snapshot.processName = L"Screamer.exe";
+    g_snapshot.processName = L"Game.exe";
     g_snapshot.title.clear();
-    g_limiterExe = L"Screamer.exe";
+    g_limiterExe = L"Game.exe";
     g_limiterPid = 4242;
     g_limiterMaxHz = 144;
     core::GameRule rule;
@@ -14894,7 +14894,7 @@ void SampleHdr(bool found) {
     FillPreviewData();
     g_activeTab = kHdrTab;
     g_scroll[kHdrTab] = 0;
-    g_limiterExe = L"Screamer.exe";
+    g_limiterExe = L"Game.exe";
     g_limiterPid = 4242;
     g_hdrDisplay = {};
     g_hdrDisplay.known = true; g_hdrDisplay.hdrOn = true;
@@ -14913,7 +14913,7 @@ void SampleHdr(bool found) {
     g_gameRules.Set(g_limiterExe, rule);
     if (found) {
         core::HdrMod mod;
-        mod.name = L"Screamer";
+        mod.name = L"Game";
         mod.link = kRenoDxListPage;
         g_hdrModList = {mod};
         g_hdrModsLoaded = true;
@@ -15298,7 +15298,7 @@ int RunOsdPreview(const std::wstring& folder) {
             FillPreviewData();
             g_activeTab = kOverviewTab;
             g_scroll[kOverviewTab] = 0;
-            g_limiterExe = L"Screamer.exe";
+            g_limiterExe = L"Game.exe";
             g_limiterPid = 4242;
             g_limiterMaxHz = 144;
             core::GameRule rule;
@@ -15329,7 +15329,7 @@ int RunOsdPreview(const std::wstring& folder) {
                 FillPreviewData();
                 g_activeTab = kMotionTab;
                 g_scroll[kMotionTab] = 0;
-                g_limiterExe = L"Screamer.exe";
+                g_limiterExe = L"Game.exe";
                 g_limiterPid = 4242;
                 g_limiterMaxHz = 144;
                 g_motionHz = 144;
@@ -15593,7 +15593,7 @@ int RunOsdPreview(const std::wstring& folder) {
             TASKDIALOGCONFIG antiCheat{sizeof(antiCheat)};
             antiCheat.pszWindowTitle = L"Flatline";
             antiCheat.pszMainIcon = TD_WARNING_ICON;
-            antiCheat.pszMainInstruction = L"Easy Anti-Cheat found in Screamer.exe";
+            antiCheat.pszMainInstruction = L"Easy Anti-Cheat found in Game.exe";
             antiCheat.pszContent = L"- Driver cap: the NVIDIA driver holds the cap. Safe with anti-cheat.\n"
                                    L"- Game's limiter: Flatline sets no cap. You set it in the game's settings, and Flatline checks it holds.\n"
                                    L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned.";
