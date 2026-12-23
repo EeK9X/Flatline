@@ -49,6 +49,7 @@ inline float2 operator/(float2 a, float b) { return {a.x / b, a.y / b}; }
 inline float3 operator+(float3 a, float3 b) { return {a.x + b.x, a.y + b.y, a.z + b.z}; }
 inline float3 operator-(float3 a, float3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline float3 operator*(float3 a, float b) { return {a.x * b, a.y * b, a.z * b}; }
+inline float3 operator*(float3 a, float3 b) { return {a.x * b.x, a.y * b.y, a.z * b.z}; }
 inline float3 operator/(float3 a, float b) { return {a.x / b, a.y / b, a.z / b}; }
 inline float abs(float a) { return std::fabs(a); }
 inline float2 abs(float2 a) { return {std::fabs(a.x), std::fabs(a.y)}; }
@@ -60,6 +61,8 @@ inline float2 max(float2 a, float2 b) { return {max(a.x, b.x), max(a.y, b.y)}; }
 inline float3 min(float3 a, float3 b) { return {min(a.x, b.x), min(a.y, b.y), min(a.z, b.z)}; }
 inline float3 max(float3 a, float3 b) { return {max(a.x, b.x), max(a.y, b.y), max(a.z, b.z)}; }
 inline float saturate(float a) { return min(max(a, 0.0f), 1.0f); }
+inline float3 sqrt(float3 a) { return {std::sqrt(a.x), std::sqrt(a.y), std::sqrt(a.z)}; }
+inline float3 pow(float3 a, float3 b) { return {std::pow(a.x, b.x), std::pow(a.y, b.y), std::pow(a.z, b.z)}; }
 inline float2 floor(float2 a) { return {std::floor(a.x), std::floor(a.y)}; }
 inline float2 lerp(float2 a, float2 b, float t) { return a + (b - a) * t; }
 inline float3 lerp(float3 a, float3 b, float t) { return a + (b - a) * t; }
@@ -107,6 +110,7 @@ class Advance {
 public:
     static constexpr int kLevels = 5;
     float scale = 1;
+    static constexpr float Curve = 2;   // The scenes are drawn as SDR.
 
     // A new game frame: everything that runs once per frame.
     void Frame(const Picture& frame) {

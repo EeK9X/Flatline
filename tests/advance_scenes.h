@@ -62,15 +62,18 @@ struct Street {
         return window ? float3(0.75f, 0.7f, 0.4f) : float3(0.2f + 0.35f * n, 0.25f + 0.35f * n, 0.4f + 0.35f * n);
     }
 
-    // As a game hands it over: smooth edges, 8 bits a color.
+    // As a game hands it over: smooth edges (mixed in light, as graphics cards do), 8 bits a color.
     Picture Draw(double seconds) const {
         Picture out(width, height);
         const float t = static_cast<float>(seconds);
-        const auto eight = [this](float v) { return std::round(advancecpu::saturate(v * light / 4) * 255) / 255; };
+        const auto eight = [this](float v) { return std::round(advancecpu::saturate(std::sqrt(v / 4) * light) * 255) / 255; };
         advancecpu::Rows(height, [&](int y) {
             for (int x = 0; x < width; ++x) {
                 float3 sum;
-                for (int i = 0; i < 4; ++i) sum += Color(static_cast<float>(x) + 0.25f + 0.5f * static_cast<float>(i % 2), static_cast<float>(y) + 0.25f + 0.5f * static_cast<float>(i / 2), t);
+                for (int i = 0; i < 4; ++i) {
+                    const float3 c = Color(static_cast<float>(x) + 0.25f + 0.5f * static_cast<float>(i % 2), static_cast<float>(y) + 0.25f + 0.5f * static_cast<float>(i / 2), t);
+                    sum += c * c;
+                }
                 out.At(x, y) = float3(eight(sum.x), eight(sum.y), eight(sum.z));
             }
         });

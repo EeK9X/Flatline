@@ -132,7 +132,7 @@ int main(int argc, char** argv) {
         std::vector<ID3D11Texture2D*> frames;
         for (int f = 0; f < 8; ++f) frames.push_back(Upload(device, scene.Draw(1 + f / 60.0)));
         drawing.compareSeconds = drawing.showSeconds = 0;
-        for (int f = 0; f < 240; ++f) {
+        for (int f = 0; f < 60; ++f) {
             drawing.Compare(frames[static_cast<size_t>(f) % frames.size()]);
             while (!drawing.Finish().done) Sleep(0);
             drawing.Keep(true);

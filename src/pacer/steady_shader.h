@@ -26,6 +26,8 @@ struct SteadyConstants {
     float scale = 1;         // The game's picture is this many times larger than the small copy.
     float linearScale = 0;   // scRGB: 1 / the brightest value to tell apart; 0: the picture is encoded for the eye already.
     float split = -1;        // Left of this pixel column the game's own frame shows (split screen).
+    float curve = 2;         // The power that turns the picture's values into light, near enough for mixing pixels.
+    float unused[3]{};
 };
 
 constexpr const char kSteadyShaderHead[] = R"hlsl(
@@ -40,6 +42,8 @@ cbuffer Steady : register(b0) {
     float scale;
     float LinearScale;
     float Split;
+    float Curve;
+    float3 Unused;
 };
 Texture2D<float4> NowTexture : register(t0);
 Texture2D<float4> BeforeTexture : register(t1);

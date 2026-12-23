@@ -232,7 +232,7 @@ bool SteadyDrawing::Fit(UINT width, UINT height, DXGI_FORMAT format, int encodin
     }
     ReleaseImages();
     m_format = format; m_encoding = encoding; m_linearScale = linear;
-    const UINT scale = std::max(1u, static_cast<UINT>(std::lround(height / 540.0)));
+    const UINT scale = std::max(1u, static_cast<UINT>(std::lround(static_cast<double>(height) / smallHeight)));
     m_scale = static_cast<float>(scale);
     m_grayWidth = std::max(1u, width / scale);
     m_grayHeight = std::max(1u, height / scale);
@@ -271,6 +271,7 @@ SteadyConstants SteadyDrawing::Constants() const {
     c.cells[0] = static_cast<int32_t>(m_cellsWide); c.cells[1] = static_cast<int32_t>(m_cellsHigh);
     c.scale = m_scale;
     c.linearScale = m_linearScale;
+    c.curve = m_encoding == 1 ? 1.0f : m_encoding == 2 ? 6.0f : 2.0f;
     return c;
 }
 

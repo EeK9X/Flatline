@@ -55,6 +55,7 @@ float GrayDiff(int2 corner, float2 back, int level) {
 struct Match { float2 v; float cost; float raw; };
 
 Match TryMotion(Match best, float2 v, float2 guess, int2 corner, float unit, int level) {
+    if (v.x == best.v.x && v.y == best.v.y && best.cost < 1e8f) return best;
     float raw = GrayDiff(corner, v / unit, level);
     float2 off = abs(v - guess) / unit;
     float cost = raw + 0.0006f * min(off.x + off.y, 12.0f);
@@ -91,11 +92,14 @@ float4 MatchCell(int2 cell, int level, int coarsest) {
     }
     int rounds = level == 0 ? 5 : 2;
     float stride = unit;
+    float2 last = float2(0.0f, 0.0f);
     FL_LOOP for (int r = 0; r < rounds; ++r) {
         if (r >= 2) stride *= 0.5f;
         float2 c = best.v;
+        if (r == 1 && c.x == last.x && c.y == last.y) continue;
+        last = c;
         FL_LOOP for (int i = 0; i < 9; ++i) {
-            if (i != 4) best = TryMotion(best, c + float2(float(i % 3 - 1), float(i / 3 - 1)) * stride, guess, corner, unit, level);
+            if (i % 2 == 1) best = TryMotion(best, c + float2(float(i % 3 - 1), float(i / 3 - 1)) * stride, guess, corner, unit, level);
         }
     }
     float lo = 1.0f;
@@ -212,11 +216,25 @@ Landing LandCell(int2 cell, float advance) {
 
 // Needs: Flow1..3(int2 cell) (LandCell's three results), Now(float2), Before(float2), Older(float2)
 // (the game's frames, full size, 0..1 as the eye sees them), Texel(int2, before) (a pixel of frame n
-// or n - 1 as the game encoded it), Still(int2) (StillPixel's result), scale.
+// or n - 1 as the game encoded it), Still(int2) (StillPixel's result), scale, Curve (the power that
+// turns the game's encoding into light: 1, 2 or 6).
 FL_CODE(kAdvanceShowCode,
 
+// Mixing pixels has to be done in light: mixed as encoded, a thin bright line gets darker between
+// two pixels than on one, and shimmers as it moves.
+float3 ToLight(float3 c) {
+    if (Curve < 1.5f) return c;
+    float3 square = c * c;
+    return Curve < 4.0f ? square : square * square * square;
+}
+
+float3 FromLight(float3 c) {
+    if (Curve < 1.5f) return c;
+    return Curve < 4.0f ? sqrt(c) : pow(c, float3(1.0f, 1.0f, 1.0f) / 6.0f);
+}
+
 // Between pixels: Catmull-Rom, which keeps detail, held within the four pixels around so that
-// it never rings. On a pixel's center: that pixel, bit for bit.
+// it never rings. On a pixel's center: that pixel.
 float4 FineWeights(float t) {
     return float4(t * (-0.5f + t * (1.0f - 0.5f * t)), 1.0f + t * t * (-2.5f + 1.5f * t),
                   t * (0.5f + t * (2.0f - 1.5f * t)), t * t * (-0.5f + 0.5f * t));
@@ -232,17 +250,17 @@ float3 Fine(float2 at, bool before) {
     float3 lo = float3(1e9f, 1e9f, 1e9f);
     float3 hi = float3(-1e9f, -1e9f, -1e9f);
     FL_LOOP for (int j = 0; j < 4; ++j) {
-        float3 a = Texel(p + int2(-1, j - 1), before);
-        float3 b = Texel(p + int2(0, j - 1), before);
-        float3 c = Texel(p + int2(1, j - 1), before);
-        float3 d = Texel(p + int2(2, j - 1), before);
+        float3 a = ToLight(Texel(p + int2(-1, j - 1), before));
+        float3 b = ToLight(Texel(p + int2(0, j - 1), before));
+        float3 c = ToLight(Texel(p + int2(1, j - 1), before));
+        float3 d = ToLight(Texel(p + int2(2, j - 1), before));
         sum += (a * wx.x + b * wx.y + c * wx.z + d * wx.w) * wy[j];
         if (j == 1 || j == 2) {
             lo = min(lo, min(b, c));
             hi = max(hi, max(b, c));
         }
     }
-    return min(max(sum, lo), hi);
+    return FromLight(min(max(sum, lo), hi));
 }
 
 float Differs(float3 a, float3 b) {

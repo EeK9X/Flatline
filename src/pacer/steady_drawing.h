@@ -30,6 +30,8 @@ public:
     int32_t Error() const { return m_error; }
 
     // The game's frames have this size and format from now on; forgets every frame when that is new.
+    // The small copy that is compared has about this many rows. Fewer in the self-test, which has no graphics card.
+    double smallHeight = 540;
     // `encoding`: 0 SDR, 1 scRGB, 2 HDR10; `peakNits`: the display's.
     bool Fit(UINT width, UINT height, DXGI_FORMAT format, int encoding, double peakNits);
     void Forget();           // The next frame follows no other.

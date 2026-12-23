@@ -386,6 +386,7 @@ bool Presenter::Init() {
     SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
     uint32_t captureFlags = 0;
     m_selfTest = CaptureConfig(m_captureFolder, std::size(m_captureFolder), m_captureCount, &captureFlags);
+    if (m_selfTest) m_drawing.smallHeight = 48;
     m_noHold = m_selfTest && (captureFlags & kCaptureNoHold);
     m_noSync = m_selfTest && (captureFlags & kCaptureNoSync);
     m_needLock = (captureFlags & kCaptureLock) != 0;

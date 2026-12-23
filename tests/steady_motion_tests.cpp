@@ -220,7 +220,11 @@ TEST(SteadyMotionNeverPulses) {
             for (int bx = 0; bx + 48 <= shown.width; bx += 48) {
                 double a = 0, b = 0;
                 for (int y = by; y < by + 45; ++y)
-                    for (int x = bx; x < bx + 48; ++x) { a += share * shown.Clamped(x, y).y; b += truth.Clamped(x, y).y; }
+                    for (int x = bx; x < bx + 48; ++x) {
+                        const double s = shown.Clamped(x, y).y, w = truth.Clamped(x, y).y;   // Light is about the square of the pixel's value.
+                        a += share * s * s;
+                        b += w * w;
+                    }
                 whole += a;
                 wholeTruth += b;
                 if (bx > 0 && bx + 96 <= shown.width) worst.part = std::max(worst.part, std::fabs(a - b) / b);
