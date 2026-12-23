@@ -1,6 +1,6 @@
 {
-  "version": "1.92.313",
-  "zip": "Flatline-1.92.313-portable.zip",
-  "sha256": "a4936445e427d182af71a3b9315b9337bd0979c923eb91248b8d706f4522e33f",
-  "notes": "- Updates keep working when GitHub's hourly limit is reached. GitHub counts everyone who shares your internet address, for example on a VPN\n- If a newer version replaces the one you were offered, Flatline tells you to check again in 5 minutes\n- An update without a published SHA-256 is refused"
+  "version": "1.93.316",
+  "zip": "Flatline-1.93.316-portable.zip",
+  "sha256": "06802ffd44cf086d8d7f0765945b28a0366fdf08491051fc822cd3cf23bdbb0c",
+  "notes": "- On AMD and Intel cards the G-SYNC tab is now called FreeSync or VRR. It shows the card, whether VRR is on and its range, as the driver reports them, and what you can change by hand on AMD. The NVIDIA-only lists and buttons are hidden there. Not yet tried on a real AMD or Intel card, so reports are welcome (Settings > About > Send feedback)\n- Fixed: Flatline could think a closed game was still running"
 }
