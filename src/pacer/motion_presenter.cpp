@@ -28,6 +28,7 @@
 #include "core/motion.h"
 #include "core/osd_share.h"
 #include "core/refresh_pacing.h"
+#include "core/strobe_guard.h"
 #include "pacer/color_space.h"
 #include "pacer/motion_loop.h"
 #include "pacer/sdr_hdr.h"
@@ -99,6 +100,7 @@ bool g_threadUnsupported = false;
 // A failure on this swap chain: not tried again until the settings change.
 bool g_failed = false;
 uint32_t g_failedSequence = 0;
+core::StrobeGuard g_guard;                  // 1.89: the proof nothing strobes without; presenter thread only, its failures count for the whole game.
 core::LandingCheck g_landing;               // 1.68: where each picture landed; presenter thread only, kept for the whole game (as the block's counters are).
 
 // 1.63: why it is not showing, and which setup step failed, for the Motion tab
@@ -334,6 +336,7 @@ bool Presenter::Init() {
     m_noSync = m_selfTest && (captureFlags & kCaptureNoSync);
     m_needLock = (captureFlags & kCaptureLock) != 0;
     m_checkOnly = CheckOnly();
+    if (!g_guard.Ready()) g_guard.Reset(static_cast<double>(host.qpcFrequency));   // Once: turning motion clarity off and on doesn't clear its failures.
     // A timer of this thread's own (the limiter's belongs to the game's thread).
     m_timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
     if (!m_timer) m_timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
@@ -469,6 +472,7 @@ void Presenter::Pump() {
 
 void Presenter::Hide(core::MotionState state) {
     if (m_shown) { ShowWindow(m_window, SW_HIDE); m_shown = false; }
+    g_guard.Restart();
     if (m_active) {
         m_active = false;
         g_active.store(false);
@@ -693,6 +697,7 @@ void Presenter::Replan() {
     // The proof starts over with the plan, and the display may be another one.
     m_lock.Reset(static_cast<double>(host.qpcFrequency));
     m_seenFast = m_seenLosses = 0;
+    g_guard.Restart();
     m_strobing = false;
     m_surplus = 0;
     SafeRelease(m_output);
@@ -746,6 +751,7 @@ bool Presenter::Reconfigure() {
     if (FAILED(hr = m_dev->CreateRenderTargetView(m_back, nullptr, &m_rtv))) return Fail(hr);
     m_generation = generation;
     m_haveStats = false;
+    g_guard.Restart();   // Its counts start over.
     SafeRelease(m_output);
     m_outputRetryAt = 0;
     if (auto* b = HostInfo().block) {
@@ -764,9 +770,17 @@ int Presenter::Missed(int64_t wake) {
     int missed = 0;
     DXGI_FRAME_STATISTICS st{};
     const HRESULT hr = m_swap ? m_swap->GetFrameStatistics(&st) : E_FAIL;
-    if (hr == S_OK && st.SyncQPCTime.QuadPart > 0 && st.PresentCount > 0) {
+    core::DisplayLook look;
+    look.timed = hr == S_OK && st.SyncQPCTime.QuadPart > 0 && st.PresentCount > 0;
+    if (look.timed) m_clock.Observe(st.SyncRefreshCount, static_cast<double>(st.SyncQPCTime.QuadPart));
+    look.now = static_cast<double>(wake);
+    look.shownPicture = st.PresentCount;
+    look.shownRefresh = st.PresentRefreshCount;
+    look.syncRefresh = st.SyncRefreshCount;
+    look.syncTime = static_cast<double>(st.SyncQPCTime.QuadPart);
+    g_guard.Look(look, m_clock.period);
+    if (look.timed) {
         m_timed = true;
-        m_clock.Observe(st.SyncRefreshCount, static_cast<double>(st.SyncQPCTime.QuadPart));
         // 1.68: the refresh period from two vblanks one refresh apart.
         if (m_lastSyncTime && st.SyncRefreshCount == m_lastSyncCount + 1 && st.SyncQPCTime.QuadPart > m_lastSyncTime)
             g_landing.ObservePeriod(static_cast<double>(st.SyncQPCTime.QuadPart - m_lastSyncTime), m_clock.period);
@@ -1068,6 +1082,12 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionAgeAvgMicros = micros(g_landing.AgeAverage());
     b->motionLeadMicros = m_latching ? micros(m_lead.lead) : 0;
     b->motionLeadLates = static_cast<uint32_t>(m_lead.lates);
+    b->motionProofState = static_cast<int32_t>(g_guard.State());
+    b->motionProofLast = static_cast<int32_t>(g_guard.last);
+    b->motionProofFailures = static_cast<uint32_t>(g_guard.failures);
+    b->motionProofs = static_cast<uint32_t>(g_guard.proofs);
+    b->motionProofClean = static_cast<uint32_t>(g_guard.CleanSeconds());
+    b->motionProofNeeded = static_cast<uint32_t>(g_guard.ProofNeeded());
     // Check only: the regular limiter keeps pacing the game (GamePacing).
     SetState(m_checkOnly ? core::MotionState::Checking : core::MotionState::Running);
 }
@@ -1134,8 +1154,9 @@ void Presenter::Run() {
 
         // 1.64: nothing strobes without the proof that the display takes one
         // picture per refresh (and nothing at all in a build that only measures).
-        // It stops at once and starts again at a cycle's start only.
-        if (m_checkOnly || !core::MotionMayStrobe(core::kMotionStrobeReleased, m_selfTest, m_selfTest && !m_needLock, m_lock.locked)) m_strobing = false;
+        // It stops at once and starts again at a cycle's start only. 1.89: the proof is
+        // core::StrobeGuard's, by the display's own numbers for the picture before this one.
+        if (m_checkOnly || !core::MotionMayStrobe(core::kMotionStrobeReleased, m_selfTest, m_selfTest && !m_needLock, g_guard.MayStrobe())) m_strobing = false;
         else if (plan.newCycle) m_strobing = true;
         if (!m_strobing) plan.hold = true;
 

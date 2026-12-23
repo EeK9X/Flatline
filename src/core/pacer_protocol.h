@@ -279,6 +279,13 @@ struct PacerBlock {
     // Flatline.exe hides its own overlay window while this is its latest picture or one before.
     uint32_t motionOsdShown;
     uint32_t motionOsdReserved;
+    // 1.89 (DLL 1.89 and later): the proof nothing strobes without (core::StrobeGuard).
+    int32_t motionProofState;      // core::StrobeProof
+    int32_t motionProofLast;       // core::StrobeFault: why the last check failed.
+    uint32_t motionProofFailures;  // Times a picture failed after the proof stood.
+    uint32_t motionProofs;         // Times the proof was reached.
+    uint32_t motionProofClean;     // Seconds without a failed check,
+    uint32_t motionProofNeeded;    // ... of the seconds the proof takes now.
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -355,6 +362,8 @@ constexpr uint32_t kMotionWholeDll = 17500;
 constexpr uint32_t kMotionLatchDll = 17700;
 // 1.85: from here on the DLL draws Flatline's overlay inside motion clarity's picture (core/osd_share.h, motionOsdShown).
 constexpr uint32_t kMotionOsdDll = 18500;
+// 1.89: from here on the DLL proves every refresh by the display's own numbers (core/strobe_guard.h, motionProof*).
+constexpr uint32_t kMotionProofDll = 18900;
 
 // Motion clarity modes. All of them show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar

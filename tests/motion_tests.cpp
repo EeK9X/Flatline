@@ -2,6 +2,7 @@
 
 #include "core/limiter_store.h"
 #include "core/motion.h"
+#include "core/strobe_guard.h"
 
 #include <algorithm>
 #include <array>
@@ -953,6 +954,22 @@ TEST(MotionTabSaysWhatFlatlineChangedInTheDriver) {
     CHECK(MotionDriverText(false, true, false, false, false, L"Game.exe").empty());   // No NVIDIA: nothing to say.
     CHECK(MotionGamesText({}) == L"none");
     CHECK(MotionGamesText({{L"screamer.exe", L"CRT beam"}, {L"game.exe", L"Black frames"}}) == L"game.exe (Black frames), screamer.exe (CRT beam)");
+}
+
+TEST(MotionReportTellsWhereTheProofStands) {
+    // 1.89: core::StrobeGuard's answer, for the report.
+    MotionReport r;
+    r.setting = true; r.game = true; r.loaded = true; r.dllVersion = kMotionProofDll;
+    r.state = static_cast<int32_t>(MotionState::Checking); r.refreshHz = 120; r.checkOnly = true;
+    r.proofClean = 45; r.proofNeeded = 120;
+    CHECK(MotionReportText(r).find(L"  Proof that strobing would be safe here: 45 of 120 s without a miss; reached 0 times, then lost 0\n") != std::wstring::npos);
+    r.proofState = static_cast<int32_t>(StrobeProof::Proven); r.proofs = 1; r.proofClean = 400;
+    CHECK(MotionProofText(r) == L"Proof that strobing would be safe here: stands, 400 s without a miss; reached 1 time, then lost 0");
+    r.proofState = static_cast<int32_t>(StrobeProof::GaveUp); r.proofs = 3; r.proofFailures = 3;
+    r.proofLast = static_cast<int32_t>(StrobeFault::Period);
+    CHECK(MotionProofText(r) == L"Proof that strobing would be safe here: given up until the game restarts; reached 3 times, then lost 3; last miss: a longer or shorter refresh");
+    r.dllVersion = kMotionOsdDll;   // An older DLL: no line.
+    CHECK(MotionReportText(r).find(L"Proof that") == std::wstring::npos);
 }
 
 TEST(MotionReportTellsTheLatencyMotionClarityAdds) {

@@ -117,6 +117,30 @@ The first try on a real PC (2026-12-11, a DirectX 11 game at 60 fps on a 120 Hz 
 
 **Sources**: Blur Busters' CRT beam simulator and its notes on frame pacing (github.com/blurbusters/crt-beam-simulator); ShaderBeam's source, which presents from its own window and thread and documents why not to use a waitable swap chain there (github.com/mausimus/ShaderBeam); Microsoft Learn on the DXGI flip model, `IDXGISwapChain::GetFrameStatistics`, `ID3D11Device5::CreateFence`, `ID3D11Device1::OpenSharedResource1` and `ID3D12Device::OpenSharedHandle`; NVIDIA's Reflex 2 Frame Warp article (nvidia.com, December 2026).
 
+**1.89: the proof on each PC, and the stop (check only).** `core::StrobeGuard` (core/strobe_guard.h) replaces the lock check as the gate for strobing. The lock check could never pass where Flatline paces itself, which is what real PCs need. The guard gets the raw DXGI frame statistics once per picture, before the next one is drawn, and two things have to agree:
+
+- the display's count: one new picture on each refresh. A repeat that a lost picture makes up for (two pictures, two refreshes) is caught at the refresh that had no new picture. The older tally ("So far in this game") can count that pair as on time, so it may show fewer slips than the proof does.
+- the display's clock: each refresh lasts as long as the display mode says, within 5%. A late time stamp that the next one makes up for is noise. With G-SYNC on, the count was perfect while refreshes took 7 to 21 ms (1.76), so the count alone proves nothing.
+
+The picture is steady while the proof runs: 2 minutes without a miss. A miss afterward ends strobing with the very next picture, and the proof then takes 5 minutes, then 10. The third miss ends it for that game. A hidden window or a new display mode starts the proof over without counting as a miss. No timing from the display means no strobing.
+
+The simulation (tests/strobe_sim.h, tests/strobe_guard_tests.cpp) judges the light on the screen: a change of more than 10% over 50 ms is a blink, the size WCAG 2 counts as a flash. Black frames at 120 Hz, one hour each:
+
+| Display | Without the guard | With the guard |
+| --- | --- | --- |
+| Good, 120 to 240 Hz | no blinks | strobes 97% of the hour, no blinks |
+| 1.63 (pictures not held), 1.83 (uneven refreshes), 1.84 (overlay on top) | 200 to 550 blinks a minute | never strobes |
+| VRR following a 60 fps game | flickers at 30 Hz | never strobes |
+| Goes wrong while strobing (G-SYNC, an overlay, numbers stop) | keeps blinking | steady within 2 refreshes, 1 blink at most |
+| 4 slips an hour | 4 blinks an hour | 2 on average, never more than 3 a game |
+
+The guard can't foresee the first miss, so 3 blinks a game is its limit, not 0. Before `kMotionStrobeReleased` may turn true, the presenter also needs two things that so far exist in the simulation only:
+
+- Half a step in and out: a steady picture at half (or one and a half times) the light between steady and strobing. Without it, starting is itself a 17% change.
+- A steady picture waiting behind each strobed one, dropped with `DXGI_PRESENT_RESTART` when the next one comes in time. When the PC stalls for half a second, the screen then holds a steady picture (17% change) instead of a dark or fully lit one (100%). How the frame statistics count dropped pictures isn't documented, so it has to be measured first.
+
+A perfect lock is still a 60 to 72 Hz strobe, like a CRT. It isn't safe for everyone (see section 5), and turning it on stays a decision, not a result of this check. DXGI's counters: [flip model](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-flip-model). Flash limits: [WCAG 2](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html).
+
 ## 1. Why moving pictures blur on an OLED
 
 An OLED switches pixels in well under a millisecond, so the blur you see in motion is not the panel. It comes from **sample-and-hold**: each frame stays lit for the whole refresh while your eyes follow the moving object smoothly. The image smears across your retina by the distance the object moves while the frame is held.

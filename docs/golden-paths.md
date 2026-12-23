@@ -80,6 +80,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 28. The overlay never costs motion clarity a refresh: it is raised only when something covers it, and drawn inside
     motion clarity's picture when it fits (1.84, 1.85). Unit: OsdIsRaisedOnlyWhenSomethingCoversIt,
     OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly, MotionTabTalliesTheLockWhileYouPlay.
+    Nothing strobes without the display's own proof, and one miss ends it with the next picture (1.89; strobing is
+    still off in every build). Unit: strobe_guard_tests, ThisBuildCannotStrobeInAGame.
 29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
 

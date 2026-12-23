@@ -1,0 +1,90 @@
+// Flatline core: whether motion clarity may strobe on this PC right now.
+//
+// Strobing is only safe when every picture goes up on a refresh of its own and
+// every refresh lasts equally long. A picture shown twice, a picture lost or a
+// refresh held longer changes the light the eye gets: a blink. The first real PC
+// (1.63) blinked all the time, and later check builds showed why trusting one
+// number isn't enough: with G-SYNC on, the display counted one picture per
+// refresh while the refreshes themselves were 7 to 20 ms long.
+//
+// So two things have to agree, for every picture, before anything strobes:
+//   the display's count of pictures and refreshes (one new picture each refresh);
+//   the display's clock (each refresh takes as long as the display mode says:
+//   core::RefreshClock measures the period and stays within 5% of the mode's).
+//
+// While they are checked the picture is steady, so a display that fails costs
+// nothing. Once the proof stands, the first picture that fails ends the strobing
+// with the very next picture, and the proof starts over and takes longer. The
+// third such failure ends it for the rest of the game: a display that keeps
+// slipping can show three blinks in one game and no more.
+//
+// Fed with the raw numbers of DXGI frame statistics, once per picture. The
+// simulation in tests/strobe_sim.h runs this class. No Windows headers.
+#pragma once
+
+#include <cstdint>
+
+namespace spikebuster::core {
+
+enum class StrobeFault : int32_t {
+    None = 0,
+    NoTiming = 1,   // The display reports no timing (or stopped): nothing can be proven.
+    Repeat = 2,     // The last refresh had no new picture: the one before showed again.
+    Lost = 3,       // Two pictures on one refresh: one was never seen.
+    Period = 4,     // A refresh really took longer or shorter (G-SYNC, VRR, a refresh left out).
+    Stalled = 5,    // No new picture went up for several refreshes.
+};
+// Where the proof stands: running (a steady picture meanwhile), reached, or given up for this game.
+enum class StrobeProof : int32_t { Checking = 0, Proven = 1, GaveUp = 2 };
+
+// One look at the display's own numbers (DXGI_FRAME_STATISTICS), times in the caller's unit.
+struct DisplayLook {
+    bool timed = false;           // The numbers below are there.
+    double now = 0;
+    uint32_t shownPicture = 0;    // PresentCount: the last picture that went up,
+    uint32_t shownRefresh = 0;    // PresentRefreshCount: and the refresh it went up on.
+    uint32_t syncRefresh = 0;     // SyncRefreshCount: the last refresh,
+    double syncTime = 0;          // SyncQPCTime: and when it was.
+};
+
+class StrobeGuard {
+public:
+    // Clean seconds the proof takes: at first, after one failure, after two.
+    static constexpr int kMaxFailures = 3;
+    static constexpr double kProofSeconds[kMaxFailures] = {120, 300, 600};
+    static constexpr double kPeriodTolerance = 0.05;  // Of a refresh: 5% more light on one refresh can't be seen as a flash.
+    static constexpr int kBlindRefreshes = 3;         // No numbers, or no new picture, for this long: a failure.
+
+    // A new game: everything forgotten, the failures too.
+    void Reset(double oneSecond);
+    bool Ready() const { return m_second > 0; }
+    // The window was hidden or shown, or the display mode changed: the proof
+    // starts over. Not a failure, as nothing was strobing across it.
+    void Restart();
+    // Once per picture, before it is drawn. `period`: core::RefreshClock's.
+    void Look(const DisplayLook& look, double period);
+
+    bool MayStrobe() const { return m_proven; }
+    bool GaveUp() const { return failures >= kMaxFailures; }
+    StrobeProof State() const { return m_proven ? StrobeProof::Proven : GaveUp() ? StrobeProof::GaveUp : StrobeProof::Checking; }
+    double ProofNeeded() const { return kProofSeconds[failures < kMaxFailures ? failures : kMaxFailures - 1]; }   // Seconds.
+    double CleanSeconds() const { return m_clean / m_second; }
+
+    int failures = 0;             // The proof stood and a picture failed: a blink, had it strobed.
+    uint64_t faults = 0;          // Every failed check, while the proof was still running too.
+    uint64_t proofs = 0;          // Times the proof was reached.
+    StrobeFault last = StrobeFault::None;
+
+private:
+    void Fault(StrobeFault what);
+    double m_second = 0;          // In the caller's unit; 0 until Reset.
+    bool m_proven = false;
+    bool m_have = false;
+    DisplayLook m_seen;           // The last look with numbers.
+    double m_clean = 0;           // Checked time since the last fault.
+    double m_suspect = 0;         // A refresh off by this much; the next one tells a real one from a late time stamp.
+    double m_newAt = 0;           // When the last new picture was seen, by the caller's clock.
+    int32_t m_behind = 0;         // Refreshes from the last picture's to the newest one: the same at every look, or one had no new picture.
+};
+
+} // namespace spikebuster::core

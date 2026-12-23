@@ -10640,6 +10640,8 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.ageSamples = live.motionAgeSamples; r.ageMinMicros = live.motionAgeMinMicros;
     r.ageMaxMicros = live.motionAgeMaxMicros; r.ageAvgMicros = live.motionAgeAvgMicros;
     r.leadMicros = live.motionLeadMicros; r.leadLates = live.motionLeadLates;
+    r.proofState = live.motionProofState; r.proofLast = live.motionProofLast; r.proofFailures = live.motionProofFailures;
+    r.proofs = live.motionProofs; r.proofClean = live.motionProofClean; r.proofNeeded = live.motionProofNeeded;
     if (r.loaded && core::MotionPresenterShows(static_cast<core::MotionState>(r.state))) {
         const auto etw = spikebuster::ReadPresentationEtw();
         r.ownModel = etw.ownModel;
