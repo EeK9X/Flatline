@@ -4820,7 +4820,7 @@ bool CheckState(int id) {
     case kIdSdrHdrSrgb: return LimiterHasGame() && RuleFor(g_limiterExe).sdrHdrSrgb;
     case kIdExpOverlayBlock: return ExpOn(kExpOverlayOn);
     case kIdExpBgApps: return ExpOn(kExpBgAppsOn);
-    case kIdPresentLayered: return nv::PresentMethodChanged();
+    case kIdPresentLayered: return spikebuster::nvidia::PresentMethodChanged();
     case kIdDriverPacing: return ExpOn(core::kDriverPacingSetting);
     case kIdExpMotion: return ExpOn(kExpMotionOn);
     case kIdInGameKeysOn: return ExpOn(core::kInGameKeysSetting);
@@ -7271,9 +7271,9 @@ std::wstring LimiterReport() {
                 << L", GPU per frame " << FormatNumber(live.gpuFrameUs / 1000.0, 2) << L" ms, frames waiting for the GPU "
                 << (live.gpuQueuedMilli < 0 ? std::wstring(L"unknown") : FormatNumber(live.gpuQueuedMilli / 1000.0, 2))
                 << L", extra wait " << FormatNumber(live.gpuCutWaitUs / 1000.0, 2) << L" ms, frames cut " << live.gpuCutFrames << L"\n";
-            const wchar_t* driver = core::DriverPacingText(live.driverPacingState);
+            const wchar_t* driverPacing = core::DriverPacingText(live.driverPacingState);
             out << L"NVIDIA driver pacing: setting " << (ExpOn(core::kDriverPacingSetting) ? L"on" : L"off") << L", "
-                << (driver ? driver : L"off.") << L" Driver interval " << FormatNumber(live.driverIntervalUs / 1000.0, 3) << L" ms\n";
+                << (driverPacing ? driverPacing : L"off.") << L" Driver interval " << FormatNumber(live.driverIntervalUs / 1000.0, 3) << L" ms\n";
         }
         // 1.63: with any pacing, and without a game. (1.60 wrote it only with Low
         // latency pacing, so the first report from a real PC had no motion line.)
