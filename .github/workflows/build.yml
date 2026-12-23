@@ -343,6 +343,7 @@ jobs:
           Copy-Item third_party/vulkan/LICENSE.md package/Vulkan-Headers-LICENSE.md
           Copy-Item third_party/crt-beam-simulator/LICENSE.txt package/CRT-Beam-Simulator-LICENSE.txt
           Copy-Item third_party/lottes-rbf/LICENSE.txt package/Lottes-RBF-LICENSE.txt
+          Copy-Item third_party/pumbo-autohdr/LICENSE.md package/PumboAutoHDR-LICENSE.md
           # The v2.6.1 tag has no GitHub release, so take the console exe from the
           # newest release that ships one, preferring a 2.6.x build.
           $assets = gh api "repos/GameTechDev/PresentMon/releases?per_page=30" --jq '.[] | .tag_name as $t | .assets[] | "\($t) \(.name)"'

@@ -288,6 +288,16 @@ struct PacerBlock {
     uint32_t motionProofNeeded;    // ... of the seconds the proof takes now.
     uint32_t motionStandby;        // 1: a steady picture waits behind the one on screen, for a PC that stops for a moment.
     uint32_t motionStandbyReserved;
+
+    // The load-based cap (1.90, DLL version 19000 and later; core/load_cap.h).
+    int32_t loadCapLowMilliFps;   // The lowest cap, 1/1000 fps; 0 = off (targetMilliFps holds). Written by the app.
+    int32_t loadCapState;         // LoadCapState. This and the rest are written by the DLL.
+    int32_t loadCapNowMilliFps;   // The cap in force (gliding on the way up), 1/1000 fps; 0 while off.
+    int32_t loadCapWorkUs;        // Measured frame work: start to the GPU's finish (90th percentile), microseconds; 0 = not known yet.
+    uint32_t loadCapDrops;        // Times the cap stepped down and up since the game started.
+    uint32_t loadCapRaises;
+    uint64_t loadCapFrames;       // Frames watched, and those not finished in time.
+    uint64_t loadCapMissed;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).

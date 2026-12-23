@@ -20,7 +20,9 @@
 namespace flatline::gpufence {
 
 // Before Present on the primary DXGI swap chain. False when there is no fence.
-bool MarkFrame(IDXGISwapChain* swapChain);
+// `submit` (1.90, the load-based cap): Direct3D 11 hands the frame to the GPU now
+// instead of with its Present, so the GPU doesn't wait out the limiter's hold too.
+bool MarkFrame(IDXGISwapChain* swapChain, bool submit = false);
 // A fence is set up for the swap chain presenting now.
 bool Supported();
 // Marked frames whose GPU work isn't done yet (-1: no fence).
@@ -29,6 +31,11 @@ int Pending();
 // Returns true when it had to wait (the GPU was behind), with the time the wait
 // ended in `doneQpc`; false when nothing was pending or there is no fence.
 bool WaitAllButNewest(DWORD timeoutMs, int64_t& doneQpc);
+// 1.90: an event set once the newest marked frame is done; nullptr when there is
+// no fence. Its own event, so the wait above is never woken by it. NewestDone()
+// tells whether it really is (an event left over from an earlier frame can be set).
+HANDLE NewestDoneEvent();
+bool NewestDone();
 // The game presents with another API now: let go of the DXGI objects.
 void Forget();
 
