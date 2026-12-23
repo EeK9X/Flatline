@@ -362,6 +362,18 @@ void Kill(HANDLE process) {
     if (process && WaitForSingleObject(process, 0) != WAIT_OBJECT_0) { TerminateProcess(process, 9); WaitForSingleObject(process, 5000); }
 }
 
+// The files of the DLLs and the exe a process has loaded.
+std::vector<fs::path> Modules(DWORD pid) {
+    std::vector<fs::path> files;
+    const HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE, pid);
+    if (snapshot == INVALID_HANDLE_VALUE) return files;
+    MODULEENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Module32FirstW(snapshot, &entry); more; more = Module32NextW(snapshot, &entry)) files.emplace_back(entry.szExePath);
+    CloseHandle(snapshot);
+    return files;
+}
+
 // Every visible control of a page lies inside the window horizontally (nothing cut off on the right).
 struct FitCheck { HWND main; LONG right; int count; int outside; std::wstring first; };
 BOOL CALLBACK CheckFit(HWND hwnd, LPARAM param) {
@@ -1568,19 +1580,44 @@ int wmain(int argc, wchar_t** argv) {
         WaitExit(proc, 20000);
     };
     {
-        // Files another program could leave beside Flatline.exe: loading one would stop Flatline from starting.
-        const wchar_t* const planted[] = {L"dwmapi.dll", L"version.dll", L"uxtheme.dll", L"winhttp.dll", L"d3d11.dll", L"d3dcompiler_47.dll"};
-        for (const wchar_t* name : planted) std::ofstream(app / name, std::ios::binary | std::ios::trunc) << "not a DLL";
-        HANDLE proc = Start(exe, L"");
-        HWND win = proc ? WaitWindow(Pid(proc), L"Flatline.Settings", 20000) : nullptr;
-        Check(win != nullptr, L"Flatline starts with other DLLs named like Windows' in its folder, and ignores them");
-        if (win) {
-            Pause(1000);
-            close(proc, win);
+        // Files another program could leave beside Flatline.exe. First one that isn't a DLL for every name in System32:
+        // loading one at start would stop Flatline from starting. Then real copies of what Flatline had loaded:
+        // a DLL that is loaded later, or whose failure Flatline survives, shows up in its list of modules (1.96).
+        wchar_t system[MAX_PATH] = {};
+        GetSystemDirectoryW(system, MAX_PATH);
+        std::vector<fs::path> planted;
+        for (const auto& entry : fs::directory_iterator(system, ec)) {
+            if (_wcsicmp(entry.path().extension().c_str(), L".dll") != 0 || fs::exists(app / entry.path().filename(), ec)) continue;
+            planted.push_back(app / entry.path().filename());
+            std::ofstream(planted.back(), std::ios::binary | std::ios::trunc) << "not a DLL";
         }
-        Kill(proc);
-        CloseHandle(proc);
-        for (const wchar_t* name : planted) fs::remove(app / name, ec);
+        std::vector<fs::path> loaded;
+        const auto run = [&](const wchar_t* what) {
+            HANDLE proc = Start(exe, L"");
+            HWND win = proc ? WaitWindow(Pid(proc), L"Flatline.Settings", 20000) : nullptr;
+            Check(win != nullptr, what);
+            if (win) {
+                for (int tab = 0; tab < kTabCount; ++tab) Click(win, kIdTabFirst + tab, 400);
+                loaded = Modules(Pid(proc));
+                close(proc, win);
+            }
+            Kill(proc);
+            CloseHandle(proc);
+            for (const auto& file : planted) fs::remove(file, ec);
+        };
+        run(L"Flatline starts with other DLLs named like Windows' in its folder, and ignores them");
+        planted.clear();
+        for (const auto& module : loaded) {
+            const fs::path file = app / module.filename();
+            if (_wcsicmp(module.parent_path().c_str(), system) == 0 && fs::copy_file(module, file, ec)) planted.push_back(file);
+        }
+        Check(planted.size() > 20, L"copies of the DLLs Flatline uses are in its folder (" + std::to_wstring(planted.size()) + L")");
+        run(L"Flatline starts with copies of Windows' DLLs in its folder");
+        std::wstring own;
+        for (const auto& module : loaded)
+            if (_wcsicmp(module.parent_path().c_str(), app.c_str()) == 0 && _wcsicmp(module.filename().c_str(), L"Flatline.exe") != 0)
+                own += L" " + module.filename().wstring();
+        Check(!loaded.empty() && own.empty(), L"and uses Windows' own ones (from its folder:" + own + L")");
     }
 
     // --- Start with Windows, and the move to Program Files (1.94) --------------------------------------------------

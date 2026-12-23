@@ -17070,6 +17070,7 @@ void OpenForTest(const core::TestOpenTarget& target) {
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
+    SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);   // First: the DLLs that load on first use follow it (CMakeLists.txt, /DELAYLOAD).
     g_instance = instance;
     g_uiThread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentThreadId());
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);

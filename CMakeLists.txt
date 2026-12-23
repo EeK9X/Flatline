@@ -261,8 +261,13 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
     target_include_directories(Flatline PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
     # The UAC level comes from spikebuster.manifest, not the linker's asInvoker default.
     target_link_options(Flatline PRIVATE /MANIFESTUAC:NO)
-    # Windows' own DLLs come from System32 only, never from Flatline's folder (1.94; CI checks the flag).
+    # Windows' own DLLs come from System32 only, never from Flatline's folder (1.94; CI checks the flag). The flag doesn't
+    # reach the DLLs those DLLs load, so the ones outside Windows' KnownDLLs list load on first use, after wWinMain has set
+    # the same rule for the whole process (1.96; CI checks that every DLL loaded at start is on that list).
     target_link_options(Flatline PRIVATE /DEPENDENTLOADFLAG:0x800)
+    foreach(dll dwmapi api-ms-win-shcore-scaling-l1-1-1 version comctl32 uxtheme pdh winhttp bcrypt rstrtmgr tdh)
+        target_link_options(Flatline PRIVATE /DELAYLOAD:${dll}.dll)
+    endforeach()
     target_compile_options(Flatline PRIVATE /W4 /EHsc /utf-8 /permissive-)
     # These files include PresentMon or NVAPI headers, which are not /W4 clean.
     set_source_files_properties(src/app/presentation_etw.cpp src/app/presentmon_log.cpp src/app/nvidia_drs.cpp src/app/sensors.cpp PROPERTIES COMPILE_OPTIONS "/W0")
@@ -273,7 +278,7 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
     target_link_libraries(Flatline PRIVATE
         spikebuster_core presentmon_data
         ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nvapi/amd64/nvapi64.lib
-        dwmapi shcore version comctl32 uxtheme shell32 comdlg32 ole32 oleaut32 uuid pdh setupapi winhttp crypt32 bcrypt rstrtmgr
+        dwmapi shcore version comctl32 uxtheme shell32 comdlg32 ole32 oleaut32 uuid pdh setupapi winhttp crypt32 bcrypt rstrtmgr delayimp
     )
     set_property(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR} PROPERTY VS_STARTUP_PROJECT Flatline)
     install(TARGETS Flatline RUNTIME DESTINATION .)

@@ -321,7 +321,13 @@ jobs:
           Write-Host "Flatline.exe needs no C runtime DLL"
           $flags = & $dumpbin.FullName /loadconfig build/Release/Flatline.exe | Where-Object { $_ -match 'Dependent\s*Load\s*Flag' }
           if ("$flags" -notmatch '^\s*0*800\s') { Write-Error "Flatline.exe doesn't limit Windows' DLLs to System32: $flags"; exit 1 }
-          Write-Host "Flatline.exe loads Windows' DLLs from System32 only"
+          # Loaded at start, before Flatline can say where from: only DLLs Windows itself never takes from a program's folder
+          # (its KnownDLLs list). Any other one needs /DELAYLOAD in CMakeLists.txt.
+          $known = "kernel32", "user32", "gdi32", "shell32", "comdlg32", "ole32", "oleaut32", "setupapi", "advapi32"
+          $atStart = ("$($exe -join "`n")" -split "delay load dependencies")[0] -split "`n" | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim().ToLower() -replace '\.dll$', '' }
+          $other = $atStart | Where-Object { $_ -notin $known }
+          if (-not $atStart -or $other) { Write-Error "Flatline.exe loads other DLLs at start: $($other -join ', ')"; exit 1 }
+          Write-Host "Flatline.exe loads Windows' DLLs from System32 only; at start: $($atStart -join ', ')"
           foreach ($dll in @("build/Release/FlatlinePacer.dll", "build32/Release/FlatlinePacer32.dll")) {
             $imports = & $dumpbin.FullName /dependents $dll
             $imports | Write-Host
