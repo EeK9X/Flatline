@@ -4414,6 +4414,8 @@ bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyS
 
 int OverviewMinHeight();
 int DriverPacingRowH();
+bool DriverPacingShown();
+void SetVisible(HWND control, bool visible);
 
 int GsyncSideBySideWidth();
 int ComboWidthForText(int textW);
