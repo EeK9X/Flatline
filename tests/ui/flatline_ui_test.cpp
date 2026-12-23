@@ -22,6 +22,7 @@
 #include <random>
 #include <filesystem>
 #include <algorithm>
+#include <array>
 #include <tlhelp32.h>
 #include <fstream>
 #include <sstream>
@@ -160,6 +161,15 @@ std::wstring Text(HWND hwnd) {
     GetWindowTextW(hwnd, s.data(), n + 1);
     s.resize(static_cast<size_t>(n));
     return s;
+}
+
+// The chosen row of a drop-down list (Windows gives no window text for another process's combo box).
+std::wstring ChosenRow(HWND combo) {
+    std::array<wchar_t, 128> text{};
+    const auto at = SendMessageW(combo, CB_GETCURSEL, 0, 0);
+    if (at >= 0 && SendMessageW(combo, CB_GETLBTEXTLEN, static_cast<WPARAM>(at), 0) < static_cast<LRESULT>(text.size()))
+        SendMessageW(combo, CB_GETLBTEXT, static_cast<WPARAM>(at), reinterpret_cast<LPARAM>(text.data()));
+    return text.data();
 }
 
 // Width in pixels of a control's text in Segoe UI 9 pt (text size 100%) at the window's DPI. The control's own
@@ -677,7 +687,7 @@ int wmain(int argc, wchar_t** argv) {
             } else {
                 Check(box && IsWindowVisible(box) && Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
                       L"Overview: the load-based cap is offered, labeled (experimental), and off by default");
-                Check(low && IsWindowVisible(low) && Text(low) == L"to 90 fps", L"Overview: its lowest cap starts at 90 fps");
+                Check(low && IsWindowVisible(low) && ChosenRow(low) == L"to 90 fps", L"Overview: its lowest cap starts at 90 fps (is \"" + (low ? ChosenRow(low) : std::wstring()) + L"\")");
                 Check(box && low && !IsWindowEnabled(box) && !IsWindowEnabled(low), L"Overview: the load-based cap waits for a game");
             }
         }
