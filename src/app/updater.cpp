@@ -291,6 +291,7 @@ CheckResult Check(const std::string& currentVersion, bool runningExperimental, c
 }
 
 bool Install(const core::UpdateInfo& info, const std::filesystem::path& appFolder, const std::filesystem::path& profiles, std::wstring& error) {
+    if (info.sha256.empty()) { error = L"This update has no published SHA-256 to check the download against, so it was not installed. Try again later."; return false; }
     std::error_code ec;
     const auto staging = StagingFolder();
     std::filesystem::remove_all(staging, ec);
@@ -302,10 +303,8 @@ bool Install(const core::UpdateInfo& info, const std::filesystem::path& appFolde
     if (response.status == 404) { error = L"A newer version has just replaced this one. Check for updates again in 5 minutes."; return false; }
     if (response.status != 200 || response.body.empty()) { error = Problem(response, L"portable zip"); return false; }
     // 2. Verify.
-    if (!info.sha256.empty()) {
-        std::string actual;
-        if (!Sha256(response.body, actual) || actual != info.sha256) { error = L"The download doesn't match its published SHA-256, so it was not installed."; return false; }
-    }
+    std::string actual;
+    if (!Sha256(response.body, actual) || !core::DownloadVerified(info.sha256, actual)) { error = L"The download doesn't match its published SHA-256, so it was not installed."; return false; }
     const auto zip = staging / Widen(info.zip);
     {
         std::ofstream file(zip, std::ios::binary | std::ios::trunc);

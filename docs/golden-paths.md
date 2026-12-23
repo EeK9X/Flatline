@@ -64,6 +64,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     GitHubsLimitIsNamedWhenThePlainAddressGivesNoAnswer, BuildsFileAddresses,
     OldExperimentalFileFromThePlainAddressIsNotAnEmptyChannel. UI: Check for updates at GitHub's limit.
 
+38. An update whose published information has no SHA-256, or whose download doesn't match it, is never installed (1.92).
+    Unit: OnlyADownloadWithItsPublishedChecksumIsInstalled. UI: an update without a checksum is refused.
+
 21. Settings > About > Send feedback opens a new GitHub issue that names only the Flatline version and edition
     and the Windows version; Flatline itself sends nothing. Unit: FeedbackUrlHoldsTheAppVersionAndWindowsOnly.
     UI: About, Send feedback.

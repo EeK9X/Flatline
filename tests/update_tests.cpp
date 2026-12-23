@@ -181,6 +181,14 @@ TEST(OldExperimentalFileFromThePlainAddressIsNotAnEmptyChannel) {
     CHECK(!ExperimentalFileMayBeBehind(std::nullopt, stable, true));    // No Experimental file: really empty.
 }
 
+TEST(OnlyADownloadWithItsPublishedChecksumIsInstalled) {
+    const std::string sha(64, 'a');
+    CHECK(DownloadVerified(sha, sha));
+    CHECK(!DownloadVerified(sha, std::string(64, 'b')));
+    CHECK(!DownloadVerified("", sha));   // No checksum, no install.
+    CHECK(!DownloadVerified("", ""));
+}
+
 TEST(BuildsFileAddresses) {
     CHECK(BuildsFileUrl(BuildsSource::Api, L"EeK9X/Flatline", L"latest.json") == L"https://api.github.com/repos/EeK9X/Flatline/contents/latest.json?ref=builds");
     CHECK(BuildsFileUrl(BuildsSource::Plain, L"EeK9X/Flatline", L"latest.json") == L"https://raw.githubusercontent.com/EeK9X/Flatline/builds/latest.json");

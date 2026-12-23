@@ -13,7 +13,7 @@ struct UpdateInfo {
     std::string version;   // "1.18.70"
     std::string notes;     // Plain text, \n for new lines.
     std::string zip;       // "Flatline-1.18.70-portable.zip"
-    std::string sha256;    // 64 hex digits, or empty.
+    std::string sha256;    // 64 hex digits, or empty (then Install refuses it).
 };
 
 // Reads the four fields; nullopt when version or zip is missing or a value is malformed.
@@ -92,6 +92,9 @@ auto GetFromBuilds(Get&& get, bool& limited) {
     auto plain = get(BuildsSource::Plain);
     return plain.status ? plain : api;
 }
+
+// Whether a download may be installed: its SHA-256 is the published one. No published SHA-256 means no (1.92).
+bool DownloadVerified(const std::string& published, const std::string& actual);
 
 // Lower-case hex of 32 bytes.
 std::string HexDigest(const unsigned char* bytes, size_t size);
