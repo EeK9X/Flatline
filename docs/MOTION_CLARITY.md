@@ -15,7 +15,7 @@ What the Motion tab does, why it is built this way, and where it stops. Written 
 1. Each new game frame is compared with the one before, in small blocks, from coarse to fine, on the graphics card. The result is where each block came from. The comparison uses a small copy of the picture, and the answer is then made exact on the full picture, or lines 1 or 2 pixels wide at 4K would come out in the wrong place.
 2. Blocks that disagree with their neighbors take the neighbor's answer when it fits as well. Things that stay put on the screen (a HUD) are told apart from what moves behind them.
 3. For each refresh the movement is carried on, and each pixel of the new picture looks up what lands there. Where something in front uncovers what is behind, the picture before fills in.
-   In patterns that repeat (fences, tiles, blinds) many motions fit. The one from the frame before is kept unless another fits clearly better, and the shortest one wins at first.
+   In patterns that repeat (fences, tiles, blinds) many motions fit. The one from the frame before is kept unless another fits clearly better, and the shortest one wins at first. Where bars are only a few pixels wide on a 4K screen and close together, the wrong one can still win: they then jitter instead of gliding.
 4. Cuts, flashes and menus are shown as they are. A frame on its own refresh is shown bit for bit.
 
 It goes forward from the newest frame, never between two frames, so no frame waits for the one after it. Frame generation and TV motion smoothing do wait, which is why they add lag.
@@ -32,7 +32,7 @@ It goes forward from the newest frame, never between two frames, so no frame wai
 
 | | The game as it is | Steady motion |
 | --- | --- | --- |
-| Pictures in between, against what the game would have drawn (240 to 500 pixels a second) | 20 to 29 dB | 35 to 43 dB |
+| Pictures in between, against what the game would have drawn (240 to 500 pixels a second) | 20 to 29 dB | 33 to 43 dB |
 | 60 fps at 120 Hz to an eye that follows the movement, against a real 120 fps (the ground, moving evenly) | 28 to 29 dB | 54 dB or more |
 | How far things are from their place at 120 to 240 Hz | 1.9 to 9.8 ms | 0.04 to 0.4 ms (1.5 ms for a very uneven game) |
 | How old movement on the screen is, 60 fps at 144 Hz | 18.7 ms | 11.3 ms |

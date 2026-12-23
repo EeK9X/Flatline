@@ -94,7 +94,7 @@ TEST(SteadyMotionIsInTheReportAndTheProfile) {
     const auto text = MotionReportText(r);
     CHECK(text.find(L"1200 pictures moved on to their refresh, 3 game frames that were the one before again, 2 shown as they were") != std::wstring::npos);
     CHECK(text.find(L"1.40 ms per game frame and 0.60 ms per refresh") != std::wstring::npos);
-    CHECK(text.find(L"Strobing in this version: none") != std::wstring::npos);
+    CHECK(text.find(L"Lock check: not made, steady motion sets its own pace. Strobing in this version: none") != std::wstring::npos);
     r.steady = false;
     CHECK(MotionReportText(r).find(L"  Steady motion:") == std::wstring::npos);
     CHECK(SteadyCostText(0, 0).empty());

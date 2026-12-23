@@ -274,10 +274,11 @@ TEST(SteadyMotionNeverPulses) {
 TEST(SteadyMotionLosesNoThinBars) {
     // Each bar's light, between two frames: one that drops out for one refresh is a flicker.
     // As it is, and with a small copy 4 times smaller, as at 4K: there the bars are half a pixel wide in it.
-    struct Run { int width, height; double smallHeight, step; };
-    for (const Run& run : {Run{320, 180, 540, 4}, Run{320, 180, 540, 6}, Run{640, 360, 90, 5}, Run{640, 360, 90, 10}, Run{640, 360, 90, 14}}) {
+    struct Run { int width, height; double smallHeight, step; int bar = 2, spacing = 0; };
+    for (const Run& run : {Run{320, 180, 540, 4}, Run{320, 180, 540, 6}, Run{640, 360, 90, 5}, Run{640, 360, 90, 10}, Run{640, 360, 90, 14},
+                           Run{640, 360, 90, 12, 8, 80}}) {
         const double step = run.step;
-        Bars scene{run.width, run.height};
+        Bars scene{run.width, run.height, run.bar, run.spacing};
         Advance advance;
         advance.smallHeight = run.smallHeight;
         double x = 0, worst = 0;
@@ -291,7 +292,7 @@ TEST(SteadyMotionLosesNoThinBars) {
                         const int at = scene.BarAt(band, bar, x + static_cast<double>(part) * step);
                         double got = 0, want = 0;
                         for (int y = scene.BandTop(band) + scene.BandHeight() / 2; y < scene.BandTop(band) + scene.BandHeight() * 8 / 10; ++y)
-                            for (int i = at - 6; i < at + 10; ++i) {
+                            for (int i = at - 6; i < at + 2 * run.bar + 6; ++i) {
                                 const double s = shown.Clamped(i, y).y, t = truth.Clamped(i, y).y;
                                 got += s * s;
                                 want += t * t;
@@ -300,7 +301,7 @@ TEST(SteadyMotionLosesNoThinBars) {
                     }
             }
         }
-        printf("  thin bars, %.0f pixels a frame, small copy %.0f times smaller: a bar's light is off by at most %.1f%%\n", step,
+        printf("  bars %d wide, %.0f pixels a frame, small copy %.0f times smaller: a bar's light is off by at most %.1f%%\n", run.bar, step,
                static_cast<double>(advance.scale), 100 * worst);
         CHECK(worst < 0.2);
     }

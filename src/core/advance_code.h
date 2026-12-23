@@ -55,21 +55,23 @@ float GrayDiff(int2 corner, float2 back, int level) {
 
 struct Match { float2 v; float cost; float raw; };
 
+// Of motions that fit the same, the shortest: a pattern that repeats fits many.
+float Far(float2 v) { return min((abs(v.x) + abs(v.y)) * 0.0004f, 0.015f); }
+
 // `pull`: how strongly it holds on to `guess` where the picture doesn't say.
 Match TryMotion(Match best, float2 v, float2 guess, float pull, int2 corner, float unit, int level) {
     if (v.x == best.v.x && v.y == best.v.y && best.cost < 1e8f) return best;
     float raw = GrayDiff(corner, v / unit, level);
     float2 off = abs(v - guess) / unit;
-    float cost = raw + pull * min(off.x + off.y, 12.0f);
+    float cost = raw + pull * min(off.x + off.y, 12.0f) + Far(v);
     if (cost < best.cost) { best.v = v; best.cost = cost; best.raw = raw; }
     return best;
 }
 
-// What moved this way a frame ago still does, unless something else fits clearly better: in a
-// pattern that repeats (bars, tiles) many motions fit.
+// What moved this way a frame ago still does, unless something else fits better.
 Match Keep(Match best, float2 past, int2 corner, float unit, int level) {
     float raw = GrayDiff(corner, past / unit, level);
-    float cost = raw - (level == 0 ? 0.004f : 0.010f);
+    float cost = raw - (level == 0 ? 0.004f : 0.010f) + Far(past);
     if (cost < best.cost) { best.v = past; best.cost = cost; best.raw = raw; }
     return best;
 }
@@ -148,7 +150,8 @@ struct Exact { float2 move; float cost; float raw; };
 Exact TryExact(Exact best, float2 move, float extra, float2 middle) {
     if (move.x == best.move.x && move.y == best.move.y && best.cost < 1e8f) return best;
     float raw = FullDiff(middle, move);
-    if (raw + extra < best.cost) { best.move = move; best.cost = raw + extra; best.raw = raw; }
+    float cost = raw + extra + min((abs(move.x) + abs(move.y)) / scale * 0.0004f, 0.015f);   // As Far.
+    if (cost < best.cost) { best.move = move; best.cost = cost; best.raw = raw; }
     return best;
 }
 
@@ -162,7 +165,7 @@ float4 RefineCell(int2 cell) {
         float4 side = RawFlow(cell + int2(i % 3 - 1, i / 3 - 1) * 2);
         if (i % 2 == 1) best = TryExact(best, float2(side.x, side.y) * scale, 0.001f, middle);
     }
-    best = TryExact(best, PastFlow(float2(float(cell.x), float(cell.y)) + 0.5f) * scale, -0.004f, middle);
+    best = TryExact(best, PastFlow(float2(float(cell.x), float(cell.y)) + 0.5f) * scale, -0.002f, middle);
     float stride = 0.5f * scale;
     FL_LOOP for (int r = 0; r < 4; ++r) {
         float2 c = best.move;

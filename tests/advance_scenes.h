@@ -85,8 +85,8 @@ struct Street {
 // The motion test's pattern (motion_test.cpp): thin bars on a plain ground and small checkers, in
 // three bands at half, full and double `x`. They repeat, so many motions fit: the hardest case.
 struct Bars {
-    int width = 320, height = 180;
-    int Spacing() const { return width / 8; }
+    int width = 320, height = 180, bar = 2, spacing = 0;
+    int Spacing() const { return spacing ? spacing : width / 8; }
     int BandTop(int band) const { return height / 6 + band * BandHeight(); }
     int BandHeight() const { return (height - height / 6 - height / 12) / 3; }
 
@@ -104,10 +104,10 @@ struct Bars {
         };
         for (int band = 0; band < 3; ++band) {
             const int top = BandTop(band) + BandHeight() / 10, bottom = BandTop(band) + BandHeight() * 9 / 10, checks = 8;
-            for (int i = -1; i <= 9; ++i) {
+            for (int i = -1; i <= width / Spacing() + 1; ++i) {
                 const int left = BarAt(band, i, x);
-                fill(left, top + checks, left + 2, bottom, 1);
-                fill(left + 2, top + checks, left + 4, bottom, 0);
+                fill(left, top + checks, left + bar, bottom, 1);
+                fill(left + bar, top + checks, left + 2 * bar, bottom, 0);
             }
             for (int i = -2; i <= width / checks + 2; ++i) {
                 const int left = static_cast<int>(std::lround(i * checks + std::fmod(Moved(band, x), 2.0 * checks)));

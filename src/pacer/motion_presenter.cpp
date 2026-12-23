@@ -1281,7 +1281,7 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionHave = core::kMotionHaveAll & ~(m_copyFence ? 0u : static_cast<uint32_t>(core::kMotionHaveFence));
     b->motionCheckOnly = m_checkOnly ? 1 : 0;
     b->motionLocked = m_lock.locked ? 1 : 0;
-    b->motionOwnPace = m_lock.selfPaced || m_testStandby ? 1 : 0;
+    b->motionOwnPace = Steady() || m_lock.selfPaced || m_testStandby ? 1 : 0;
     if (m_lock.fast > m_seenFast) b->motionFast = b->motionFast + (m_lock.fast - m_seenFast);
     m_seenFast = m_lock.fast;
     if (m_lock.losses > m_seenLosses) b->motionLockLosses = b->motionLockLosses + static_cast<uint32_t>(m_lock.losses - m_seenLosses);
@@ -1497,8 +1497,9 @@ void Presenter::Run() {
         const double busy = static_cast<double>(done - turnStart);
         m_turn = m_turn > 0 ? m_turn + (busy - m_turn) * 0.05 : busy;
         // Steady motion always sets its own pace: drawn shortly before each refresh, with the newest
-        // frame, and the graphics card compares frames in the time between.
-        const bool notHeld = m_lock.Update(static_cast<double>(done), busy, m_clock.period, m_surplus) || m_testStandby || Steady();
+        // frame, and the graphics card compares frames in the time between. Its own waits would pass
+        // for the display's, so its pictures are no proof that the display holds one per refresh.
+        const bool notHeld = Steady() || m_lock.Update(static_cast<double>(done), busy, m_clock.period, m_surplus) || m_testStandby;
         m_surplus = 0;
         m_latching = false;
         if (notHeld) {

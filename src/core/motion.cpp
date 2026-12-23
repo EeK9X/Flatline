@@ -329,7 +329,7 @@ std::wstring MotionReportText(const MotionReport& r) {
     }
     if (r.dllVersion >= kMotionLockDll) {
         // 1.64: the proof that nothing may strobe without.
-        out += L"  Lock check: " + MotionLockVerdict(r.locked, r.pictures, r.fast, r.statPresents, r.statRefreshes) +
+        out += L"  Lock check: " + (r.steady ? std::wstring(L"not made, steady motion sets its own pace") : MotionLockVerdict(r.locked, r.pictures, r.fast, r.statPresents, r.statRefreshes)) +
                L". Strobing in this version: " + (r.steady ? L"none, steady motion darkens nothing" : r.checkOnly ? L"off (check only, the picture is shown unchanged)" : L"only while the lock is proven") + L"\n";
         out += L"  Pictures the display did not hold: " + std::to_wstring(r.fast) + L" of " + std::to_wstring(r.pictures) +
                L"; the display's own count: " + (r.statRefreshes ? std::to_wstring(r.statPresents) + L" presents on " + std::to_wstring(r.statRefreshes) + L" refreshes" : std::wstring(L"none")) +

@@ -125,11 +125,12 @@ double MonitorHz(HMONITOR monitor) {
 
 // Three bands moving right at half, full and double `x` (pixels moved so far),
 // each with tall white bars and a black and white checker strip; the band's
-// speed is the base speed times its factor. `indicator`: the mode boxes.
-std::vector<Layer> Pattern(int w, int h, double x, int activeMode, bool compare, bool text) {
+// speed is the base speed times its factor. `indicator`: the mode boxes. `wide`: bars that show in
+// the small copy steady motion compares, in a window as small as the self-test's.
+std::vector<Layer> Pattern(int w, int h, double x, int activeMode, bool compare, bool text, bool wide = false) {
     Layer white{kWhite, {}}, black{kBlack, {}}, accent{kAccent, {}}, dim{kDim, {}};
-    const int spacing = std::max(32, w / 8);
-    const int bar = std::max(2, w / 320);
+    const int spacing = wide ? w / 4 : std::max(32, w / 8);
+    const int bar = wide ? w / 32 : std::max(2, w / 320);
     const double factors[3]{0.5, 1.0, 2.0};
     const int top = h / 6 + (text ? h / 20 : 0);
     const int bandH = (h - top - h / 12) / 3;
@@ -827,8 +828,8 @@ void CheckSteady(const std::filesystem::path& folder, const std::vector<core::Ca
         brightest = std::max(brightest, light);
         ++saved;
         const auto step = [&](double from, double to) { return std::remainder(to - from, static_cast<double>(spacing)); };
-        const double at = BarsAt(picture, spacing, split ? 5 * spacing : spacing, 7 * spacing);
-        const double left = BarsAt(picture, spacing, spacing, 3 * spacing);
+        const double at = BarsAt(picture, spacing, split ? 2 * spacing : 0, 4 * spacing);
+        const double left = BarsAt(picture, spacing, 0, 2 * spacing);
         if (saved > 1) {
             ++steps;
             if (std::fabs(step(before, at) - (shownAt - wasAt) / refreshMs * move) <= 0.4 * move) ++even;
@@ -840,7 +841,6 @@ void CheckSteady(const std::filesystem::path& folder, const std::vector<core::Ca
     }
     out << L"\nsteadyPictures=" << saved << L"\nsteadyEven=" << even << L" of " << steps << L"\nsteadyHeld=" << held << L"\nsteadyLight=" << darkest << L" to " << brightest;
     need(steps >= 20, L"too few pictures were saved to see the motion");
-    // Bars of 2 white pixels are the hardest case: between two pixels they come out up to 10% darker.
     need(brightest > 0 && brightest - darkest < 0.12 * brightest, L"the pictures' brightness changed (this is what flickers)");
     if (!stalls) need(even * 10 >= steps * 7, L"the motion on the screen wasn't even");
     if (split) need(held * 10 >= steps * 4, L"the left half wasn't left as the game drew it");
@@ -983,8 +983,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     // covered by the presenter's window, a game's presents may stop waiting for the display, and
     // a slow start (HDR on CI's WARP) then saw the game finish its frames first ("never started").
     // Steady motion, or strobing at any rate: the game draws once per 2.5 refreshes, and moves by the time that takes. Its
-    // middle bars then go 2.4 pixels a refresh, which the pictures on the screen must show.
-    constexpr double kSteadyFrame = 2.5, kSteadyMove = 1.6;   // (Bars 24 pixels apart: told apart also when a frame is left out.)
+    // middle bars then go 1.6 pixels a refresh, which the pictures on the screen must show.
+    constexpr double kSteadyFrame = 2.5, kSteadyMove = 1.6;   // Bars 48 pixels apart: clear where they went, also when a frame is left out.
     FramePace pace;
     auto ranEnough = [&] {
         LARGE_INTEGER now{};
@@ -1014,7 +1014,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         if (frame == 75) resetResult = renderer->ResetDevice();
         LARGE_INTEGER t0{}, t1{}, t2{};
         QueryPerformanceCounter(&t0);
-        renderer->Draw(flat ? gray : Pattern(w, h, x, static_cast<int>(mode), compare, false));
+        renderer->Draw(flat ? gray : Pattern(w, h, x, static_cast<int>(mode), compare, false, ownRate));
         if (stalls) {
             // A game that misbehaves: every frame takes 0 to 5 ms longer, and every 25th hitches for 120 ms.
             random = random * 1664525u + 1013904223u;
@@ -1220,7 +1220,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             // 6,300 a second at 120 Hz). The proof must fail, and the presenter must
             // wait for each refresh itself (checked below: not faster than the display).
             need(endLocked == 0, L"the lock was reported as proven on a display that doesn't hold the presenter");
-            need(runPictures > 0 && runFast * 2 > runPictures, L"pictures the display didn't hold weren't counted");
+            if (!steady) need(runPictures > 0 && runFast * 2 > runPictures, L"pictures the display didn't hold weren't counted");   // Steady motion never leaves it to the display.
             need(endOwnWaits > 0, L"the presenter never waited for the refresh itself");
             need(endOwnPace == 1, L"the presenter didn't take over the pace on a display that doesn't hold it");
         }
@@ -1275,13 +1275,13 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         if (steady) {
             need(gameFps >= (stalls ? 0.5 : 0.8) * refreshHz / kSteadyFrame, L"the game lost frame rate");
             // (Only 8-bit pictures are saved, so an HDR run has none to look at.)
-            if (!hdr) CheckSteady(folder, lines, kSteadyMove, 1000.0 / refreshHz, w / 8, stalls, compare, false, out, need);
+            if (!hdr) CheckSteady(folder, lines, kSteadyMove, 1000.0 / refreshHz, w / 4, stalls, compare, false, out, need);
         } else if (anyRate) {
             need(gameFps >= 0.8 * refreshHz / kSteadyFrame, L"the game lost frame rate");
             need(endGateMicros == 0, L"strobing at any rate held the game back");
             need(cadence.cycles >= 20, L"it hardly strobed");
             // CRT beam shows part of the picture on each refresh: where the bars are can't be read from one.
-            if (mode == core::MotionMode::BlackFrames) CheckSteady(folder, lines, kSteadyMove, 1000.0 / refreshHz, w / 8, false, false, true, out, need);
+            if (mode == core::MotionMode::BlackFrames) CheckSteady(folder, lines, kSteadyMove, 1000.0 / refreshHz, w / 4, false, false, true, out, need);
         } else if (freeze) {
             // The presenter stopped on purpose: no pace to check.
         } else if (!stalls) {
