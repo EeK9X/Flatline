@@ -186,6 +186,7 @@ TEST(LoadCapWaitsLongerAfterARaiseThatFails) {
     CHECK(dropTimes.size() >= 5);
     CHECK(dropTimes[2] - dropTimes[1] > 1.6 * (dropTimes[1] - dropTimes[0]));
     CHECK_EQ(load.HoldSeconds(), LoadCap::kMaxHoldSeconds);
+    CHECK_EQ(load.TrySeconds(), LoadCap::kTrySeconds);     // These weren't tries: they waited their full time.
 }
 
 TEST(LoadCapIgnoresLoneSlowFrames) {
@@ -230,6 +231,18 @@ TEST(LoadCapWaitsAfterALoadingScreen) {
     CHECK_EQ(DropAfterLoading(5), -1.0);     // Stutter right after a load: any scene has it.
     const double heavy = DropAfterLoading(30);
     CHECK(heavy >= LoadCap::kSettleSeconds && heavy < LoadCap::kSettleSeconds + 0.5);   // Still late then: a heavy scene.
+}
+
+TEST(LoadCapStillDropsWithShortHitches) {
+    // A heavy scene that also hangs for 0.3 s every 7 seconds.
+    LoadCap load(static_cast<int64_t>(kTps));
+    load.Configure(138, 90);
+    int64_t now = 1'000'000;
+    for (int i = 0; i < 3000; ++i) {
+        now += static_cast<int64_t>(i % 700 == 0 ? 0.3 * kTps : kTps / 100);
+        load.OnFrame({now, kTps / load.TargetFps(), kTps / 400, load.TargetFps() > 95, -1});
+    }
+    CHECK_EQ(load.TargetFps(), 90.0);
 }
 
 TEST(LoadCapClimbsBackWhenTheGpuLoweredItsClock) {

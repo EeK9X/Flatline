@@ -6,8 +6,8 @@
 //   - Down: when a third of the last frames were not finished one frame time after
 //     they started (by the CPU or the GPU), the cap drops to a step the game reaches.
 //     Not when it runs far below the lowest cap: no step would help there (a cutscene
-//     locked to 30 fps, for example), and not in the first 8 seconds after a loading
-//     screen or a long hitch, when games often stutter in any scene.
+//     locked to 30 fps, for example), and not in the first 8 seconds after a
+//     pause of a second or more (loading), when games often stutter in any scene.
 //   - Up: when every measured frame would fit a higher step with 10% room for 15
 //     seconds, the cap glides up to it. A raise that fails within a minute doubles
 //     the next wait, up to 2 minutes.
@@ -69,6 +69,8 @@ public:
     double StepFps() const { return m_step[static_cast<size_t>(m_level)]; }
     double StepFps(int step) const { return m_step[static_cast<size_t>(step)]; }
     int Steps() const { return m_steps; }
+    // The longest a frame may take for the next step up to be worth a try; 0 at the top step.
+    double TryTicks() const { return m_level + 1 < m_steps ? kTryRoom * m_tps / m_step[static_cast<size_t>(m_level + 1)] : 0; }
     uint32_t Drops() const { return m_drops; }
     uint32_t Raises() const { return m_raises; }
     uint64_t Missed() const { return m_missedAll; }
@@ -80,7 +82,8 @@ public:
     static constexpr int kSampleEvery = 8;               // One frame in this many is timed to the GPU's finish.
     static constexpr double kHoldSeconds = 15, kMaxHoldSeconds = 120;
     static constexpr double kRoom = 0.90;                // A higher step must fit in this much of its frame time.
-    static constexpr double kSettleSeconds = 8;          // No step down this long after a pause.
+    static constexpr double kSettleSeconds = 8;          // No step down this long after
+    static constexpr double kLongPauseSeconds = 1;       // a pause this long. Shorter hitches may come all the time in a heavy scene.
     static constexpr double kTrySeconds = 60, kMaxTrySeconds = 480;
     static constexpr double kTryRoom = 1.05;             // kRoom for a GPU whose lower clock makes frames about 15% longer.
 

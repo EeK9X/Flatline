@@ -44,7 +44,7 @@ void LoadCap::OnFrame(const LoadCapFrame& f) {
     m_last = f.now;
     if (gap <= 0 || gap > m_tps * 0.25) {
         // The first frame, or a pause (loading, Alt-Tab): nothing before it says anything about what comes.
-        if (gap > 0) m_settled = f.now + static_cast<int64_t>(kSettleSeconds * m_tps);
+        if (gap >= kLongPauseSeconds * m_tps) m_settled = f.now + static_cast<int64_t>(kSettleSeconds * m_tps);
         ClearFrames();
         ClearSamples();
         return;
@@ -120,11 +120,12 @@ void LoadCap::OnFrame(const LoadCapFrame& f) {
     if (fits > m_level) {
         if (!m_roomSince) { m_roomSince = f.now; m_roomStep = fits; }
         m_roomStep = std::min(m_roomStep, fits);
-        if (held(m_roomSince, m_hold)) { raise(m_roomStep, false); return; }
-    } else {
-        m_roomSince = 0;
+        m_trySince = 0;   // Not a try: its own wait counts.
+        if (held(m_roomSince, m_hold)) raise(m_roomStep, false);
+        return;
     }
-    if (m_work > kTryRoom * m_tps / m_step[static_cast<size_t>(m_level + 1)]) { m_trySince = 0; return; }
+    m_roomSince = 0;
+    if (m_work > TryTicks()) { m_trySince = 0; return; }
     if (!m_trySince) m_trySince = f.now;
     if (held(m_trySince, m_tryHold)) raise(m_level + 1, true);
 }
