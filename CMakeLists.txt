@@ -61,6 +61,7 @@ add_library(spikebuster_core STATIC
     src/core/reflex.cpp
     src/core/refresh_pacing.cpp
     src/core/strobe_guard.cpp
+    src/core/steady_motion.cpp
     src/core/motion_capture_check.cpp
     src/core/hdr.cpp
     src/core/hdr_fix.cpp
@@ -104,6 +105,8 @@ if(WIN32)
         src/pacer/motion_presenter.cpp
         src/core/refresh_pacing.cpp
         src/core/strobe_guard.cpp
+        src/core/steady_motion.cpp
+        src/pacer/steady_drawing.cpp
         src/pacer/motion_vulkan.cpp
         src/pacer/motion_d3d9.cpp
         src/core/frame_pacer.cpp
@@ -393,6 +396,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/motion_tests.cpp
         tests/refresh_sim_tests.cpp
         tests/strobe_guard_tests.cpp
+        tests/steady_motion_tests.cpp
         tests/reflex_tests.cpp
         tests/hdr_tests.cpp
         tests/hdr_fix_tests.cpp
@@ -432,4 +436,16 @@ if(SPIKEBUSTER_BUILD_TESTS)
         target_compile_options(spikebuster_tests PRIVATE -Wall -Wextra -Werror)
     endif()
     add_test(NAME spikebuster_tests COMMAND spikebuster_tests)
+    if(WIN32)
+        # Steady motion's shaders on Direct3D 11 (Windows' software device where there is no graphics card).
+        add_executable(steady_gpu_test tests/steady_gpu_test.cpp src/pacer/steady_drawing.cpp)
+        target_include_directories(steady_gpu_test PRIVATE src tests)
+        target_compile_features(steady_gpu_test PRIVATE cxx_std_20)
+        target_compile_definitions(steady_gpu_test PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 NOMINMAX)
+        if(MSVC)
+            target_compile_options(steady_gpu_test PRIVATE /W4 /WX /EHsc /utf-8 /permissive-)
+        endif()
+        target_link_libraries(steady_gpu_test PRIVATE spikebuster_core d3d11 dxguid)
+        add_test(NAME steady_gpu_test COMMAND steady_gpu_test)
+    endif()
 endif()

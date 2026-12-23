@@ -1,0 +1,297 @@
+// Steady motion (1.97): the picture math the graphics card runs (core/advance_code.h),
+// run here on the processor over pictures whose movement is known, and its timing
+// (core::AdvanceClock) in simulated games.
+#include "check.h"
+
+#include "advance_scenes.h"
+#include "core/steady_motion.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <random>
+#include <vector>
+
+using namespace advancescene;
+using advancecpu::Advance;
+using spikebuster::core::AdvanceClock;
+
+namespace {
+
+constexpr double kFps = 60;
+constexpr Box kHealthBar{14, 12, 118, 22};
+
+// The text's own pixels (the game shows between the letters).
+int WrongTextPixels(const Picture& shown, const Picture& truth) {
+    int wrong = 0;
+    for (int y = 28; y < 42; ++y)
+        for (int x = 14; x < 158; ++x) {
+            const float3 t = truth.Clamped(x, y), s = shown.Clamped(x, y);
+            if (t.x == 1 && t.y == 1 && (s.x != t.x || s.y != t.y || s.z != t.z)) ++wrong;
+        }
+    return wrong;
+}
+
+// `frames` frames of a scene, the last one at `last` frame intervals.
+void Play(Advance& advance, const Street& scene, int last, int frames = 6) {
+    for (int f = last - frames + 1; f <= last; ++f) advance.Frame(scene.Draw(1 + f / kFps));
+}
+
+// What an eye that follows something moving `perSecond` pixels a second sees of the
+// refreshes `shown`: each stays on the retina's moving picture for one refresh.
+Picture Seen(const std::vector<Picture>& shown, float perSecond, double hz, double lit = 1) {
+    Picture out(shown[0].width, shown[0].height);
+    constexpr int kParts = 6;
+    const float weight = 1.0f / static_cast<float>(shown.size() * kParts);
+    for (size_t k = 0; k < shown.size(); ++k)
+        for (int i = 0; i < kParts; ++i) {
+            const double t = (static_cast<double>(k) + (i + 0.5) / kParts * lit) / hz;
+            advancecpu::Rows(out.height, [&](int y) {
+                for (int x = 0; x < out.width; ++x)
+                    out.At(x, y) += shown[k].Linear(float2(static_cast<float>(x) + 0.5f + perSecond * static_cast<float>(t), static_cast<float>(y) + 0.5f)) * weight;
+            });
+        }
+    return out;
+}
+
+struct GameFrame { double world, handed, ready; };   // Milliseconds.
+struct Timing { double asIs = 0, steady = 0, behindAsIs = 0, behindSteady = 0, back = 0; };
+
+// Shows a game's frames on a display and measures how far what is shown strays from
+// even motion (ms, against the average around it) and how old it is.
+Timing Simulate(const std::vector<GameFrame>& game, double hz) {
+    const double refresh = 1000 / hz;
+    AdvanceClock clock;
+    clock.Reset(1000);
+    std::vector<double> asIs, steady;
+    size_t next = 0;
+    int back = 0;
+    for (double t = 100; t < game.back().ready - 200; t += refresh) {
+        double own = 0;
+        bool fresh = false;
+        while (next < game.size() && game[next].ready <= t - 1.75) { own = clock.Stamp(game[next++].handed); fresh = true; }
+        if (fresh) clock.Take(own, false);
+        if (next < 2) continue;
+        const double advance = clock.For(t, refresh);
+        const GameFrame& now = game[next - 1];
+        const double shown = now.world + advance * (now.world - game[next - 2].world) - t;
+        if (t < 1000) continue;
+        if (!steady.empty() && shown + refresh < steady.back() - 0.05) ++back;
+        steady.push_back(shown);
+        asIs.push_back(now.world - t);
+    }
+    const auto stray = [&](const std::vector<double>& v) {
+        const size_t reach = static_cast<size_t>(100 / refresh);
+        double sum = 0;
+        int count = 0;
+        for (size_t i = reach; i + reach < v.size(); ++i, ++count) {
+            double mean = 0;
+            for (size_t k = i - reach; k < i + reach; ++k) mean += v[k];
+            mean /= static_cast<double>(2 * reach);
+            sum += (v[i] - mean) * (v[i] - mean);
+        }
+        return std::sqrt(sum / count);
+    };
+    const auto behind = [](const std::vector<double>& v) { double sum = 0; for (double x : v) sum -= x; return sum / static_cast<double>(v.size()); };
+    return {stray(asIs), stray(steady), behind(asIs), behind(steady), static_cast<double>(back) / static_cast<double>(steady.size())};
+}
+
+std::vector<GameFrame> Limited(double fps, double wobble, uint32_t seed = 5) {
+    std::mt19937 random(seed);
+    std::normal_distribution<double> late(0, wobble);
+    std::vector<GameFrame> out;
+    for (double t = 0; t < 12000; t += 1000 / fps) {
+        const double handed = t + 4 + std::fabs(late(random));
+        out.push_back({t, handed, handed + 4});
+    }
+    return out;
+}
+
+std::vector<GameFrame> Free(double low, double high, double noise) {
+    std::mt19937 random(7);
+    std::normal_distribution<double> off(0, noise);
+    std::vector<GameFrame> out;
+    double t = 0, phase = 0;
+    while (t < 12000) {
+        phase += 0.01;
+        const double frame = std::max(3.0, 1000 / ((low + high) / 2 + (high - low) / 2 * std::sin(phase)) * (1 + off(random)));
+        out.push_back({t, t + frame, t + frame + 3});
+        t += frame;
+    }
+    return out;
+}
+
+} // namespace
+
+TEST(SteadyMotionShowsAFrameUnchangedOnItsRefresh) {
+    Advance advance;
+    Street scene;
+    Play(advance, scene, 6);
+    const Picture now = scene.Draw(1 + 6 / kFps);
+    CHECK(Same(advance.Show(0), now, Whole(now)));
+}
+
+TEST(SteadyMotionDrawsWhatTheGameWouldHave) {
+    Advance advance;
+    Street scene;
+    Play(advance, scene, 10, 10);
+    const Picture now = scene.Draw(1 + 10 / kFps);
+    for (float part : {0.25f, 0.5f, 0.75f}) {
+        const Picture truth = scene.Draw(1 + (10 + part) / kFps);
+        const Picture shown = advance.Show(part);
+        const double got = Closeness(shown, truth, Whole(truth)), held = Closeness(now, truth, Whole(truth));
+        printf("  %.2f of a frame on: %.1f dB, the frame as it is %.1f dB\n", static_cast<double>(part), got, held);
+        CHECK(got > held + 7);
+        CHECK(got > 24);
+        CHECK(Same(shown, truth, kHealthBar));
+        CHECK(WrongTextPixels(shown, truth) <= 4);   // Of about 500.
+    }
+}
+
+TEST(SteadyMotionLeavesAStillPictureAlone) {
+    Street scene;
+    scene.speed = 0;
+    const Picture still = scene.Draw(1);
+    Picture gray(320, 180);
+    for (auto& p : gray.px) p = float3(0.5f, 0.5f, 0.5f);
+    for (const Picture* picture : {&still, static_cast<const Picture*>(&gray)}) {
+        Advance advance;
+        for (int f = 0; f < 4; ++f) advance.Frame(*picture);
+        for (float part : {-0.5f, 0.3f, 1.25f}) CHECK(Same(advance.Show(part), *picture, Whole(*picture)));
+    }
+}
+
+TEST(SteadyMotionShowsCutsAndFlashesAsTheyAre) {
+    Street scene;
+    Street other = scene;
+    other.look = 100;
+    other.speed = -400;
+    Street flash = scene;
+    flash.light = 1.6f;
+    for (const Street& next : {other, flash}) {
+        Advance advance;
+        Play(advance, scene, 5);
+        const Picture now = next.Draw(1 + 6 / kFps);
+        advance.Frame(now);
+        CHECK(Same(advance.Show(0.7f), now, Whole(now)));
+        // And it goes on from there.
+        advance.Frame(next.Draw(1 + 7 / kFps));
+        advance.Frame(next.Draw(1 + 8 / kFps));
+        const Picture truth = next.Draw(1 + 8.5 / kFps);
+        CHECK(Closeness(advance.Show(0.5f), truth, Whole(truth)) > Closeness(advance.Show(0), truth, Whole(truth)) + 5);
+    }
+}
+
+TEST(SteadyMotionLooksLikeTheDisplaysOwnRate) {
+    constexpr double kHz = 120;
+    Street scene;
+    const Box ground{40, 222, 380, 266};
+    Advance advance;
+    Play(advance, scene, 6);
+    std::vector<Picture> asIs, steady, real;
+    for (int k = 0; k < 4; ++k) {
+        if (k == 2) advance.Frame(scene.Draw(1 + 7 / kFps));
+        asIs.push_back(advance.Show(0));
+        steady.push_back(advance.Show(k % 2 ? 0.5f : 0.0f));
+        real.push_back(scene.Draw(1 + 6 / kFps + k / kHz));
+    }
+    const Picture seenReal = Seen(real, -scene.speed, kHz);
+    const double plain = Closeness(Seen(asIs, -scene.speed, kHz), seenReal, ground);
+    const double ours = Closeness(Seen(steady, -scene.speed, kHz), seenReal, ground);
+    printf("  against real 120 fps: as is %.1f dB, steady motion %.1f dB\n", plain, ours);
+    CHECK(ours > plain + 10);
+}
+
+TEST(SteadyMotionNeverPulses) {
+    // Every refresh of a second at 144 Hz: the whole picture's light, and each part's.
+    constexpr double kHz = 144;
+    Street scene;
+    Advance advance;
+    Play(advance, scene, 5);
+    int frame = 5;
+    // The furthest from the true light: the whole picture, and any 48 x 45 part of it (not at
+    // the sides, where the game's frame can't show yet what comes in next).
+    struct Light { double whole = 0, part = 0; } asIs, steady, strobed;
+    const auto look = [](Light& worst, const Picture& shown, const Picture& truth, double share) {
+        double whole = 0, wholeTruth = 0;
+        for (int by = 0; by + 45 <= shown.height; by += 45)
+            for (int bx = 0; bx + 48 <= shown.width; bx += 48) {
+                double a = 0, b = 0;
+                for (int y = by; y < by + 45; ++y)
+                    for (int x = bx; x < bx + 48; ++x) { a += share * shown.Clamped(x, y).y; b += truth.Clamped(x, y).y; }
+                whole += a;
+                wholeTruth += b;
+                if (bx > 0 && bx + 96 <= shown.width) worst.part = std::max(worst.part, std::fabs(a - b) / b);
+            }
+        worst.whole = std::max(worst.whole, std::fabs(whole - wholeTruth) / wholeTruth);
+    };
+    Picture now = scene.Draw(1 + frame / kFps);
+    for (int k = 0; k < 24; ++k) {
+        const double at = 5 + k * kFps / kHz;
+        while (frame + 1 <= at + 1e-9) { now = scene.Draw(1 + ++frame / kFps); advance.Frame(now); }
+        const Picture truth = scene.Draw(1 + at / kFps);
+        look(asIs, now, truth, 1);
+        look(steady, advance.Show(static_cast<float>(at - frame)), truth, 1);
+        look(strobed, now, truth, k % 2 ? 0 : 2);
+    }
+    const auto print = [](const char* name, const Light& l) { printf("  %-14s off the true light by at most %.2f%%, any part of the picture %.2f%%\n", name, 100 * l.whole, 100 * l.part); };
+    print("as is", asIs);
+    print("steady motion", steady);
+    print("black frames", strobed);
+    CHECK(steady.whole < 0.002);
+    CHECK(steady.whole < 1.1 * asIs.whole);
+    CHECK(steady.part < 0.5 * asIs.part);
+}
+
+TEST(SteadyMotionIsEvenAtAnyFrameRate) {
+    struct { const char* name; std::vector<GameFrame> game; double least; } games[]{
+        {"60 fps", Limited(60, 0.3), 10}, {"60 fps, uneven hand-over", Limited(60, 1.5), 7}, {"30 fps", Limited(30, 0.5), 20},
+        {"100 fps", Limited(100, 0.3), 10}, {"50 to 110 fps", Free(50, 110, 0.03), 6}, {"50 to 110 fps, uneven", Free(50, 110, 0.10), 2},
+        {"130 to 200 fps", Free(130, 200, 0.05), 3}};
+    for (double hz : {120.0, 144.0, 240.0})
+        for (const auto& g : games) {
+            const Timing t = Simulate(g.game, hz);
+            printf("  %3.0f Hz, %-26s off its place %.2f -> %.2f ms, behind %.1f -> %.1f ms\n", hz, g.name, t.asIs, t.steady, t.behindAsIs, t.behindSteady);
+            CHECK(t.steady * g.least < t.asIs);
+            CHECK(t.behindSteady < t.behindAsIs);
+            CHECK(t.back < 0.02);
+        }
+}
+
+TEST(SteadyMotionSeesRepeatedFrames) {
+    // 30 pictures a second, each presented twice.
+    AdvanceClock clock;
+    clock.Reset(1000);
+    int taken = 0;
+    double now = 0;
+    for (int f = 0; f < 20; ++f) {
+        now = clock.Stamp(f * 1000.0 / 60);
+        if (clock.Take(now, f % 2 == 1)) ++taken;
+        else CHECK(f % 2 == 1);
+    }
+    CHECK(taken <= 11);
+    CHECK(std::fabs(clock.interval - 1000.0 / 30) < 0.5);
+    // It stands still: soon every repeat is the picture to show.
+    int waited = 0;
+    while (waited < 10 && !clock.Take(clock.Stamp(now + ++waited * 1000.0 / 60), true)) {}
+    CHECK(waited <= 3);
+}
+
+TEST(SteadyMotionEndsInAHitch) {
+    AdvanceClock clock;
+    clock.Reset(1000);
+    for (int f = 0; f < 30; ++f) {
+        clock.Take(clock.Stamp(f * 1000.0 / 60), false);
+        clock.For(f * 1000.0 / 60 + 8, 1000.0 / 120);
+    }
+    const double last = 29 * 1000.0 / 60 + 8;
+    double advance = 0;
+    for (int k = 1; k < 30; ++k) {
+        const double next = clock.For(last + k * 1000.0 / 120, 1000.0 / 120);
+        CHECK(next >= advance);
+        advance = next;
+    }
+    CHECK(std::fabs(advance - AdvanceClock::kMost) < 1e-9);
+    clock.Take(clock.Stamp(last + 400), false);
+    CHECK(clock.For(last + 410, 1000.0 / 120) == 0);
+}

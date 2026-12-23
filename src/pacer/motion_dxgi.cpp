@@ -30,6 +30,7 @@
 #include "pacer/motion_loop.h"
 #include "pacer/motion_presenter.h"
 #include "pacer/motion_shader.h"
+#include "pacer/shader_compiler.h"
 
 namespace flatline::motion {
 
@@ -48,27 +49,8 @@ bool FormatFamily(DXGI_FORMAT format, DXGI_FORMAT& typeless, DXGI_FORMAT& view) 
     }
 }
 
-// d3dcompiler_47.dll, loaded on first use.
-namespace {
-using CompileFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, LPCSTR, LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**);
-CompileFn Compiler() {
-    static CompileFn compile = [] {
-        HMODULE module = LoadLibraryW(L"d3dcompiler_47.dll");
-        return module ? reinterpret_cast<CompileFn>(GetProcAddress(module, "D3DCompile")) : nullptr;
-    }();
-    return compile;
-}
-
-} // namespace
-
 HRESULT CompileMotionShader(const char* entry, const char* target, ID3DBlob** blob) {
-    auto compile = Compiler();
-    if (!compile) return HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
-    ID3DBlob* errors = nullptr;
-    const HRESULT hr = compile(kMotionShader, sizeof(kMotionShader) - 1, "flatline-motion", nullptr, nullptr, entry, target,
-                               D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, blob, &errors);
-    if (errors) errors->Release();
-    return hr;
+    return CompileShader(kMotionShader, sizeof(kMotionShader) - 1, entry, target, blob);
 }
 
 namespace {

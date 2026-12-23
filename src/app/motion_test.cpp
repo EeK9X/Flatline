@@ -24,6 +24,7 @@
 #include <map>
 #include <memory>
 #include <sstream>
+#include <numeric>
 #include <string>
 #include <thread>
 #include <vector>
@@ -504,6 +505,7 @@ const wchar_t* ModeName(core::MotionMode mode) {
     case core::MotionMode::BlackFrames: return L"Black frames";
     case core::MotionMode::CrtBeam: return L"CRT beam";
     case core::MotionMode::Pulsar: return L"Pulsar-style";
+    case core::MotionMode::Steady: return L"Steady motion";
     default: return L"Off";
     }
 }
@@ -718,9 +720,16 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
 
 namespace {
 // A saved picture (refreshNNN.bmp: 24 bits, bottom row first, as FlatlinePacer.dll
-// writes it) as each row's mean light, top row first. Linear light (gamma 2.2).
-bool ReadBmpRows(const std::filesystem::path& file, std::vector<double>& rows) {
-    std::ifstream in(file, std::ios::binary);
+// writes it) as each pixel's light, top row first. Linear light (gamma 2.2).
+struct SavedPicture {
+    int w = 0, h = 0;
+    std::vector<float> light;
+};
+
+bool ReadSaved(const std::filesystem::path& folder, int number, SavedPicture& picture) {
+    wchar_t name[32]{};
+    swprintf(name, std::size(name), L"refresh%03d.bmp", number);
+    std::ifstream in(folder / name, std::ios::binary);
     BITMAPFILEHEADER head{};
     BITMAPINFOHEADER info{};
     in.read(reinterpret_cast<char*>(&head), sizeof(head));
@@ -731,16 +740,73 @@ bool ReadBmpRows(const std::filesystem::path& file, std::vector<double>& rows) {
     std::vector<uint8_t> row(rowBytes);
     double light[256];
     for (int i = 0; i < 256; ++i) light[i] = std::pow(i / 255.0, 2.2);
-    rows.assign(h, 0.0);
+    picture = {info.biWidth, info.biHeight, std::vector<float>(w * h)};
     in.seekg(head.bfOffBits);
     for (size_t y = 0; y < h; ++y) {
         in.read(reinterpret_cast<char*>(row.data()), static_cast<std::streamsize>(rowBytes));
         if (!in) return false;
-        double sum = 0;
-        for (size_t i = 0; i < w * 3; ++i) sum += light[row[i]];
-        rows[h - 1 - y] = sum / static_cast<double>(w * 3);
+        for (size_t x = 0; x < w; ++x) picture.light[(h - 1 - y) * w + x] = static_cast<float>((light[row[3 * x]] + light[row[3 * x + 1]] + light[row[3 * x + 2]]) / 3);
     }
     return true;
+}
+
+// ... as each row's mean light.
+bool ReadSavedRows(const std::filesystem::path& folder, int number, std::vector<double>& rows) {
+    SavedPicture picture;
+    if (number < 0 || !ReadSaved(folder, number, picture)) return false;
+    rows.clear();
+    for (auto row = picture.light.begin(); row != picture.light.end(); row += picture.w) rows.push_back(std::accumulate(row, row + picture.w, 0.0) / picture.w);
+    return true;
+}
+
+// Where the middle band's bars (one every `spacing` pixels) are in part of a saved picture: 0 to `spacing`, to a fraction of a pixel.
+double BarsAt(const SavedPicture& p, int spacing, int left, int right) {
+    double re = 0, im = 0;
+    for (int y = p.h * 98 / 180; y < p.h * 114 / 180; ++y) {
+        for (int x = left; x < right; ++x) {
+            const double turn = 2 * 3.14159265358979 * x / spacing, light = p.light[static_cast<size_t>(y * p.w + x)];
+            re += light * std::cos(turn);
+            im += light * std::sin(turn);
+        }
+    }
+    const double at = std::atan2(im, re) / (2 * 3.14159265358979) * spacing;
+    return at < 0 ? at + spacing : at;
+}
+
+// 1.97, steady motion, from the pictures it put on the screen: each one moved on by one refresh's
+// worth of the game's motion (`move` pixels), though the game drew one per 2.5 refreshes, and all
+// of them as bright as the game's own. Split screen: only the right half, and the left as the game drew it.
+template <class Out, class Need>
+void CheckSteady(const std::filesystem::path& folder, const std::vector<core::CaptureLine>& lines, double move, int spacing, bool stalls, bool split,
+                 uint64_t advanced, uint64_t pictures, Out& out, Need&& need) {
+    need(advanced * 10 >= pictures * 7, L"most pictures weren't moved on to their refresh");
+    int steps = 0, even = 0, held = 0, saved = 0;
+    double before = -1, darkest = 1e9, brightest = 0, was = 0;
+    for (const auto& line : lines) {
+        SavedPicture picture;
+        if (line.saved < 0 || !ReadSaved(folder, line.saved, picture)) continue;
+        const double light = std::accumulate(picture.light.begin(), picture.light.end(), 0.0) / static_cast<double>(picture.light.size());
+        darkest = std::min(darkest, light);
+        brightest = std::max(brightest, light);
+        ++saved;
+        const auto step = [&](double from, double to) { return std::remainder(to - from, static_cast<double>(spacing)); };
+        const double at = BarsAt(picture, spacing, split ? 5 * spacing : spacing, 7 * spacing);
+        const double left = BarsAt(picture, spacing, spacing, 3 * spacing);
+        if (saved > 1) {
+            ++steps;
+            const double refreshes = 1 + line.missed;
+            if (std::fabs(step(before, at) - refreshes * move) <= 0.35 * move) ++even;
+            if (std::fabs(step(was, left)) < 0.1) ++held;
+        }
+        before = at;
+        was = left;
+    }
+    out << L"\nsteadyPictures=" << saved << L"\nsteadyEven=" << even << L" of " << steps << L"\nsteadyHeld=" << held << L"\nsteadyLight=" << darkest << L" to " << brightest;
+    need(steps >= 20, L"too few pictures were saved to see the motion");
+    need(brightest > 0 && brightest - darkest < 0.05 * brightest, L"steady motion changed the picture's brightness (this is what flickers)");
+    if (!stalls) need(even * 10 >= steps * 7, L"the motion on the screen wasn't even");
+    if (split) need(held * 10 >= steps * 4, L"the left half wasn't left as the game drew it");
+    else if (!stalls) need(held * 10 <= steps, L"pictures were repeated instead of moved on");
 }
 
 std::string ReadText(const std::filesystem::path& file) {
@@ -802,7 +868,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     if (args.size() < 4) return 2;
     const std::filesystem::path folder = args[0];
     const Api api = ApiFromArg(args[1]);
-    const auto mode = static_cast<core::MotionMode>(std::clamp(IntArg(args, 2, 1), 0, 3));
+    const auto mode = static_cast<core::MotionMode>(std::clamp(IntArg(args, 2, 1), 0, 4));
     const int variant = IntArg(args, 3, 0);
     const bool compare = variant == kSplit;
     const bool check = variant == kCheck, noSync = variant == kNoSync;
@@ -813,7 +879,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
                       : variant == kSharp || variant == kFlatSharp ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
     const bool hdr = variant == kHdr && (api == Api::D3D11 || api == Api::D3D12);
     // 1.60: Direct3D 11 and 12 with black frames or CRT beam. Everything else must say so and leave the game alone.
-    const bool supported = (api == Api::D3D11 || api == Api::D3D12) && (mode == core::MotionMode::BlackFrames || mode == core::MotionMode::CrtBeam);
+    const bool steady = mode == core::MotionMode::Steady;   // 1.97: a picture of its own on every refresh.
+    const bool supported = (api == Api::D3D11 || api == Api::D3D12) && (mode == core::MotionMode::BlackFrames || mode == core::MotionMode::CrtBeam || steady);
     std::wofstream out(folder / L"result.txt");
     std::wstring error;
     core::PacerBlock* block = LoadPacer(error);
@@ -872,6 +939,21 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     // 1.85: the run ends by its frame count only once the presenter has run for a while (up to 8 s):
     // covered by the presenter's window, a game's presents may stop waiting for the display, and
     // a slow start (HDR on CI's WARP) then saw the game finish its frames first ("never started").
+    // Steady motion: the game draws once per 2.5 refreshes, and moves by the time that takes. Its
+    // middle bars then go 2.4 pixels a refresh, which the pictures on the screen must show.
+    constexpr double kSteadyFrame = 2.5, kSteadyMove = 2.4;
+    const double steadyFrameMs = kSteadyFrame * 1000.0 / std::max(hz, 1.0);
+    HANDLE pace = steady ? CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS) : nullptr;
+    LARGE_INTEGER nextFrame = start;
+    auto waitForFrame = [&] {
+        nextFrame.QuadPart += static_cast<LONGLONG>(steadyFrameMs * static_cast<double>(freq.QuadPart) / 1000.0);
+        LARGE_INTEGER now{}, due{};
+        QueryPerformanceCounter(&now);
+        if (ms(nextFrame, now) > 250) nextFrame = now;   // Far behind: start over.
+        due.QuadPart = -static_cast<LONGLONG>(ms(now, nextFrame) * 10000.0);
+        if (due.QuadPart < 0 && pace && SetWaitableTimer(pace, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(pace, 1000);
+        else if (due.QuadPart < 0) Sleep(static_cast<DWORD>(-due.QuadPart / 10000));
+    };
     auto ranEnough = [&] {
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
@@ -884,7 +966,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         watch.Start(middle);
     }
     for (int frame = 0; (frame < frames || !ranEnough()) && Pump(); ++frame) {
-        x += 6.0;
+        x += steady ? kSteadyFrame * kSteadyMove : 6.0;
+        if (steady) waitForFrame();
         if (frame % 5 == 0) shareOsd();
         // Halfway: what a game does on alt-tab (Direct3D 9 Reset, which fails if
         // Flatline still holds video memory on the device).
@@ -898,7 +981,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             Sleep(frame % 25 == 24 ? 120 : (random >> 24) % 6);
         }
         QueryPerformanceCounter(&t1);
-        last = renderer->Present(1);
+        last = renderer->Present(steady ? 0 : 1);
         QueryPerformanceCounter(&t2);
         if (frame > 0) {
             const double draw = ms(t0, t1), present = ms(t1, t2);
@@ -919,6 +1002,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     }
     QueryPerformanceCounter(&end);
     watch.Stop();
+    if (pace) CloseHandle(pace);
     const double seconds = ms(start, end) / 1000.0;
     const double runSeconds = running ? ms(runStart, end) / 1000.0 : 0;
     const double refreshHz = block->motionRefreshMilliHz / 1000.0;
@@ -968,6 +1052,9 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         // 1.77: game frame to screen, and the present lead before the vblank.
         << L"\nageSamples=" << block->motionAgeSamples << L"\nageMicros=" << block->motionAgeMinMicros << L" to " << block->motionAgeMaxMicros
         << L" average " << block->motionAgeAvgMicros << L"\nleadMicros=" << block->motionLeadMicros << L"\nleadLates=" << block->motionLeadLates
+        // 1.97: steady motion.
+        << L"\nsteadyAdvanced=" << block->steadyAdvanced << L"\nsteadyRepeats=" << block->steadyRepeats << L"\nsteadyCuts=" << block->steadyCuts
+        << L"\nsteadyMicros=" << block->steadyCompareMicros << L" + " << block->steadyShowMicros << L"\nsteadyAdvance=" << block->steadyAdvanceMilli / 1000.0
         << L"\nosdShown=" << (osdShown ? 1 : 0) << L" (" << block->motionOsdShown << L" of " << osdFirst << L" to " << osdLatest << L")";
     const bool wholeOk = block->motionPeriodWhole <= block->motionPeriodLong;   // 1.75
     // 1.77: a lead is only reported while the presenter paces itself, and never under the minimum.
@@ -995,6 +1082,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const uint64_t runFast = block->motionFast - fastAtRun, runPictures = block->motionSubframes - picturesAtRun, endOwnWaits = block->motionOwnWaits;
     const int32_t endWait = block->motionWait, endStep = block->motionStep;
     const uint32_t endWaitSeen = block->motionWaitSeen, endHave = block->motionHave, endShows = block->motionShows;
+    const uint64_t endAdvanced = block->steadyAdvanced;
     const uint64_t endSubmits = block->motionSubmits, endFrames = block->motionFrames;
     if (const std::wstring details = renderer->Details(); !details.empty()) out << L"\n" << details;
     int faults = 0;
@@ -1031,7 +1119,11 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         need(endShows == 0 && endSubmits == 0, L"frames were counted as shown in an unsupported game");
         if (mode != core::MotionMode::Pulsar) need(endError == static_cast<int32_t>(core::kMotionErrorApi), L"the wrong reason was given for an unsupported game");
     } else {
-        if (check) {
+        if (steady) {
+            // 1.97: it darkens nothing, so a build that may not strobe runs it as well.
+            need(endState == static_cast<int32_t>(core::MotionState::Running), L"steady motion wasn't running at the end");
+            need(endGateMicros == 0, L"steady motion held the game back");
+        } else if (check) {
             // 1.64: what every released build does until the lock is proven on a real PC.
             need(endState == static_cast<int32_t>(core::MotionState::Checking), L"a build that only measures wasn't in check mode at the end");
             need(endCheckOnly == 1, L"check mode wasn't reported");
@@ -1078,7 +1170,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         const auto cadence = core::CheckCadence(lines, std::max(2, whole));
         out << L"\nlogPictures=" << cadence.pictures << L"\ncycles=" << cadence.cycles << L"\nbrokenCycles=" << cadence.broken << L"\nfirstBroken=" << cadence.firstBroken
             << L"\nlateCycles=" << cadence.lateCycles << L"\nheldPictures=" << cadence.held << L"\nlogMissed=" << cadence.missed;
-        if (check || noSync) {
+        if (check || noSync || steady) {
             // Nothing may strobe: not in a build that only measures, and not without the proof.
             need(cadence.pictures > 0 && cadence.held == cadence.pictures, L"a picture was strobed without the proof that the display takes one per refresh (this is what flickered)");
         }
@@ -1095,7 +1187,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             // Gray drawn at half the light of the lit picture: dark, steady and lit are far apart on the screen.
             int brightest = 0;
             for (const auto& s : watch.samples) brightest = std::max(brightest, s.level);
-            auto steady = [&](int level) { return level > 0.55 * brightest && level < 0.87 * brightest; };
+            auto isSteady = [&](int level) { return level > 0.55 * brightest && level < 0.87 * brightest; };
             int dark = 0, lit = 0, freezes = 0, held = 0;
             for (const auto& s : watch.samples) { if (s.level < 0.2 * brightest) ++dark; else if (s.level > 0.95 * brightest) ++lit; }
             std::istringstream log(ReadText(folder / L"freezes.txt"));
@@ -1105,7 +1197,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
                 for (const auto& s : watch.samples) {
                     if (s.at < from + freq.QuadPart / 10 || s.at > to - freq.QuadPart / 50) continue;   // The first 100 ms: the pictures on their way to the screen.
                     ++seen;
-                    ok += steady(s.level);
+                    ok += isSteady(s.level);
                     lowest = std::min(lowest, s.level);
                     highest = std::max(highest, s.level);
                 }
@@ -1123,14 +1215,17 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
                 need(endStandby == 1, L"the steady picture in waiting wasn't reported");
             }
         }
-        need(std::fabs(ratio - whole) < 1e-3 && whole >= 2, L"the scan isn't a whole number of refreshes per frame");
+        if (!steady) need(std::fabs(ratio - whole) < 1e-3 && whole >= 2, L"the scan isn't a whole number of refreshes per frame");
         need(cadence.Ok(), L"a strobed cycle was cut short or shown out of order (this is what flashes)");
         need(cadence.cycles + cadence.held / std::max(2, whole) >= 20, L"too few pictures were shown");
         // One picture per refresh: the presenter keeps the display's pace whatever the game does.
         if (!freeze) need(picturesPerSecond >= (noSync ? 0.5 : 0.7) * refreshHz, L"the presenter fell behind the display");
         need(picturesPerSecond <= 1.3 * refreshHz, L"the presenter ran faster than the display");
         const double contentFps = refreshHz / std::max(2, whole);
-        if (freeze) {
+        if (steady) {
+            need(gameFps >= (stalls ? 0.5 : 0.8) * refreshHz / kSteadyFrame, L"the game lost frame rate");
+            CheckSteady(folder, lines, kSteadyMove, w / 8, stalls, compare, endAdvanced, runPictures, out, need);
+        } else if (freeze) {
             // The presenter stopped on purpose: no pace to check.
         } else if (!stalls) {
             // A game that keeps up loses no frame rate and has (almost) every frame shown.
@@ -1144,14 +1239,14 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(cadence.lateCycles + cadence.held >= 3, L"the hitches didn't show in the log (the run tested nothing)");
         }
 
-        if (check) {
+        if (check && !steady) {
             // The saved pictures are the game's own even gray, every one of them: nothing darkened, nothing brightened.
             const double gray = std::pow(128.0 / 255.0, 2.2);
             int saved = 0, changed = 0;
             double low = 9, high = 0;
             for (const auto& line : lines) {
                 std::vector<double> rows;
-                if (line.saved < 0 || !ReadBmpRows(folder / (L"refresh" + std::wstring(line.saved < 100 ? line.saved < 10 ? L"00" : L"0" : L"") + std::to_wstring(line.saved) + L".bmp"), rows) || rows.empty()) continue;
+                if (!ReadSavedRows(folder, line.saved, rows)) continue;
                 ++saved;
                 const auto [min, max] = std::minmax_element(rows.begin(), rows.end());
                 low = std::min(low, *min); high = std::max(high, *max);
@@ -1162,14 +1257,14 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(changed == 0, L"check mode changed the game's picture");
         }
         // Light per row over each saved cycle (even gray picture): the same for every row.
-        if (flat && !check) {
+        if (flat && !check && !steady) {
             std::vector<std::vector<double>> cycle;
             int checked = 0, uneven = 0, wrongLevel = 0;
             double worst = 0;
             for (size_t i = 0; i < lines.size(); ++i) {
                 const auto& line = lines[i];
                 std::vector<double> rows;
-                const bool have = line.saved >= 0 && !line.hold && ReadBmpRows(folder / (L"refresh" + std::wstring(line.saved < 100 ? line.saved < 10 ? L"00" : L"0" : L"") + std::to_wstring(line.saved) + L".bmp"), rows);
+                const bool have = !line.hold && ReadSavedRows(folder, line.saved, rows);
                 if (line.newCycle) cycle.clear();
                 else if (cycle.empty()) continue;   // Its first picture wasn't saved.
                 if (!have) { cycle.clear(); continue; }
@@ -1699,6 +1794,9 @@ int RunSelfTest(const std::wstring& commandLine) {
                      {L"d3d12", 1, kPlain}, {L"d3d12", 2, kPlain}, {L"d3d12", 1, kHdr}, {L"d3d12", 2, kGlobal}, {L"d3d12", 2, kStalls}, {L"d3d12", 1, kFlat}, {L"d3d12", 2, kFlat},
                      // 1.64: check only as released builds run it, and a display that doesn't hold the presenter.
                      {L"d3d11", 1, kCheck}, {L"d3d11", 2, kCheck}, {L"d3d12", 2, kCheck}, {L"d3d11", 1, kNoSync}, {L"d3d11", 2, kNoSync}, {L"d3d12", 1, kNoSync},
+                     // 1.97: steady motion.
+                     {L"d3d11", 4, kPlain}, {L"d3d11", 4, kSplit}, {L"d3d11", 4, kHdr}, {L"d3d11", 4, kStalls}, {L"d3d11", 4, kCheck}, {L"d3d11", 4, kNoSync},
+                     {L"d3d12", 4, kPlain}, {L"d3d12", 4, kHdr}, {L"d3d12", 4, kCheck}, {L"d3d9", 4, kPlain},
                      // 1.89: a presenter that freezes while strobing.
                      {L"d3d11", 1, kFreeze}, {L"d3d11", 1, kFreezeNoSync}, {L"d3d11", 1, kFreezeBare}, {L"d3d11", 1, kEase},
                      {L"vulkan", 1, kPlain}, {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
@@ -1713,7 +1811,8 @@ int RunSelfTest(const std::wstring& commandLine) {
         const auto sub = folder / name;
         std::filesystem::create_directories(sub, ec);
         // The even gray runs save whole cycles for the light check, and keep strobing whatever the runner's timing.
-        SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", (sub.wstring() + (run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
+        SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", (sub.wstring() + (run.mode == 4 ? run.variant == kCheck ? L"|60|check" : run.variant == kNoSync ? L"|60|nosync|lock" : L"|60"
+                                                                               : run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
                                                                                : run.variant == kFreeze ? L"|12|nohold|standby|freeze" : run.variant == kFreezeNoSync ? L"|12|nohold|nosync|standby|freeze"
                                                                                : run.variant == kFreezeBare ? L"|12|nohold|standby|freeze|bare" : run.variant == kEase ? L"|12|nohold|ease"
                                                                                : run.variant >= kFlat ? L"|12|nohold" : L"|4")).c_str());

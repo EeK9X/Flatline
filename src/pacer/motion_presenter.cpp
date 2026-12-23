@@ -21,6 +21,7 @@
 #include <cwchar>
 #include <iterator>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "core/hdr.h"
@@ -28,11 +29,13 @@
 #include "core/motion.h"
 #include "core/osd_share.h"
 #include "core/refresh_pacing.h"
+#include "core/steady_motion.h"
 #include "core/strobe_guard.h"
 #include "pacer/color_space.h"
 #include "pacer/d3d_device.h"
 #include "pacer/motion_loop.h"
 #include "pacer/sdr_hdr.h"
+#include "pacer/steady_drawing.h"
 
 namespace flatline::motion::presenter {
 namespace {
@@ -80,6 +83,11 @@ struct Shared {   // Under g_lock.
     HANDLE fenceHandle = nullptr;     // Its shared fence; null: none here (the game's thread waits for its copy instead).
     HWND gameWindow = nullptr;
     uint64_t copiesDone = UINT64_MAX; // How far the GPU has come with the frame copies, as the presenter last saw it.
+    // 1.97, steady motion: when each frame shows the game's world (its own time), and what wakes the presenter for a new one.
+    core::AdvanceClock clock;
+    double own[kSlots]{};
+    HANDLE frameEvent = nullptr;
+    ID3D11Fence* copyFence = nullptr; // The presenter's, with a reference of its own.
 };
 Shared g;
 
@@ -131,12 +139,20 @@ void ReleaseRing() {   // Lock held.
     g.ring.format = DXGI_FORMAT_UNKNOWN;
 }
 
+// Steady motion is chosen (1.97): every refresh shows a picture of its own and nothing is
+// darkened, so neither the proof nor the build's lock on strobing (CheckOnly) concerns it.
+bool SteadyMode() {
+    auto* b = HostInfo().block;
+    return b && b->motionMode == static_cast<int32_t>(core::MotionMode::Steady);
+}
+
 // The scan starts over (lock held). One place for it, so that every restart
 // keeps what the process runs as. 1.64 check only: the game is never held for a
 // scan that isn't shown, and every refresh shows the game's newest frame (no
 // cycle of several refreshes).
 void ResetLogic(double ratio) {
-    const bool check = CheckOnly();
+    const bool check = CheckOnly() || SteadyMode();
+    g.clock.Reset(static_cast<double>(HostInfo().qpcFrequency));
     g.logic.Reset(check ? 1.0 : std::max(2.0, ratio), static_cast<double>(HostInfo().qpcFrequency), !check);
 }
 
@@ -209,6 +225,11 @@ private:
     Params BuildParams(const core::RefreshPlan& plan, int64_t now);
     void Draw(const Params& params, ID3D11ShaderResourceView* const views[3], ID3D11RenderTargetView* target);
     bool PresentStandby();
+    void CompareNewest(int64_t until);
+    void TakeCompared();
+    void CompareUntil(int64_t deadline);
+    double NextShown(int64_t now) const;
+    bool SteadyFits();
     void TestFreeze();
     bool EnsureMeasure();
     bool Measure(const Params& params, ID3D11ShaderResourceView* view, float* bins);
@@ -328,6 +349,15 @@ private:
     uint32_t m_osdSeq = 0;          // The picture in m_osdTexture.
     ULONGLONG m_osdAt = 0;          // When it came.
     std::vector<uint32_t> m_osdPixels;
+
+    // 1.97: steady motion.
+    bool m_steadyMode = false;      // The running plan's.
+    SteadyDrawing m_drawing;
+    HANDLE m_frameEvent = nullptr;  // A new frame of the game is ready (its copy is finished).
+    double m_comparedArrival = 0, m_comparedOwn = 0;   // The frame being compared, or the last one that was.
+    double m_newArrival = 0;        // The newest frame's hand-over until a picture has shown it, else 0.
+    int64_t m_loadAt = 0;           // SteadyFits: since when it counts,
+    int m_compares = 0, m_slowSeconds = 0;   // the frames compared since, and the seconds in a row that didn't fit.
 
     // Self-test captures.
     wchar_t m_captureFolder[MAX_PATH]{};
@@ -455,6 +485,9 @@ bool Presenter::Init() {
         g.device = m_dev;
         g.device->AddRef();
         g.fenceHandle = fenceHandle;
+        m_frameEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        g.frameEvent = m_frameEvent;
+        if (m_copyFence && m_frameEvent) { g.copyFence = m_copyFence; g.copyFence->AddRef(); }
     }
     return true;
 }
@@ -467,12 +500,16 @@ void Presenter::Destroy() {
         ReleaseRing();
         SafeRelease(g.device);
         if (g.fenceHandle) { CloseHandle(g.fenceHandle); g.fenceHandle = nullptr; }
+        SafeRelease(g.copyFence);
+        g.frameEvent = nullptr;
     }
     g_active.store(false);
+    m_drawing.Stop();
     if (m_ctx) { m_ctx->ClearState(); m_ctx->Flush(); }
     SafeRelease(m_steadyRtv); SafeRelease(m_steady);
     SafeRelease(m_rtv); SafeRelease(m_back); SafeRelease(m_output); SafeRelease(m_swap);
     if (m_timer) { CloseHandle(m_timer); m_timer = nullptr; }
+    if (m_frameEvent) { CloseHandle(m_frameEvent); m_frameEvent = nullptr; }
     if (m_window) { DestroyWindow(m_window); m_window = nullptr; }
     SafeRelease(m_measureRtv); SafeRelease(m_measure);
     for (auto*& r : m_measureRead) SafeRelease(r);
@@ -704,6 +741,12 @@ void Presenter::Replan() {
     m_sequence = b->motionSequence;
     if (same) return;
     m_mode = mode;
+    m_steadyMode = mode == core::MotionMode::Steady;
+    // The next frame may be of another game scene, long after the last one.
+    m_drawing.Forget();
+    m_comparedArrival = m_newArrival = 0;
+    m_loadAt = 0;
+    m_slowSeconds = 0;
     m_ratio = ratio;
     m_planRefresh = refresh;
     m_clock.Reset(static_cast<double>(host.qpcFrequency) / refresh);
@@ -956,6 +999,91 @@ void Presenter::TestFreeze() {
     fclose(log);
 }
 
+// 1.97, steady motion: the game's newest frame goes to the graphics card to be compared with
+// the one before (SteadyDrawing::Compare). Not when that would still be running at `until`,
+// when the next picture has to be drawn (0: no such time).
+void Presenter::CompareNewest(int64_t until) {
+    if (!m_steadyMode || !m_width || m_drawing.Failed() || !m_drawing.Ready()) return;
+    if (m_readFence) g_readsDone.store(m_readFence->GetCompletedValue(), std::memory_order_relaxed);   // The game's thread may write those again.
+    TakeCompared();
+    if (m_drawing.Comparing()) return;
+    if (until && static_cast<double>(until - Qpc()) < 1.3 * m_drawing.compareSeconds * static_cast<double>(HostInfo().qpcFrequency)) return;
+    if (!m_drawing.Fit(m_width, m_height, m_format, m_encoding, m_peakNits)) return;
+    ID3D11Texture2D* frame = nullptr;
+    {
+        Lock lock;
+        int slot = -1;
+        double arrival = 0;
+        if (g.ring.generation != m_generation || !g.logic.Queue().Newest(m_copyFence ? m_copyFence->GetCompletedValue() : UINT64_MAX, slot, arrival)) return;
+        if (arrival <= m_comparedArrival) return;
+        m_comparedArrival = arrival;
+        m_comparedOwn = g.own[slot];
+        frame = g.ring.texture[slot];
+        frame->AddRef();
+        g.ring.lastRead[slot] = ++m_picture;
+    }
+    m_drawing.Compare(frame);
+    frame->Release();
+    if (m_readFence && m_ctx4) { m_ctx4->Signal(m_readFence, m_picture); m_ctx->Flush(); }
+    ++m_compares;
+}
+
+// The compared frame, once the graphics card is done with it. Never waits.
+void Presenter::TakeCompared() {
+    const auto result = m_drawing.Finish();
+    if (!result.done) return;
+    bool keep = false;
+    {
+        Lock lock;
+        keep = g.clock.Take(m_comparedOwn, result.same);
+    }
+    auto* b = HostInfo().block;
+    if (result.same) b->steadyRepeats = b->steadyRepeats + 1;
+    else if (result.follow < 0.5f && m_drawing.HasFrame()) b->steadyCuts = b->steadyCuts + 1;
+    m_drawing.Keep(keep);
+    if (keep) m_newArrival = m_comparedArrival;
+}
+
+// Waits for the time the next picture is drawn, comparing frames as they come.
+void Presenter::CompareUntil(int64_t deadline) {
+    const int64_t second = HostInfo().qpcFrequency;
+    for (;;) {
+        CompareNewest(deadline);
+        const int64_t left = deadline - Qpc() - second / 3000;
+        if (left <= 0 || left > second || !m_timer || !m_frameEvent) break;
+        LARGE_INTEGER due{};
+        due.QuadPart = -(left * 10000000 / second);
+        const HANDLE wake[]{m_frameEvent, m_timer};
+        if (due.QuadPart >= 0 || !SetWaitableTimer(m_timer, &due, 0, nullptr, nullptr, FALSE) || WaitForMultipleObjects(2, wake, FALSE, 1000) != WAIT_OBJECT_0) break;
+    }
+    SleepUntil(deadline);
+}
+
+// When the picture drawn now will be on the screen: a refresh by the display's own clock.
+double Presenter::NextShown(int64_t now) const {
+    const double period = m_clock.period;
+    const double at = static_cast<double>(now);
+    if (period <= 0) return at;
+    const double from = static_cast<double>(m_timed && m_lastSyncTime ? m_lastSyncTime : m_lastOwnWait ? m_lastOwnWait : now);
+    // Drawn shortly before a refresh (m_latching) or right after one.
+    const double passed = (at - from) / period;
+    return from + period * ((m_latching ? std::floor(passed) : std::floor(passed + 0.5)) + 1.0);
+}
+
+// The pictures are only worth it while the graphics card has the time for them beside the
+// game. Looked at once a second; ten seconds in a row above half its time: it can't.
+bool Presenter::SteadyFits() {
+    const int64_t now = Qpc(), second = HostInfo().qpcFrequency;
+    if (!m_loadAt || now - m_loadAt > 2 * second) { m_loadAt = now; m_compares = 0; return true; }
+    if (now - m_loadAt < second) return true;
+    const double passed = static_cast<double>(now - m_loadAt) / static_cast<double>(second);
+    const double load = m_drawing.compareSeconds * m_compares / passed + m_drawing.showSeconds * m_planRefresh;
+    m_loadAt = now;
+    m_compares = 0;
+    m_slowSeconds = load > 0.5 ? m_slowSeconds + 1 : 0;
+    return m_selfTest || m_slowSeconds < 10;
+}
+
 Params Presenter::BuildParams(const core::RefreshPlan& plan, int64_t now) {
     const Host& host = HostInfo();
     auto* b = host.block;
@@ -965,7 +1093,7 @@ Params Presenter::BuildParams(const core::RefreshPlan& plan, int64_t now) {
     // see core::MotionDefaultGain); the Brightness setting is for SDR.
     double gain = !hdr && b->motionGainMilli > 0 ? b->motionGainMilli / 1000.0 : core::MotionDefaultGain(m_mode, m_ratio, hdr);
     gain = std::clamp(gain, core::MotionMinGain(m_mode, m_ratio), core::kMotionMaxGain);
-    if (m_checkOnly) gain = 1.0;   // 1.64 check only: the game's picture as it is.
+    if (m_checkOnly || m_steadyMode) gain = 1.0;   // 1.64 check only: the game's picture as it is. 1.97: nor does steady motion darken anything.
     const double peak = m_peakNits > 0 ? m_peakNits : 800.0;
     m_shaderScan = core::MotionShaderScan(m_mode, scan ? core::CrtScanFromInt(b->motionCrtScan) : core::CrtScan::Rolling);
     // LCD image-retention guard (1.34): the light moves to the neighboring
@@ -1057,7 +1185,7 @@ bool Presenter::Measure(const Params& params, ID3D11ShaderResourceView* view, fl
 void Presenter::Capture(const core::RefreshPlan& plan, int missed) {
     int saved = -1;
     const bool eightBit = m_format == DXGI_FORMAT_B8G8R8A8_UNORM || m_format == DXGI_FORMAT_R8G8B8A8_UNORM;
-    if (m_picture > 30 && m_captureTaken < m_captureCount && m_back && eightBit) {
+    if (m_picture > 30 && (!m_steadyMode || HostInfo().block->steadyAdvanced > 30) && m_captureTaken < m_captureCount && m_back && eightBit) {
         D3D11_TEXTURE2D_DESC desc{};
         m_back->GetDesc(&desc);
         desc.BindFlags = 0; desc.MiscFlags = 0; desc.Usage = D3D11_USAGE_STAGING; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -1165,8 +1293,10 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionProofClean = static_cast<uint32_t>(g_guard.CleanSeconds());
     b->motionProofNeeded = static_cast<uint32_t>(g_guard.ProofNeeded());
     b->motionStandby = m_standbyOut ? 1 : 0;
+    b->steadyCompareMicros = static_cast<uint32_t>(std::lround(std::clamp(m_drawing.compareSeconds, 0.0, 1.0) * 1e6));
+    b->steadyShowMicros = static_cast<uint32_t>(std::lround(std::clamp(m_drawing.showSeconds, 0.0, 1.0) * 1e6));
     // Check only: the regular limiter keeps pacing the game (GamePacing).
-    SetState(m_checkOnly ? core::MotionState::Checking : core::MotionState::Running);
+    SetState(m_checkOnly && !m_steadyMode ? core::MotionState::Checking : core::MotionState::Running);
 }
 
 void Presenter::Run() {
@@ -1179,7 +1309,7 @@ void Presenter::Run() {
         Track(now);
         if (!m_active) { Sleep(10); m_wake = Qpc(); continue; }
         if (m_replan || b->motionSequence != m_sequence || static_cast<core::MotionMode>(b->motionMode) != m_mode) Replan();
-        if (m_mode != core::MotionMode::BlackFrames && m_mode != core::MotionMode::CrtBeam) { Sleep(10); m_wake = Qpc(); continue; }
+        if (m_mode != core::MotionMode::BlackFrames && m_mode != core::MotionMode::CrtBeam && !m_steadyMode) { Sleep(10); m_wake = Qpc(); continue; }
 
         // What this refresh shows.
         core::RefreshPlan plan;
@@ -1234,9 +1364,37 @@ void Presenter::Run() {
         // It stops at once and starts again at a cycle's start only. 1.89: the proof is
         // core::StrobeGuard's, by the display's own numbers for the picture before this one,
         // and a steady picture has to be waiting in case this one comes too late.
-        if (m_checkOnly || !core::MotionMayStrobe(core::kMotionStrobeReleased, m_selfTest, m_selfTest && !m_needLock, g_guard.MayStrobe() && m_standbyOut)) m_strobing = false;
+        if (m_checkOnly || m_steadyMode || !core::MotionMayStrobe(core::kMotionStrobeReleased, m_selfTest, m_selfTest && !m_needLock, g_guard.MayStrobe() && m_standbyOut)) m_strobing = false;
         else if (plan.newCycle) m_strobing = true;
         if (!m_strobing) plan.hold = true;
+
+        // 1.97: the newest frame, moved on to the moment this picture is on the screen. Until
+        // the shaders are ready and a frame is compared: the frame as it is.
+        if (m_steadyMode) {
+            if (!m_drawing.Start(m_dev, m_ctx) || m_drawing.Failed()) {
+                m_step = core::MotionStep::Mode;
+                Fail(m_drawing.Error(), true);
+            } else if (!SteadyFits()) {
+                m_step = core::MotionStep::Mode;
+                NoteStep(m_step, error = core::kMotionErrorSlow);
+                unsupported = true;
+            }
+            if (error) { for (auto*& v : views) SafeRelease(v); break; }
+            TakeCompared();
+            if (m_drawing.HasFrame()) {
+                double advance = 0;
+                {
+                    Lock lock;
+                    advance = g.clock.For(NextShown(Qpc()), m_clock.period);
+                }
+                if (ID3D11ShaderResourceView* shown = m_drawing.Show(static_cast<float>(advance), b->motionCompare != 0)) {
+                    for (auto*& v : views) { v->Release(); v = shown; v->AddRef(); }
+                    b->steadyAdvanced = b->steadyAdvanced + 1;
+                    b->steadyAdvanceMilli = static_cast<int32_t>(std::lround(advance * 1000.0));
+                }
+                arrival = std::exchange(m_newArrival, 0.0);
+            }
+        }
 
         Params params = BuildParams(plan, now);
         // Bright-scene guard (1.33, HDR; black frames and CRT beam's global
@@ -1274,7 +1432,8 @@ void Presenter::Run() {
         Draw(params, views, m_rtv);
         // 1.89: the same moment as a steady picture, for PresentStandby. Only where this
         // thread sets the pace: a display that holds it has no room for a second picture.
-        const bool steadyBehind = m_steadyRtv && !m_standbyFails && !m_testBare && (m_testStandby || (m_lock.selfPaced && m_timed));
+        // Steady motion has no dark picture to be caught in: a late one leaves the one before.
+        const bool steadyBehind = m_steadyRtv && !m_steadyMode && !m_standbyFails && !m_testBare && (m_testStandby || (m_lock.selfPaced && m_timed));
         if (steadyBehind) {
             params.splitX = 1e9f;
             params.ceiling = 1.0f;
@@ -1299,6 +1458,7 @@ void Presenter::Run() {
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         TakeOsd();
+        CompareNewest(0);
         if (hr != S_OK) {
             // Not a failure, but not a shown picture either (the window is covered, for one).
             b->motionPresentStatus = static_cast<int32_t>(hr);
@@ -1319,7 +1479,10 @@ void Presenter::Run() {
                 if (steadyBehind && !PresentStandby()) break;
                 if (m_testFreeze) TestFreeze();
                 const double offset = m_lead.Offset(m_clock.period);
-                if (offset > 0) SleepUntil(m_lastOwnWait + static_cast<int64_t>(offset));
+                // The graphics card's own time for the picture comes on top of the lead.
+                const double drawing = m_steadyMode ? std::min(m_drawing.showSeconds * static_cast<double>(host.qpcFrequency), 0.5 * offset) : 0.0;
+                if (offset > 0 && m_steadyMode) CompareUntil(m_lastOwnWait + static_cast<int64_t>(offset - drawing));
+                else if (offset > 0) SleepUntil(m_lastOwnWait + static_cast<int64_t>(offset));
             }
             m_lock.Waited();
             m_wake = Qpc();
@@ -1687,7 +1850,7 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
         g_fullscreen = false;
     }
     const auto mode = static_cast<core::MotionMode>(b->motionMode);
-    if (mode != core::MotionMode::BlackFrames && mode != core::MotionMode::CrtBeam) return GiveUp(core::kMotionApiNone, core::kMotionErrorFormat, true, core::MotionStep::Mode);
+    if (mode != core::MotionMode::BlackFrames && mode != core::MotionMode::CrtBeam && mode != core::MotionMode::Steady) return GiveUp(core::kMotionApiNone, core::kMotionErrorFormat, true, core::MotionStep::Mode);
 
     // Nothing can show over exclusive fullscreen. Looked at twice a second or
     // so, also while it lasts: a game that goes borderless gets motion clarity then.
@@ -1833,13 +1996,16 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
     {
         Lock lock;
         release = g.logic.Publish(slot, fence, static_cast<double>(published));
+        g.own[slot] = g.clock.Stamp(static_cast<double>(published));
+        if (mode == core::MotionMode::Steady && g.frameEvent && (!fence || !g.copyFence || FAILED(g.copyFence->SetEventOnCompletion(fence, g.frameEvent)))) SetEvent(g.frameEvent);
         b->motionGateMicros = static_cast<int32_t>(g.logic.lastWait * 1e6 / static_cast<double>(host.qpcFrequency));
     }
 
     // The game's own present: Flatline's window shows the frame, so this one
     // doesn't wait for V-SYNC (it would hold the game for a refresh for nothing).
-    if (CheckOnly()) {
-        // 1.64 check only: the game presents exactly as it would without Flatline.
+    if (CheckOnly() || mode == core::MotionMode::Steady) {
+        // 1.64 check only: the game presents exactly as it would without Flatline. So with steady
+        // motion (1.97): the game's own rate, limiter and V-SYNC go on as they are.
         result = CallPresent(swapChain, syncInterval, flags, parameters, present, present1);
         return true;
     }
