@@ -154,13 +154,25 @@ std::string SessionReport(const Session& session) {
     line("Average             %.1f fps", s.avgFps);
     line("1%% low              %.1f fps", s.low1Fps);
     line("0.1%% low            %.1f fps", s.low01Fps);
-    line("Frame time          %.2f ms typical, %.2f ms longest", s.p50FrameTimeMs, s.maxFrameTimeMs);
-    line("Flat                %.1f%% of frames within 0.5 ms of the ones around them", s.flatnessPct);
+    line("Typical frame       %.2f ms", s.p50FrameTimeMs);
+    line("Longest frame       %.2f ms", s.maxFrameTimeMs);
+    line("Even frames         %.1f%% (within 0.5 ms of the ones around them)", s.flatnessPct);
     line("Spikes              %zu", s.spikes);
     if (session.paced) line("Late for the cap    %.2f%% of frames", 100.0 * static_cast<double>(session.late) / static_cast<double>(session.paced));
     if (s.pauses) line("Pauses left out     %zu (%.0f s: loading, menus)", s.pauses, s.pauseSeconds);
     line("Frames              %zu in %.0f s", s.frames, s.seconds);
     out += "\nTimes are when the game's frames were sent to the screen. When the screen showed them isn't measured on Linux yet.\n";
+    // For the graph in the window. The longest of each part, so no spike is lost.
+    const size_t frames = session.releasedNs.empty() ? 0 : session.releasedNs.size() - 1, parts = std::min<size_t>(frames, 240);
+    if (parts) out += "\nLongest frame in each of " + std::to_string(parts) + " equal parts, in ms:\n";
+    for (size_t part = 0; part < parts; ++part) {
+        int64_t longest = 0;
+        for (size_t i = part * frames / parts; i < (part + 1) * frames / parts; ++i)
+            longest = std::max(longest, session.releasedNs[i + 1] - session.releasedNs[i]);
+        char number[32];
+        std::snprintf(number, sizeof number, "%.2f%c", static_cast<double>(longest) / 1e6, part + 1 == parts ? '\n' : ' ');
+        out += number;
+    }
     return out;
 }
 

@@ -170,7 +170,8 @@ TEST(LinuxReportShowsStuttersOfAnOtherwiseFlatGame) {
     const auto text = SessionReport(session);
     CHECK(text.find("Cap                 100 fps") != std::string::npos);
     CHECK(text.find("Spikes              3") != std::string::npos);
-    CHECK(text.find("10.00 ms typical, 45.00 ms longest") != std::string::npos);
+    CHECK(text.find("Typical frame       10.00 ms") != std::string::npos);
+    CHECK(text.find("Longest frame       45.00 ms") != std::string::npos);
     CHECK(text.find("0.15% of frames") != std::string::npos);
     CHECK(!SessionReport(Session{}).empty());
 }

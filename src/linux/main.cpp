@@ -1,12 +1,10 @@
 // Flatline for Linux: the `flatline` command. As a Steam launch option it starts the game with the limiter in it
 // and writes a frame-time report when the game ends. Everything it saves is in Data next to it.
-#include "linux/frame_log.h"
 #include "linux/launch.h"
 #include "linux/profile.h"
+#include "linux/store.h"
 
-#include <algorithm>
 #include <cerrno>
-#include <chrono>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -19,8 +17,6 @@
 
 #include <fcntl.h>
 #include <sys/file.h>
-#include <sys/mman.h>
-#include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
@@ -32,6 +28,8 @@ using namespace flatline::linux_app;
 
 constexpr char kHelp[] =
     "Flatline " FLATLINE_LINUX_VERSION " for Linux: a frame-rate limiter for flat frame times.\n"
+    "\n"
+    "Run it without options to open its window. Without the window:\n"
     "\n"
     "In Steam, right-click a game, choose Properties, and put this under Launch Options:\n"
     "  \"%s\" --cap 120 %%command%%\n"
@@ -65,83 +63,6 @@ void Say(const std::string& data, const std::string& text) {
     std::ofstream(data + "/last-start.txt", std::ios::trunc) << LocalTime("%Y-%m-%d %H:%M:%S") << "  " << text << "\n";
 }
 
-// Reads one program's frame log. False while that program still runs (it holds the lock).
-bool ReadFrameLog(const std::string& path, Session& session) {
-    const int fd = open(path.c_str(), O_RDONLY | O_CLOEXEC);
-    if (fd < 0) return true;
-    if (flock(fd, LOCK_SH | LOCK_NB) != 0) { close(fd); return false; }
-    struct stat info{};
-    if (fstat(fd, &info) == 0 && info.st_size == static_cast<off_t>(kFrameLogBytes)) {
-        void* const memory = mmap(nullptr, kFrameLogBytes, PROT_READ, MAP_SHARED, fd, 0);
-        if (memory != MAP_FAILED) {
-            const auto* log = static_cast<const FrameLog*>(memory);
-            if (log->magic == kFrameLogMagic) {
-                const size_t count = std::min<size_t>(log->count.load(std::memory_order_acquire), kFrameLogCapacity);
-                session.releasedNs.assign(log->releasedNs, log->releasedNs + count);
-                session.capFps = log->capFps;
-                session.paced = log->paced.load();
-                session.late = log->late.load();
-            }
-            munmap(memory, kFrameLogBytes);
-        }
-    }
-    close(fd);
-    return true;
-}
-
-// False when it couldn't be written.
-bool WriteReport(const std::string& data, const Session& session) {
-    std::error_code error;
-    fs::create_directories(data + "/Reports", error);
-    const std::string base = data + "/Reports/" + LocalTime("%Y-%m-%d %H.%M.%S ") + session.game;
-    std::string path = base + ".txt";
-    for (int n = 2; fs::exists(path, error); ++n) path = base + " (" + std::to_string(n) + ").txt";
-    std::ofstream out(path);
-    out << SessionReport(session);
-    if (!out.flush()) {
-        std::fprintf(stderr, "Flatline: couldn't write %s. The next start tries again.\n", path.c_str());
-        return false;
-    }
-    std::fprintf(stderr, "Flatline: report in %s\n", path.c_str());
-    return true;
-}
-
-// Writes the reports of finished games. A folder per start holds one log per program that drew something (a launcher,
-// the game); the one with the most frames is the game. A folder goes only after its report is written. False while a
-// game whose `flatline` has ended still runs.
-bool WriteReports(const std::string& data) {
-    bool allDone = true;
-    std::error_code error;
-    for (const auto& start : fs::directory_iterator(data + "/Frames", error)) {
-        std::error_code ignored;
-        Session session;
-        std::getline(std::ifstream(start.path() / "game"), session.game);
-        if (session.game.empty()) continue;   // Being made by another start right now.
-        const int lock = open((start.path() / "game").c_str(), O_RDONLY | O_CLOEXEC);
-        const bool waiting = lock >= 0 && flock(lock, LOCK_SH | LOCK_NB) != 0;   // Its `flatline` still runs.
-        if (lock >= 0) close(lock);
-        if (waiting) continue;
-
-        bool running = false;
-        size_t logs = 0;
-        for (const auto& file : fs::directory_iterator(start.path(), ignored)) {
-            if (file.path().filename() == "game") continue;
-            ++logs;
-            Session one;
-            if (!ReadFrameLog(file.path().string(), one)) { running = true; break; }
-            if (one.releasedNs.size() <= session.releasedNs.size()) continue;
-            one.game = session.game;
-            session = std::move(one);
-        }
-        if (running) { allDone = false; continue; }
-        // Nothing drawn yet: a script may have started the game and ended before its first frame. Kept for a day.
-        const auto made = fs::last_write_time(start.path(), ignored);
-        if (logs == 0 && fs::file_time_type::clock::now() - made < std::chrono::hours(24)) continue;
-        if (session.releasedNs.size() < 100 || WriteReport(data, session)) fs::remove_all(start.path(), ignored);
-    }
-    return allDone;
-}
-
 // Turns the layer on for the game about to start. The Vulkan loader looks for layers in the folders of XDG_DATA_DIRS,
 // and Steam's container for Proton games does too, so nothing has to be installed.
 void ShowLayer(const std::string& folder) {
@@ -161,6 +82,10 @@ int main(int argc, char** argv) {
     const Options options = ParseOptions({argv + 1, argv + argc});
     if (!options.error.empty()) { std::fprintf(stderr, "%s\n", options.error.c_str()); return 2; }
     if (options.version) { std::puts(FLATLINE_LINUX_VERSION); return 0; }
+    // Opened without a game: the window, where there is a screen for it.
+    const std::string window = folder + "/window/flatline-window";
+    const char* const screens[]{std::getenv("WAYLAND_DISPLAY"), std::getenv("DISPLAY")};
+    if (argc == 1 && (screens[0] || screens[1]) && access(window.c_str(), X_OK) == 0) execl(window.c_str(), window.c_str(), nullptr);
     if (options.help) { std::printf(kHelp, self.c_str(), self.c_str(), (data + "/Reports").c_str()); return 0; }
 
     const Game game = options.game.empty() ? FindGame(options.command) : Game{options.game, options.game, 0};
@@ -180,7 +105,9 @@ int main(int argc, char** argv) {
         return 0;
     }
 
-    WriteReports(data);   // Of a game that outlived the last start, or a PC that went off.
+    auto settings = LoadValues(data + "/settings.ini");
+    const bool reports = settings["reports"] != "off";
+    WriteReports(data, reports);   // Of a game that outlived the last start, or a PC that went off.
 
     // Whatever goes wrong from here on, the game still starts.
     std::string frames;
@@ -189,6 +116,7 @@ int main(int argc, char** argv) {
     const char* home = std::getenv("HOME");
     const std::string local = LocalPath(game.path, prefix ? prefix : std::string(home ? home : "") + "/.wine");
     const std::string antiCheat = options.allowAntiCheat ? "" : FindAntiCheat({local, game.name, game.steamAppId});
+    RememberGame(data, {game.name, static_cast<int64_t>(time(nullptr)), antiCheat});
     if (local.empty() && !options.allowAntiCheat) {
         Say(data, "couldn't find the folder of " + game.path + " to check it for anti-cheat, so Flatline stayed out of the game.");
     } else if (!antiCheat.empty()) {
@@ -229,6 +157,6 @@ int main(int argc, char** argv) {
     g_child = 0;
     if (gameFile >= 0) close(gameFile);
     // Wine comes back a moment before the game itself is gone. One that stays longer gets its report at the next start.
-    for (int tries = 0; !WriteReports(data) && tries < 30; ++tries) usleep(100'000);
+    for (int tries = 0; !WriteReports(data, reports) && tries < 30; ++tries) usleep(100'000);
     return WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
 }

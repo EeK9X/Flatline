@@ -1,0 +1,10 @@
+Flatline's window uses Qt 6.12.1 by The Qt Company and others, under the GNU Lesser General Public License
+version 3 (LGPL-3.0-only.txt, which adds to GPL-3.0-only.txt). https://www.qt.io
+
+- Source: https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/qtbase-everywhere-src-6.12.1.tar.xz
+  with Qt's own fix https://download.qt.io/official_releases/qt/6.12/CVE-2026-124650-qtbase-6.12.diff
+- How it was built: tools/linux/build-qt.sh in https://github.com/EeK9X/Flatline
+- You can use another build of Qt 6.12: replace the libQt6 files in window/lib and the files in window/plugins.
+
+Qt-third-party.txt has the notices of the code by others inside Qt. The other files belong to the small X11 libraries
+in window/lib, which are unchanged copies from Debian 12.

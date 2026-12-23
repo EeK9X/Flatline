@@ -1,25 +1,36 @@
 # Flatline for Linux
 
-A first version for testers: a frame limiter for Vulkan games and for Windows games on Proton, and a frame-time report
-after each session. It has no window yet and isn't part of the releases.
+A first version for testers: a frame limiter for Vulkan games and for Windows games on Proton, with live frame times and a
+report after each session. It isn't part of the releases yet.
 
 ## Try it
 
-Build it (below), then in Steam right-click a game, choose Properties, and put this under Launch Options, with your own
-folder:
+1. Put the Flatline folder in your home folder and open the file `flatline` in it. If your file manager doesn't start it, open
+   a terminal in the folder and type `./flatline`.
+2. The window shows a line for Steam. Copy it, then in Steam right-click a game, choose Properties, and paste it under Launch
+   Options. The line is the same for every game.
+3. Start the game. It shows up in the window, where you set its cap. A change reaches a running game within a second.
 
-    "/path/to/Flatline/flatline" --cap 120 %command%
+Recommended picks a cap just under your screen's refresh rate (138 fps at 144 Hz), so VRR keeps working.
 
-- `--cap 120` holds the game at 120 fps, and `--cap off` takes the cap away. Flatline remembers it for the game.
-- `--refresh 144` picks the cap for a 144 Hz screen with VRR (138 fps).
-- To change the cap while the game runs: `flatline --game Game.exe --cap 90`. It takes up to a second.
+Flatline stays out of games with anti-cheat that it recognizes, and says so in the window. The check can miss something, so
+leave Flatline out of online games.
 
-Reports are in `Data/Reports`. `Data/last-start.txt` says what happened at the last start, for example that Flatline stayed
-out of a game because it has anti-cheat. The check can
-miss something, so leave Flatline out of online games. `--allow-anti-cheat` turns the check off and can get you banned.
+Without the window:
 
-Keep the folder in your home folder, where Steam's container can see it. To remove Flatline, take the line out of Launch
-Options and delete the folder. It writes nothing anywhere else.
+    "/path/to/Flatline/flatline" --cap 120 %command%      in Launch Options: cap the game at 120 fps
+    flatline --game Game.exe --cap 90                     change the cap, also while the game runs
+    flatline --help                                       all options
+
+`--allow-anti-cheat` turns the anti-cheat check off and can get you banned. `Data/last-start.txt` says what happened at the
+last start.
+
+Keep the folder in your home folder, where Steam's container can see it. To remove Flatline, first take the line out of the Launch
+Options of every game, because a game with the line doesn't start without Flatline. Then use Remove Flatline in Settings, or
+delete the folder. Flatline writes nothing anywhere else.
+
+Once a day, when you open the window, Flatline asks GitHub whether there is a newer version. It never downloads or installs
+one. You can turn this off in Settings, under About.
 
 ## What it can't do yet
 
@@ -38,12 +49,17 @@ frame in a file that `flatline` turns into the report. Code: `src/linux`.
 
 ## Build and test
 
-    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLATLINE_LINUX_32=ON
+    sudo apt-get install $(cat tools/linux/packages.txt)
+    bash tools/linux/build-qt.sh ~/flatline-qt
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DFLATLINE_LINUX_32=ON -DFLATLINE_QT=$HOME/flatline-qt
     cmake --build build --parallel
     ctest --test-dir build --output-on-failure
 
-The result is `build/linux`. Leave out `FLATLINE_LINUX_32` if you have no `g++-multilib`; 32-bit games then run without the
+`tools/linux/build-qt.sh` builds Qt 6.12.1 for the window from qt.io's source, in about 10 minutes. Without `FLATLINE_QT` you
+get everything but the window. The result is `build/linux`, and `tools/linux/package.sh build ~/flatline-qt Flatline` makes
+the folder to share. Leave out `FLATLINE_LINUX_32` if you have no `g++-multilib`; 32-bit games then run without the
 limiter. A build runs on systems with the same glibc or a newer one, so build on an old system (Debian 12) to share it.
 
 `tests/linux/layer_test.sh` runs the real command, the Vulkan loader, the layer and a small game. It also takes that game
-built as a Windows program, to run it under Wine.
+built as a Windows program, to run it under Wine. `tests/linux/window_test.cpp` uses the window as a person would and saves
+pictures of every screen in `build/window-pictures`.

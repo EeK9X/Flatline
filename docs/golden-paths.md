@@ -133,6 +133,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 41. `flatline --cap 100 <game>` holds a Vulkan game at 100 fps, remembers the cap, takes a new one while the game runs,
     stays out of games with anti-cheat, writes a report even when the game is killed, and nothing outside its folder.
     Test: `tests/linux/layer_test.sh` (Linux CI; a Windows game under Wine in the session). Unit: `tests/linux/launch_tests.cpp`.
+42. The Linux window gives the line for Steam, saves the cap of the game shown, shows the running game live, opens reports,
+    keeps its settings, checks for updates at most once a day, removes only Flatline's own files after naming the games that
+    still have the line, and cuts nothing off at any text size, Dark or Light. Test: `tests/linux/window_test.cpp`. Unit:
+    `tests/linux/store_tests.cpp`.
 
 ## Uninstall
 
