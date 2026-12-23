@@ -84,6 +84,7 @@ private:
     bool Make(Image& image, UINT width, UINT height, DXGI_FORMAT format, UINT bind);
     bool MakeGray(GrayImage& image, UINT width, UINT height);
     void ReleaseImages();
+    SteadyConstants Constants() const;   // What every pass needs: the sizes.
     void Set(ID3D11Buffer* buffer, const SteadyConstants& constants);
     // Runs a compute pass over `width` x `height` with 8 x 8 groups.
     void Run(ID3D11ComputeShader* shader, UINT width, UINT height, ID3D11UnorderedAccessView* const* out, UINT outs);

@@ -60,7 +60,6 @@ inline float2 max(float2 a, float2 b) { return {max(a.x, b.x), max(a.y, b.y)}; }
 inline float3 min(float3 a, float3 b) { return {min(a.x, b.x), min(a.y, b.y), min(a.z, b.z)}; }
 inline float3 max(float3 a, float3 b) { return {max(a.x, b.x), max(a.y, b.y), max(a.z, b.z)}; }
 inline float saturate(float a) { return min(max(a, 0.0f), 1.0f); }
-inline float dot(float2 a, float2 b) { return a.x * b.x + a.y * b.y; }
 inline float2 floor(float2 a) { return {std::floor(a.x), std::floor(a.y)}; }
 inline float2 lerp(float2 a, float2 b, float t) { return a + (b - a) * t; }
 inline float3 lerp(float3 a, float3 b, float t) { return a + (b - a) * t; }
@@ -81,22 +80,16 @@ struct Picture {
     }
 };
 
-struct Gray {   // One level: the gray and how much of it isn't Still.
+template <class T>
+struct Grid {
     int width = 0, height = 0;
-    std::vector<float2> px;
-    float2 Clamped(int x, int y) const { return px[static_cast<size_t>(std::clamp(y, 0, height - 1)) * width + std::clamp(x, 0, width - 1)]; }
-};
-struct Plane {
-    int width = 0, height = 0;
-    std::vector<float> px;
-    float Clamped(int x, int y) const { return px[static_cast<size_t>(std::clamp(y, 0, height - 1)) * width + std::clamp(x, 0, width - 1)]; }
-};
-struct Field {
-    int width = 0, height = 0;
-    std::vector<float4> px;
+    std::vector<T> px;
     void Size(int w, int h) { width = w; height = h; px.assign(static_cast<size_t>(w) * h, {}); }
-    const float4& Clamped(int x, int y) const { return px[static_cast<size_t>(std::clamp(y, 0, height - 1)) * width + std::clamp(x, 0, width - 1)]; }
+    const T& Clamped(int x, int y) const { return px[static_cast<size_t>(std::clamp(y, 0, height - 1)) * width + std::clamp(x, 0, width - 1)]; }
 };
+using Gray = Grid<float2>;    // One level: the gray and how much of it isn't Still.
+using Plane = Grid<float>;
+using Field = Grid<float4>;
 
 inline void Rows(int rows, const std::function<void(int)>& row) {
     const int count = std::max(1, static_cast<int>(std::thread::hardware_concurrency()));

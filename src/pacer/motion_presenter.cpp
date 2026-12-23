@@ -101,7 +101,7 @@ std::atomic<int> g_phase{kNone};
 std::atomic<bool> g_stop{false};
 std::atomic<bool> g_active{false};       // The presenter is showing pictures: frames are handed over.
 std::atomic<int64_t> g_lastSubmit{0};    // When the game last presented (QPC).
-std::atomic<uint64_t> g_readsDone{0};    // Pictures the presenter's GPU work is finished for.
+std::atomic<uint64_t> g_readsDone{0};    // Pictures the presenter's GPU work is finished for (without a read fence: Ring).
 std::atomic<uint64_t> g_fenceValue{0};   // The shared fence's last value given out.
 HANDLE g_thread = nullptr;
 int32_t g_threadError = 0;               // Why the thread gave up (kFailed).
@@ -359,8 +359,8 @@ private:
     std::vector<uint32_t> m_osdPixels;
 
     // 1.97: steady motion.
-    bool m_steadyMode = false;      // The running plan's,
-    bool m_advance = false;         // and Advancing().
+    bool m_advance = false;         // The running plan's Advancing().
+    bool Steady() const { return m_mode == core::MotionMode::Steady; }
     SteadyDrawing m_drawing;
     HANDLE m_frameEvent = nullptr;  // A new frame of the game is ready (its copy is finished).
     double m_comparedArrival = 0, m_comparedOwn = 0;   // The frame being compared, or the last one that was.
@@ -752,7 +752,6 @@ void Presenter::Replan() {
     m_sequence = b->motionSequence;
     if (same) return;
     m_mode = mode;
-    m_steadyMode = mode == core::MotionMode::Steady;
     m_advance = Advancing();
     // The next frame may be of another game scene, long after the last one.
     m_drawing.Forget();
@@ -1109,7 +1108,7 @@ Params Presenter::BuildParams(const core::RefreshPlan& plan, int64_t now) {
     // see core::MotionDefaultGain); the Brightness setting is for SDR.
     double gain = !hdr && b->motionGainMilli > 0 ? b->motionGainMilli / 1000.0 : core::MotionDefaultGain(m_mode, m_ratio, hdr);
     gain = std::clamp(gain, core::MotionMinGain(m_mode, m_ratio), core::kMotionMaxGain);
-    if (m_checkOnly || m_steadyMode) gain = 1.0;   // 1.64 check only: the game's picture as it is. 1.97: nor does steady motion darken anything.
+    if (m_checkOnly || Steady()) gain = 1.0;   // 1.64 check only: the game's picture as it is. 1.97: nor does steady motion darken anything.
     const double peak = m_peakNits > 0 ? m_peakNits : 800.0;
     m_shaderScan = core::MotionShaderScan(m_mode, scan ? core::CrtScanFromInt(b->motionCrtScan) : core::CrtScan::Rolling);
     // LCD image-retention guard (1.34): the light moves to the neighboring
@@ -1312,7 +1311,7 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->steadyCompareMicros = static_cast<uint32_t>(std::lround(std::clamp(m_drawing.compareSeconds, 0.0, 1.0) * 1e6));
     b->steadyShowMicros = static_cast<uint32_t>(std::lround(std::clamp(m_drawing.showSeconds, 0.0, 1.0) * 1e6));
     // Check only: the regular limiter keeps pacing the game (GamePacing).
-    SetState(m_checkOnly && !m_steadyMode ? core::MotionState::Checking : core::MotionState::Running);
+    SetState(m_checkOnly && !Steady() ? core::MotionState::Checking : core::MotionState::Running);
 }
 
 void Presenter::Run() {
@@ -1325,7 +1324,7 @@ void Presenter::Run() {
         Track(now);
         if (!m_active) { Sleep(10); m_wake = Qpc(); continue; }
         if (m_replan || b->motionSequence != m_sequence || static_cast<core::MotionMode>(b->motionMode) != m_mode) Replan();
-        if (m_mode != core::MotionMode::BlackFrames && m_mode != core::MotionMode::CrtBeam && !m_steadyMode) { Sleep(10); m_wake = Qpc(); continue; }
+        if (m_mode != core::MotionMode::BlackFrames && m_mode != core::MotionMode::CrtBeam && !Steady()) { Sleep(10); m_wake = Qpc(); continue; }
 
         // What this refresh shows.
         core::RefreshPlan plan;
@@ -1380,14 +1379,14 @@ void Presenter::Run() {
         // It stops at once and starts again at a cycle's start only. 1.89: the proof is
         // core::StrobeGuard's, by the display's own numbers for the picture before this one,
         // and a steady picture has to be waiting in case this one comes too late.
-        if (m_checkOnly || m_steadyMode || !core::MotionMayStrobe(core::kMotionStrobeReleased, m_selfTest, m_selfTest && !m_needLock, g_guard.MayStrobe() && m_standbyOut)) m_strobing = false;
+        if (m_checkOnly || Steady() || !core::MotionMayStrobe(core::kMotionStrobeReleased, m_selfTest, m_selfTest && !m_needLock, g_guard.MayStrobe() && m_standbyOut)) m_strobing = false;
         else if (plan.newCycle) m_strobing = true;
         if (!m_strobing) plan.hold = true;
 
         // 1.97: the newest frame, moved on to the moment this picture is on the screen. Until
         // the shaders are ready and a frame is compared: the frame as it is.
         if (m_advance) {
-            if (!m_drawing.Start(m_dev, m_ctx) || m_drawing.Failed()) {
+            if (!m_drawing.Start(m_dev, m_ctx)) {
                 m_step = core::MotionStep::Mode;
                 Fail(m_drawing.Error(), true);
             } else if (!SteadyFits()) {
@@ -1449,7 +1448,7 @@ void Presenter::Run() {
         // 1.89: the same moment as a steady picture, for PresentStandby. Only where this
         // thread sets the pace: a display that holds it has no room for a second picture.
         // Steady motion has no dark picture to be caught in: a late one leaves the one before.
-        const bool steadyBehind = m_steadyRtv && !m_steadyMode && !m_standbyFails && !m_testBare && (m_testStandby || (m_lock.selfPaced && m_timed));
+        const bool steadyBehind = m_steadyRtv && !Steady() && !m_standbyFails && !m_testBare && (m_testStandby || (m_lock.selfPaced && m_timed));
         if (steadyBehind) {
             params.splitX = 1e9f;
             params.ceiling = 1.0f;
@@ -1503,7 +1502,7 @@ void Presenter::Run() {
             m_lock.Waited();
             m_wake = Qpc();
         }
-        g_readsDone.store(m_readFence ? m_readFence->GetCompletedValue() : m_picture, std::memory_order_relaxed);
+        if (!m_readFence) g_readsDone.store(m_picture, std::memory_order_relaxed);
         // The logic counts the picture on screen and those waiting; DXGI counts
         // those waiting behind the one this thread is handing over.
         // The steady picture in waiting (1.89) takes a place of its own.

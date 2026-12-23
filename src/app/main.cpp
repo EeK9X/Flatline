@@ -10267,10 +10267,13 @@ int MotionHzFor(const std::wstring& exe) {
 // choices stay in each game's profile; without the setting the game runs without it.
 bool MotionClarityAvailable() { return kExperimentalBuild && ExpOn(kExpMotionOn); }
 
+// Pulsar-style (3) is no longer offered.
+bool MotionOffered(core::MotionMode mode) { return std::find(kMotionModes.begin(), kMotionModes.end(), mode) != kMotionModes.end(); }
+
 core::MotionMode MotionModeFor(const std::wstring& exe) {
     if (!MotionClarityAvailable() || exe.empty()) return core::MotionMode::Off;
-    const int mode = RuleFor(exe).motionMode;
-    return std::find(kMotionModes.begin(), kMotionModes.end(), static_cast<core::MotionMode>(mode)) != kMotionModes.end() ? static_cast<core::MotionMode>(mode) : core::MotionMode::Off;
+    const auto mode = static_cast<core::MotionMode>(RuleFor(exe).motionMode);
+    return MotionOffered(mode) ? mode : core::MotionMode::Off;
 }
 
 core::MotionMode CurrentMotionMode() { return LimiterHasGame() ? MotionModeFor(g_limiterExe) : core::MotionMode::Off; }
@@ -10527,10 +10530,10 @@ void SetMotionRate(int index) {
     if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
 }
 
-// The mode picked last (Pulsar-style, 3, is no longer offered).
+// The mode picked last.
 core::MotionMode MotionLastMode() {
     const auto mode = static_cast<core::MotionMode>(g_settings.motionLastMode);
-    return mode == core::MotionMode::Off || std::find(kMotionModes.begin(), kMotionModes.end(), mode) == kMotionModes.end() ? core::MotionMode::Steady : mode;
+    return mode == core::MotionMode::Off || !MotionOffered(mode) ? core::MotionMode::Steady : mode;
 }
 
 // The shortcut (Alt+M): on and off for the game being limited, with a toast.

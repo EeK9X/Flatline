@@ -3,7 +3,7 @@
 //
 // Everything inside FL_CODE(...) is written in the part of HLSL that is also valid
 // C++. FlatlinePacer.dll takes it as text and compiles it for the graphics card
-// (pacer/advance_shader.h); the tests take it as C++ (tests/advance_cpu.h), so
+// (pacer/steady_shader.h); the tests take it as C++ (tests/advance_cpu.h), so
 // what the simulation measures is the code that runs in a game.
 //
 // The job: the game hands over frame n (now) and n - 1 (before). For a refresh
@@ -33,8 +33,7 @@
 #define FL_CODE(name, ...) constexpr const char name[] = #__VA_ARGS__;
 #endif
 
-// Needs: GrayNow(level, int2), GrayBefore(level, float2) (x the gray, y how much of it is not Still), ParentFlow(int2), PastFlow(float2),
-// LevelSize(level) in pixels, CellCount(level).
+// Needs: GrayNow(level, int2), GrayBefore(level, float2) (x the gray, y how much of it is not Still), ParentFlow(int2), PastFlow(float2).
 FL_CODE(kAdvanceMatchCode,
 
 float GrayDiff(int2 corner, float2 back, int level) {

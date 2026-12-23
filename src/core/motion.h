@@ -68,7 +68,7 @@ bool MotionOffers120(double refreshHz, bool displayHas120);
 // refresh is no whole multiple of 60 (2.4 at 144 Hz). Pulsar: one entry,
 // "up to" refresh / 2. With `displayHas120` (see MotionOffers120) every mode
 // ends with "60 fps at 120 Hz". Empty below 110 Hz (no room for a dark refresh).
-// Steady motion (1.97): one entry, the display's own rate, on any display from 50 Hz up.
+// Steady motion (1.97): one entry, the display's own rate, on any display from 48 Hz up.
 std::vector<MotionRate> MotionRates(MotionMode mode, double refreshHz, bool displayHas120 = false);
 
 // The mode shows dark refreshes, so it flickers and dims the picture: everything about

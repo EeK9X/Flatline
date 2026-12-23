@@ -50,8 +50,7 @@ private:
     double m_newest = 0;     // The own time of the newest frame taken.
     bool m_have = false;
     bool m_fresh = false;    // No refresh has shown the newest frame yet.
-    bool m_haveLag = false;
-    double m_shown = 0;      // The refresh before.
+    double m_shown = 0;      // The refresh before; 0: none yet.
 };
 
 } // namespace spikebuster::core

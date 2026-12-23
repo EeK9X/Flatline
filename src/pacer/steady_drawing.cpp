@@ -264,6 +264,16 @@ bool SteadyDrawing::Fit(UINT width, UINT height, DXGI_FORMAT format, int encodin
     return true;
 }
 
+SteadyConstants SteadyDrawing::Constants() const {
+    SteadyConstants c;
+    c.size[0] = static_cast<int32_t>(m_width); c.size[1] = static_cast<int32_t>(m_height);
+    c.gray[0] = static_cast<int32_t>(m_grayWidth); c.gray[1] = static_cast<int32_t>(m_grayHeight);
+    c.cells[0] = static_cast<int32_t>(m_cellsWide); c.cells[1] = static_cast<int32_t>(m_cellsHigh);
+    c.scale = m_scale;
+    c.linearScale = m_linearScale;
+    return c;
+}
+
 void SteadyDrawing::Set(ID3D11Buffer* buffer, const SteadyConstants& constants) {
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (FAILED(m_ctx->Map(buffer, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
@@ -290,13 +300,8 @@ void SteadyDrawing::Compare(ID3D11Texture2D* frame) {
         m_ctx->ClearUnorderedAccessViewFloat(m_flow[0].write, nothing);
         m_ctx->ClearUnorderedAccessViewFloat(m_stay[0].write, nothing);
     }
-    SteadyConstants c;
-    c.size[0] = static_cast<int32_t>(m_width); c.size[1] = static_cast<int32_t>(m_height);
-    c.gray[0] = static_cast<int32_t>(m_grayWidth); c.gray[1] = static_cast<int32_t>(m_grayHeight);
-    c.cells[0] = static_cast<int32_t>(m_cellsWide); c.cells[1] = static_cast<int32_t>(m_cellsHigh);
+    SteadyConstants c = Constants();
     c.coarsest = kLevels - 1;
-    c.scale = m_scale;
-    c.linearScale = m_linearScale;
     Set(m_constants, c);
     m_ctx->CSSetConstantBuffers(0, 1, &m_constants);
     m_ctx->CSSetSamplers(0, 1, &m_smooth);
@@ -376,14 +381,9 @@ ID3D11ShaderResourceView* SteadyDrawing::Show(float advance, bool split) {
     if (!m_width || m_frames == 0) return nullptr;
     m_showWatch.Read(m_ctx, showSeconds);
     m_showWatch.Begin(m_ctx);
-    SteadyConstants c;
-    c.size[0] = static_cast<int32_t>(m_width); c.size[1] = static_cast<int32_t>(m_height);
-    c.gray[0] = static_cast<int32_t>(m_grayWidth); c.gray[1] = static_cast<int32_t>(m_grayHeight);
-    c.cells[0] = static_cast<int32_t>(m_cellsWide); c.cells[1] = static_cast<int32_t>(m_cellsHigh);
+    SteadyConstants c = Constants();
     c.advance = m_frames < 2 ? 0.0f : advance;
     if (split) c.split = static_cast<float>(m_width / 2);
-    c.scale = m_scale;
-    c.linearScale = m_linearScale;
     Set(m_constants, c);
     m_ctx->CSSetConstantBuffers(0, 1, &m_constants);
     m_ctx->CSSetShaderResources(6, 1, &m_flow[0].view);

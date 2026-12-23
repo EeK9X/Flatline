@@ -46,13 +46,11 @@ double AdvanceClock::For(double shows, double refresh) {
         m_fresh = false;
         // The shortest way to the screen seen lately: at once when a frame gets there
         // sooner, and slowly longer again, so the motion's speed never visibly changes.
-        if (!m_haveLag || std::fabs(since - lag) > 4 * refresh + 0.05 * m_second) { lag = since; m_haveLag = true; }
+        if (m_shown <= 0 || std::fabs(since - lag) > 4 * refresh + 0.05 * m_second) lag = since;
     }
-    if (m_haveLag) {
-        const double passed = m_shown > 0 ? std::clamp(shows - m_shown, 0.0, 0.05 * m_second) : 0.0;
-        if (since < lag) lag = std::max(since, lag - 0.03 * passed);
-        else lag += 0.002 * passed;
-    }
+    const double passed = m_shown > 0 ? std::clamp(shows - m_shown, 0.0, 0.05 * m_second) : 0.0;
+    if (since < lag) lag = std::max(since, lag - 0.03 * passed);
+    else lag += 0.002 * passed;
     m_shown = shows;
     if (interval <= 0) return 0;
     const double advance = (since - lag) / interval;
