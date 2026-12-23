@@ -12,6 +12,7 @@
 #pragma once
 
 #include <windows.h>
+#include <filesystem>
 #include <string>
 
 #include "core/hdr.h"
@@ -26,11 +27,12 @@ bool AutoHdrGlobalOn();
 // Windows Auto HDR forced on for the game at `exePath` (Direct3D Application keys).
 bool AutoHdrForcedFor(const std::wstring& exePath);
 
-// Opens an https or Microsoft Store link in the user's browser or Store, without
-// Flatline's administrator rights. Other links are ignored.
-void OpenLink(HWND owner, const std::wstring& url);
+// Opens an https, Microsoft Store or Windows Settings link in the user's browser, Store or Settings, through the
+// desktop's Explorer, so it never gets Flatline's administrator rights. False when it couldn't (Explorer isn't
+// running) and for any other link; nothing is opened then.
+bool OpenLink(const std::wstring& url);
 
-// Opens the Windows HDR Calibration app's Microsoft Store page.
-void OpenCalibrationApp(HWND owner);
+// Opens a text file in the user's editor the same way.
+bool OpenTextFile(const std::filesystem::path& file);
 
 } // namespace spikebuster::hdr

@@ -67,6 +67,14 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 38. An update whose published information has no SHA-256, or whose download doesn't match it, is never installed (1.92).
     Unit: OnlyADownloadWithItsPublishedChecksumIsInstalled. UI: an update without a checksum is refused.
 
+41. Start with Windows in a folder outside Program Files offers to move Flatline there first. Cancel changes nothing;
+    the move takes settings and reports along, starts the new copy and leaves nothing behind; a second copy never
+    takes the startup task over (1.94). Unit: StartWithWindowsStaysWithTheProtectedCopy, TaskCommandReadsTheProgram,
+    PathInsideNeedsTheWholeFolderName, PathInsideRefusesStepsUpAndPartPaths. UI: Start with Windows.
+42. Restored settings and undo notes change only what Flatline itself changes, and name no folder on another computer
+    (1.94). Unit: RestoredSettingsLeaveOutNetworkFolders, OnlyDriveLettersAreLocalPaths,
+    UndoTouchesOnlyAppsFlatlineStops, GsyncBackupHoldsOnlyFlatlinesValues.
+
 21. Settings > About > Send feedback opens a new GitHub issue that names only the Flatline version and edition
     and the Windows version; Flatline itself sends nothing. Unit: FeedbackUrlHoldsTheAppVersionAndWindowsOnly.
     UI: About, Send feedback.
@@ -96,6 +104,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
     Flatline.exe and both limiter DLLs name their maker and version.
     CI: Check every Flatline file names its maker and version.
+43. Flatline.exe loads Windows' DLLs from System32 only, and a release holds the exact PresentMon file named in the
+    build (1.94). CI: Check FlatlinePacer.dll imports, Package Flatline with PresentMon console. UI: Windows' own DLLs.
 
 34. Features that moved to Stable in 1.88 (in-game shortcuts, NVIDIA driver low latency, Prefer layered) are off by
     default and keep the settings they had in the Experimental build; after going back to Stable they stay off.
@@ -125,7 +135,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     checked apps, and always put the user's values back: when the game or app closes, when Flatline closes, after
     a crash, in the Stable build and on uninstall (1.93). Unit: other_gpu_tests (amd_*). UI: `--other-gpu` run.
     A real AMD card: reports from users.
-41. A DirectX 10 game is told apart from a DirectX 11 one: the overlay names it, and Low latency pacing doesn't wait for
+44. A DirectX 10 game is told apart from a DirectX 11 one: the overlay names it, and Low latency pacing doesn't wait for
     a signal it never gives (bug fixed in 1.95). Self-test: `--latency-selftest` (d3d10-cut, d3d10-loadcap).
 
 ## Publishing

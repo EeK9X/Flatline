@@ -59,6 +59,7 @@
 #include "../core/gsync.h"
 #include "../core/hdr.h"
 #include "../core/text_size.h"
+#include "../core/safe_paths.h"
 #include "../core/test_switches.h"
 #include "../core/feedback.h"
 #include "../core/hdr_fix.h"
@@ -121,6 +122,7 @@ constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kForegroundChangedMessage = WM_APP + 2;
 constexpr UINT kDrsResultMessage = WM_APP + 4;  // NVIDIA driver worker finished a request.
 constexpr UINT kGameStartMessage = WM_APP + 9;  // A program started (game_start_watch.h); wParam: process id.
+constexpr UINT kStartupPlaceMessage = WM_APP + 14;  // The window opened: OfferStartupMove (1.94).
 constexpr UINT kReflexScanMessage = WM_APP + 10;  // The game's files have been read for Reflex (reflex_scan.h); wParam: process id.
 constexpr UINT kTrayId = 1;
 
@@ -307,6 +309,7 @@ struct Settings {
     int powerCloseDelay = 30;
     int powerCountdown = 10;         // Seconds of warning before the close (0 = none).
     bool trayReminderShown = false;
+    bool startupMoveAsked = false;   // 1.94: the offer to move to Program Files was answered.
     int knownRenderScalePercent = 0;
     int vrrMinHz = 48;
     // G-SYNC tab: the choice Flatline wrote for each core::GsyncTweaks entry
@@ -734,6 +737,14 @@ bool IsInstalledCopy() {
     return std::filesystem::exists(ExeFolder() / L"unins000.exe", ec);
 }
 
+std::filesystem::path KnownFolder(REFKNOWNFOLDERID id) {
+    PWSTR folder = nullptr;
+    std::filesystem::path result;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &folder)) && folder) result = folder;
+    CoTaskMemFree(folder);
+    return result;
+}
+
 std::filesystem::path RoamingAppData() {
     PWSTR path = nullptr;
     std::filesystem::path result = LocalAppData();
@@ -901,6 +912,7 @@ void LoadSettings() {
             else if (key == L"powerclosedelay") g_settings.powerCloseDelay = std::clamp(std::stoi(value), 1, 600);
             else if (key == L"powercountdown") g_settings.powerCountdown = std::clamp(std::stoi(value), 0, 600);
             else if (key == L"powercloseguard") g_settings.powerCloseGuard = std::stoi(value) != 0;
+            else if (key == L"startupmoveasked") g_settings.startupMoveAsked = std::stoi(value) != 0;
             else if (key == L"trayremindershown") g_settings.trayReminderShown = std::stoi(value) != 0;
             else if (key == L"knownrenderscalepercent") g_settings.knownRenderScalePercent = std::clamp(std::stoi(value), 0, 100);
             // Window keys were renamed in 1.3: the old 720x620 default is far too big for the compact layout.
@@ -984,7 +996,11 @@ void LoadSettings() {
         g_settings.overlayOpacityPct = std::clamp(static_cast<int>(std::lround(legacyOpacity * 100.0 / 255.0 / 5.0)) * 5, 0, 100);
 }
 
+// The settings files on disk belong to the Flatline started next (Restore from a folder, the move to Program Files).
+bool g_settingsFrozen = false;
+
 bool SaveSettings() {
+    if (g_settingsFrozen) return true;
     {
         auto& st = g_settings.overlayStyles[static_cast<size_t>(core::OsdStyleSlot(g_settings.overlayItems))];
         st = {g_settings.overlayPt, g_settings.overlayOpacityPct, g_settings.overlayLayout};
@@ -1083,6 +1099,7 @@ bool SaveSettings() {
          << L"motionFixedApps=" << g_settings.motionFixedApps << L"\n"
          << L"motionFixedOff=" << g_settings.motionFixedOff << L"\n";
     if (g_settings.updateChannel >= 0) file << L"updateChannel=" << g_settings.updateChannel << L"\n";
+    if (g_settings.startupMoveAsked) file << L"startupMoveAsked=1\n";
     if (!g_settings.autoUpdateCheck) file << L"autoUpdateCheck=0\n";   // On is the default: no line.
     if (g_settings.lastUpdateCheck > 0) file << L"lastUpdateCheck=" << g_settings.lastUpdateCheck << L"\n";
     for (const auto& [key, value] : g_settings.experimental) file << key << L"=" << value << L"\n";
@@ -4463,7 +4480,7 @@ using FlushMenuThemesFn = void (WINAPI*)();
 FlushMenuThemesFn g_flushMenuThemes{};
 
 void InitializeDarkModeSupport() {
-    HMODULE theme = LoadLibraryW(L"uxtheme.dll");
+    HMODULE theme = LoadLibraryExW(L"uxtheme.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32);
     if (!theme) return;
     g_setPreferredAppMode = reinterpret_cast<SetPreferredAppModeFn>(GetProcAddress(theme, MAKEINTRESOURCEA(135)));
     g_allowDarkModeForWindow = reinterpret_cast<AllowDarkModeForWindowFn>(GetProcAddress(theme, MAKEINTRESOURCEA(133)));
@@ -5747,7 +5764,9 @@ void OpenSessionLogFolder() {
     const auto log = SessionLogPath();
     if (std::filesystem::exists(log, ec)) {
         const std::wstring args = L"/select,\"" + log.wstring() + L"\"";
-        ShellExecuteW(g_settingsWindow, L"open", L"explorer.exe", args.c_str(), nullptr, SW_SHOWNORMAL);
+        std::array<wchar_t, MAX_PATH> windows{};
+        GetSystemWindowsDirectoryW(windows.data(), static_cast<UINT>(windows.size()));
+        ShellExecuteW(g_settingsWindow, L"open", (std::filesystem::path(windows.data()) / L"explorer.exe").c_str(), args.c_str(), nullptr, SW_SHOWNORMAL);
     } else {
         ShellExecuteW(g_settingsWindow, L"open", DataFolder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
     }
@@ -6013,6 +6032,7 @@ void LoadGameRules() {
 }
 
 void SaveGameRules() {
+    if (g_settingsFrozen) return;
     std::error_code ec;
     const auto folder = AppProfilesFolder();
     std::filesystem::create_directories(folder, ec);
@@ -13696,15 +13716,34 @@ template <typename F> bool WithTaskFolder(F f) {
     return ok;
 }
 
-bool StartupTaskExists() {
-    return WithTaskFolder([](ITaskFolder* folder) {
+// Program Files, 64-bit and 32-bit: only an administrator can change what is in them.
+bool InProgramFiles(const std::filesystem::path& path) {
+    std::error_code ec;   // The real path: a link in Program Files can lead out of it.
+    const auto real = std::filesystem::weakly_canonical(path, ec);
+    if (ec) return false;
+    return core::PathInside(KnownFolder(FOLDERID_ProgramFiles).wstring(), real.wstring()) ||
+           core::PathInside(KnownFolder(FOLDERID_ProgramFilesX86).wstring(), real.wstring());
+}
+
+// Whether there is a Start with Windows task and it is this copy's to change. Since 1.94 a copy in Program Files
+// keeps its task when another copy starts or is uninstalled (core/safe_paths.h).
+bool StartupTaskIsOurs() {
+    std::wstring xml;
+    const bool found = WithTaskFolder([&](ITaskFolder* folder) {
         IRegisteredTask* task = nullptr;
         BSTR name = SysAllocString(kStartupTaskName);
-        const bool found = SUCCEEDED(folder->GetTask(name, &task)) && task;
+        const bool ok = SUCCEEDED(folder->GetTask(name, &task)) && task;
+        BSTR text = nullptr;
+        if (ok && SUCCEEDED(task->get_Xml(&text)) && text) xml = text;
+        SysFreeString(text);
         if (task) task->Release();
         SysFreeString(name);
-        return found;
+        return ok;
     });
+    if (!found) return false;
+    const std::filesystem::path program = core::TaskCommand(xml);
+    std::error_code ec;
+    return core::TaskFollowsThisCopy(InProgramFiles(program), std::filesystem::exists(program, ec), InProgramFiles(ExeFolder()));
 }
 
 bool RegisterStartupTask() {
@@ -13749,6 +13788,10 @@ bool SetStartWithWindows(bool on) {
     return ok;
 }
 
+void StartupTaskRefused() {
+    spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"Windows didn't accept the startup task.", L"Start with Windows", MB_OK | MB_ICONWARNING);
+}
+
 // 1.79: the tray tip also says when the check at start found a newer build.
 std::wstring TrayTipText() {
     std::wstring text = L"Flatline — monitoring";
@@ -13785,6 +13828,7 @@ void RemoveTrayIcon() {
 }
 
 void ShowSettings() {
+    PostMessageW(g_settingsWindow, kStartupPlaceMessage, 0, 0);
     ShowWindow(g_settingsWindow, SW_RESTORE);
     SetWindowPos(g_settingsWindow, HWND_TOPMOST, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
@@ -13880,11 +13924,13 @@ std::wstring WindowsVersionText() {
         std::to_wstring(version.dwBuildNumber) + L"." + std::to_wstring(ubr);
 }
 
-// A web page in the browser. FLATLINE_TEST_LINKS (tests only): the address is added to that file instead.
+// A web page in the browser, or a Store or Windows Settings page, without Flatline's administrator rights (1.94). When
+// that can't be done, the address is shown instead. FLATLINE_TEST_LINKS (tests only): it is added to that file.
 void OpenLink(const std::wstring& url) {
-    const std::wstring testFile = updater::TestSwitch(L"FLATLINE_TEST_LINKS");
+    const std::wstring testFile = updater::TestSwitchPath(L"FLATLINE_TEST_LINKS");
     if (!testFile.empty()) { std::wofstream(std::filesystem::path(testFile), std::ios::app) << url << L"\n"; return; }
-    ShellExecuteW(g_settingsWindow, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    if (spikebuster::hdr::OpenLink(url)) return;
+    spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, (L"Flatline couldn't open this page. You can open it yourself:\n\n" + url).c_str(), kAppName, MB_OK | MB_ICONINFORMATION);
 }
 
 // 1.86: Settings > About > Send feedback. Only the Flatline and Windows versions; nothing is sent from here.
@@ -14555,7 +14601,25 @@ void ChangeSettingsCopy(int choice) {
     LayoutSettingsControls(g_settingsWindow);
 }
 
-bool g_skipSaveOnExit = false;   // Restore from a folder: the restored files must not be overwritten on exit.
+// 1.94: restored settings can come from someone else, so folders on another computer are left out of them
+// (core/safe_paths.h), except the reports folder in use now. False when the file couldn't be written.
+bool CleanRestoredSettings(bool& leftOut) {
+    const auto path = SettingsPath();
+    std::ifstream in(path, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    const bool read = in.is_open() && !in.bad();
+    in.close();
+    const std::string after = core::RestoredSettings(text.str(), g_settings.reportFolder);
+    leftOut = after != text.str();
+    SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);   // A read-only copy could never be saved again.
+    if (!read) return false;
+    if (!leftOut) return true;
+    std::ofstream out(path, std::ios::binary | std::ios::trunc);
+    out << after;
+    out.close();
+    return !out.fail();
+}
 
 // Settings > General > Restore from a folder: copies Flatline.ini and the per-game
 // profiles from a kept copy, then starts Flatline again so everything is read fresh.
@@ -14568,9 +14632,18 @@ void RestoreSettingsFromFolder() {
     }
     if (spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"Replace your current settings and per-game caps with the ones in this folder? Flatline restarts to load them.",
                     kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
-    if (!CopyFolder(folder, ProfilesFolder())) { spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"The settings couldn't be copied.", kAppName, MB_OK | MB_ICONWARNING); return; }
+    g_settingsFrozen = true;   // Nothing here may write over the restored files.
+    bool leftOut = false;
+    if (!CopyFolder(folder, ProfilesFolder()) || !CleanRestoredSettings(leftOut)) {
+        g_settingsFrozen = false;
+        SaveSettings();   // The settings in use go back over a half-restored file.
+        spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"The settings couldn't be copied.", kAppName, MB_OK | MB_ICONWARNING);
+        return;
+    }
+    if (leftOut)
+        spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"These settings named a folder on another computer. Flatline left that out, so settings from someone else can't make it connect there.\n\n"
+                        L"If the folder is yours, pick it again in Settings > Reports.", kAppName, MB_OK | MB_ICONINFORMATION);
     MirrorSettings();
-    g_skipSaveOnExit = true;
     ShellExecuteW(nullptr, L"open", (ExeFolder() / L"Flatline.exe").c_str(), L"--restart", ExeFolder().c_str(), SW_SHOWNORMAL);
     DestroyWindow(g_settingsWindow);
 }
@@ -14608,33 +14681,158 @@ std::filesystem::path PickFolder(const wchar_t* title) {
 
 std::wstring Quoted(const std::filesystem::path& path) { return L"\"" + path.wstring() + L"\""; }
 
-// Portable: Flatline's own files can't be deleted while Flatline.exe runs, so a hidden
-// cmd removes them a few seconds after exit. Only files Flatline ships or creates are
-// named: the folder itself goes only when nothing else is left in it.
-void ScheduleFolderRemoval(bool removeProfiles) {
-    const auto folder = ExeFolder();
-    std::wstring command = L"/d /c ping -n 4 127.0.0.1 >nul";
-    const wchar_t* const files[] = {L"Flatline.exe", L"FlatlinePacer.dll", L"FlatlinePacer32.dll", L"PresentMon.exe", L"Flatline-LICENSE.txt",
+// The files a portable folder comes with, and the one Flatline adds beside them.
+constexpr const wchar_t* kPortableFiles[] = {L"Flatline.exe", L"FlatlinePacer.dll", L"FlatlinePacer32.dll", L"PresentMon.exe", L"Flatline-LICENSE.txt",
                                     L"CapFrameX-LICENSE.txt", L"MinHook-LICENSE.txt", L"PresentMon-LICENSE.txt", L"Vulkan-Headers-LICENSE.md",
                                     L"CRT-Beam-Simulator-LICENSE.txt", L"Lottes-RBF-LICENSE.txt", L"PumboAutoHDR-LICENSE.md", kPortableConfig};
-    for (const wchar_t* file : files)
+
+// Portable: Flatline's own files can't be deleted while Flatline.exe runs, so a hidden
+// cmd removes them a few seconds after exit. Only files Flatline ships or creates are
+// named: the folder itself goes only when nothing else is left in it. removeReports: they were copied elsewhere.
+void ScheduleFolderRemoval(bool removeProfiles, bool removeReports = false, int waitSeconds = 3) {
+    const auto folder = ExeFolder();
+    std::array<wchar_t, MAX_PATH> system{};
+    GetSystemDirectoryW(system.data(), static_cast<UINT>(system.size()));
+    // Full paths, and System32 as the current folder: cmd looks there first for a program without one.
+    std::wstring command = L"/d /c " + std::wstring(system.data()) + L"\\ping.exe -n " + std::to_wstring(waitSeconds + 1) + L" 127.0.0.1 >nul";
+    for (const wchar_t* file : kPortableFiles)
         command += L" & del /f /q " + Quoted(folder / file) + L" " + Quoted(folder / (std::wstring(file) + L".old*")) + L" 2>nul";   // .old, .old1..: left by updates.
     command += L" & rd /s /q " + Quoted(folder / L"Data") + L" 2>nul";
     if (removeProfiles) command += L" & rd /s /q " + Quoted(FolderProfilesFolder()) + L" 2>nul";
-    command += L" & rd " + Quoted(folder / L"Reports") + L" 2>nul & rd " + Quoted(folder) + L" 2>nul";
-    std::array<wchar_t, MAX_PATH> system{};
-    GetSystemDirectoryW(system.data(), static_cast<UINT>(system.size()));
+    command += (removeReports ? L" & rd /s /q " : L" & rd ") + Quoted(folder / L"Reports") + L" 2>nul & rd " + Quoted(folder) + L" 2>nul";
     std::wstring line = Quoted(std::filesystem::path(system.data()) / L"cmd.exe") + L" " + command;
     // CREATE_NO_WINDOW only: DETACHED_PROCESS cancels it, and ping then opens a visible console.
     STARTUPINFOW startup{sizeof(startup)};
     startup.dwFlags = STARTF_USESHOWWINDOW;
     startup.wShowWindow = SW_HIDE;
     PROCESS_INFORMATION process{};
-    const auto parent = folder.parent_path().wstring();
-    if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, parent.c_str(), &startup, &process)) {
+    if (CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, CREATE_NO_WINDOW, nullptr, system.data(), &startup, &process)) {
         CloseHandle(process.hThread);
         CloseHandle(process.hProcess);
     }
+}
+
+// --- Start with Windows from a protected folder (1.94) --------------------------------------------------------
+// The task starts Flatline.exe as administrator without asking. In a folder any program can write to, another program
+// could swap the exe and get those rights, so Flatline offers to move to Program Files.
+
+bool StartupFolderOpenToAll() { return IsPortable() && !InProgramFiles(ExeFolder()); }
+
+// Not "Flatline": the setup program installs there, and its copy keeps settings elsewhere.
+std::filesystem::path ProgramFilesFlatline() {
+    const auto folder = KnownFolder(FOLDERID_ProgramFiles);
+    return folder.empty() ? folder : folder / L"Flatline Portable";
+}
+
+// Copies the files in `from`, never links or junctions: one could lead back to a folder any program can write to.
+// Copies (not moves), so the new files get the permissions of the new folder.
+bool CopyPlainFiles(const std::filesystem::path& from, const std::filesystem::path& to) {
+    std::error_code ec;
+    const auto source = std::filesystem::symlink_status(from, ec).type();
+    if (source == std::filesystem::file_type::not_found) return true;
+    if (source != std::filesystem::file_type::directory) return false;
+    if (std::filesystem::create_directories(to, ec); ec) return false;
+    for (std::filesystem::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto name = it->path().filename();
+        std::error_code failed;
+        const auto type = it->symlink_status(failed).type();
+        if (type == std::filesystem::file_type::directory) { if (!CopyPlainFiles(it->path(), to / name)) return false; }
+        else if (type != std::filesystem::file_type::regular || !std::filesystem::copy_file(it->path(), to / name, failed) || failed) return false;
+    }
+    return !ec;
+}
+
+// Copies this portable folder to Program Files, starts that copy with Start with Windows on, then removes
+// Flatline's files here and closes. On any problem the new folder goes and this copy stays as it is.
+bool MoveToProgramFiles(std::wstring& problem) {
+    namespace fs = std::filesystem;
+    const auto folder = ExeFolder(), target = ProgramFilesFlatline();
+    std::error_code ec;
+    if (target.empty()) { problem = L"Windows didn't say where Program Files is."; return false; }
+    if (LimiterGameRunning()) { problem = L"Close your game first, then try again."; return false; }
+    if (g_updateBusy) { problem = L"Flatline is checking for or installing an update. Try again when it's done."; return false; }
+    if (fs::exists(target, ec) && !(fs::is_directory(target, ec) && fs::is_empty(target, ec))) {
+        problem = L"There is already a Flatline folder there:\n" + target.wstring() + L"\n\nIf you don't need it, uninstall that copy or delete the folder, then try again.";
+        return false;
+    }
+    // A reports folder picked inside this one's folders moves along; anywhere else it stays where it is.
+    const std::wstring reportsBefore = g_settings.reportFolder;
+    for (const wchar_t* sub : {L"Profiles", L"Data", L"Reports"}) {
+        const std::wstring from = (folder / sub).wstring();
+        if (Lower(reportsBefore) == Lower(from) || core::PathInside(from, reportsBefore))
+            g_settings.reportFolder = (target / sub).wstring() + reportsBefore.substr(from.size());
+    }
+    SaveSettings();
+    SaveGameRules();
+    g_settingsFrozen = true;   // The new copy has them from here on.
+    bool ok = (fs::create_directories(target, ec), !ec) && fs::exists(folder / L"Flatline.exe", ec) && fs::exists(folder / L"FlatlinePacer.dll", ec);
+    for (const wchar_t* file : kPortableFiles)
+        if (ok && fs::exists(folder / file, ec)) ok = fs::copy_file(folder / file, target / file, ec) && !ec;
+    fs::remove_all(folder / L"Data" / L"update", ec);   // Leftovers of an earlier update.
+    for (const wchar_t* sub : {L"Profiles", L"Data", L"Reports"})
+        ok = ok && CopyPlainFiles(folder / sub, target / sub);
+    if (ok) {
+        // It waits for this copy to close (--restart). Still running after a moment: Windows accepted it. CreateProcess,
+        // so a mark left by the download doesn't make Windows ask about the same exe again.
+        std::wstring line = Quoted(target / L"Flatline.exe") + L" --restart --start-with-windows";
+        STARTUPINFOW startup{sizeof(startup)};
+        PROCESS_INFORMATION process{};
+        ok = CreateProcessW(nullptr, line.data(), nullptr, nullptr, FALSE, 0, nullptr, target.c_str(), &startup, &process) &&
+             WaitForSingleObject(process.hProcess, 1500) == WAIT_TIMEOUT;
+        if (process.hThread) CloseHandle(process.hThread);
+        if (process.hProcess) CloseHandle(process.hProcess);
+    }
+    if (!ok) {
+        fs::remove_all(target, ec);
+        g_settingsFrozen = false;
+        g_settings.reportFolder = reportsBefore;
+        SaveSettings();
+        problem = L"Flatline couldn't copy itself to Program Files. Nothing was changed.";
+        return false;
+    }
+    ScheduleFolderRemoval(true, true, 10);
+    DestroyWindow(g_settingsWindow);
+    return true;
+}
+
+// Asks where Start with Windows should run from. alreadyOn: it is on since before 1.94. True when Flatline is moving.
+bool AskStartupPlace(bool alreadyOn) {
+    constexpr int kMove = 100, kStay = 101;
+    const std::wstring target = ProgramFilesFlatline().wstring();
+    const std::wstring content = L"Start with Windows runs Flatline as administrator without asking you. In its current folder, any program on this PC could replace "
+        L"Flatline.exe and get those rights too. Only an administrator can change files in Program Files.\n\n"
+        L"Flatline would move to " + target + L" with its settings, logs and reports, then start again. Shortcuts to the old folder stop working.";
+    TASKDIALOG_BUTTON buttons[] = {{kMove, alreadyOn ? L"Move Flatline (recommended)" : L"Move Flatline and turn it on (recommended)"},
+                                   {kStay, alreadyOn ? L"Leave it here" : L"Turn it on without moving"}};
+    TASKDIALOGCONFIG config{sizeof(config)};
+    config.hwndParent = g_settingsWindow;
+    config.dwFlags = TDF_SIZE_TO_CONTENT | TDF_USE_COMMAND_LINKS | TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+    if (!alreadyOn) config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
+    config.pszWindowTitle = L"Start with Windows";
+    config.pszMainIcon = TD_INFORMATION_ICON;
+    config.pszMainInstruction = L"Move Flatline to Program Files?";
+    config.pszContent = content.c_str();
+    config.pButtons = buttons; config.cButtons = 2; config.nDefaultButton = kMove;
+    int pressed = IDCANCEL;
+    if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, nullptr, nullptr))) return false;
+    if (pressed == kMove) {
+        std::wstring problem;
+        if (MoveToProgramFiles(problem)) return true;
+        spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, problem.c_str(), L"Start with Windows", MB_OK | MB_ICONWARNING);
+    } else if (pressed == kStay && !alreadyOn) {
+        g_settings.startupMoveAsked = true;
+        SaveSettings();
+        if (!SetStartWithWindows(true)) StartupTaskRefused();
+    }
+    return false;
+}
+
+// Start with Windows turned on before 1.94 from an open folder: asked once, when the window opens.
+void OfferStartupMove() {
+    if (g_settings.startupMoveAsked || !g_startWithWindows || !StartupFolderOpenToAll() || LimiterGameRunning()) return;
+    g_settings.startupMoveAsked = true;
+    SaveSettings();
+    AskStartupPlace(true);
 }
 
 // Flatline.exe --uninstall [--from-setup] [--silent]
@@ -14671,9 +14869,10 @@ int RunUninstall(bool fromSetup, bool silent) {
     // Where kept settings go: the settings copy if there is one, else AppData\Roaming\Flatline Settings.
     // The installed copy's settings already live outside its folder and simply stay.
     std::filesystem::path keepAt = portable ? (settingsCopy.empty() ? DefaultCopyFolder() : settingsCopy) : profiles;
+    const bool startupTask = StartupTaskIsOurs();
     if (!silent) {
         std::wstring removed = L"This removes:\n- Flatline, its logs and its Verify captures";
-        if (g_startWithWindows || StartupTaskExists()) removed += L"\n- The Start with Windows task";
+        if (startupTask) removed += L"\n- The Start with Windows task";
         if (gsyncChanged) removed += L"\n- Flatline's G-SYNC driver changes (put back as before)";
         if (HasExperimentalChanges()) removed += L"\n- Experimental changes: blocked overlays, stopped background apps and AMD driver settings (put back as before)";
         if (nv::PresentMethodChanged()) removed += L"\n- Flatline's change to the Vulkan/OpenGL present method (put back as before)";
@@ -14731,7 +14930,7 @@ int RunUninstall(bool fromSetup, bool silent) {
     std::wstring problems;
     std::error_code ec;
     // Start with Windows.
-    if (StartupTaskExists() && !SetStartWithWindows(false)) problems += L"The Start with Windows task could not be removed (Task Scheduler, task \"Flatline\").\n";
+    if (startupTask && !SetStartWithWindows(false)) problems += L"The Start with Windows task could not be removed (Task Scheduler, task \"Flatline\").\n";
     // Driver caps.
     if (removeCaps) {
         std::wstring error;
@@ -15921,7 +16120,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         const size_t index = static_cast<size_t>(id - kIdHdrModLinkFirst);
         // 1.50: only pages on the hosts the lists use (GitHub, Nexus Mods), never a file.
         if (click && index < g_hdrFound.size() && core::IsAllowedModLink(g_hdrFound[index].link) && !core::IsDownloadLink(g_hdrFound[index].link))
-            spikebuster::hdr::OpenLink(window, g_hdrFound[index].link);
+            OpenLink(g_hdrFound[index].link);
         return true;
     }
     if (TabIndexForId(id) >= 0 && click) {
@@ -16185,8 +16384,9 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         return true;
     case kIdStartWithWindows:
         if (click) {
-            if (!SetStartWithWindows(!g_startWithWindows))
-                spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"Windows didn't accept the startup task.", L"Start with Windows", MB_OK | MB_ICONWARNING);
+            if (!g_startWithWindows && StartupFolderOpenToAll()) {
+                if (AskStartupPlace(false)) return true;   // Moving: this copy closes.
+            } else if (!SetStartWithWindows(!g_startWithWindows)) StartupTaskRefused();
             InvalidateRect(control, nullptr, FALSE);
         }
         return true;
@@ -16221,8 +16421,8 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdMotionCompare: if (click) { g_settings.motionCompare = !g_settings.motionCompare; InvalidateRect(control, nullptr, FALSE); ScheduleSave(); ApplyMotion(); } return true;
     case kIdMotionTest: if (click) OpenMotionTest(); return true;
     case kIdMotionGamesOff: if (click) MotionGamesOffMenu(); return true;
-    case kIdHdrCalibrate: if (click) spikebuster::hdr::OpenCalibrationApp(window); return true;
-    case kIdHdrWindowsSettings: if (click) ShellExecuteW(window, L"open", L"ms-settings:display-hdr", nullptr, nullptr, SW_SHOWNORMAL); return true;
+    case kIdHdrCalibrate: if (click) OpenLink(L"ms-windows-store://pdp/?ProductId=9N7F2SM5D1LR"); return true;   // Windows HDR Calibration.
+    case kIdHdrWindowsSettings: if (click) OpenLink(L"ms-settings:display-hdr"); return true;
     case kIdHdrFind: if (click) FindHdrMods(); return true;
     case kIdPresetImport: if (click) ImportReShadePresetFile(); return true;
     case kIdHdrFixOn: if (click) { SaveHdrFixRule([](core::GameRule& r) { r.hdrFix = !r.hdrFix; }); SyncHdrControls(); LayoutSettingsControls(window); } return true;
@@ -16378,7 +16578,13 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdAboutChannel: if (code == CBN_SELCHANGE) ChangeUpdateChannel(static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0))); return true;
     case kIdAboutSupport: if (code == STN_CLICKED) OpenLink(kSupportUrl); return true;
     case kIdAboutFeedback: if (code == STN_CLICKED) OpenLink(FeedbackLink()); return true;
-    case kIdAboutLicense: if (click) ShellExecuteW(g_settingsWindow, L"open", (ExeFolder() / L"Flatline-LICENSE.txt").c_str(), nullptr, nullptr, SW_SHOWNORMAL); return true;
+    case kIdAboutLicense:
+        if (click) {
+            const auto file = ExeFolder() / L"Flatline-LICENSE.txt";
+            if (!spikebuster::hdr::OpenTextFile(file))
+                spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, (L"Flatline couldn't open the license. It is here:\n\n" + file.wstring()).c_str(), kAppName, MB_OK | MB_ICONINFORMATION);
+        }
+        return true;
     case 2006: CheckForUpdates(); return true;
     case 2007: NotAGameFromApp(); return true;
     case 2001: ShowSettings(); return true;
@@ -16783,6 +16989,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (LOWORD(wParam) != WA_INACTIVE && g_verifyReportPending) PostMessageW(window, WM_APP + 3, 0, 0);
         PostMessageW(window, WM_APP + 5, 0, 0);   // Overlay preview follows the app's focus.
         break;
+    case kStartupPlaceMessage: OfferStartupMove(); return 0;
     case WM_APP + 3:
         ShowPendingVerificationReport();
         return 0;
@@ -16818,7 +17025,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (g_controls.exclusions) g_settings.exclusions = ControlText(g_controls.exclusions);
         if (g_controls.allow) g_settings.alwaysGames = ControlText(g_controls.allow);
         KillTimer(window, kSaveTimer);
-        if (!g_skipSaveOnExit) SaveSettings();
+        SaveSettings();
         KillTimer(window, kAnalyzerTimer);
         if (g_verifyProcess) AbortVerification(L"");
         if (g_monitoring) {
@@ -16965,8 +17172,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     g_foregroundEventHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
         ForegroundEventProc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
     // Start with Windows: the task's state is the setting; refresh its path after an update.
-    g_startWithWindows = StartupTaskExists();
-    if (g_startWithWindows) RegisterStartupTask();
+    g_startWithWindows = StartupTaskIsOurs();
+    if (commandLine.find(L"--start-with-windows") != std::wstring::npos) {   // 1.94: just moved to Program Files.
+        if (!SetStartWithWindows(true)) StartupTaskRefused();
+    } else if (g_startWithWindows) RegisterStartupTask();
     const bool startup = wcsstr(GetCommandLineW(), L"--startup") != nullptr;
     if (!startup) { ShowWindow(g_settingsWindow, showCommand); UpdateWindow(g_settingsWindow); }
 #if FLATLINE_SCREENSHOTS
@@ -16974,6 +17183,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 #endif
     if (const auto open = core::ParseTestOpen(updater::TestSwitch(L"FLATLINE_TEST_OPEN"))) OpenForTest(*open);
     if (updated) ShowUpdatedNotice();
+    if (!startup) PostMessageW(g_settingsWindow, kStartupPlaceMessage, 0, 0);
     StartExperimentalFeatures();   // 1.48.
     ScheduleAutoUpdateCheck();     // 1.79: once a day, after a short wait.
     MSG message{};
