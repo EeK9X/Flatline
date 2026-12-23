@@ -2090,6 +2090,8 @@ constexpr COLORREF kOsdWarning = RGB(245, 194, 66);
 constexpr COLORREF kOsdDanger = RGB(239, 99, 99);
 
 // One overlay row: LABEL and value, a full-width line (warnings), or the graph.
+constexpr int kNoticeLines = 7;   // A message is never cut: NoticeAloneCheck holds the longest one against it.
+
 struct OsdRow {
     std::wstring label;
     std::wstring value;
@@ -2308,7 +2310,7 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
     auto wide = [](std::wstring text, COLORREF color) { OsdRow row{L"", std::move(text), color}; row.wide = true; return row; };
 
     OsdBlockRows status{OsdBlock::Status};
-    if (!g_toast.empty() && GetTickCount64() < g_toastUntil) { status.rows.push_back(wide(g_toast, kOsdNotice)); status.rows.back().maxLines = 4; }
+    if (!g_toast.empty() && GetTickCount64() < g_toastUntil) { status.rows.push_back(wide(g_toast, kOsdNotice)); status.rows.back().maxLines = kNoticeLines; }
     if (core::OsdShows(mask, OsdItem::Notices) && !g_overlayNotice.empty() && GetTickCount64() < g_overlayNoticeUntil) {
         std::wstring notice = g_overlayNotice;
         if (notice.rfind(L"REPORT", 0) == 0) notice = L"Report " + Lower(Trim(notice.substr(6)));
@@ -3653,7 +3655,7 @@ void FillOsdMetrics(OsdMetrics& m, HDC dc, UINT dpi, int ptTenths, int opacity) 
 std::vector<OsdBlockRows> OsdNoticeOnly(const std::wstring& text) {
     OsdRow row{L"", text, kOsdNotice};
     row.wide = true;
-    row.maxLines = 4;
+    row.maxLines = kNoticeLines;
     return {OsdBlockRows{OsdBlock::Status, L"", {row}}};
 }
 
@@ -10673,6 +10675,11 @@ bool g_motionPauseTold = false;
 bool g_motionStartTold = false, g_motionEndTold = false;   // 1.98: once per game run.
 core::MotionProof MotionProofOf(const pc::HostStatus& live);
 
+// The longest notice there is, with the two that can follow it (NoticeAloneCheck).
+std::wstring MotionStrobeNotice(core::MotionMode mode) {
+    return std::wstring(MotionModeLabel(mode)) + L": Flatline checks your display for 2 minutes while you play. If it misses no refresh, the flashing starts by itself.";
+}
+
 void MotionNoticeTick(const pc::HostStatus& live) {
     const auto mode = CurrentMotionMode();
     if (!LimiterGameRunning() || mode == core::MotionMode::Off || live.state != pc::HostState::Running || live.processId != g_limiterPid) return;
@@ -10705,7 +10712,7 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     const std::wstring restart = core::MotionNeedsGameRestart(GsyncAppAtStart(), FlickerChecked(core::LowerName(g_limiterExe))) ? core::kMotionRestartNotice : L"";
     const std::wstring off = L" " + MotionKeysText() + L" turns it off.";
     if (notice == core::MotionNotice::Showing && core::MotionStrobes(mode))
-        ShowToast(std::wstring(MotionModeLabel(mode)) + L": Flatline checks your display for 2 minutes while you play. If it misses no refresh, the flashing starts by itself." + restart + off, monitor);
+        ShowToast(MotionStrobeNotice(mode) + restart + off, monitor);
     else if (notice == core::MotionNotice::Showing)
         ShowToast(std::wstring(L"Motion clarity is on for this game: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, CurrentMotionRate()) + L"." + restart + off, monitor);
     else if (notice == core::MotionNotice::Checking)
@@ -15143,7 +15150,7 @@ void SaveOverlayPreview(const std::filesystem::path& path) {
 // to "…"), in both designs, at 100% and 300%. Results in notice-check.txt.
 void NoticeAloneCheck(const std::wstring& folder) {
     std::wofstream log(std::filesystem::path(folder) / L"notice-check.txt");
-    const std::wstring text = L"Black frames: Flatline checks your display for 2 minutes while you play. If it misses no refresh, the flashing starts by itself.";
+    const std::wstring text = MotionStrobeNotice(core::MotionMode::CrtBeam) + core::kMotionRestartNotice + L" Ctrl+Shift+F10 turns it off.";
     HDC screen = GetDC(nullptr);
     HDC dc = CreateCompatibleDC(screen);
     int misses = 0;
@@ -15159,7 +15166,7 @@ void NoticeAloneCheck(const std::wstring& folder) {
             else LayoutOsd(m, draws, blocks, false, minW);
             std::wstring shown;
             for (const auto& d : draws) if (d.kind == OsdDraw::Text) shown += d.text + L" ";
-            const bool whole = shown.find(L"…") == std::wstring::npos && shown.find(L"saves the report.") != std::wstring::npos;
+            const bool whole = shown.find(L"…") == std::wstring::npos && shown.find(L"turns it off.") != std::wstring::npos;
             if (!whole) ++misses;
             log << (tiles ? L"tiles" : L"classic") << L" at " << dpi * 100 / 96 << L"%: " << (whole ? L"whole" : L"cut") << L": " << shown << L"\n";
         }
