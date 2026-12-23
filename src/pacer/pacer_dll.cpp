@@ -43,6 +43,7 @@
 #include "core/pacer_protocol.h"
 #include "core/hdr.h"
 #include "pacer/color_space.h"
+#include "pacer/d3d_device.h"
 #include "pacer/sdr_hdr.h"
 #include "pacer/gpu_fence.h"
 #include "pacer/nv_sleep.h"
@@ -140,6 +141,15 @@ struct Waiter {
         const HANDLE handles[2]{event, timer};
         return WaitForMultipleObjects(2, handles, FALSE, 100) == WAIT_OBJECT_0;
     }
+
+    // 1.95: sleeps for about this long (no spin).
+    void Nap(int64_t ticks) {
+        Init();
+        LARGE_INTEGER due{};
+        due.QuadPart = -std::max<LONGLONG>(1, static_cast<LONGLONG>(static_cast<double>(ticks) * 10'000'000.0 / static_cast<double>(g_qpcFrequency)));
+        if (timer && SetWaitableTimerEx(timer, &due, 0, nullptr, nullptr, nullptr, 0)) WaitForSingleObject(timer, 100);
+        else Sleep(1);
+    }
 };
 
 // ---------------------------------------------------------------------------
@@ -175,16 +185,46 @@ int64_t g_prevMarkQpc = 0;       // When the frame before it was marked.
 
 // The load-based cap (1.90, Experimental; core/load_cap.h). Off unless the app asks.
 core::LoadCap* g_loadCap{};
-bool g_loadOn = false;            // This frame is watched (asked for, Direct3D 11 or 12).
+bool g_loadOn = false;            // This frame is watched (asked for, and the GPU can be asked).
 int64_t g_loadStart = 0;          // When the game was let go for the frame it is making (0: unknown).
 double g_loadCpuTicks = 0;        // That frame's start to its Present.
+bool g_loadLate = false;          // The GPU was still at work on it when it was presented.
 int64_t g_loadDone = 0;           // When the GPU finished it (0: not seen, or not timed).
 uint32_t g_loadCount = 0;
+
+// What presents the frame: one of these is set.
+struct FrameSource {
+    IDXGISwapChain* dxgi = nullptr;
+    IDirect3DDevice9* d3d9 = nullptr;
+    IDirect3DSwapChain9* d3d9Chain = nullptr;
+    VkQueue vulkan = VK_NULL_HANDLE;
+    bool openGl = false;
+};
+
+// Marks the frame for the load-based cap: Running, or why the GPU can't be asked.
+core::LoadCapState MarkLoadFrame(const FrameSource& source) {
+    bool marked = false;
+    if (source.dxgi) marked = flatline::gpufence::MarkFrame(source.dxgi, true);
+    else if (source.d3d9) marked = flatline::gpufence::MarkFrameD3D9(source.d3d9);
+    else if (source.d3d9Chain) {
+        IDirect3DDevice9* device = nullptr;
+        if (SUCCEEDED(source.d3d9Chain->GetDevice(&device)) && device) {
+            marked = flatline::gpufence::MarkFrameD3D9(device);
+            device->Release();
+        }
+    } else if (source.openGl) marked = flatline::gpufence::MarkFrameGl();
+    else if (source.vulkan) {
+        const auto mark = flatline::gpufence::MarkFrameVulkan(source.vulkan);
+        if (mark == flatline::gpufence::VulkanMark::LateLoad) return core::LoadCapState::LateLoad;
+        marked = mark == flatline::gpufence::VulkanMark::Marked;
+    }
+    return marked ? core::LoadCapState::Running : core::LoadCapState::NoSignal;
+}
 
 // Before Present: marks the end of the frame's GPU work, and hands it over before the
 // limiter holds the frame. Every 8th frame is timed: the wait for the frame's slot then
 // also wakes when the GPU is done (in Smooth; Low latency times it in its wait after Present).
-void LoadCapBeforeWait(core::PacerBlock* block, IDXGISwapChain* swapChain, int64_t arrived) {
+void LoadCapBeforeWait(core::PacerBlock* block, const FrameSource& source, int64_t arrived) {
     g_loadOn = false;
     if (block->loadCapLowMilliFps <= 0 || block->targetMilliFps <= 0) {
         if (block->loadCapState != static_cast<int32_t>(core::LoadCapState::Off)) {
@@ -196,11 +236,12 @@ void LoadCapBeforeWait(core::PacerBlock* block, IDXGISwapChain* swapChain, int64
         g_loadStart = 0;
         return;
     }
-    g_fenceFrame = swapChain && flatline::gpufence::MarkFrame(swapChain, true);
+    const core::LoadCapState state = MarkLoadFrame(source);
+    g_fenceFrame = state == core::LoadCapState::Running && flatline::gpufence::Supported();   // The GPU lag cut needs a real fence.
     g_prevMarkQpc = g_markQpc;
     g_markQpc = g_fenceFrame ? Qpc() : 0;
-    if (!g_fenceFrame) {
-        block->loadCapState = static_cast<int32_t>(core::LoadCapState::NoSignal);
+    if (state != core::LoadCapState::Running) {
+        block->loadCapState = static_cast<int32_t>(state);
         block->loadCapNowMilliFps = 0;
         g_loadStart = 0;
         return;
@@ -212,6 +253,19 @@ void LoadCapBeforeWait(core::PacerBlock* block, IDXGISwapChain* swapChain, int64
 
 bool LoadCapTimesThisFrame() { return g_loadOn && g_loadStart > 0 && g_loadCount % core::LoadCap::kSampleEvery == 0; }
 
+// Sleeps until the GPU has finished the frame or `stop` (coarse). True when it has.
+bool WaitNewestDone(int64_t stop) {
+    if (const HANDLE event = flatline::gpufence::NewestDoneEvent()) return g_waiter.WaitEventUntil(event, stop) && flatline::gpufence::NewestDone();
+    // 1.95: APIs that can only be asked. Often enough for LoadCap::kRoom (a tenth of the frame).
+    const int64_t step = std::max(g_qpcFrequency / 2000, static_cast<int64_t>(g_pacer->IntervalTicks() / 32));
+    for (;;) {
+        if (flatline::gpufence::NewestDone()) return true;
+        const int64_t left = stop - Qpc();
+        if (left <= 0) return false;
+        g_waiter.Nap(std::min(step, left));
+    }
+}
+
 // Notes when the GPU finishes the frame, if that is before `until`. Returns well before it:
 // the limiter's own exact wait does the rest.
 void LoadCapTimeFrame(int64_t until) {
@@ -221,9 +275,7 @@ void LoadCapTimeFrame(int64_t until) {
         // than about four fifths (LoadCap::kRoom), so its frames must be seen to finish by then.
         const int64_t stop = until - std::min(g_qpcFrequency / 667, static_cast<int64_t>(g_pacer->IntervalTicks() / 5));
         if (stop <= Qpc()) return;
-        const HANDLE event = flatline::gpufence::NewestDoneEvent();
-        if (!event) return;
-        if (!g_waiter.WaitEventUntil(event, stop) || !flatline::gpufence::NewestDone()) {
+        if (!WaitNewestDone(stop)) {
             // At a lowered cap, one more look at the latest finish that makes the next step worth a try.
             const double most = g_loadCap->TryTicks();
             const int64_t look = g_loadStart + static_cast<int64_t>(most);
@@ -245,7 +297,10 @@ void LoadCapFrameEnd(core::PacerBlock* block) {
         frame.now = now;
         frame.intervalTicks = g_pacer->IntervalTicks();
         frame.cpuTicks = g_loadCpuTicks;
-        frame.gpuPending = !flatline::gpufence::NewestDone();
+        // 1.95: some drivers (OpenGL, Vulkan) wait for the GPU inside the present. The frame is
+        // done after it, but the game was held longer than a frame.
+        frame.gpuPending = !flatline::gpufence::NewestDone() ||
+                           (g_loadLate && static_cast<double>(now - g_loadStart) > frame.intervalTicks * 1.05);
         // Not done by the limiter's last look: it took (about) all the time there was.
         if (LoadCapTimesThisFrame()) frame.workTicks = static_cast<double>((g_loadDone ? g_loadDone : now) - g_loadStart);
         g_loadCap->OnFrame(frame);
@@ -282,8 +337,9 @@ void UpdateLowLatencyStatsLocked(core::PacerBlock* block, bool lowLatency, bool 
 //   Low latency (1.39): after Present the game is held until one lead before the
 //   next slot (and, with the GPU lag cut, until its work can reach the GPU just
 //   in time); before Present the frame waits for its slot if it came early.
-// `swapChain`: the DXGI swap chain presenting, for the GPU fence (nullptr for other APIs).
-void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nullptr) {
+// `source`: what presents, for the GPU's fence or marker (only before Present).
+void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}) {
+    IDXGISwapChain* const swapChain = source.dxgi;
     core::PacerBlock* block = g_block;
     if (!block || !g_pacer) return;
     const bool lowLatency = block->pacingPoint == static_cast<int32_t>(core::PacingPoint::LowLatency);
@@ -413,11 +469,12 @@ void Pace(const wchar_t* api, bool beforePresent, IDXGISwapChain* swapChain = nu
     const int64_t deadline = g_pacer->Deadline(arrived);
     ReleaseSRWLockExclusive(&g_lock);
 
-    LoadCapBeforeWait(block, swapChain, arrived);   // 1.90: does nothing unless the app asked.
+    LoadCapBeforeWait(block, source, arrived);   // 1.90: does nothing unless the app asked.
     if (deadline > arrived) {
         LoadCapTimeFrame(deadline);
         g_waiter.WaitUntil(deadline);
     }
+    if (g_loadOn) g_loadLate = !flatline::gpufence::NewestDone();
 
     AcquireSRWLockExclusive(&g_lock);
     const int64_t released = Qpc();
@@ -569,17 +626,14 @@ void NotePresentApi(uint32_t api, void* caller) {
     else if (!block->presentApi) block->presentApi = api;   // Only a runtime presents so far: better than nothing.
 }
 
-// Direct3D 10, 11 or 12, from the device behind a DXGI swap chain. ID3D10Device's IID
-// is spelled out: d3d10.h can't be included next to the headers above (d3d10_1.h order).
-constexpr GUID kIidD3D10Device{0x9B7E4C0F, 0x342C, 0x4106, {0xA1, 0x9F, 0x4F, 0x27, 0x04, 0xF6, 0x89, 0xF0}};
-
+// Direct3D 10, 11 or 12, from the device behind a DXGI swap chain.
 uint32_t DxgiApi(IDXGISwapChain* swapChain) {
     // A DXGI swap chain belongs to Direct3D 10, 11 or 12. Some Direct3D 12 runtimes (WARP)
     // don't hand out the queue through GetDevice, so 12 is what's left.
     uint32_t api = core::kMotionApiD3D12;
     IUnknown* device = nullptr;
-    if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&device))) && device) api = core::kMotionApiD3D11;
-    else if (SUCCEEDED(swapChain->GetDevice(kIidD3D10Device, reinterpret_cast<void**>(&device))) && device) api = core::kMotionApiD3D10;
+    if ((device = flatline::Direct3D11Device(swapChain)) != nullptr) api = core::kMotionApiD3D11;
+    else if (SUCCEEDED(swapChain->GetDevice(flatline::kIidD3D10Device, reinterpret_cast<void**>(&device))) && device) api = core::kMotionApiD3D10;
     if (device) device->Release();
     return api;   // Asked on every present (a QueryInterface): a freed swap chain's address can come back as another API's.
 }
@@ -666,7 +720,7 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterv
     const bool motion = pace && flatline::motion::Enabled();
     const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
     if (pace) { CountPresent(); ReportHdr(swapChain); }
-    if (capWaits) Pace(L"DXGI Present", true, swapChain);
+    if (capWaits) Pace(L"DXGI Present", true, {.dxgi = swapChain});
     HRESULT hr = S_OK;
     // 1.42: fixes for HDR games also run with motion clarity off (drawn into the frame, presented below).
     const bool grade = pace && !motion && GradeDxgi(swapChain);
@@ -688,7 +742,7 @@ HRESULT STDMETHODCALLTYPE HookPresent1(IDXGISwapChain1* swapChain, UINT syncInte
     const bool motion = pace && flatline::motion::Enabled();
     const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
     if (pace) { CountPresent(); ReportHdr(swapChain); }
-    if (capWaits) Pace(L"DXGI Present1", true, swapChain);
+    if (capWaits) Pace(L"DXGI Present1", true, {.dxgi = swapChain});
     HRESULT hr = S_OK;
     const bool grade = pace && !motion && GradeDxgi(swapChain);
     if (pace && !motion) flatline::motion::EndMotion();   // Off means off, with this frame.
@@ -732,7 +786,7 @@ BOOL WINAPI HookSwapBuffers(HDC dc) {
     const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
     if (pace) CountPresent();
     if (pace && !motion && flatline::motion::HdrFixWanted()) flatline::motion::WriteHdrFixState(core::kHdrFixUnsupported);   // 1.42: HDR fixes need DXGI or Vulkan.
-    if (capWaits) Pace(L"OpenGL SwapBuffers", true);
+    if (capWaits) Pace(L"OpenGL SwapBuffers", true, {.openGl = true});
     // 1.60: motion clarity has no display-paced presenter on OpenGL yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiOpenGl, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
@@ -754,7 +808,7 @@ HRESULT D3D9Paced(void* key, const wchar_t* api, const flatline::motion::d3d9::P
     const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
     if (pace) CountPresent();
     if (pace && !motion && flatline::motion::HdrFixWanted()) flatline::motion::WriteHdrFixState(core::kHdrFixUnsupported);   // 1.42: HDR fixes need DXGI or Vulkan.
-    if (capWaits) Pace(api, true);
+    if (capWaits) Pace(api, true, {.d3d9 = call.device, .d3d9Chain = call.swapChain});
     // 1.60: motion clarity has no display-paced presenter on Direct3D 9 yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiD3D9, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
@@ -805,7 +859,7 @@ VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* in
     const bool motion = pace && flatline::motion::Enabled();
     const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
     if (pace) CountPresent();
-    if (capWaits) Pace(L"Vulkan QueuePresent", true);
+    if (capWaits) Pace(L"Vulkan QueuePresent", true, {.vulkan = queue});
     VkResult result = VK_SUCCESS;
     const bool grade = pace && !motion && flatline::motion::HdrFixWanted();   // 1.42: fixes for HDR games.
     if (pace && !motion) flatline::motion::EndMotion();

@@ -24,12 +24,13 @@ int RunSelfTest(const std::wstring& commandLine);
 // --motion-selftest-run <folder> <d3d11|d3d12|vulkan|d3d9|d3d9ex|opengl> <mode> <compare>: one run.
 int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine);
 
-// --latency-selftest <folder> (1.39): Low latency pacing's GPU lag cut in a
-// GPU-bound WARP window, Direct3D 11 and 12, cut off and on; writes results.txt.
+// --latency-selftest <folder> [apis] (1.39): Low latency pacing's GPU lag cut in a
+// GPU-bound WARP window, Direct3D 11 and 12, cut off and on, and the load-based cap;
+// with a list of APIs only the load-based cap in those. Writes results.txt.
 int RunLatencySelfTest(const std::wstring& commandLine);
 // --latency-selftest-run <folder> <d3d11|d3d12> <cut 0|1>: one run.
 int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine);
-// --loadcap-selftest-run <folder> <d3d11|d3d12> <low latency 0|1> (1.90): the load-based cap; run by --latency-selftest too.
+// --loadcap-selftest-run <folder> <api> <low latency 0|1> (1.90): the load-based cap; run by --latency-selftest too.
 int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine);
 
 // --probe-selftest <folder> (1.81): a running game whose swap chains another tool

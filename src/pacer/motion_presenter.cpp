@@ -30,6 +30,7 @@
 #include "core/refresh_pacing.h"
 #include "core/strobe_guard.h"
 #include "pacer/color_space.h"
+#include "pacer/d3d_device.h"
 #include "pacer/motion_loop.h"
 #include "pacer/sdr_hdr.h"
 
@@ -1714,8 +1715,7 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
         Grabber* created = nullptr;
         HRESULT hr = S_OK;
         uint32_t api = core::kMotionApiNone;
-        ID3D11Device* d11 = nullptr;
-        if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&d11))) && d11) {
+        if (ID3D11Device* d11 = Direct3D11Device(swapChain)) {
             d11->Release();
             auto* grabber = new Grabber11();
             if (grabber->Init(swapChain)) created = grabber;

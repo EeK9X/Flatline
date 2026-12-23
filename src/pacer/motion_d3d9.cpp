@@ -9,6 +9,7 @@
 #include <iterator>
 
 #include "core/motion.h"
+#include "pacer/gpu_fence.h"
 #include "pacer/motion_loop.h"
 
 namespace flatline::motion::d3d9 {
@@ -436,6 +437,7 @@ HRESULT STDMETHODCALLTYPE CreateDeviceExDetour(IDirect3D9Ex* d3d, UINT adapter, 
 
 // Before a Reset: let go of Flatline's video memory on this device.
 void BeforeReset(IDirect3DDevice9* device) {
+    gpufence::ForgetD3D9(device);
     AcquireSRWLockExclusive(&g_lock);
     if (g_engine && g_engine->Device() == device) { DestroyEngine(); Reset(); }
     if (g_engineDevice == device) g_engineDevice = nullptr;
@@ -469,13 +471,21 @@ HRESULT STDMETHODCALLTYPE ResetExDetour(IDirect3DDevice9Ex* device, D3DPRESENT_P
 template <int N>
 ULONG STDMETHODCALLTYPE ReleaseDetour(IUnknown* object) {
     const ULONG left = reinterpret_cast<ReleaseFn>(g_releaseSlots.original[N])(object);
-    if (t_releasing || !g_engine || left == 0) return left;
+    if (t_releasing || left == 0) return left;
+    const ULONG markers = gpufence::D3D9Refs(object);   // 1.95: the load-based cap's.
+    if (!g_engine && !markers) return left;
     AcquireSRWLockExclusive(&g_lock);
     ULONG result = left;
-    if (g_engine && static_cast<IUnknown*>(g_engine->Device()) == object && left <= g_engine->OwnRefs()) {
-        DestroyEngine();
-        g_engineDevice = nullptr;
-        Reset();
+    const bool engine = g_engine && static_cast<IUnknown*>(g_engine->Device()) == object;
+    if (left <= markers + (engine ? g_engine->OwnRefs() : 0)) {
+        t_releasing = true;
+        gpufence::ForgetD3D9(object);
+        t_releasing = false;
+        if (engine) {
+            DestroyEngine();
+            g_engineDevice = nullptr;
+            Reset();
+        }
         result = 0;
     }
     ReleaseSRWLockExclusive(&g_lock);

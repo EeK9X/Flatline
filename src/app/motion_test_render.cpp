@@ -650,6 +650,9 @@ public:
         load(rasterPos_, "glRasterPos2f");
         load(drawPixels_, "glDrawPixels");
         load(pixelStore_, "glPixelStorei");
+        load(blendFunc_, "glBlendFunc");
+        load(color_, "glColor4f");
+        load(rect_, "glRectf");
         if (!ok) return Fail(L"OpenGL is missing.");
         dc_ = GetDC(window);
         PIXELFORMATDESCRIPTOR pfd{};
@@ -687,6 +690,18 @@ public:
         disable_(kScissorTest);
         clearColor_(kBackground.r, kBackground.g, kBackground.b, 1.0f);
         clear_(kColorBufferBit);
+        if (blend) {
+            enable_(kBlend);
+            blendFunc_(kSrcAlpha, kOneMinusSrcAlpha);
+            for (const auto& layer : layers) {
+                color_(layer.color.r, layer.color.g, layer.color.b, 0.5f);
+                for (const RECT& r : layer.rects)
+                    rect_(-1.0f + 2.0f * static_cast<float>(r.left) / static_cast<float>(width_), 1.0f - 2.0f * static_cast<float>(r.bottom) / static_cast<float>(height_),
+                          -1.0f + 2.0f * static_cast<float>(r.right) / static_cast<float>(width_), 1.0f - 2.0f * static_cast<float>(r.top) / static_cast<float>(height_));
+            }
+            disable_(kBlend);
+            return true;
+        }
         enable_(kScissorTest);
         for (const auto& layer : layers) {
             clearColor_(layer.color.r, layer.color.g, layer.color.b, 1.0f);
@@ -732,7 +747,8 @@ protected:
     }
 
 private:
-    static constexpr unsigned kColorBufferBit = 0x4000, kScissorTest = 0x0C11, kUnpackAlignment = 0x0CF5, kBgra = 0x80E1, kUnsignedByte = 0x1401;
+    static constexpr unsigned kColorBufferBit = 0x4000, kScissorTest = 0x0C11, kUnpackAlignment = 0x0CF5, kBgra = 0x80E1, kUnsignedByte = 0x1401,
+                              kBlend = 0x0BE2, kSrcAlpha = 0x0302, kOneMinusSrcAlpha = 0x0303;
     bool Fail(const wchar_t* text) { error = text; return false; }
     HMODULE module_ = nullptr;
     HWND window_ = nullptr;
@@ -753,6 +769,9 @@ private:
     void(WINAPI* rasterPos_)(float, float) = nullptr;
     void(WINAPI* drawPixels_)(int, int, unsigned, unsigned, const void*) = nullptr;
     void(WINAPI* pixelStore_)(unsigned, int) = nullptr;
+    void(WINAPI* blendFunc_)(unsigned, unsigned) = nullptr;
+    void(WINAPI* color_)(float, float, float, float) = nullptr;
+    void(WINAPI* rect_)(float, float, float, float) = nullptr;
     std::vector<Layer> last_;
     std::vector<uint8_t> flipped_;
     struct Text { const uint8_t* bgra = nullptr; int x = 0, y = 0, w = 0, h = 0; } textSaved_;

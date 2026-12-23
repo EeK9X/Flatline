@@ -37,4 +37,17 @@ bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent);
 // From the vkQueuePresentKHR hook. False: not handled; call `present` as usual.
 bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, VkResult& result);
 
+// A queue of a device Flatline saw the game make, for the GPU's markers (gpu_fence.h, 1.95).
+struct QueueInfo {
+    VkDevice device = VK_NULL_HANDLE;
+    VkQueueFlags flags = 0;   // What the queue's family can do.
+    PFN_vkQueueSubmit queueSubmit = nullptr;
+    PFN_vkCreateFence createFence = nullptr;
+    PFN_vkDestroyFence destroyFence = nullptr;
+    PFN_vkResetFences resetFences = nullptr;
+    PFN_vkWaitForFences waitForFences = nullptr;
+};
+// False: the device was made before Flatline came.
+bool FindQueue(VkQueue queue, QueueInfo& info);
+
 } // namespace flatline::motion::vulkan

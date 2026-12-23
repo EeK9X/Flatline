@@ -205,7 +205,7 @@ enum : int {
     kIdMotionDriver, kIdMotionGames, kIdMotionGamesOff,     // 1.84
     // Overlay > Frames: which latencies show (1.30): Automatic, then one per core::LatencyMetric.
     kIdLatencyShowFirst = 1790,
-    // Settings > General: text size (1.36): label. 1.73: a slider with 7 stops (70% to 200%) and its readout.
+    // Settings > General: text size (1.36): label. 1.73: a slider with 5 stops (70% to 150%) and its readout.
     kIdTextSizeLabel = 1850, kIdTextSizeSlider = 1851, kIdTextSizeReadout = 1852,
     // 1.37: Settings > General: back to the default window size for the text size.
     kIdResetWindowSize = 1860,
@@ -5009,14 +5009,6 @@ LRESULT CustomDrawSlider(NMCUSTOMDRAW* draw) {
         Fill(draw->hdc, track, BorderColor());
         RECT done = track; done.right = std::clamp(static_cast<int>((thumb.left + thumb.right) / 2), static_cast<int>(track.left), static_cast<int>(track.right));
         if (enabled) Fill(draw->hdc, done, AccentColor());
-        if (slider == g_controls.textSizeSlider) {   // 1.76: a dot at every stop, 8 px across (accent up to the thumb, gray after)
-            const int thumbW = static_cast<int>(thumb.right - thumb.left), dot = std::max(4, Ui(8));
-            const int thumbMid = static_cast<int>(thumb.left + thumb.right) / 2;
-            for (size_t i = 0; i < kTextSizes.size(); ++i) {
-                const int cx = static_cast<int>(track.left) + thumbW / 2 + MulDiv(static_cast<int>(track.right - track.left) - thumbW, static_cast<int>(i), static_cast<int>(kTextSizes.size()) - 1);
-                FillDisc(draw->hdc, cx + 0.5, mid + 0.5, dot / 2.0, enabled && cx <= thumbMid ? AccentColor() : BorderColor());
-            }
-        }
         return CDRF_SKIPDEFAULT;
     }
     if (draw->dwItemSpec == TBCD_THUMB) {
@@ -6776,8 +6768,8 @@ std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap) {
     if (!LoadCapChecked()) return {};
     const auto block = LoadCapBlockNow(cap);
     if (block != core::LoadCapBlock::None) return core::LoadCapBlockText(block);
-    if (live.dllVersion && live.dllVersion < core::kLoadCapDll) return L"Restart the game to let the cap step down in heavy scenes.";
-    if (live.loadCapState == core::LoadCapState::NoSignal) return L"The cap isn't lowered here: that needs DirectX 11 or 12.";
+    if ((live.dllVersion && live.dllVersion < core::kLoadCapDll) || live.loadCapState == core::LoadCapState::LateLoad) return L"Restart the game to let the cap step down in heavy scenes.";
+    if (live.loadCapState == core::LoadCapState::NoSignal) return core::LoadCapNoSignalText(live.dllVersion);
     if (LoadCapNow(live, cap) < cap) return L"The cap is lower because frames weren't ready in time. It goes back up once there is room.";
     return L"The cap goes down to " + std::to_wstring(RuleFor(g_limiterExe).loadCapLow) + L" fps at the lowest in heavy scenes.";
 }
@@ -6947,7 +6939,9 @@ void LimiterStep() {
         // 1.81: a DirectX 10-12 game whose swap chains are wrapped (ReShade, Luma): join it as it starts from now on.
         const bool dxgiGame = live.presentApi == core::kMotionApiD3D10 || live.presentApi == core::kMotionApiD3D11 || live.presentApi == core::kMotionApiD3D12;
         const bool wrapped = DxgiJoinMissed(live) || (live.dxgiJoin == core::kDxgiJoinFound && dxgiGame);
-        if (wrapped && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
+        // 1.95: and a Vulkan game with the load-based cap, which has to see the game set up its graphics.
+        const bool lateLoadCap = LoadCapChecked() && live.loadCapState == core::LoadCapState::LateLoad;
+        if ((wrapped || lateLoadCap) && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
             auto rule = RuleFor(g_limiterExe);
             rule.joinAtStart = true;
             g_gameRules.Set(g_limiterExe, rule);
@@ -9809,7 +9803,7 @@ int LayoutSettingsPage(int w) {
         Place(c.themes[1], x + segW, y, segW, row);
         Place(c.themes[2], x + segW * 2, y, matchW, row);
         y += row + Ui(4);
-        // Text size (1.73): a slider with 7 stops and the chosen size beside it.
+        // Text size (1.73): a slider with 5 stops and the chosen size beside it.
         {
             const int readW = SliderReadoutWidth();
             Place(c.textSizeLabel, 0, y, labelW, row);
@@ -13497,7 +13491,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.pacings[0], L"Most even motion:\n\u2022 Frame times stay flat and steady.\n\u2022 Adds a little input lag.\n\u2022 Best for slower or story games.");
     AddTooltip(c.pacings[1], L"Fastest response to your input:\n\u2022 Works much like NVIDIA Reflex, on any GPU.\n\u2022 Cuts lag most when the GPU is maxed out.\n\u2022 Costs a few % fps when it does.");
     if (c.loadCap) {
-        AddTooltip(c.loadCap, L"When frames aren't ready in time for your cap, Flatline lowers it in a few steps and raises it again once there is room.\nFrame times stay even instead of jumping. Saved for this game, off by default.\nWorks with Flatline's limiter in DirectX 11 and 12 games without frame generation or NVIDIA Reflex, and not while the NVIDIA driver paces.\nIf the game lowers its resolution by itself in heavy scenes, use only one of the two.");
+        AddTooltip(c.loadCap, L"When frames aren't ready in time for your cap, Flatline lowers it in a few steps and raises it again once there is room.\nFrame times stay even instead of jumping. Saved for this game, off by default.\nWorks with Flatline's limiter in DirectX 9 to 12, Vulkan and OpenGL games without frame generation or NVIDIA Reflex, and not while the NVIDIA driver paces.\nIf the game lowers its resolution by itself in heavy scenes, use only one of the two.");
         AddTooltip(c.loadCapLow, L"The lowest cap Flatline goes down to.\nWith G-SYNC Pulsar, 90 fps or more keeps its motion clarity on.");
     }
     AddTooltip(c.engines[0], L"Flatline's own limiter, loaded into the game. Changes apply at once.\nNot for anti-cheat games: Settings > Limiter decides what they use.");

@@ -8,6 +8,7 @@
 #include "motion_test.h"
 #include "motion_test_render.h"
 
+#include <d3d10_1.h>
 #include <d3d11_1.h>
 #include <d3d12.h>
 #include <dxgi1_6.h>
@@ -259,6 +260,63 @@ private:
     float scale_ = 1.0f;   // HDR self-test: bars at 10 x 80 nits.
 };
 
+// 1.95, load-based cap self-test only. Each box is copied from a cleared picture (Direct3D 10 can't clear a part).
+class Renderer10 : public RendererDxgi {
+public:
+    bool Init(HWND window, int width, int height, bool warp) {
+        motionApi = core::kMotionApiD3D10;
+        name = L"Direct3D 10";
+        using CreateFn = HRESULT(WINAPI*)(IDXGIAdapter*, D3D10_DRIVER_TYPE, HMODULE, UINT, UINT, DXGI_SWAP_CHAIN_DESC*, IDXGISwapChain**, ID3D10Device**);
+        HMODULE module = LoadSystemDll(L"d3d10.dll");
+        auto create = module ? reinterpret_cast<CreateFn>(reinterpret_cast<void*>(GetProcAddress(module, "D3D10CreateDeviceAndSwapChain"))) : nullptr;
+        if (!create) { error = L"Direct3D 10 is missing."; return false; }
+        DXGI_SWAP_CHAIN_DESC desc{};
+        desc.BufferDesc.Width = static_cast<UINT>(width);
+        desc.BufferDesc.Height = static_cast<UINT>(height);
+        desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+        desc.SampleDesc.Count = 1;
+        desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+        desc.BufferCount = 2;
+        desc.OutputWindow = window;
+        desc.Windowed = TRUE;
+        IDXGISwapChain* made = nullptr;
+        if (FAILED(create(nullptr, warp ? D3D10_DRIVER_TYPE_WARP : D3D10_DRIVER_TYPE_HARDWARE, nullptr, 0, D3D10_SDK_VERSION, &desc, &made, &device_)) || !made) {
+            error = L"Couldn't start Direct3D 10.";
+            return false;
+        }
+        made->QueryInterface(__uuidof(IDXGISwapChain1), reinterpret_cast<void**>(&swapChain));
+        made->Release();
+        if (!swapChain || FAILED(swapChain->GetBuffer(0, __uuidof(ID3D10Texture2D), reinterpret_cast<void**>(&back_)))) { error = L"Couldn't make the swap chain."; return false; }
+        D3D10_TEXTURE2D_DESC texture{};
+        back_->GetDesc(&texture);
+        texture.BindFlags = D3D10_BIND_RENDER_TARGET;
+        texture.MiscFlags = 0;
+        if (FAILED(device_->CreateTexture2D(&texture, nullptr, &fill_)) || FAILED(device_->CreateRenderTargetView(fill_, nullptr, &rtv_))) { error = L"Couldn't make a picture."; return false; }
+        return true;
+    }
+    ~Renderer10() override { SafeRelease(rtv_); SafeRelease(fill_); SafeRelease(back_); SafeRelease(swapChain); SafeRelease(device_); }
+    bool Draw(const std::vector<Layer>& layers) override {
+        const float bg[4]{kBackground.r, kBackground.g, kBackground.b, 1};
+        device_->ClearRenderTargetView(rtv_, bg);
+        device_->CopyResource(back_, fill_);
+        for (const auto& layer : layers) {
+            const float c[4]{layer.color.r, layer.color.g, layer.color.b, 1};
+            device_->ClearRenderTargetView(rtv_, c);
+            for (const RECT& r : layer.rects) {
+                const D3D10_BOX box{static_cast<UINT>(r.left), static_cast<UINT>(r.top), 0, static_cast<UINT>(r.right), static_cast<UINT>(r.bottom), 1};
+                device_->CopySubresourceRegion(back_, 0, box.left, box.top, 0, fill_, 0, &box);
+            }
+        }
+        return true;
+    }
+
+private:
+    ID3D10Device* device_ = nullptr;
+    ID3D10Texture2D* back_ = nullptr;
+    ID3D10Texture2D* fill_ = nullptr;
+    ID3D10RenderTargetView* rtv_ = nullptr;
+};
+
 class Renderer12 : public RendererDxgi {
 public:
     bool Init(HWND window, bool warp, bool hdr) {
@@ -463,11 +521,12 @@ std::wstring StateText(const core::PacerBlock* b, core::MotionMode mode) {
 }
 
 // The test's graphics APIs, in the order the A key steps through them.
-enum class Api { D3D11, D3D12, Vulkan, D3D9, D3D9Ex, OpenGl };
+enum class Api { D3D10, D3D11, D3D12, Vulkan, D3D9, D3D9Ex, OpenGl };
 constexpr Api kApis[]{Api::D3D11, Api::D3D12, Api::Vulkan, Api::D3D9, Api::OpenGl};
 
 const wchar_t* ApiArg(Api api) {
     switch (api) {
+    case Api::D3D10: return L"d3d10";
     case Api::D3D12: return L"d3d12";
     case Api::Vulkan: return L"vulkan";
     case Api::D3D9: return L"d3d9";
@@ -478,7 +537,7 @@ const wchar_t* ApiArg(Api api) {
 }
 
 Api ApiFromArg(const std::wstring& arg) {
-    for (Api api : {Api::D3D11, Api::D3D12, Api::Vulkan, Api::D3D9, Api::D3D9Ex, Api::OpenGl})
+    for (Api api : {Api::D3D10, Api::D3D11, Api::D3D12, Api::Vulkan, Api::D3D9, Api::D3D9Ex, Api::OpenGl})
         if (arg == ApiArg(api)) return api;
     return Api::D3D11;
 }
@@ -503,6 +562,7 @@ std::unique_ptr<Renderer> MakeRenderer(core::PacerBlock* block, Api api, HWND wi
     if (!LoadApi(block, api)) { error = std::wstring(L"Flatline's limiter couldn't hook ") + ApiArg(api) + L" here."; return nullptr; }
     switch (api) {
     case Api::D3D11: { auto r = std::make_unique<Renderer11>(); if (!r->Init(window, software, text, hdr)) { error = r->error; return nullptr; } return r; }
+    case Api::D3D10: { auto r = std::make_unique<Renderer10>(); if (!r->Init(window, w, h, software)) { error = r->error; return nullptr; } return r; }
     case Api::D3D12: { auto r = std::make_unique<Renderer12>(); if (!r->Init(window, software, hdr)) { error = r->error; return nullptr; } return r; }
     case Api::Vulkan: return MakeVulkan(window, w, h, error);
     case Api::D3D9: return MakeD3D9(window, w, h, false, !software, error);
@@ -1176,7 +1236,8 @@ int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     if (!renderer) { out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n"; return 10; }
     // Heavy frames: many clears of the whole window (WARP fills them on the CPU's other cores).
     std::vector<Layer> layers;
-    for (int i = 0; i < 48; ++i) {
+    // Direct3D 10: light frames, so a wait for the GPU that never ends (20 ms at least) shows in the frame rate.
+    for (int i = 0; i < (api == Api::D3D10 ? 4 : 48); ++i) {
         Layer layer;
         layer.color = Color{0.1f + 0.015f * static_cast<float>(i), 0.2f, 0.3f};
         layer.rects.push_back(RECT{0, 0, w, h});
@@ -1206,19 +1267,23 @@ int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     out << L"api=" << ApiArg(api) << L"\nrenderer=" << renderer->name << L"\ncut=" << (cut ? 1 : 0) << L"\nfps=" << fps
         << L"\nqueued=" << queued << L"\ncuttingFrames=" << cuttingFrames << L"\ngpuCutState=" << block->gpuCutState
         << L"\ngpuCutFrames=" << block->gpuCutFrames << L"\ngpuFrameMs=" << block->gpuFrameUs / 1000.0 << L"\nleadMs=" << block->leadUs / 1000.0
-        << L"\ncutWaitMs=" << block->gpuCutWaitUs / 1000.0 << L"\nlate=" << block->lateFrames << L"\npresentsSeen=" << block->presents << L"\n";
+        << L"\ncutWaitMs=" << block->gpuCutWaitUs / 1000.0 << L"\npresentApi=" << block->presentApi << L"\nlate=" << block->lateFrames << L"\npresentsSeen=" << block->presents << L"\n";
     // The fence works in both runs: the DLL could read how many frames wait for the GPU.
     bool ok = queued >= 0 && block->gpuCutState != static_cast<int32_t>(core::GpuCutState::NoFence);
     if (cut) ok = ok && block->gpuCutState != static_cast<int32_t>(core::GpuCutState::Off);
+    // 1.95: Direct3D 10 has no fence. The cut has to say so and leave the game alone.
+    if (api == Api::D3D10) ok = block->presentApi == core::kMotionApiD3D10 && block->gpuCutState == static_cast<int32_t>(core::GpuCutState::NoFence) && fps > 60;
     renderer.reset();
     DestroyWindow(window);
     return ok ? 0 : 5;
 }
 
-// --loadcap-selftest-run <folder> <d3d11|d3d12> <low latency 0|1> (1.90): the load-based
+// --loadcap-selftest-run <folder> <api> <low latency 0|1> (1.90): the load-based
 // cap in a real window. Easy frames hold 60 fps, heavy ones make the cap step down,
 // easy ones bring it back, and turning it off gives the 60 fps cap back at once.
-// Also writes what it costs the game's thread per frame.
+// A medium scene checks that the GPU's part of the frame is seen. Also writes what it
+// costs the game's thread per frame. OpenGL without sync objects (Windows' own 1.1)
+// can't tell when a frame is done: there the normal cap has to stay, and say so.
 int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const auto args = ArgsAfter(commandLine, L"--loadcap-selftest-run");
     if (args.size() < 3) return 2;
@@ -1227,6 +1292,23 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     const bool lowLatency = IntArg(args, 2, 0) != 0;
     std::wofstream out(folder / L"result.txt");
     std::wstring error;
+    if (api == Api::Vulkan && IntArg(args, 2, 0) == 2) {
+        // Flatline joins a Vulkan game that runs already: it has to ask for a restart and keep the normal cap.
+        HWND window = MakeWindow(instance, RECT{60, 60, 1020, 600}, false, L"Flatline load cap self-test");
+        auto renderer = MakeVulkan(window, 960, 540, error);
+        if (!renderer) { out << L"api=vulkan\nskipped=" << error << L"\n"; return 10; }
+        core::PacerBlock* block = LoadPacer(error);
+        if (!block) { out << L"error=" << error << L"\n"; return 3; }
+        block->targetMilliFps = 60 * 1000;
+        block->loadCapLowMilliFps = 30 * 1000;
+        for (int i = 0; i < 120; ++i) { Pump(); renderer->Draw({}); renderer->Present(0); }
+        out << L"api=vulkan\njoinedLate=1\nstate=" << block->loadCapState << L"\npaced=" << block->pacedFrames << L"\nintervalUs=" << block->appliedIntervalUs << L"\n";
+        const bool ok = block->loadCapState == static_cast<int32_t>(core::LoadCapState::LateLoad) && block->appliedIntervalUs > 16600 && block->appliedIntervalUs < 16730;
+        if (!ok) out << L"FAIL: joined late, it didn't ask for a restart or lost the normal cap\n";
+        renderer.reset();
+        DestroyWindow(window);
+        return ok ? 0 : 5;
+    }
     core::PacerBlock* block = LoadPacer(error);
     if (!block) { out << L"error=" << error << L"\n"; return 3; }
     if (block->dllVersion < core::kLoadCapDll) { out << L"error=old limiter DLL\n"; return 3; }
@@ -1237,6 +1319,7 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     HWND window = MakeWindow(instance, RECT{60, 60, 60 + w, 60 + h}, false, L"Flatline load cap self-test");
     std::unique_ptr<Renderer> renderer = MakeRenderer(block, api, window, w, h, true, false, error);
     if (!renderer) { out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n"; return 10; }
+    renderer->blend = true;
     auto scene = [&](int clears) {
         std::vector<Layer> layers;
         for (int i = 0; i < clears; ++i) {
@@ -1259,13 +1342,35 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     };
     auto never = [] { return false; };
 
-    // How many clears take this machine 24 ms (WARP's speed differs a lot between machines), without a cap.
-    const auto probe = scene(48);
-    until(probe, 0.5, never);
-    const double probeStart = seconds();
-    for (int i = 0; i < 40; ++i) frame(probe);
-    const double perClear = (seconds() - probeStart) / 40 / 48;
-    const auto easy = scene(1), heavy = scene(std::clamp(static_cast<int>(0.024 / std::max(perClear, 1e-7)), 1, 20000));
+    // How many clears take this machine a given time (software drivers differ a lot, and a frame
+    // costs something of its own), without a cap: measured, corrected, measured again.
+    until(scene(48), 0.5, never);
+    auto lasting = [&](double length) {
+        double clears = 48;
+        for (int round = 0; round < 6; ++round) {
+            const auto layers = scene(static_cast<int>(clears));
+            for (int i = 0; i < 4; ++i) frame(layers);   // Frames under way from the round before.
+            const double start = seconds();
+            for (int i = 0; i < 12; ++i) frame(layers);
+            const double took = (seconds() - start) / 12;
+            if (std::fabs(took / length - 1) < 0.1) break;
+            clears = std::clamp(clears * std::clamp(length / std::max(took, 1e-6), 0.1, 8.0), 1.0, 20000.0);
+        }
+        return scene(static_cast<int>(clears));
+    };
+    const auto easy = scene(1), medium = lasting(0.008), heavy = lasting(0.026);
+    if (api == Api::OpenGl && !renderer->shaders) {
+        block->targetMilliFps = 60 * 1000;
+        block->loadCapLowMilliFps = 30 * 1000;
+        until(heavy, 2, never);
+        const bool ok = block->loadCapState == static_cast<int32_t>(core::LoadCapState::NoSignal) && block->loadCapNowMilliFps == 0 &&
+                        block->appliedIntervalUs > 16600 && block->appliedIntervalUs < 16730;
+        out << L"api=opengl\nsyncObjects=0\nstate=" << block->loadCapState << L"\nintervalUs=" << block->appliedIntervalUs << L"\n";
+        if (!ok) out << L"FAIL: without a signal from the GPU the normal cap didn't stay\n";
+        renderer.reset();
+        DestroyWindow(window);
+        return ok ? 0 : 5;
+    }
 
     // What it costs: the thread's cycles per frame, median of 2 seconds, off and on.
     ULONG64 cycles0 = 0, cycles1 = 0;
@@ -1296,11 +1401,13 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     auto now = [&] { return block->loadCapNowMilliFps; };
     const uint32_t easyDrops = block->loadCapDrops;
     const int32_t easyFps = now();
+    until(medium, 5, never);   // 24 measured frames, one in 8.
+    const double mediumMs = block->loadCapWorkUs / 1000.0;
     // A stall on a busy machine counts as a pause: then the first step down takes over 8 s.
     const double downAfter = until(heavy, 10, [&] { return now() > 0 && now() < top; });
     until(heavy, 2, never);
     const int32_t heavyFps = now();
-    const double upAfter = until(easy, 40, [&] { return now() == top; });
+    const double upAfter = until(easy, 60, [&] { return now() == top; });   // 38 s from the lowest step: 15 s of room, then 4% a second.
     const double downAgain = until(heavy, 12, [&] { return now() > 0 && now() < top; });
     block->loadCapLowMilliFps = 0;
     for (int i = 0; i < 3; ++i) frame(easy);
@@ -1310,17 +1417,32 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
         << L"\nheavyClears=" << heavy.size() << L"\neasyFps=" << easyFps / 1000.0 << L"\neasyDrops=" << easyDrops
         << L"\ndownAfter=" << downAfter << L"\nheavyFps=" << heavyFps / 1000.0 << L"\nupAfter=" << upAfter << L"\ndownAgain=" << downAgain
         << L"\nintervalAfterOffUs=" << offInterval << L"\nstateAfterOff=" << block->loadCapState
-        << L"\nframes=" << block->loadCapFrames << L"\nmissed=" << block->loadCapMissed << L"\nworkMs=" << block->loadCapWorkUs / 1000.0
+        << L"\nframes=" << block->loadCapFrames << L"\nmissed=" << block->loadCapMissed << L"\nmediumClears=" << medium.size() << L"\nmediumWorkMs=" << mediumMs
         << L"\nthreadUsPerFrameOff=" << costOff << L"\nthreadUsPerFrameOn=" << costOn << L"\n";
     int faults = 0;
     auto need = [&](bool ok, const wchar_t* what) { if (!ok) { ++faults; out << L"FAIL: " << what << L"\n"; } };
     need(easyFps == top && easyDrops == 0, L"the cap moved while the game held it easily");
+    need(block->presentApi == renderer->motionApi, L"the wrong graphics API is reported for the game");
+    need(mediumMs > 3 && mediumMs < 30, L"the GPU's part of a frame wasn't seen (about 8 ms of work)");
     need(downAfter >= 0 && heavyFps < top, L"the cap didn't go down in a heavy scene");
     need(upAfter >= 10, L"the cap didn't come back after the heavy scene, or came back too soon");
     need(downAgain >= 0, L"the cap didn't go down the second time");
     need(offInterval > 16600 && offInterval < 16730, L"turned off, the cap of 60 fps didn't come back at once");
     need(block->loadCapState == static_cast<int32_t>(core::LoadCapState::Off), L"turned off, it still says it is on");
-    need(costOn - costOff < 200, L"it costs the game's thread more than 0.2 ms per frame");
+    need(!(costOn - costOff >= 200), L"it costs the game's thread more than 0.2 ms per frame");   // Wine can't count: not a number.
+    if (api == Api::D3D9 || api == Api::D3D9Ex) {
+        // With the markers in use: a Reset must work, and nothing may keep the game's device alive.
+        block->loadCapLowMilliFps = 30 * 1000;
+        for (int i = 0; i < 10; ++i) frame(easy);
+        const long reset = renderer->ResetDevice();
+        for (int i = 0; i < 10; ++i) frame(easy);
+        const bool again = block->loadCapState == static_cast<int32_t>(core::LoadCapState::Running);
+        renderer.reset();
+        out << L"reset=" << reset << L"\ndeviceRelease=" << LastDeviceRelease() << L"\n";
+        need(reset == 0, L"the game's Reset failed with the markers in use");
+        need(again, L"after a Reset the cap no longer sees the GPU");
+        need(LastDeviceRelease() == 0, L"the game's Direct3D 9 device was kept alive");
+    }
     renderer.reset();
     DestroyWindow(window);
     return faults ? 5 : 0;
@@ -1340,7 +1462,8 @@ std::map<std::wstring, double> ReadResult(const std::filesystem::path& file) {
 }
 } // namespace
 
-// --latency-selftest <folder>: Direct3D 11 with the cut off and on, Direct3D 12 with it on.
+// --latency-selftest <folder> [apis]: with a list such as "vulkan,opengl", only the
+// load-based cap in those (1.95; tools/wine-loadcap.sh). Without: Direct3D 11 with the cut off and on, Direct3D 12 with it on.
 // Fails when the fence path doesn't work, or when the cut leaves as many frames
 // waiting for the GPU as without it in a run where frames did wait.
 int RunLatencySelfTest(const std::wstring& commandLine) {
@@ -1352,7 +1475,7 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     struct Run { const wchar_t* api; int cut; };
-    const Run runs[]{{L"d3d11", 0}, {L"d3d11", 1}, {L"d3d12", 0}, {L"d3d12", 1}};
+    const Run runs[]{{L"d3d11", 0}, {L"d3d11", 1}, {L"d3d12", 0}, {L"d3d12", 1}, {L"d3d10", 1}};
     std::wofstream summary(folder / L"results.txt");
     int failures = 0;
     std::map<std::wstring, std::map<std::wstring, double>> results;
@@ -1364,7 +1487,7 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
         PROCESS_INFORMATION pi{};
         DWORD code = 99;
         if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
-            if (WaitForSingleObject(pi.hProcess, 90000) != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 98); code = 98; }
+            if (WaitForSingleObject(pi.hProcess, 120000) != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 98); code = 98; }
             else GetExitCodeProcess(pi.hProcess, &code);
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
@@ -1376,13 +1499,22 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
         results[name] = ReadResult(sub / L"result.txt");
         return code == 0 || code == 10;
     };
-    for (const auto& run : runs) if (!runOne(run, std::wstring(run.api) + (run.cut ? L"-cut" : L"-nocut"))) ++failures;
-    // 1.90: the load-based cap, once with each pacing. A busy runner can make easy frames
-    // late too, so a failed run gets one more try, with the same limits.
-    for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d12", 1}}) {
-        const auto name = std::wstring(run.api) + L"-loadcap";
+    // 1.90: the load-based cap. A busy runner can make easy frames late too, so a failed run
+    // gets one more try, with the same limits.
+    auto loadCap = [&](const Run& run) {
+        const auto name = std::wstring(run.api) + L"-loadcap" + (run.cut == 2 ? L"-late" : run.cut ? L"-lowlatency" : L"");
         if (!runOne(run, name, L"--loadcap-selftest-run") && !runOne(run, name + L"-2", L"--loadcap-selftest-run")) ++failures;
+    };
+    if (args.size() > 1) {
+        std::wstringstream list(args[1]);
+        for (std::wstring api; std::getline(list, api, L',');)
+            for (int variant : {0, 1, 2}) if (variant < 2 || api == L"vulkan") loadCap(Run{api.c_str(), variant});   // 2: joined late.
+        summary << L"failures=" << failures << L"\n";
+        return failures ? 1 : 0;
     }
+    for (const auto& run : runs) if (!runOne(run, std::wstring(run.api) + (run.cut ? L"-cut" : L"-nocut"))) ++failures;
+    // Vulkan and full OpenGL have no driver on the runner: tools/wine-loadcap.sh runs those.
+    for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d12", 1}, Run{L"d3d10", 0}, Run{L"d3d9", 0}, Run{L"d3d9ex", 1}, Run{L"opengl", 0}}) loadCap(run);
     // Direct3D 11 (WARP runs frames ahead): the cut must leave fewer frames waiting.
     auto& off = results[L"d3d11-nocut"];
     auto& on = results[L"d3d11-cut"];
