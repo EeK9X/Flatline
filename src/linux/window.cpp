@@ -10,6 +10,7 @@
 #include <QDate>
 #include <QDateTime>
 #include <QDialog>
+#include <QFileInfo>
 #include <QGuiApplication>
 #include <QGridLayout>
 #include <QHBoxLayout>
@@ -50,6 +51,9 @@ QString Length(const std::string& frames) {
     if (seconds < 3600) return QString("%1 min").arg(seconds / 60);
     return QString("%1 h %2 min").arg(seconds / 3600).arg(seconds / 60 % 60);
 }
+
+// The number a row of a report starts with. Reports have a decimal point in every language.
+double Number(const std::string& row) { return Q(row).section(' ', 0, 0).toDouble(); }
 
 void SetKind(QLabel* label, const char* kind) {
     if (label->property("kind").toString() == kind) return;
@@ -193,7 +197,7 @@ void Window::ShowTab(int index) {
     for (size_t i = 0; i < m_pages.size(); ++i) m_pages[i]->setVisible(static_cast<int>(i) == index);
     m_tabs[static_cast<size_t>(index)]->setChecked(true);
     if (index == 1) {
-        m_reports = Reports(Data());
+        ReadReports();
         if (!m_reports.empty()) m_openReport = m_reports.front().file;
         ShowReports();
     }
@@ -394,25 +398,40 @@ const KnownGame* Window::Game() const {
     return nullptr;
 }
 
+// True when the folder changed since the last time.
+bool Window::ReadReports() {
+    const auto changed = QFileInfo(Q(Data() + "/Reports")).lastModified().toMSecsSinceEpoch();
+    if (changed == m_reportsChanged) return false;
+    m_reportsChanged = changed;
+    m_reports = Reports(Data());
+    return true;
+}
+
 void Window::Refresh() {
     const auto last = m_live.game;
     m_live = ReadLive(Data(), 5);
     auto games = KnownGames(Data());
-    const bool changed = games.size() != m_games.size() ||
-        !std::equal(games.begin(), games.end(), m_games.begin(), [](const auto& a, const auto& b) { return a.name == b.name && a.started == b.started && a.antiCheat == b.antiCheat; });
-    if (changed) m_games = std::move(games);
+    const bool changed = games != m_games || last != m_live.game;
+    m_games = std::move(games);
     // A game that starts is the one to show, until the user picks another.
     if (!m_live.game.empty() && m_live.game != last && !m_saveCap.isActive()) m_game = m_live.game;
     if (!Game()) m_game = m_games.empty() ? "" : m_games.front().name;
-    if (last != m_live.game && last.size()) m_reports = Reports(Data());   // It just ended: its report is new.
-    if (last != m_live.game || changed || !m_fps->property("shown").toBool()) {
-        m_fps->setProperty("shown", true);
-        if (m_reports.empty()) m_reports = Reports(Data());
-        ShowOverview();
-        ShowReports();
-    } else {
-        ShowNumbers();
-    }
+    if (ReadReports()) ShowReports();
+    ReadCap();   // `flatline --game` can change it too.
+    if (changed || !m_ready) ShowOverview();
+    else ShowNumbers();
+    m_ready = true;
+}
+
+void Window::ReadCap() {
+    if (m_saveCap.isActive() || m_game.empty()) return;
+    core::GameRule rule;
+    LoadProfile(ProfilePath(Data(), m_game), rule);
+    m_limiter = rule.mode == core::LimiterMode::Recommended ? 1 : rule.mode == core::LimiterMode::Manual ? 2 : 0;
+    m_cap = rule.manualFps;
+    // Recommended follows the screen.
+    const int recommended = core::RecommendedCapFps(std::round(m_host.refreshHz()));
+    if (m_limiter == 1 && recommended >= 10 && recommended != m_cap) { m_cap = recommended; SaveCap(); }
 }
 
 void Window::ShowOverview() {
@@ -423,16 +442,14 @@ void Window::ShowOverview() {
     m_picker->setText(Q(game->name));
     m_picker->setAccessibleName("Game: " + Q(game->name));
     m_picker->updateGeometry();
-    m_warning->setVisible(!game->antiCheat.empty());
-    m_controls->setVisible(game->antiCheat.empty());
-    m_warningText->setText("It uses " + Q(game->antiCheat) + ", and a limiter running inside the game could get you banned. Use the frame limit in the game's own settings.\n\n"
+    const bool out = game->notChecked || !game->antiCheat.empty();
+    m_warning->setVisible(out);
+    m_controls->setVisible(!out);
+    m_warningText->setText(game->antiCheat.empty() ?
+                           "It couldn't find the game's folder, so it couldn't look for anti-cheat, and a limiter running inside a game with anti-cheat could get you banned. Use the frame limit in the game's own settings." :
+                           "It uses " + Q(game->antiCheat) + ", and a limiter running inside the game could get you banned. Use the frame limit in the game's own settings.\n\n"
                            "Take Flatline's line out of this game's Launch Options in Steam. It does nothing here.");
-    if (!m_saveCap.isActive()) {
-        core::GameRule rule;
-        LoadProfile(ProfilePath(Data(), game->name), rule);
-        m_limiter = rule.mode == core::LimiterMode::Recommended ? 1 : rule.mode == core::LimiterMode::Manual ? 2 : 0;
-        m_cap = rule.manualFps;
-    }
+    ReadCap();
     ShowNumbers();
 }
 
@@ -460,8 +477,8 @@ void Window::ShowNumbers() {
         for (const auto& report : m_reports) {
             if (report.game != m_game) continue;
             frames = report.graph;
-            fps = std::atof(report.Row("Average").c_str());
-            low = std::atof(report.Row("1% low").c_str());
+            fps = Number(report.Row("Average"));
+            low = Number(report.Row("1% low"));
             break;
         }
     }
@@ -484,7 +501,7 @@ void Window::ShowNumbers() {
     SetKind(m_status, capped ? "good" : "muted");
     m_status->setText(!capped ? "Not limited" : live ? QString("Capped at %1 fps").arg(m_cap) : QString("%1 fps the next time it starts").arg(m_cap));
     const int hz = static_cast<int>(std::lround(m_host.refreshHz()));
-    m_hint->setText(hz > 0 ? QString("Recommended stays just under your screen's %1 Hz, so VRR keeps working.").arg(hz)
+    m_hint->setText(hz > 0 ? QString("Recommended stays just under your %1 %2 Hz, so VRR keeps working.").arg(m_host.severalScreens ? "fastest screen's" : "screen's").arg(hz)
                            : "Recommended needs your screen's refresh rate, and Flatline couldn't read it.");
 }
 
@@ -588,7 +605,7 @@ void Window::ShowReports() {
         grid->setContentsMargins(look.Px(11), look.Px(8), look.Px(11), look.Px(8));
         grid->setVerticalSpacing(0);
         grid->setColumnStretch(0, 1);
-        const QString average = QString::number(std::lround(std::atof(report.Row("Average").c_str()))) + " fps";
+        const QString average = QString::number(std::lround(Number(report.Row("Average")))) + " fps";
         const std::pair<QString, const char*> texts[]{{Q(report.game), "bold"}, {average, ""}, {date, "note"}, {Length(report.Row("Frames")), "note"}};
         for (int k = 0; k < 4; ++k) {
             auto* label = Text(texts[k].first, texts[k].second, card);

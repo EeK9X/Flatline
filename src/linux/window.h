@@ -19,7 +19,8 @@ namespace flatline::linux_app {
 // What the window needs from outside, so a test can stand in for it.
 struct Host {
     std::string folder;                                   // Flatline's own folder.
-    std::function<double()> refreshHz;                    // Of the screen the window is on.
+    std::function<double()> refreshHz;                    // Of the fastest screen. 0: unknown.
+    bool severalScreens = false;                          // With different refresh rates.
     std::function<void(const QUrl&)> open;                // In the browser or file manager.
     // Gets a page from GitHub: the HTTP status (0: no answer) and the text.
     std::function<void(const QUrl&, std::function<void(int, QByteArray)>)> get;
@@ -52,6 +53,8 @@ private:
 
     void ApplyLook();
     void ShowOverview();
+    void ReadCap();
+    bool ReadReports();
     void ShowNumbers();
     void ShowReports();
     void ShowUpdate();
@@ -78,7 +81,7 @@ private:
     std::vector<QPushButton*> m_tabs;
     std::vector<QScrollArea*> m_pages;
     QTimer m_tick, m_saveCap;
-    bool m_removed = false;
+    bool m_removed = false, m_ready = false;
 
     std::vector<KnownGame> m_games;
     std::string m_game;                                   // The one shown.
@@ -95,6 +98,7 @@ private:
     QWidget* m_reportList = nullptr;
     std::string m_openReport;
     std::vector<Report> m_reports;
+    int64_t m_reportsChanged = -1;                        // When the folder last did.
 
     QLabel *m_newVersion = nullptr, *m_updateText = nullptr, *m_toast = nullptr;
     QWidget* m_dot = nullptr;

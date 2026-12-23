@@ -15,6 +15,7 @@
 #include <QScrollBar>
 #include <QStyleHints>
 
+#include <clocale>
 #include <ctime>
 #include <filesystem>
 #include <fstream>
@@ -46,6 +47,7 @@ struct App {
         root = mkdtemp(name);
         folder = root + "/My Flatline";
         for (const char* file : {"/flatline", "/window/flatline-window", "/share/x"}) { fs::create_directories(fs::path(folder + file).parent_path()); std::ofstream(folder + file) << "x"; }
+        std::ofstream(folder + "/window/files.txt") << "flatline\nwindow/flatline-window\nshare/x\n";
     }
     ~App() { window.reset(); fs::remove_all(root); }
     std::string Data() const { return folder + "/Data"; }
@@ -180,6 +182,38 @@ TEST(WindowLimiterIsSavedForTheGameShown) {
     App::Settle(250);
     CHECK(app.Rule("Game.exe").mode == core::LimiterMode::Manual && app.Rule("Game.exe").manualFps == 30);
     CHECK(app.Rule("Racer.exe").manualFps == 90);
+}
+
+TEST(WindowFollowsACapChangedElsewhereAndANewScreen) {
+    App app;
+    app.Games();
+    app.Open();
+    app.hz = 60;   // Recommended stays under the screen that is there now.
+    app.window->Refresh();
+    CHECK(app.TextOf("capText") == "59 fps" && app.Rule("Game.exe").manualFps == 59);
+    app.SaveCap("Game.exe", core::LimiterMode::Manual, 90);   // As `flatline --game Game.exe --cap 90` does.
+    app.window->Refresh();
+    CHECK(app.TextOf("capText") == "90 fps" && app.Find<Segments>("limiter")->Choice() == 2);
+}
+
+TEST(WindowShowsAReportThatComesLateAndItsDecimalsInAnyLanguage) {
+    App app;
+    app.Games();
+    const std::string old = std::setlocale(LC_ALL, nullptr);
+    if (!std::setlocale(LC_ALL, "de_DE.UTF-8")) std::cout << "    no German here: the decimals are checked with the system's own language\n";
+    app.Open();
+    CHECK(app.TextOf("fps") == "–");
+    app.Report("2026-12-23 20.14.05", "Game.exe");
+    app.window->Refresh();
+    CHECK(app.TextOf("fps") == "138");
+    std::setlocale(LC_ALL, old.c_str());
+}
+
+TEST(WindowSaysWhenAGameCouldNotBeChecked) {
+    App app;
+    RememberGame(app.Data(), {"Game.exe", app.now, "", true});
+    app.Open();
+    CHECK(app.TextOf("warningText").contains("couldn't find the game's folder") && !App::Shown("limiter"));
 }
 
 TEST(WindowRecommendedWithoutARefreshRateChangesNothing) {

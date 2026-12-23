@@ -21,6 +21,8 @@ struct KnownGame {
     std::string name;
     int64_t started = 0;      // Unix seconds.
     std::string antiCheat;    // Its name when Flatline stays out of this game.
+    bool notChecked = false;  // Flatline stayed out because it couldn't find the game's folder to look for anti-cheat.
+    bool operator==(const KnownGame&) const = default;
 };
 bool RememberGame(const std::string& data, const KnownGame& game);
 std::vector<KnownGame> KnownGames(const std::string& data);   // The last one played first.
@@ -49,8 +51,8 @@ std::vector<Report> Reports(const std::string& data);        // The newest first
 // The line for Steam's Launch Options.
 std::string SteamLine(const std::string& flatline);
 
-// Deletes the program, and the Data folder unless `keepData`. Other files in the folder stay. Empty when it worked,
-// else one sentence that says why not.
+// Deletes the files the download came with (window/files.txt lists them) and, unless `keepData`, what Flatline saved.
+// Anything else in those folders stays. Empty when it worked, else one sentence that says why not.
 std::string RemoveFlatline(const std::string& folder, bool keepData);
 
 } // namespace flatline::linux_app

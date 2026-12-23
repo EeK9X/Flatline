@@ -66,6 +66,9 @@ run "$app/flatline" --cap 60 "$work/games/common/Other Game/other_game" 200 1 2
 check "a game with anti-cheat is left alone" 'is "$fps > 150" && [ -z "$(report)" ]'
 check "and the reason is noted" 'grep -q "Easy Anti-Cheat" "$app/Data/last-start.txt"'
 
+run "$app/flatline" --cap 60 sh -c "\"$app/flatline\" \"$work/games/common/Other Game/other_game\" 200 1 2"
+check "also when a launcher that has Flatline starts it" 'is "$fps > 150"'
+
 if [ -n "${3:-}" ]; then
   # A Windows game, as Proton runs it: Wine passes its Vulkan calls to the same layer.
   cp "$3" "$work/games/common/Test Game/Windows Game.exe"
@@ -79,7 +82,7 @@ fi
 mv "$app/Data/Reports" "$work/kept"; touch "$app/Data/Reports"
 "$app/flatline" "$game" 200 1 2 >/dev/null 2>&1
 rm "$app/Data/Reports"
-cp -r "$(ls -d "$app/Data/Frames/"*/ | head -1)" "$app/Data/Frames/again"
+cp -rp "$(dirname "$(ls "$app/Data/Frames/"*/frames-* | head -1)")" "$app/Data/Frames/again"
 "$app/flatline" true 2>/dev/null
 check "a report that couldn't be written comes at the next start, and none replaces another" '[ "$(ls "$app/Data/Reports" | wc -l)" = 2 ]'
 

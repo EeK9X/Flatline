@@ -9,6 +9,7 @@
 #include <QNetworkReply>
 #include <QScreen>
 
+#include <algorithm>
 #include <ctime>
 #include <filesystem>
 
@@ -20,10 +21,11 @@ int main(int argc, char** argv) {
     app.setStyle("Fusion");   // The same on every desktop; the colors and sizes are Flatline's own.
 
     QNetworkAccessManager* network = nullptr;   // Made at the first update check: nothing goes online before.
-    Window* window = nullptr;
     Host host;
     host.folder = std::filesystem::path(QFileInfo(app.applicationFilePath()).canonicalFilePath().toStdString()).parent_path().parent_path().string();
-    host.refreshHz = [&window] { const auto* screen = window ? window->screen() : QGuiApplication::primaryScreen(); return screen ? screen->refreshRate() : 0.0; };
+    // Which screen a game is on isn't known here. With two, it is nearly always the faster one.
+    host.refreshHz = [] { double hz = 0; for (const auto* screen : QGuiApplication::screens()) hz = std::max(hz, screen->refreshRate()); return hz; };
+    for (const auto* screen : QGuiApplication::screens()) host.severalScreens |= screen->refreshRate() < host.refreshHz() - 1;
     host.open = [](const QUrl& url) { QDesktopServices::openUrl(url); };
     host.now = [] { return static_cast<int64_t>(time(nullptr)); };
     host.get = [&](const QUrl& url, std::function<void(int, QByteArray)> done) {
@@ -40,7 +42,6 @@ int main(int argc, char** argv) {
         });
     };
     Window shown(std::move(host));
-    window = &shown;
     shown.show();
     QTimer::singleShot(spikebuster::core::kAutoCheckDelayMs, &shown, [&shown] { shown.AutoCheck(); });
     return app.exec();

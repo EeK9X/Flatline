@@ -30,10 +30,9 @@ namespace {
 constexpr char kGraphHeading[] = "Longest frame in each of ";
 constexpr size_t kReportLabelWidth = 20;
 
-std::string LocalTime(const char* format) {
-    const time_t now = time(nullptr);
+std::string LocalTime(const char* format, time_t when) {
     tm local{};
-    localtime_r(&now, &local);
+    localtime_r(&when, &local);
     char text[64];
     std::strftime(text, sizeof text, format, &local);
     return text;
@@ -58,15 +57,20 @@ bool ReadFrameLog(int fd, Session& session, size_t most) {
     return good;
 }
 
-bool WriteReport(const std::string& data, const Session& session) {
+// `ended`: when the session did, which can be long before its report is written.
+bool WriteReport(const std::string& data, const Session& session, time_t ended) {
     std::error_code error;
     fs::create_directories(data + "/Reports", error);
-    const std::string base = data + "/Reports/" + LocalTime("%Y-%m-%d %H.%M.%S ") + session.game;
+    const std::string base = data + "/Reports/" + LocalTime("%Y-%m-%d %H.%M.%S ", ended) + session.game;
     std::string path = base + ".txt";
     for (int n = 2; fs::exists(path, error); ++n) path = base + " (" + std::to_string(n) + ").txt";
-    std::ofstream out(path);
+    const std::string unfinished = data + "/Reports/unfinished-" + std::to_string(getpid());   // The window never sees half a report.
+    std::ofstream out(unfinished);
     out << SessionReport(session);
-    if (!out.flush()) {
+    out.close();
+    if (out) fs::rename(unfinished, path, error);
+    if (!out || error) {
+        fs::remove(unfinished, error);
         std::fprintf(stderr, "Flatline: couldn't write %s. The next start tries again.\n", path.c_str());
         return false;
     }
@@ -88,6 +92,28 @@ bool Waiting(const fs::path& start) {
     if (lock >= 0) close(lock);
     return waiting;
 }
+
+// Whether a program that draws has its frame log open. Read from the system's list: trying the lock here could make the
+// game's own try fail at that moment, and it would keep no log.
+bool Drawing(const fs::path& start) {
+    std::vector<std::string> held;
+    std::ifstream locks("/proc/locks");
+    for (std::string line; std::getline(locks, line);) {   // "1: FLOCK  ADVISORY  WRITE 4242 08:01:1234 0 EOF"
+        std::istringstream words(line);
+        std::string number, kind, advisory, access, pid, file;
+        if (words >> number >> kind >> advisory >> access >> pid >> file && kind == "FLOCK") held.push_back(file.substr(file.rfind(':') + 1));
+    }
+    std::error_code error;
+    for (const auto& file : fs::directory_iterator(start, error)) {
+        struct stat info{};
+        if (file.path().filename() != "game" && stat(file.path().c_str(), &info) == 0 &&
+            std::find(held.begin(), held.end(), std::to_string(info.st_ino)) != held.end()) return true;
+    }
+    return false;
+}
+
+// A game's start script can end before the game does, and `flatline` with it.
+bool Running(const fs::path& start) { return Waiting(start) || Drawing(start); }
 
 } // namespace
 
@@ -117,7 +143,7 @@ bool SaveValues(const std::string& path, const Values& values) {
 bool RememberGame(const std::string& data, const KnownGame& game) {
     if (game.name.empty()) return false;
     return SaveValues(data + "/Games/" + fs::path(ProfilePath(data, game.name)).filename().string(),
-                      {{"name", game.name}, {"started", std::to_string(game.started)}, {"anti-cheat", game.antiCheat}});
+                      {{"name", game.name}, {"started", std::to_string(game.started)}, {"anti-cheat", game.antiCheat}, {"not-checked", game.notChecked ? "1" : "0"}});
 }
 
 std::vector<KnownGame> KnownGames(const std::string& data) {
@@ -127,7 +153,7 @@ std::vector<KnownGame> KnownGames(const std::string& data) {
         if (file.path().extension() != ".ini") continue;
         auto values = LoadValues(file.path().string());
         if (!values["name"].empty())
-            games.push_back({values["name"], std::strtoll(values["started"].c_str(), nullptr, 10), values["anti-cheat"]});
+            games.push_back({values["name"], std::strtoll(values["started"].c_str(), nullptr, 10), values["anti-cheat"], values["not-checked"] == "1"});
     }
     std::sort(games.begin(), games.end(), [](const auto& a, const auto& b) {
         return a.started != b.started ? a.started > b.started : a.name < b.name;
@@ -148,6 +174,7 @@ bool WriteReports(const std::string& data, bool write) {
 
         bool running = false;
         size_t logs = 0;
+        time_t ended = time(nullptr);
         for (const auto& file : fs::directory_iterator(start.path(), ignored)) {
             if (file.path().filename() == "game") continue;
             ++logs;
@@ -156,9 +183,12 @@ bool WriteReports(const std::string& data, bool write) {
             running = flock(fd, LOCK_SH | LOCK_NB) != 0;   // The program that draws holds the lock.
             Session one;
             const bool good = !running && ReadFrameLog(fd, one, kFrameLogCapacity);
+            struct stat info{};
+            const bool dated = fstat(fd, &info) == 0;
             close(fd);
             if (running) break;
             if (!good || one.releasedNs.size() <= session.releasedNs.size()) continue;
+            if (dated) ended = info.st_mtim.tv_sec;
             one.game = session.game;
             session = std::move(one);
         }
@@ -166,7 +196,7 @@ bool WriteReports(const std::string& data, bool write) {
         // Nothing drawn yet: a script may have started the game and ended before its first frame. Kept for a day.
         const auto made = fs::last_write_time(start.path(), ignored);
         if (logs == 0 && fs::file_time_type::clock::now() - made < std::chrono::hours(24)) continue;
-        if (!write || session.releasedNs.size() < 100 || WriteReport(data, session)) fs::remove_all(start.path(), ignored);
+        if (!write || session.releasedNs.size() < 100 || WriteReport(data, session, ended)) fs::remove_all(start.path(), ignored);
     }
     return allDone;
 }
@@ -176,9 +206,8 @@ Live ReadLive(const std::string& data, double seconds) {
     std::error_code error;
     for (const auto& start : fs::directory_iterator(data + "/Frames", error)) {
         const auto name = GameOf(start.path());
-        if (name.empty() || !Waiting(start.path())) continue;
+        if (name.empty() || !Running(start.path())) continue;
         live.game = name;
-        // No lock is tried on the logs here: at that moment the game's own try would fail, and it would keep no log.
         std::vector<int64_t> times;
         std::error_code ignored;
         for (const auto& file : fs::directory_iterator(start.path(), ignored)) {
@@ -252,19 +281,34 @@ std::string SteamLine(const std::string& flatline) {
 }
 
 std::string RemoveFlatline(const std::string& folder, bool keepData) {
-    std::error_code error;
-    if (!fs::exists(folder + "/flatline", error) || !fs::is_directory(folder + "/share", error))
-        return "Flatline's own files aren't in " + folder + ".";
-    for (const auto& start : fs::directory_iterator(folder + "/Data/Frames", error))
-        if (Waiting(start.path())) return "Close " + GameOf(start.path()) + " first. Flatline is running in it.";
-    std::vector<std::string> names{"window", "share", "README.md", "LICENSE.txt"};
-    if (!keepData) names.push_back("Data");
-    names.push_back("flatline");   // Last, so a removal that fails can be tried again.
-    for (const auto& name : names) {
-        fs::remove_all(folder + "/" + name, error);
-        if (error) return "Couldn't delete " + folder + "/" + name + ": " + error.message() + ".";
+    const fs::path root = folder, list = root / "window/files.txt";
+    std::vector<fs::path> files;
+    std::ifstream in(list);
+    for (std::string line; std::getline(in, line);) {
+        const fs::path file = fs::path(line).lexically_normal();
+        if (line.empty() || file.is_absolute() || *file.begin() == "..") return "Flatline's list of its files is damaged. Delete the folder yourself.";
+        files.push_back(file);
     }
-    fs::remove(folder, error);   // Only when nothing else is in it.
+    if (files.empty()) return "Flatline doesn't know which files here are its own. Delete the folder yourself.";
+    std::error_code error;
+    for (const auto& start : fs::directory_iterator(root / "Data/Frames", error))
+        if (Running(start.path())) return "Close " + GameOf(start.path()) + " first. Flatline is running in it.";
+
+    if (!keepData) {
+        for (const char* name : {"Frames", "Games", "Profiles", "Reports", "settings.ini", "settings.ini.new", "last-start.txt"}) {
+            fs::remove_all(root / "Data" / name, error);
+            if (error) return "Couldn't delete " + (root / "Data" / name).string() + ": " + error.message() + ".";
+        }
+        fs::remove(root / "Data", error);   // This and the folders below go only when they are empty.
+    }
+    files.push_back("window/files.txt");   // Last, so a removal that fails can be tried again.
+    for (const auto& file : files) {
+        fs::remove(root / file, error);
+        if (error) return "Couldn't delete " + (root / file).string() + ": " + error.message() + ".";
+    }
+    for (const auto& file : files)
+        for (auto parent = file.parent_path(); !parent.empty(); parent = parent.parent_path()) fs::remove(root / parent, error);
+    fs::remove(root, error);
     return "";
 }
 

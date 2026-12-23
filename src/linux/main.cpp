@@ -116,7 +116,7 @@ int main(int argc, char** argv) {
     const char* home = std::getenv("HOME");
     const std::string local = LocalPath(game.path, prefix ? prefix : std::string(home ? home : "") + "/.wine");
     const std::string antiCheat = options.allowAntiCheat ? "" : FindAntiCheat({local, game.name, game.steamAppId});
-    RememberGame(data, {game.name, static_cast<int64_t>(time(nullptr)), antiCheat});
+    RememberGame(data, {game.name, static_cast<int64_t>(time(nullptr)), antiCheat, local.empty() && !options.allowAntiCheat});
     if (local.empty() && !options.allowAntiCheat) {
         Say(data, "couldn't find the folder of " + game.path + " to check it for anti-cheat, so Flatline stayed out of the game.");
     } else if (!antiCheat.empty()) {
@@ -136,6 +136,9 @@ int main(int argc, char** argv) {
         Say(data, "started " + game.name + (rule.mode != core::LimiterMode::Off && rule.manualFps > 0
             ? " with a cap of " + std::to_string(rule.manualFps) + " fps." : " without a cap."));
     }
+
+    // Flatline may itself run inside a program it was started with, such as a launcher. Its settings are not for this game.
+    if (frames.empty()) for (const char* name : {"FLATLINE_LAYER", "FLATLINE_PROFILE", "FLATLINE_FRAMES"}) unsetenv(name);
 
     std::vector<char*> command;
     for (const auto& word : options.command) command.push_back(const_cast<char*>(word.c_str()));

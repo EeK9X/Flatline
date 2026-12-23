@@ -2,6 +2,7 @@
 #include "../check.h"
 
 #include <algorithm>
+#include <chrono>
 
 #include "linux/frame_log.h"
 #include "linux/store.h"
@@ -47,13 +48,13 @@ TEST(LinuxKnownGamesListTheLastPlayedFirst) {
     const Folder f;
     CHECK(KnownGames(f.path).empty());
     CHECK(RememberGame(f.path, {"Racer.exe", 100, ""}));
-    CHECK(RememberGame(f.path, {"Arena.exe", 300, "Easy Anti-Cheat"}));
+    CHECK(RememberGame(f.path, {"Arena.exe", 300, "Easy Anti-Cheat", true}));
     CHECK(RememberGame(f.path, {"RACER.exe", 200, ""}));   // The same game: Windows names have no case.
     CHECK(!RememberGame(f.path, {"", 1, ""}));
     const auto games = KnownGames(f.path);
     CHECK_EQ(games.size(), size_t{2});
-    CHECK(games[0].name == "Arena.exe" && games[0].antiCheat == "Easy Anti-Cheat");
-    CHECK(games[1].name == "RACER.exe" && games[1].started == 200);
+    CHECK(games[0].name == "Arena.exe" && games[0].antiCheat == "Easy Anti-Cheat" && games[0].notChecked);
+    CHECK(games[1].name == "RACER.exe" && games[1].started == 200 && !games[1].notChecked);
 }
 
 TEST(LinuxReportReadsBackWhatWasWritten) {
@@ -94,6 +95,33 @@ TEST(LinuxLiveNumbersComeFromTheRunningGameOnly) {
     CHECK(fs::is_empty(f.path + "/Frames"));
 }
 
+TEST(LinuxGameThatOutlivesItsStartScriptIsStillRunning) {
+    const Folder f;
+    close(FakeStart(f.path + "/Data", "Game.exe", 300));   // `flatline` has ended.
+    const int game = open((f.path + "/Data/Frames/abc/frames-1").c_str(), O_RDWR);
+    CHECK_EQ(flock(game, LOCK_EX), 0);
+    Touch(f.path + "/flatline");
+    Touch(f.path + "/window/files.txt");
+    std::ofstream(f.path + "/window/files.txt") << "flatline\n";
+    CHECK(ReadLive(f.path + "/Data", 2).game == "Game.exe");
+    CHECK(RemoveFlatline(f.path, true).find("Close Game.exe first") == 0);
+    close(game);
+    CHECK(ReadLive(f.path + "/Data", 2).game.empty());
+}
+
+TEST(LinuxLateReportHasTheDateOfItsSession) {
+    const Folder f;
+    close(FakeStart(f.path, "Game.exe", 300));
+    fs::last_write_time(f.path + "/Frames/abc/frames-1", fs::file_time_type::clock::now() - std::chrono::hours(72));
+    CHECK(WriteReports(f.path, true));
+    const time_t then = time(nullptr) - 72 * 3600;
+    char day[16];
+    tm local{};
+    std::strftime(day, sizeof day, "%Y-%m-%d", localtime_r(&then, &local));
+    const auto reports = Reports(f.path);
+    CHECK(reports.size() == 1 && reports[0].when.substr(0, 10) == day);
+}
+
 TEST(LinuxReportsTurnedOffLeaveNothingBehind) {
     const Folder f;
     close(FakeStart(f.path, "Game.exe", 300));
@@ -110,19 +138,32 @@ TEST(LinuxRemoveDeletesOnlyFlatlinesFiles) {
     const Folder f;
     const std::string app = f.path + "/Flatline";
     const auto make = [&] {
-        for (const char* file : {"/flatline", "/window/flatline-window", "/share/vulkan/implicit_layer.d/x.json", "/README.md", "/LICENSE.txt", "/Data/settings.ini"}) Touch(app + file);
+        std::string list;
+        for (const char* file : {"flatline", "window/flatline-window", "share/vulkan/implicit_layer.d/x.json", "README.md"}) { Touch(app + "/" + file); list += std::string(file) + "\n"; }
+        std::ofstream(app + "/window/files.txt") << list;
+        for (const char* file : {"/Data/settings.ini", "/Data/Reports/r.txt"}) Touch(app + file);
     };
-    CHECK(!RemoveFlatline(f.path, false).empty());   // Not Flatline's folder.
     make();
+    fs::remove(app + "/window/files.txt");
+    CHECK(!RemoveFlatline(app, false).empty());   // Not known which files are Flatline's.
+    Touch(f.path + "/outside");
+    std::ofstream(app + "/window/files.txt") << "flatline\n../outside\n";
+    CHECK(!RemoveFlatline(app, false).empty());
+    CHECK(fs::exists(f.path + "/outside") && fs::exists(app + "/flatline"));
+    make();
+    // Unpacked into a folder with other things in it.
     Touch(app + "/mine.txt");
+    Touch(app + "/share/other/save.dat");
     const int lock = FakeStart(app + "/Data", "Game.exe", 10);
     CHECK(RemoveFlatline(app, false).find("Close Game.exe first") == 0);
     CHECK(fs::exists(app + "/flatline"));
     close(lock);
     CHECK(RemoveFlatline(app, true).empty());
     CHECK(fs::exists(app + "/mine.txt") && fs::exists(app + "/Data/settings.ini"));
-    CHECK(!fs::exists(app + "/flatline") && !fs::exists(app + "/window") && !fs::exists(app + "/share"));
+    CHECK(fs::exists(app + "/share/other/save.dat"));
+    CHECK(!fs::exists(app + "/flatline") && !fs::exists(app + "/window") && !fs::exists(app + "/share/vulkan"));
     fs::remove(app + "/mine.txt");
+    fs::remove_all(app + "/share");
     make();
     CHECK(RemoveFlatline(app, false).empty());
     CHECK(!fs::exists(app));
