@@ -1,8 +1,8 @@
 #include "core/safe_paths.h"
 
+#include "core/overlay_block.h"
 #include "core/text.h"
 
-#include <algorithm>
 #include <cwctype>
 #include <utility>
 
@@ -38,6 +38,12 @@ std::wstring Wide(const std::string& bytes) {
     return text;
 }
 
+std::string Bytes(const std::wstring& text) {
+    std::string bytes;
+    for (const wchar_t c : text) bytes += static_cast<char>(c);
+    return bytes;
+}
+
 } // namespace
 
 bool PathInside(const std::wstring& folder, const std::wstring& path) {
@@ -65,17 +71,9 @@ std::string RestoredSettings(const std::string& ini, const std::wstring& current
         if (key == L"reportfolder") {
             if (value.empty() || IsLocalPath(value) || Plain(value) == Plain(currentReportFolder)) out += line;
         } else if (key == L"exp.overlayblock.files") {
-            std::string kept;
-            std::string rest = line.substr(equals + 1);
-            while (!rest.empty() && (rest.back() == '\n' || rest.back() == '\r')) rest.pop_back();
-            for (size_t at = 0; at <= rest.size();) {
-                const size_t bar = std::min(rest.find('|', at), rest.size());
-                const std::string file = rest.substr(at, bar - at);
-                if (IsLocalPath(Wide(file))) kept += (kept.empty() ? "" : "|") + file;
-                at = bar + 1;
-            }
-            if (kept == rest) out += line;
-            else if (!kept.empty()) out += line.substr(0, equals + 1) + kept + "\n";
+            auto files = ParseBlockedFiles(value);
+            if (!std::erase_if(files, [](const std::wstring& file) { return !IsLocalPath(file); })) out += line;
+            else if (!files.empty()) out += line.substr(0, equals + 1) + Bytes(FormatBlockedFiles(files)) + "\n";
         } else out += line;
     }
     return out;

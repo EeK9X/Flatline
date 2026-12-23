@@ -20,6 +20,9 @@
 
 namespace flatline::motiontest {
 
+// Windows' own copy, never one beside Flatline.exe.
+inline HMODULE LoadSystemDll(const wchar_t* dll) { return LoadLibraryExW(dll, nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32); }
+
 struct Color { float r, g, b; };
 struct Layer { Color color; std::vector<RECT> rects; };
 

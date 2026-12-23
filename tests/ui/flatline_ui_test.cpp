@@ -1562,6 +1562,11 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     // --- Windows' own DLLs come from System32 only (1.94) --------------------------------------------------------
+    const auto close = [&](HANDLE proc, HWND win) {   // Close, and OK if it asks about the tray.
+        PostMessageW(win, WM_CLOSE, 0, 0);
+        if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+        WaitExit(proc, 20000);
+    };
     {
         // Files another program could leave beside Flatline.exe: loading one would stop Flatline from starting.
         const wchar_t* const planted[] = {L"dwmapi.dll", L"version.dll", L"uxtheme.dll", L"winhttp.dll", L"d3d11.dll", L"d3dcompiler_47.dll"};
@@ -1571,9 +1576,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(win != nullptr, L"Flatline starts with other DLLs named like Windows' in its folder, and ignores them");
         if (win) {
             Pause(1000);
-            PostMessageW(win, WM_CLOSE, 0, 0);
-            if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
-            WaitExit(proc, 20000);
+            close(proc, win);
         }
         Kill(proc);
         CloseHandle(proc);
@@ -1593,11 +1596,6 @@ int wmain(int argc, wchar_t** argv) {
         const fs::path report = L"Reports\\flatline-report-uitest.txt";
         fs::create_directories(app / L"Reports", ec);
         std::ofstream(app / report, std::ios::binary) << "kept";
-        const auto close = [&](HANDLE proc, HWND win) {
-            PostMessageW(win, WM_CLOSE, 0, 0);
-            if (HWND asked = WaitWindow(GetProcessId(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
-            WaitExit(proc, 20000);
-        };
         SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", L"settings/general");
         HANDLE proc = Start(exe, L"");
         HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);

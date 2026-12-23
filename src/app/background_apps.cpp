@@ -74,17 +74,13 @@ bool ServiceConfig(SC_HANDLE service, DWORD& startType, std::wstring& path, bool
     return true;
 }
 
-// The command of an entry in a Run key; empty when there is no such entry.
+// The command of an entry in a Run key: empty when there is no such entry, "?" when it can't be read.
 std::wstring RunCommand(const RunKey& key, const std::wstring& name) {
-    HKEY handle = nullptr;
-    if (RegOpenKeyExW(key.root, key.run, 0, KEY_QUERY_VALUE | key.view, &handle) != ERROR_SUCCESS) return {};
-    std::wstring command(4097, L'\0');
-    DWORD type = 0, size = 4096 * sizeof(wchar_t);
-    const bool ok = RegQueryValueExW(handle, name.c_str(), nullptr, &type, reinterpret_cast<BYTE*>(command.data()), &size) == ERROR_SUCCESS &&
-                    (type == REG_SZ || type == REG_EXPAND_SZ);
-    RegCloseKey(handle);
-    command.resize(ok ? wcsnlen(command.c_str(), command.size()) : 0);
-    return command;
+    wchar_t text[4097]{};
+    DWORD size = sizeof(text);
+    const DWORD view = key.view == KEY_WOW64_32KEY ? RRF_SUBKEY_WOW6432KEY : RRF_SUBKEY_WOW6464KEY;
+    const LSTATUS status = RegGetValueW(key.root, key.run, name.c_str(), RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND | view, nullptr, text, &size);
+    return status == ERROR_SUCCESS ? text : status == ERROR_FILE_NOT_FOUND ? L"" : L"?";
 }
 
 bool WaitForState(SC_HANDLE service, DWORD state, DWORD timeoutMs) {

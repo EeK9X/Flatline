@@ -737,6 +737,14 @@ bool IsInstalledCopy() {
     return std::filesystem::exists(ExeFolder() / L"unins000.exe", ec);
 }
 
+std::filesystem::path KnownFolder(REFKNOWNFOLDERID id) {
+    PWSTR folder = nullptr;
+    std::filesystem::path result;
+    if (SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &folder)) && folder) result = folder;
+    CoTaskMemFree(folder);
+    return result;
+}
+
 std::filesystem::path RoamingAppData() {
     PWSTR path = nullptr;
     std::filesystem::path result = LocalAppData();
@@ -13719,13 +13727,8 @@ bool InProgramFiles(const std::filesystem::path& path) {
     std::error_code ec;   // The real path: a link in Program Files can lead out of it.
     const auto real = std::filesystem::weakly_canonical(path, ec);
     if (ec) return false;
-    for (const auto& id : {FOLDERID_ProgramFiles, FOLDERID_ProgramFilesX86}) {
-        PWSTR folder = nullptr;
-        const bool inside = SUCCEEDED(SHGetKnownFolderPath(id, 0, nullptr, &folder)) && folder && core::PathInside(folder, real.wstring());
-        if (folder) CoTaskMemFree(folder);
-        if (inside) return true;
-    }
-    return false;
+    return core::PathInside(KnownFolder(FOLDERID_ProgramFiles).wstring(), real.wstring()) ||
+           core::PathInside(KnownFolder(FOLDERID_ProgramFilesX86).wstring(), real.wstring());
 }
 
 // Whether there is a Start with Windows task and it is this copy's to change. Since 1.94 a copy in Program Files
@@ -14723,26 +14726,23 @@ bool StartupFolderOpenToAll() { return IsPortable() && !InProgramFiles(ExeFolder
 
 // Not "Flatline": the setup program installs there, and its copy keeps settings elsewhere.
 std::filesystem::path ProgramFilesFlatline() {
-    PWSTR folder = nullptr;
-    std::filesystem::path result;
-    if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_ProgramFiles, 0, nullptr, &folder)) && folder) result = std::filesystem::path(folder) / L"Flatline Portable";
-    if (folder) CoTaskMemFree(folder);
-    return result;
+    const auto folder = KnownFolder(FOLDERID_ProgramFiles);
+    return folder.empty() ? folder : folder / L"Flatline Portable";
 }
 
 // Copies the files in `from`, never links or junctions: one could lead back to a folder any program can write to.
 // Copies (not moves), so the new files get the permissions of the new folder.
-bool CopyPlainFiles(const std::filesystem::path& from, const std::filesystem::path& to, const std::filesystem::path& skip = {}) {
+bool CopyPlainFiles(const std::filesystem::path& from, const std::filesystem::path& to) {
     std::error_code ec;
-    if (std::filesystem::symlink_status(from, ec).type() == std::filesystem::file_type::not_found) return true;
-    if (std::filesystem::symlink_status(from, ec).type() != std::filesystem::file_type::directory) return false;
+    const auto source = std::filesystem::symlink_status(from, ec).type();
+    if (source == std::filesystem::file_type::not_found) return true;
+    if (source != std::filesystem::file_type::directory) return false;
     if (std::filesystem::create_directories(to, ec); ec) return false;
     for (std::filesystem::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec)) {
         const auto name = it->path().filename();
-        if (!skip.empty() && it->path() == skip) continue;
         std::error_code failed;
         const auto type = it->symlink_status(failed).type();
-        if (type == std::filesystem::file_type::directory) { if (!CopyPlainFiles(it->path(), to / name, skip)) return false; }
+        if (type == std::filesystem::file_type::directory) { if (!CopyPlainFiles(it->path(), to / name)) return false; }
         else if (type != std::filesystem::file_type::regular || !std::filesystem::copy_file(it->path(), to / name, failed) || failed) return false;
     }
     return !ec;
@@ -14774,8 +14774,9 @@ bool MoveToProgramFiles(std::wstring& problem) {
     bool ok = (fs::create_directories(target, ec), !ec) && fs::exists(folder / L"Flatline.exe", ec) && fs::exists(folder / L"FlatlinePacer.dll", ec);
     for (const wchar_t* file : kPortableFiles)
         if (ok && fs::exists(folder / file, ec)) ok = fs::copy_file(folder / file, target / file, ec) && !ec;
+    fs::remove_all(folder / L"Data" / L"update", ec);   // Leftovers of an earlier update.
     for (const wchar_t* sub : {L"Profiles", L"Data", L"Reports"})
-        ok = ok && CopyPlainFiles(folder / sub, target / sub, folder / L"Data" / L"update");
+        ok = ok && CopyPlainFiles(folder / sub, target / sub);
     if (ok) {
         // It waits for this copy to close (--restart). Still running after a moment: Windows accepted it. CreateProcess,
         // so a mark left by the download doesn't make Windows ask about the same exe again.
@@ -14874,9 +14875,10 @@ int RunUninstall(bool fromSetup, bool silent) {
     // Where kept settings go: the settings copy if there is one, else AppData\Roaming\Flatline Settings.
     // The installed copy's settings already live outside its folder and simply stay.
     std::filesystem::path keepAt = portable ? (settingsCopy.empty() ? DefaultCopyFolder() : settingsCopy) : profiles;
+    const bool startupTask = StartupTaskIsOurs();
     if (!silent) {
         std::wstring removed = L"This removes:\n- Flatline, its logs and its Verify captures";
-        if (g_startWithWindows || StartupTaskIsOurs()) removed += L"\n- The Start with Windows task";
+        if (startupTask) removed += L"\n- The Start with Windows task";
         if (gsyncChanged) removed += L"\n- Flatline's G-SYNC driver changes (put back as before)";
         if (HasExperimentalChanges()) removed += L"\n- Experimental changes: blocked overlays, stopped background apps and AMD driver settings (put back as before)";
         if (nv::PresentMethodChanged()) removed += L"\n- Flatline's change to the Vulkan/OpenGL present method (put back as before)";
@@ -14934,7 +14936,7 @@ int RunUninstall(bool fromSetup, bool silent) {
     std::wstring problems;
     std::error_code ec;
     // Start with Windows.
-    if (StartupTaskIsOurs() && !SetStartWithWindows(false)) problems += L"The Start with Windows task could not be removed (Task Scheduler, task \"Flatline\").\n";
+    if (startupTask && !SetStartWithWindows(false)) problems += L"The Start with Windows task could not be removed (Task Scheduler, task \"Flatline\").\n";
     // Driver caps.
     if (removeCaps) {
         std::wstring error;
