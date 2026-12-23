@@ -1,6 +1,6 @@
 {
-  "version": "1.88.259",
-  "zip": "Flatline-1.88.259-portable.zip",
-  "sha256": "bd3ff470ed61652cc4037bc963bfe0072687439cc3017f805d0d8f162b9188fa",
-  "notes": "- New in Stable, all off until you turn them on:\n- In-game shortcuts for the cap and pacing (Settings > Shortcuts)\n- NVIDIA driver low latency: the driver holds the cap in DirectX 11 and 12 games without their own Reflex (Settings > Limiter)\n- Prefer layered on DXGI swapchain for Vulkan and OpenGL games; unchecking it puts your old NVIDIA setting back (G-SYNC tab)\n- FlatlinePacer.dll and FlatlinePacer32.dll now show their maker and version in Windows"
+  "version": "1.91.299",
+  "zip": "Flatline-1.91.299-portable.zip",
+  "sha256": "35648eab18b787ac42fba9ab3d29ac7e176902e27fe3a6a062add3d00608cacd",
+  "notes": "- \"Let the NVIDIA driver pace Low latency\" moved from Settings > Limiter to the Overview, right under Pacing. It shows up when Low latency is selected and the running game supports it: 64-bit DirectX 11 or 12, no Reflex of its own, NVIDIA card. Your saved setting is kept\n- Fixed: uninstall left two license files behind. About now credits every project Flatline learned from"
 }

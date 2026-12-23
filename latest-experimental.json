@@ -1,7 +1,7 @@
 {
-  "version": "1.90.293",
-  "zip": "Flatline-1.90.293-experimental-portable.zip",
-  "sha256": "0b42851d84797c343d1bfc68d5a5b1537605aadaf44832a42daec33eb5209d97",
+  "version": "1.91.299",
+  "zip": "Flatline-1.91.299-experimental-portable.zip",
+  "sha256": "3c73f7f0a7510f9eac4b8649dd55c583b895b008508a60e8724ff00dd8316a10",
   "channel": "experimental",
-  "notes": "- New: Lower the cap in heavy scenes (Overview, under Pacing), off by default and set per game. In DirectX 11 and 12 games, the cap drops in steps toward a lowest cap you pick when frames run late, then climbs back after 15 seconds with room to spare\n- Fixed: uninstall left two license files behind. About now credits every project Flatline learned from\n- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed. The report (Ctrl+Alt+D) says whether strobing would be safe on your display\n- Still being tested, off by default: keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Includes everything in Stable 1.88"
+  "notes": "- \"Let the NVIDIA driver pace Low latency\" moved from Settings > Limiter to the Overview, right under Pacing. It shows up when Low latency is selected and the running game supports it: 64-bit DirectX 11 or 12, no Reflex of its own, NVIDIA card. Your saved setting is kept\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed. The report (Ctrl+Alt+D) says whether strobing would be safe on your display\n- Includes everything in Stable 1.91"
 }
