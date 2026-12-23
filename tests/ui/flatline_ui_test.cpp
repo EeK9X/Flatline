@@ -1049,6 +1049,10 @@ int wmain(int argc, wchar_t** argv) {
         if (motionFixed != std::string::npos) bytes.insert(motionFixed + 16, "screamer.exe");
         const auto motionFixedOff = bytes.find("motionFixedOff=");
         if (motionFixedOff != std::string::npos) bytes.insert(motionFixedOff + 15, "screamer.exe");
+        // 1.88: settings saved by 1.87's Experimental build, with the pacing key on the overlay's shortcut.
+        // Without a chosen update channel (after going back to Stable the switches would stay off).
+        if (const auto channel = bytes.find("updateChannel="); channel != std::string::npos) bytes.erase(channel, bytes.find('\n', channel) + 1 - channel);
+        bytes += "exp.ingamekeys.on=1\nexp.ingamekeys.pacing=Alt+F\nexp.driverpacing.on=1\n";
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
@@ -1085,6 +1089,17 @@ int wmain(int argc, wchar_t** argv) {
         Check(Contains(statusText, L"Fixed refresh is on for: Google Chrome") || Contains(statusText, L"NVIDIA"),
               L"Apps that flicker: the status line lists the apps that are set");
         Shot(main, L"08b-apps-that-flicker");
+        // 1.88: in-game shortcuts and driver pacing keep what the Experimental build had saved.
+        Click(main, kIdTabFirst + kSettingsTab, 1200);
+        HWND inGame = Control(main, kIdInGameKeysOn), pacingKey = Control(main, kIdInGameKeyFirst + 3), driver = Control(main, kIdDriverPacing);
+        Check(inGame && SendMessageW(inGame, BM_GETCHECK, 0, 0) == BST_CHECKED && pacingKey && Text(pacingKey) == L"Alt+F" &&
+              driver && SendMessageW(driver, BM_GETCHECK, 0, 0) == BST_CHECKED, L"Moved to Stable: settings from the Experimental build carry over");
+        // Turning the shortcuts on names one that another Flatline shortcut already uses.
+        Click(main, kIdInGameKeysOn, 800);
+        ClickLater(main, kIdInGameKeysOn);
+        HWND clash = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+        Check(clash && Contains(DialogText(clash), L"Pacing (Alt+F): That's the overlay shortcut"), L"Shortcuts: turning them on names a clash with another Flatline shortcut");
+        if (clash) Press(clash, IDOK);
         PostMessageW(main, WM_CLOSE, 0, 0);
         if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
     }
@@ -1181,7 +1196,15 @@ int wmain(int argc, wchar_t** argv) {
         for (const wchar_t* name : {L"FLATLINE_TEST_LINKS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
     }
 
+    {
+        const std::wstring saved = ReadFileText(app / L"Profiles" / L"Flatline.ini");
+        Check(Contains(saved, L"\ningamekeys.pacing=Alt+F") && Contains(saved, L"\ndriverpacing.on=1") && !Contains(saved, L"exp.ingamekeys") && !Contains(saved, L"exp.driverpacing"),
+              L"Moved to Stable: the settings are saved under their new names");
+    }
+
     // --- Uninstall: Cancel -----------------------------------------------------------------------------------
+    // 1.88: a present method change made up here (no NVIDIA card on the test machine) is on the list of what is put back.
+    std::ofstream(app / L"Data" / L"present-method-backup.ini", std::ios::binary | std::ios::trunc) << "global|Base Profile|0|0|0|0\n";
     process = Start(exe, L"--uninstall");
     dialog = WaitWindow(Pid(process), L"Flatline.Dialog", 30000);
     Check(dialog != nullptr, L"Flatline.exe --uninstall asks first");
@@ -1190,6 +1213,7 @@ int wmain(int argc, wchar_t** argv) {
         const std::wstring text = DialogText(dialog);
         Log(L"  dialog: " + text.substr(0, 300));
         Check(Contains(text, L"Uninstall Flatline?"), L"uninstall question");
+        Check(Contains(text, L"present method (put back as before)") && !Contains(text, L"Experimental changes"), L"uninstall lists the present method, and only what changed");
         Check(Contains(text, L"[200] Uninstall and keep my settings") && Contains(text, L"[201] Uninstall and delete everything")
               && Contains(text, L"[2] Cancel"), L"keep, delete everything and Cancel are offered");
         Press(dialog, IDCANCEL);
@@ -1200,6 +1224,7 @@ int wmain(int argc, wchar_t** argv) {
     CloseHandle(process);
     Pause(2000);
     Check(fs::exists(exe) && fs::exists(app / L"Flatline-portable.ini"), L"Cancel removes nothing");
+    fs::remove(app / L"Data" / L"present-method-backup.ini", ec);
 
     // --- Uninstall and delete everything ------------------------------------------------------------------------
     const int consoleBaseline = VisibleConsoleWindows();

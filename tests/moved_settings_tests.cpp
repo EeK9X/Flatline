@@ -16,7 +16,7 @@ TEST(MovedFeaturesKeepTheirSettings) {
     auto s = From187();
     MoveTestedSettings(s, false);
     const std::map<std::wstring, std::wstring> want{
-        {L"presentmethod.on", L"1"}, {L"driverpacing.on", L"1"}, {L"ingamekeys.on", L"1"},
+        {L"driverpacing.on", L"1"}, {L"ingamekeys.on", L"1"},
         {L"ingamekeys.capup", L"Ctrl+Up"}, {L"ingamekeys.pacing", L"none"}, {L"exp.motion.on", L"1"}};
     CHECK(s == want);
     MoveTestedSettings(s, true);   // Moved once: the new names are never dropped.
@@ -27,7 +27,7 @@ TEST(MovedFeaturesStayOffAfterGoingBackToStable) {
     auto s = From187();
     MoveTestedSettings(s, true);
     const std::map<std::wstring, std::wstring> want{
-        {L"presentmethod.on", L"1"}, {L"ingamekeys.capup", L"Ctrl+Up"}, {L"ingamekeys.pacing", L"none"}, {L"exp.motion.on", L"1"}};
+        {L"ingamekeys.capup", L"Ctrl+Up"}, {L"ingamekeys.pacing", L"none"}, {L"exp.motion.on", L"1"}};
     CHECK(s == want);
 }
 

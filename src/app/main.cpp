@@ -4820,7 +4820,7 @@ bool CheckState(int id) {
     case kIdSdrHdrSrgb: return LimiterHasGame() && RuleFor(g_limiterExe).sdrHdrSrgb;
     case kIdExpOverlayBlock: return ExpOn(kExpOverlayOn);
     case kIdExpBgApps: return ExpOn(kExpBgAppsOn);
-    case kIdPresentLayered: return ExpOn(core::kPresentLayeredSetting);
+    case kIdPresentLayered: return nv::PresentMethodChanged();
     case kIdDriverPacing: return ExpOn(core::kDriverPacingSetting);
     case kIdExpMotion: return ExpOn(kExpMotionOn);
     case kIdInGameKeysOn: return ExpOn(core::kInGameKeysSetting);
@@ -8592,7 +8592,9 @@ void SyncFlickerControls();
 void MarkExperimentalChange();
 
 // Vulkan/OpenGL present method (1.53): the value now and the suggestion. The check box
-// shows while Flatline's change is in place or the value isn't layered yet.
+// shows while Flatline's change is in place or the value isn't layered yet. It is checked
+// while the old value is noted in this copy's Data folder (nv::PresentMethodChanged), so it
+// always says what Flatline can undo; there is no setting to disagree with the driver.
 void SyncPresentControls() {
     auto& c = g_controls;
     if (!c.presentStatus) return;
@@ -8601,7 +8603,7 @@ void SyncPresentControls() {
                                : (nv::Driver().checked && !nv::Driver().available ? core::PresentMethodStatus(-1) : L"Vulkan/OpenGL present method: checking\u2026");
     if (read && g_presentMethod != static_cast<int>(core::PresentMethod::Layered))
         status += L" Or check the box below, and Flatline sets it for you.";
-    if (ExpOn(core::kPresentLayeredSetting) && g_presentMethod == static_cast<int>(core::PresentMethod::Layered))
+    if (nv::PresentMethodChanged() && g_presentMethod == static_cast<int>(core::PresentMethod::Layered))
         status = L"Vulkan/OpenGL present method: Prefer layered on DXGI swapchain, set by Flatline. Uncheck to put back what was there before.";
     if (!g_presentError.empty()) status += L"\n" + g_presentError;
     SetTextIfChanged(c.presentStatus, status);
@@ -8611,18 +8613,15 @@ void SyncPresentControls() {
 
 bool PresentToggleShown() {
     return g_presentMethod >= 0 &&
-           (ExpOn(core::kPresentLayeredSetting) || g_presentMethod != static_cast<int>(core::PresentMethod::Layered));
+           (nv::PresentMethodChanged() || g_presentMethod != static_cast<int>(core::PresentMethod::Layered));
 }
 
 // Sets Prefer layered (the old state is recorded first) or puts the old state back.
 void TogglePresentMethod() {
     if (g_presentBusy) return;
-    const bool on = !ExpOn(core::kPresentLayeredSetting);
-    SetExpValue(core::kPresentLayeredSetting, on ? L"1" : L"");
-    SaveSettings();
     g_presentBusy = true;
     g_presentError.clear();
-    nv::RequestPresentMethod(on);
+    nv::RequestPresentMethod(!nv::PresentMethodChanged());
     SyncPresentControls();
 }
 
@@ -8631,10 +8630,6 @@ void HandlePresentResult(const nv::DrsResult& r) {
     if (change) g_presentBusy = false;
     if (r.presentMethod >= 0) g_presentMethod = r.presentMethod;
     g_presentError = r.ok ? L"" : r.message;
-    if (change && !r.ok && r.requestedFps == 1) {   // Not set: the box goes back off.
-        SetExpValue(core::kPresentLayeredSetting, L"");
-        SaveSettings();
-    }
     if (!g_settingsWindow) return;
     SyncPresentControls();
     LayoutSettingsControls(g_settingsWindow);
@@ -10259,11 +10254,20 @@ void InGameKeyPressed(size_t i) {
 
 void ToggleInGameKeys() {
     SetExpValue(core::kInGameKeysSetting, ExpOn(core::kInGameKeysSetting) ? L"" : L"1");
-    if (g_controls.inGameKeysOn) InvalidateRect(g_controls.inGameKeysOn, nullptr, FALSE);
-    RegisterInGameKeys(InGameKeysOn());   // Turning it on says if a key is taken by another app.
+    InvalidateRect(g_controls.inGameKeysOn, nullptr, FALSE);
     // Not a change for Before and after: the keys alone don't change how a game runs.
     SaveSettings();
     LayoutSettingsControls(g_settingsWindow);
+    // Turning it on says if a key is taken: by another of Flatline's shortcuts, or by another app.
+    if (InGameKeysOn())
+        for (size_t i = 0; i < std::size(kInGameKeys); ++i)
+            if (const wchar_t* taken = ShortcutTakenBy(g_controls.inGameKeys[i], InGameKeyText(i))) {
+                spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, (std::wstring(kInGameKeys[i].label) + L" (" + InGameKeyText(i) + L"): " + taken).c_str(),
+                                                       L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
+                RegisterInGameKeys(false);
+                return;
+            }
+    RegisterInGameKeys(InGameKeysOn());
 }
 
 // 1.84: "Turn off in a game…": the games with motion clarity on; the one picked is turned
@@ -14253,7 +14257,8 @@ int RunUninstall(bool fromSetup, bool silent) {
         std::wstring removed = L"This removes:\n- Flatline, its logs and its Verify captures";
         if (g_startWithWindows || StartupTaskExists()) removed += L"\n- The Start with Windows task";
         if (gsyncChanged) removed += L"\n- Flatline's G-SYNC driver changes (put back as before)";
-        if (HasExperimentalChanges()) removed += L"\n- Experimental changes: blocked overlays, stopped background apps and the Vulkan/OpenGL present method (put back as before)";
+        if (HasExperimentalChanges()) removed += L"\n- Experimental changes: blocked overlays and stopped background apps (put back as before)";
+        if (nv::PresentMethodChanged()) removed += L"\n- Flatline's change to the Vulkan/OpenGL present method (put back as before)";
         const std::wstring keepText = L"Uninstall and keep my settings\nSettings and per-game caps stay in " + keepAt.wstring()
             + (reports.empty() ? L"." : L". Saved reports are kept.");
         std::wstring deleteText = L"Uninstall and delete everything\nAlso deletes your settings and per-game caps";
@@ -14342,8 +14347,6 @@ int RunUninstall(bool fromSetup, bool silent) {
         std::wstring error;
         presentRestored = nv::RestorePresentMethodNow(error);
         if (!presentRestored) problems += error + L"\n";
-        SetExpValue(core::kPresentLayeredSetting, L"");   // Kept settings must not say it is still set.
-        SaveSettings();
     }
     // Settings.
     std::filesystem::path keptAt;

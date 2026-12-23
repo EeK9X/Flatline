@@ -30,7 +30,8 @@ even if it moves to Stable or Flatline ever has a single build, so people know i
 | Prefer layered on DXGI swapchain | 1.88 (EeK, 2026-12-23) | G-SYNC tab |
 
 They are still off by default. When a feature moves, its settings lose the "exp." prefix in
-`Flatline.ini` and carry over (`src/core/moved_settings.h`), and going back to Stable no longer
+`Flatline.ini` and carry over (`src/core/moved_settings.h`; the present method has none, its noted
+old driver value says whether it is on), and going back to Stable no longer
 turns it off.
 
 ## Publishing

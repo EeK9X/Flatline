@@ -10,8 +10,8 @@
 
 namespace spikebuster::core {
 
-// 1.88: in-game shortcuts, NVIDIA driver low latency and Prefer layered on DXGI swapchain.
-inline constexpr wchar_t kPresentLayeredSetting[] = L"presentmethod.on";
+// 1.88: in-game shortcuts and NVIDIA driver low latency. Prefer layered on DXGI swapchain moved
+// too, but it has no setting any more: the noted old driver value says whether it is on.
 inline constexpr wchar_t kDriverPacingSetting[] = L"driverpacing.on";
 inline constexpr wchar_t kInGameKeysSetting[] = L"ingamekeys.on";
 inline constexpr wchar_t kInGameCapUpSetting[] = L"ingamekeys.capup";
@@ -25,8 +25,7 @@ bool IsMovedSetting(const std::wstring& key);
 // Gives settings saved under the old "exp." names their new ones; a value already under the new
 // name wins. `wentBackToStable`: this is the Stable build and Stable was picked in About. Going
 // back said it turned every experimental feature off, but the versions before 1.88 left the
-// driver pacing and in-game shortcut switches on in the file, so those two are dropped then.
-// (Prefer layered was turned off for real, so if it is on, the driver still has it.)
+// driver pacing and in-game shortcut switches on in the file, so those are dropped then.
 void MoveTestedSettings(std::map<std::wstring, std::wstring>& settings, bool wentBackToStable);
 
 } // namespace spikebuster::core
