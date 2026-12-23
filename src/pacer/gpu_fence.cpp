@@ -72,7 +72,7 @@ std::atomic<ULONG> g_d3d9Refs{};
 bool MarkerDone(Marker& marker) {
     switch (g_ring.api) {
     case Api::D3D9: return marker.d3d9->GetData(nullptr, 0, D3DGETDATA_FLUSH) != S_FALSE;   // An error (device lost): nothing to wait for.
-    case Api::D3D10: return marker.d3d10->GetData(nullptr, 0, D3D10_ASYNC_GETDATA_DONOTFLUSH) != S_FALSE;
+    case Api::D3D10: return marker.d3d10->GetData(nullptr, 0, 0) != S_FALSE;
     case Api::OpenGl:
         if (g_gl.clientWaitSync(marker.gl, 0, 0) == kGlTimeoutExpired) return false;
         g_gl.deleteSync(marker.gl);

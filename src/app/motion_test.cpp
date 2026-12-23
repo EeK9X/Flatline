@@ -292,6 +292,43 @@ public:
         if (FAILED(device_->CreateTexture2D(&texture, nullptr, &fill_)) || FAILED(device_->CreateRenderTargetView(fill_, nullptr, &rtv_))) { error = L"Couldn't make a picture."; return false; }
         return true;
     }
+    // DIAGNOSTIC (not to be merged): how long an event query takes to say done, asked in several ways.
+    void Probe(std::wostream& out, const std::vector<Layer>& layers) {
+        ID3D11Device* d11 = nullptr;
+        out << L"probe d3d11Device=" << SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D11Device), reinterpret_cast<void**>(&d11))) << L"\n";
+        SafeRelease(d11);
+        LARGE_INTEGER f{}, a{}, b{};
+        QueryPerformanceFrequency(&f);
+        const wchar_t* names[]{L"noflush-null", L"flush-null", L"noflush-bool", L"flush-bool", L"flush-null-aftersleep", L"flush-null-nopresent"};
+        for (int variant = 0; variant < 6; ++variant) {
+            for (int i = 0; i < 4; ++i) {
+                D3D10_QUERY_DESC desc{D3D10_QUERY_EVENT, 0};
+                ID3D10Query* query = nullptr;
+                if (FAILED(device_->CreateQuery(&desc, &query))) { out << L"probe no query\n"; return; }
+                Draw(layers);
+                query->End();
+                device_->Flush();
+                QueryPerformanceCounter(&a);
+                if (variant == 4) Sleep(30);
+                const UINT flags = variant == 0 || variant == 2 ? D3D10_ASYNC_GETDATA_DONOTFLUSH : 0;
+                BOOL done = FALSE;
+                HRESULT hr = S_FALSE;
+                int asks = 0;
+                double ms = 0;
+                do {
+                    hr = variant == 2 || variant == 3 ? query->GetData(&done, sizeof(done), flags) : query->GetData(nullptr, 0, flags);
+                    ++asks;
+                    QueryPerformanceCounter(&b);
+                    ms = 1000.0 * static_cast<double>(b.QuadPart - a.QuadPart) / static_cast<double>(f.QuadPart);
+                    if (hr == S_FALSE) Sleep(0);
+                } while (hr == S_FALSE && ms < 100);
+                HRESULT after = S_FALSE;
+                if (variant != 5) { swapChain->Present(0, 0); after = query->GetData(nullptr, 0, 0); }
+                out << L"probe " << names[variant] << L" hr=" << std::hex << hr << L" ms=" << std::dec << ms << L" asks=" << asks << L" done=" << done << L" afterPresent=" << std::hex << after << std::dec << L"\n";
+                query->Release();
+            }
+        }
+    }
     ~Renderer10() override { SafeRelease(rtv_); SafeRelease(fill_); SafeRelease(back_); SafeRelease(swapChain); SafeRelease(device_); }
     bool Draw(const std::vector<Layer>& layers) override {
         const float bg[4]{kBackground.r, kBackground.g, kBackground.b, 1};
@@ -1353,6 +1390,7 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
         }
         return scene(static_cast<int>(clears));
     };
+    if (api == Api::D3D10) { static_cast<Renderer10*>(renderer.get())->Probe(out, scene(1)); static_cast<Renderer10*>(renderer.get())->Probe(out, scene(20)); }
     const auto easy = scene(1), medium = lasting(0.008), heavy = lasting(0.026);
     if (api == Api::OpenGl && !renderer->shaders) {
         block->targetMilliFps = 60 * 1000;
