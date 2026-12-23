@@ -1,0 +1,90 @@
+# Golden paths
+
+What "Flatline works" means. Every line names the test that proves it, and the whole list passes on every
+pull request. A pull request that adds a feature or fixes a bug adds its line here. EeK approves new lines.
+
+Where the tests are: unit tests in `tests/*.cpp` (Linux and Windows), UI tests in `tests/ui/flatline_ui_test.cpp`
+(sections named after the `// ---` comments there; Windows CI, and under Wine with `tools/wine-ui.sh`),
+self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--latency-selftest`,
+`--probe-selftest`), and the release checks in `.github/workflows/build.yml`.
+
+## Always
+
+1. Unzipped into a new folder, Flatline asks once about a settings copy and writes nothing outside its folder
+   unless you choose a copy. UI: First start.
+2. The title bar and About show the same version as the zip name. UI: First start, About.
+3. Every tab opens, and every control fits inside the window, at the default size and at every text size.
+   UI: Every tab, Text size; `--osd-preview` resize-check.txt and dialog-check.txt (100 to 525%).
+4. Dark theme is the default, and Light switches every page. UI: First start (dark title bar), Settings.
+5. The text size slider has 5 stops with 100% in the middle, and Reset window size goes back to the default
+   size. Unit: text_size_tests. UI: Text size.
+6. A window size dragged by hand is not kept after a restart. UI: Close, drag-size not kept.
+7. Settings and per-game caps read back exactly what was saved, and a damaged file never crashes it.
+   Unit: PropertyGameRulesReadBackWhatWasSaved, PropertyDamagedRuleFilesStayInRange. UI: Close (settings saved).
+8. Frame stats (FPS, lows, spikes) match a NumPy-style reference, and pauses are left out.
+   Unit: GoldenSixtyFpsWithStutters, PercentileInterpolatesLikeNumpy, PausesAreLeftOutOfTheStatistics.
+9. The frame limiter holds an exact interval, makes no catch-up frames after a stall, and never slows a game
+   that caps itself lower. Unit: PacerHoldsAnExactInterval, PacerMakesNoCatchUpFramesAfterAStall,
+   PacerNeverSlowsAGameThatCapsItselfBelowTheCap.
+10. The recommended cap follows the Reflex formula and stays below the refresh rate.
+    Unit: RecommendedCapMatchesTheReflexFormula, PropertyRecommendedCapStaysBelowRefreshAndRisesWithIt.
+11. Desktop apps are never treated as games, and your own allow and block lists always win.
+    Unit: ClassifyFollowsAllowThenBlockThenBuiltInThenWindowsFolder, EmulatorsAreBuiltInGamesButUserListsWin.
+12. Check other apps: RivaTuner with its own limit is a conflict; ReShade and Steam never are.
+    Unit: RtssWithLimitIsConflictClosableOnlyWithoutAfterburner, ReshadeAndSteamAreNeverConflicts.
+13. The overlay's default set is the short one and lists every item once. Unit: OsdDefaultsAreTheShortSet,
+    OsdGroupsListEveryItemOnce. Self-test: `--osd-preview` pictures.
+14. Shortcuts: Alt+F and Alt+M stay free for other apps while no game is in front; the report shortcut
+    (Ctrl+Alt+D) works everywhere. UI: Experimental section (shortcut checks). Unit: shortcut_tests.
+15. Apps that flicker: apps you set stay checked after a restart, and Remove takes one off the list
+    (bugs EeK hit in 1.65 and 1.66). UI: Close, drag-size not kept.
+16. When ReShade or another tool wraps a game's swap chains, Flatline makes no test swap chain of its own and
+    joins the game's next one (the Luma crash, 1.81). Unit: game_join_tests. Self-test: `--probe-selftest`.
+17. A minute of random clicks, keys, scrolls and resizes never crashes or freezes Flatline (seeds 2 and 3
+    froze it before 1.86, through the shared C++ runtime). CI: Random-click run. Wine: `tools/wine-ui.sh -- --random <seed> 60`.
+
+32. When Windows drops frame events, the Analyzer says that spikes may be gaps in the data, and the report has the
+    count (1.87). Unit: trace_loss_tests.
+33. A registry setting that turns MPO off is named, whichever of the two it is, with where to remove it when frames
+    are being copied; Flatline only reads it (1.87). Unit: MpoOffSettingFindsBothRegistrySettings,
+    SummaryNamesTheMpoSettingOnlyWhenFramesAreCopied.
+
+## Updates
+
+18. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of
+    zip. Unit: update_tests, PropertyStableUpdateOffersExactlyNewerVersions, PropertyVersionOrderIsATotalOrder.
+19. Check at startup is on by default, runs at most once a day, never downloads, and off is saved.
+    Unit: StartUpCheckRunsOncePerDayAndOnlyWhenOn. UI: Check at startup; Check at start, on a test clock
+    (finds a newer build, not again within a day, again after a day, downloads nothing).
+20. Choosing Experimental warns first, and Stay on Stable keeps Stable. An empty Experimental channel gives
+    Stable. UI: Update channel. Unit: EmptyExperimentalChannelFallsBackToStable.
+
+21. Settings > About > Send feedback opens a new GitHub issue that names only the Flatline version and edition
+    and the Windows version; Flatline itself sends nothing. Unit: FeedbackUrlHoldsTheAppVersionAndWindowsOnly.
+    UI: About, Send feedback.
+
+## Experimental and release builds
+
+22. The Stable build shows no Experimental section and no motion clarity line. UI: Experimental section.
+23. Each Experimental feature is off by default, and turning it off puts back what it changed.
+    Unit: experimental_tests, overlay_block_tests. UI: Experimental section (Experimental build).
+24. Motion clarity (Experimental) shows every strobed cycle whole and in order, one picture per refresh.
+    Self-test: `--motion-selftest` (fails the build).
+25. Motion clarity on for a game sets fixed refresh in its NVIDIA profile, and off takes it out (1.80).
+    Unit: MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile. UI: Close, drag-size not kept
+    (motionFixedApps saved). The driver change itself: EeK's report (no NVIDIA card on CI).
+26. In-game shortcuts (Experimental, off by default): on, they show 4 free keys, are saved, and stay free while
+    no game is in front (1.81). Unit: ingame_keys_tests. UI: Experimental section (Shortcuts checks).
+27. The Motion tab names the game in front, what Flatline changed for it in the driver, and the games it is on
+    in (1.84). Unit: MotionTabSaysWhatFlatlineChangedInTheDriver. UI: Experimental section (Motion checks).
+28. The overlay never costs motion clarity a refresh: it is raised only when something covers it, and drawn inside
+    motion clarity's picture when it fits (1.84, 1.85). Unit: OsdIsRaisedOnlyWhenSomethingCoversIt,
+    OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly, MotionTabTalliesTheLockWhileYouPlay.
+29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
+    CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
+
+## Uninstall
+
+30. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
+31. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
+    folder, and shows no console window (bug fixed in 1.74). UI: Uninstall and delete everything.

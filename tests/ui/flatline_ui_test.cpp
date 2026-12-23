@@ -2,6 +2,7 @@
 // separate process, the way a user would.
 //
 //   flatline_ui_test.exe <folder with Flatline.exe and FlatlinePacer.dll> <version> <output folder>
+//   flatline_ui_test.exe <folder> <version> <output folder> --random <seed> <seconds>   (random-click run only)
 //
 // Checks: the first-start question and its answer on disk, nothing written outside the folder, the version in the
 // title bar, the default window size, dark title bar and window, every tab opens and its controls fit inside the
@@ -16,6 +17,9 @@
 #include <shlobj.h>
 
 #include <cstdio>
+#include <cwctype>
+#include <iterator>
+#include <random>
 #include <filesystem>
 #include <algorithm>
 #include <tlhelp32.h>
@@ -36,7 +40,7 @@ constexpr int kSettingsTab = 6;
 constexpr int kIdCloseToTray = 1401;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
-constexpr int kIdAboutText = 1650, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664;
+constexpr int kIdAboutText = 1650, kIdAboutStatus = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
@@ -227,8 +231,13 @@ std::vector<uint32_t> Capture(HWND hwnd, int& w, int& h) {
     if (bitmap && bits) {
         HGDIOBJ old = SelectObject(dc, bitmap);
         PrintWindow(hwnd, dc, PW_RENDERFULLCONTENT);
-        SelectObject(dc, old);
         pixels.assign(static_cast<uint32_t*>(bits), static_cast<uint32_t*>(bits) + static_cast<size_t>(w) * h);
+        // Wine draws nothing for PW_RENDERFULLCONTENT: copy the window from the screen instead.
+        if (std::all_of(pixels.begin(), pixels.end(), [](uint32_t p) { return (p & 0xFFFFFF) == 0; })) {
+            BitBlt(dc, 0, 0, w, h, screen, r.left, r.top, SRCCOPY);
+            pixels.assign(static_cast<uint32_t*>(bits), static_cast<uint32_t*>(bits) + static_cast<size_t>(w) * h);
+        }
+        SelectObject(dc, old);
     }
     if (bitmap) DeleteObject(bitmap);
     DeleteDC(dc);
@@ -374,6 +383,176 @@ int VisibleConsoleWindows() {
     return count + PingOwnedConsoles();
 }
 
+// --- Random-click run (dev-rules APP_RULES "Random-click run before a release") ------------------------------------
+// Clicks, types, scrolls and resizes at random for a set time; a crash, a hang or a window that stops answering
+// fails it. The choices come from the seed, so a failure can be run again with the same seed (timing can differ).
+
+// Never clicked: anything that leaves the app (links, network, files, other programs) or changes Windows or the
+// driver, and the controls that end the run (uninstall, quit). Matched on the control's text, so new ones are
+// caught too.
+bool Forbidden(HWND hwnd) {
+    std::wstring text = Text(hwnd);
+    std::transform(text.begin(), text.end(), text.begin(), [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
+    static const wchar_t* const kWords[] = {L"uninstall", L"update", L"http", L"ko-fi", L"github", L"feedback", L"restart",
+        L"export", L"verify", L"open", L"find", L"license", L"folder", L"browse", L"report", L"download", L"install",
+        L"quit", L"exit", L"tray", L"windows", L"driver", L"record", L"apply", L"block", L"copy", L"save", L"add",
+        L"remove", L"test"};
+    for (const wchar_t* word : kWords)
+        if (text.find(word) != std::wstring::npos) return true;
+    return false;
+}
+
+struct Clickable { std::vector<HWND> list; };
+BOOL CALLBACK CollectClickable(HWND hwnd, LPARAM param) {
+    if (!IsWindowVisible(hwnd) || !IsWindowEnabled(hwnd) || Forbidden(hwnd)) return TRUE;
+    wchar_t cls[32] = {};
+    GetClassNameW(hwnd, cls, 32);
+    if (_wcsicmp(cls, L"Button") == 0 || _wcsicmp(cls, L"ComboBox") == 0 || _wcsicmp(cls, L"msctls_trackbar32") == 0 ||
+        (_wcsicmp(cls, L"Static") == 0 && (GetWindowLongW(hwnd, GWL_STYLE) & SS_NOTIFY)))
+        reinterpret_cast<Clickable*>(param)->list.push_back(hwnd);
+    return TRUE;
+}
+
+// Other visible windows of the process (dialogs, menus): answered with Cancel, else OK, else closed.
+struct Popups { DWORD pid; HWND main; std::vector<HWND> list; };
+BOOL CALLBACK CollectPopups(HWND hwnd, LPARAM param) {
+    auto* p = reinterpret_cast<Popups*>(param);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    wchar_t cls[64] = {};
+    GetClassNameW(hwnd, cls, 64);
+    if (pid == p->pid && hwnd != p->main && IsWindowVisible(hwnd) && wcscmp(cls, L"Flatline.Overlay") != 0) p->list.push_back(hwnd);
+    return TRUE;
+}
+
+void SendKey(WORD key, bool shift = false) {
+    std::vector<INPUT> in;
+    const auto add = [&](WORD vk, bool up) { INPUT i{}; i.type = INPUT_KEYBOARD; i.ki.wVk = vk; i.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0; in.push_back(i); };
+    if (shift) add(VK_SHIFT, false);
+    add(key, false); add(key, true);
+    if (shift) add(VK_SHIFT, true);
+    SendInput(static_cast<UINT>(in.size()), in.data(), sizeof(INPUT));
+}
+
+void MouseAt(POINT screen, DWORD flags, DWORD data = 0) {
+    SetCursorPos(screen.x, screen.y);
+    INPUT i{};
+    i.type = INPUT_MOUSE; i.mi.dwFlags = flags; i.mi.mouseData = data;
+    SendInput(1, &i, sizeof(INPUT));
+}
+
+int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
+    Log(L"Random-click run: seed " + std::to_wstring(seed) + L", " + std::to_wstring(seconds) + L" s");
+    // A test machine only: on a PC with an NVIDIA driver, a random pick in a G-SYNC list would change its settings.
+    if (HMODULE nvapi = LoadLibraryExW(L"nvapi64.dll", nullptr, LOAD_LIBRARY_SEARCH_SYSTEM32)) {
+        FreeLibrary(nvapi);
+        Check(false, L"random-click: refused, this PC has an NVIDIA driver (run it on CI or under Wine)");
+        return g_failed;
+    }
+    std::mt19937 rng(seed);
+    const auto pick = [&](int n) { return n > 0 ? std::uniform_int_distribution<int>(0, n - 1)(rng) : 0; };
+    HANDLE process = Start(exe, L"");
+    if (HWND first = WaitWindow(Pid(process), L"Flatline.Dialog", 30000)) { Press(first, 100); Press(first, IDOK); }
+    HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
+    Check(main != nullptr, L"random-click: the main window opens");
+    if (!main) { Kill(process); return g_failed; }
+    RECT frame{};
+    GetWindowRect(main, &frame);
+    const SIZE start{frame.right - frame.left, frame.bottom - frame.top};
+    std::vector<std::wstring> recent;   // the last actions, logged when something fails
+    const auto note = [&](int step, const std::wstring& what) {
+        recent.push_back(L"  step " + std::to_wstring(step) + L": " + what);
+        if (recent.size() > 12) recent.erase(recent.begin());
+    };
+    const ULONGLONG end = GetTickCount64() + static_cast<ULONGLONG>(seconds) * 1000;
+    int step = 0;
+    bool ok = true;
+    for (; GetTickCount64() < end; ++step) {
+        DWORD code = 0;
+        if (WaitExit(process, 0, &code)) {
+            Log(L"  Flatline ended (exit code " + std::to_wstring(code) + L")");
+            ok = false;
+            break;
+        }
+        DWORD_PTR answer = 0;
+        const ULONGLONG asked = GetTickCount64();
+        if (!SendMessageTimeoutW(main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 10000, &answer)) {
+            // A stall or a hang: wait up to a minute more to tell them apart.
+            bool back = false;
+            while (!back && GetTickCount64() - asked < 70000) back = SendMessageTimeoutW(main, WM_NULL, 0, 0, SMTO_ABORTIFHUNG, 1000, &answer) != 0;
+            const ULONGLONG ms = GetTickCount64() - asked;
+            Log(back ? L"  Flatline stopped answering for " + std::to_wstring(ms / 1000) + L" s, then answered again"
+                     : L"  Flatline stopped answering (no answer for " + std::to_wstring(ms / 1000) + L" s)");
+            ok = false;
+            break;
+        }
+        Popups popups{Pid(process), main, {}};
+        EnumWindows(CollectPopups, reinterpret_cast<LPARAM>(&popups));
+        if (!popups.list.empty()) {
+            HWND top = popups.list.front();
+            wchar_t cls[64] = {};
+            GetClassNameW(top, cls, 64);
+            note(step, L"answer " + std::wstring(cls) + L" \"" + Text(top).substr(0, 40) + L"\"");
+            if (wcscmp(cls, L"Flatline.Dialog") == 0) { Press(top, IDCANCEL); if (IsWindowVisible(top)) Press(top, IDOK); }
+            if (IsWindow(top) && IsWindowVisible(top)) { PostMessageW(top, WM_CLOSE, 0, 0); Pause(300); }
+            continue;
+        }
+        if (!IsWindowVisible(main)) { note(step, L"show the window again"); ShowWindow(main, SW_SHOWNORMAL); }
+        SetForegroundWindow(main);
+        const int action = pick(100);
+        if (action < 45) {   // click a control
+            Clickable c;
+            EnumChildWindows(main, CollectClickable, reinterpret_cast<LPARAM>(&c));
+            if (c.list.empty()) continue;
+            HWND target = c.list[static_cast<size_t>(pick(static_cast<int>(c.list.size())))];
+            RECT r{};
+            GetWindowRect(target, &r);
+            POINT at{r.left + 1 + pick((std::max)(1, static_cast<int>(r.right - r.left - 2))), r.top + 1 + pick((std::max)(1, static_cast<int>(r.bottom - r.top - 2)))};
+            HWND hit = WindowFromPoint(at);
+            if (!hit || Forbidden(hit)) continue;   // covered by something that must not be clicked
+            note(step, L"click id " + std::to_wstring(GetDlgCtrlID(target)) + L" \"" + Text(target).substr(0, 30) + L"\"");
+            MouseAt(at, MOUSEEVENTF_LEFTDOWN);
+            MouseAt(at, MOUSEEVENTF_LEFTUP);
+        } else if (action < 65) {   // keys (never Enter or Escape on the main window, never while a forbidden control has focus)
+            static const WORD kKeys[] = {VK_TAB, VK_TAB, VK_LEFT, VK_RIGHT, VK_UP, VK_DOWN, VK_SPACE, VK_HOME, VK_END, VK_PRIOR, VK_NEXT};
+            const WORD key = kKeys[pick(static_cast<int>(std::size(kKeys)))];
+            GUITHREADINFO gui{sizeof(gui)};
+            if (GetGUIThreadInfo(GetWindowThreadProcessId(main, nullptr), &gui) && gui.hwndFocus && Forbidden(gui.hwndFocus)) continue;
+            const bool shift = pick(4) == 0;
+            note(step, L"key " + std::to_wstring(key) + (shift ? L" with Shift" : L""));
+            SendKey(key, shift);
+        } else if (action < 80) {   // scroll
+            RECT r{};
+            GetWindowRect(main, &r);
+            POINT at{r.left + pick((std::max)(1, static_cast<int>(r.right - r.left))), r.top + 40 + pick((std::max)(1, static_cast<int>(r.bottom - r.top - 40)))};
+            const int clicks = pick(7) - 3;
+            note(step, L"scroll " + std::to_wstring(clicks));
+            MouseAt(at, MOUSEEVENTF_WHEEL, static_cast<DWORD>(clicks * WHEEL_DELTA));
+        } else if (action < 90) {   // resize, from half to one and a half times the size it opened at
+            const int w = start.cx / 2 + pick(start.cx), h = start.cy / 2 + pick(start.cy);
+            note(step, L"resize " + std::to_wstring(w) + L"x" + std::to_wstring(h));
+            SetWindowPos(main, nullptr, 0, 0, w, h, SWP_NOMOVE | SWP_NOZORDER);
+        } else {   // another tab, as a click on it
+            const int tab = pick(kTabCount);
+            note(step, L"tab " + std::wstring(kTabNames[tab]));
+            Click(main, kIdTabFirst + tab, 0);
+        }
+        Pause(60 + pick(200));
+    }
+    Check(ok, L"random-click: " + std::to_wstring(step) + L" steps without a crash or hang (seed " + std::to_wstring(seed) + L")");
+    if (!ok) {
+        for (const auto& line : recent) Log(line);
+        Log(L"  repeat with: flatline_ui_test <folder> <version> <output> --random " + std::to_wstring(seed) + L" " + std::to_wstring(seconds));
+    }
+    Shot(main, L"random-click-end");
+    PostMessageW(main, WM_CLOSE, 0, 0);
+    if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+    WaitExit(process, 10000);
+    Kill(process);
+    CloseHandle(process);
+    return g_failed;
+}
+
 }  // namespace
 
 int wmain(int argc, wchar_t** argv) {
@@ -403,6 +582,13 @@ int wmain(int argc, wchar_t** argv) {
     if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_RoamingAppData, 0, nullptr, &roaming))) copyFolder = fs::path(roaming) / L"Flatline Settings";
     CoTaskMemFree(roaming);
     const bool copyExisted = fs::exists(copyFolder);
+
+    // flatline_ui_test <folder> <version> <output> --random <seed> <seconds>: only the random-click run.
+    if (argc >= 7 && std::wstring(argv[4]) == L"--random") {
+        RandomClickRun(exe, static_cast<unsigned>(std::wcstoul(argv[5], nullptr, 10)), (std::max)(1, _wtoi(argv[6])));
+        Log(std::to_wstring(g_passed) + L" passed, " + std::to_wstring(g_failed) + L" failed");
+        return g_failed;
+    }
 
     // --- First start ------------------------------------------------------------------------------------------
     HANDLE process = Start(exe, L"");
@@ -631,6 +817,12 @@ int wmain(int argc, wchar_t** argv) {
         Log(L"  Ko-fi link " + std::to_wstring(link.right - link.left) + L" px wide, text needs at least " + std::to_wstring(need));
         Check(link.top >= text.bottom && link.right - link.left >= need && link.right <= client.right,
               L"the Ko-fi link fits under the About text");
+        // 1.86: Send feedback, under the Ko-fi link.
+        HWND feedback = Control(main, kIdAboutFeedback);
+        RECT fb{};
+        if (feedback) GetWindowRect(feedback, &fb);
+        Check(feedback && IsWindowVisible(feedback) && Text(feedback) == L"Send feedback" && fb.top >= link.bottom &&
+              fb.right - fb.left >= MinTextWidth(feedback) && fb.right <= client.right, L"About shows Send feedback under the Ko-fi link, not cut off");
     }
     Shot(main, L"07-about");
 
@@ -894,6 +1086,89 @@ int wmain(int argc, wchar_t** argv) {
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionFixedOff=screamer.exe"),
           L"games unchecked in Apps that flicker are read and saved again (not set again when they start)");
     fs::remove(app / L"Data" / L"fixed-refresh-backup.ini", ec);   // Made up for the check above: no driver change to undo.
+
+    // --- Check at start, on a test clock -------------------------------------------------------------------------
+    // Test switches (src/core/test_switches.h): FLATLINE_TEST_NOW sets the clock, FLATLINE_TEST_BUILDS gives the
+    // update information from a folder instead of GitHub, FLATLINE_TEST_OPEN opens Settings > About.
+    {
+        const fs::path builds = g_out / L"builds";
+        fs::create_directories(builds);
+        const auto publish = [&](const std::string& v) {
+            for (const bool exp : {false, true}) {
+                if (exp && !experimental) continue;
+                std::ofstream(builds / (exp ? L"latest-experimental.json" : L"latest.json"), std::ios::binary | std::ios::trunc)
+                    << "{\"version\":\"" << v << "\",\"notes\":\"Test build\",\"zip\":\"Flatline-" << v
+                    << (exp ? "-experimental" : "") << "-portable.zip\",\"sha256\":\"\"}";
+            }
+        };
+        // Starts Flatline at that time and returns About's status line once the check had time to run (it waits 10 s).
+        const auto statusAt = [&](long long now, const std::wstring& expect) {
+            SetEnvironmentVariableW(L"FLATLINE_TEST_NOW", std::to_wstring(now).c_str());
+            HANDLE proc = Start(exe, L"");
+            HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+            std::wstring line;
+            if (win) {
+                HWND aboutBox = Control(win, kIdAboutText);   // Flatline opens it just after the window shows
+                for (int waited = 0; waited < 5000 && !(aboutBox && IsWindowVisible(aboutBox)); waited += 100) { Pause(100); aboutBox = Control(win, kIdAboutText); }
+                Check(aboutBox && IsWindowVisible(aboutBox), L"FLATLINE_TEST_OPEN=settings/about opens About");
+                for (int waited = 0; waited < 16000 && !Contains(line, expect); waited += 500) {
+                    Pause(500);
+                    line = Text(Control(win, kIdAboutStatus));
+                }
+                PostMessageW(win, WM_CLOSE, 0, 0);
+                if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+            }
+            Check(win && WaitExit(proc, 20000), L"Flatline starts and quits on the test clock");
+            Kill(proc);
+            CloseHandle(proc);
+            Log(L"  About status: " + line);
+            return line;
+        };
+        SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", nullptr);
+        SetEnvironmentVariableW(L"FLATLINE_TEST_BUILDS", builds.c_str());
+        SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", L"settings/about");
+        const long long day = 24 * 60 * 60, start = 1900000000;
+        const fs::path ini = app / L"Profiles" / L"Flatline.ini";
+
+        publish("99.0.1");
+        Check(Contains(statusAt(start, L"99.0.1"), L"Flatline 99.0.1"), L"Check at start finds a newer build and says so in About");
+        Check(Contains(ReadFileText(ini), L"lastUpdateCheck=" + std::to_wstring(start)), L"Check at start saves when it checked");
+        publish("99.0.2");
+        Check(!Contains(statusAt(start + 3600, L"99.0.2"), L"99.0.2"), L"Check at start doesn't check again within a day");
+        Check(Contains(ReadFileText(ini), L"lastUpdateCheck=" + std::to_wstring(start)), L"the time of the day's check is kept");
+        Check(Contains(statusAt(start + day, L"99.0.2"), L"Flatline 99.0.2"), L"Check at start checks again after a day");
+        Check(!fs::exists(app / L"Data" / L"update"), L"Check at start downloads nothing");
+
+        for (const wchar_t* name : {L"FLATLINE_TEST_NOW", L"FLATLINE_TEST_BUILDS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
+        SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", L"1");
+    }
+
+    // --- Send feedback (1.86) ----------------------------------------------------------------------------------
+    // FLATLINE_TEST_LINKS writes the address to a file instead of opening the browser.
+    {
+        const fs::path links = g_out / L"links.txt";
+        SetEnvironmentVariableW(L"FLATLINE_TEST_LINKS", links.c_str());
+        SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", L"settings/about");
+        HANDLE proc = Start(exe, L"");
+        HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        if (win) {
+            Pause(1000);
+            Click(win, kIdAboutFeedback, 500);   // STN_CLICKED is BN_CLICKED (0), so the usual click works
+            PostMessageW(win, WM_CLOSE, 0, 0);
+            if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+        }
+        WaitExit(proc, 20000);
+        Kill(proc);
+        CloseHandle(proc);
+        const std::wstring url = ReadFileText(links);
+        Log(L"  feedback link: " + url.substr(0, 300));
+        const std::wstring number = version.substr(0, version.find(L' '));
+        Check(Contains(url, L"https://github.com/EeK9X/Flatline/issues/new?body="), L"Send feedback opens a new Flatline issue on GitHub");
+        Check(Contains(url, L"Flatline%20" + number + (Contains(version, L"Experimental") ? L"%20%28Experimental%29" : L"%20%28Stable%29")),
+              L"the issue names this Flatline version and edition");
+        Check(Contains(url, L"%0AWindows"), L"the issue names the Windows version");
+        for (const wchar_t* name : {L"FLATLINE_TEST_LINKS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
+    }
 
     // --- Uninstall: Cancel -----------------------------------------------------------------------------------
     process = Start(exe, L"--uninstall");

@@ -6,6 +6,7 @@
 
 #include "../core/frame_analysis.h"
 #include "../core/latency.h"
+#include "../core/trace_loss.h"
 
 namespace spikebuster {
 
@@ -45,6 +46,7 @@ struct EtwFrameBatch {
     uint64_t qpcFrequency{};
     std::vector<core::FrameRecord> frames;
     std::vector<core::LatencySample> latency;   // One per displayed frame (1.19).
+    core::TraceLoss loss;         // 1.87: what Windows dropped, new since the last batch (asked once a second).
     bool reflexMarkers = false;   // 1.38: the target has sent NVIDIA Reflex markers (it has Reflex).
 };
 EtwFrameBatch TakePresentationFrames();

@@ -23,7 +23,7 @@ Flatline at 4K, Dark theme, with sample data (made-up game and values). Click a 
 
 ## Download
 
-Get `Flatline-<version>-portable.zip` from the [`builds` branch](https://github.com/EeK9X/Flatline/tree/builds). `latest.json` there lists the current version and its SHA-256, if you want to check the download.
+Get `Flatline-<version>-portable.zip` from the [latest release](https://github.com/EeK9X/Flatline/releases/latest). The Experimental build is there too (`Flatline-<version>-experimental-portable.zip`), and each release lists the SHA-256 of its zips if you want to check the download.
 
 ## First run on Windows
 
@@ -77,5 +77,7 @@ Copyright © 2026 EeK9X. Licensed under the GNU General Public License v3.0 (GPL
 ## Credits
 
 Developed by EeK9X. Support: [ko-fi.com/eek9x](https://ko-fi.com/eek9x).
+
+Found a bug or have an idea? **Settings > About > Send feedback** opens a new GitHub issue with your Flatline and Windows versions filled in. You can edit it before you submit, and nothing is sent until you do (it needs a free GitHub account).
 
 Third-party code (PresentMon, cereal, concurrentqueue, MinHook, NVAPI, Vulkan-Headers) and ported formulas (CapFrameX, Blur Busters CRT beam simulator, Timothy Lottes' rolling black frames) are listed with their licenses in [third_party/README.md](third_party/README.md).

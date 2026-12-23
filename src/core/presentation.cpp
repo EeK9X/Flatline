@@ -95,6 +95,27 @@ std::wstring PresentationHeading(const PresentationInfo& info) {
     return heading;
 }
 
+std::wstring MpoOffSetting(std::optional<uint32_t> disableOverlays, std::optional<uint32_t> overlayTestMode) {
+    const bool overlays = disableOverlays.value_or(0) != 0, testMode = overlayTestMode.value_or(0) == 5;
+    if (overlays && testMode) return L"DisableOverlays and OverlayTestMode";
+    return overlays ? L"DisableOverlays" : testMode ? L"OverlayTestMode" : L"";
+}
+
+std::wstring MpoPolicyText(const std::wstring& offSetting, bool mpoActive) {
+    if (offSetting.empty()) return L"Driver controlled";
+    return mpoActive ? L"On (Windows ignores " + offSetting + L")" : L"Off in the registry (" + offSetting + L")";
+}
+
+// One more step for a composed path: the registry setting that turns MPO off, and where it is.
+static std::wstring MpoOffAdvice(const std::wstring& offSetting) {
+    if (offSetting.empty()) return {};
+    std::wstring text = L"\n\u2022 MPO, another way to skip the copy, is turned off in the registry. A guide or tool may have set that to stop flicker. "
+                        L"If you don't need it, delete it in Registry Editor and restart the PC:";
+    if (Has(offSetting, L"DisableOverlays")) text += L"\nDisableOverlays in HKLM > SYSTEM > CurrentControlSet > Control > GraphicsDrivers";
+    if (Has(offSetting, L"OverlayTestMode")) text += L"\nOverlayTestMode in HKLM > SOFTWARE > Microsoft > Windows > Dwm";
+    return text;
+}
+
 std::wstring PresentationSummary(const PresentationInfo& info) {
     if (!info.valid) return L"Start a game to see how its frames reach the screen.";
     if (info.presentationModel.empty()) return L"Game found. Waiting for Windows to report how it shows frames.";
@@ -109,11 +130,12 @@ std::wstring PresentationSummary(const PresentationInfo& info) {
         return L"Graded GOOD, not BEST: Legacy Flip is only the best path in exclusive fullscreen, and Flatline can't confirm that here.";
     }
     if (Has(lower, L"composed") && Has(lower, L"flip"))
-        return L"Works, but Windows (DWM) copies each frame into the desktop first. That adds a little GPU work and up to one frame of delay.\n\n"
+        return std::wstring(L"Works, but Windows (DWM) copies each frame into the desktop first. That adds a little GPU work and up to one frame of delay.\n\n"
                L"Independent Flip skips that copy. To get it:\n"
                L"\u2022 Play fullscreen or borderless at your screen's native resolution\n"
                L"\u2022 Keep other windows and pop-ups (Discord, Steam, Game Bar, notifications) off the game\n"
-               L"\u2022 DirectX 10 and 11 games: Windows Settings > System > Display > Graphics > turn on Optimizations for windowed games";
+               L"\u2022 DirectX 10 and 11 games: Windows Settings > System > Display > Graphics > turn on Optimizations for windowed games") +
+               MpoOffAdvice(info.mpoOffSetting);
     if (Has(lower, L"legacy copy"))
         return L"Works, but each frame is copied through an old, slower path. A flip path is better. To get one:\n"
                L"\u2022 Play fullscreen or borderless\n"
@@ -247,7 +269,7 @@ std::wstring PresentationPathText(const PresentationInfo& info) {
     const auto context = PresentationContextShort(info.presentationModel, info.likelyExclusive);
     if (!context.empty()) out << L" · " << context;
     out << L" · MPO " << (info.mpoReported ? (info.mpoActive ? L"ON" : L"OFF") : L"?");
-    if (info.mpoPolicyDisabled) out << L" · MPO POLICY OFF";
+    if (!info.mpoOffSetting.empty()) out << L" · MPO POLICY OFF";
     if (!info.presentRuntime.empty()) out << L" · " << info.presentRuntime;
     out << L" · " << info.collector;
     return out.str();

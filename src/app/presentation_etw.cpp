@@ -54,6 +54,16 @@ bool g_reflexMarkers = false;   // 1.38: the target sent NVIDIA Reflex (PCL) mar
 bool g_trackInput = false;   // Opt-in: input and PC latency (SetPresentationEtwInputTracking).
 std::vector<EtwSystemEvent> g_systemEvents;
 constexpr size_t kMaxSystemEvents = 4096;
+// 1.87: events Windows dropped, asked for once a second while frames are taken.
+core::TraceLossCounter g_lossCounter;
+std::chrono::steady_clock::time_point g_lossRead{};
+
+core::TraceLoss ReadLossLocked() {
+    g_lossRead = std::chrono::steady_clock::now();
+    EtwStatus status{};
+    if (!g_session || !g_session->QueryEtwStatus(&status)) return {};
+    return g_lossCounter.Update(status.mEtwEventsLost, status.mEtwBuffersLost);
+}
 
 void ResetFrameStateLocked() {
     g_chains.clear();
@@ -196,6 +206,7 @@ bool StartSessionLocked() {
     if (g_session) return true;
     g_latest = {};
     ResetFrameStateLocked();
+    g_lossCounter.Restart();
     g_latest.state = EtwCollectorState::Starting;
     g_consumer = std::make_unique<PMTraceConsumer>();
     g_consumer->mFilteredProcessIds = true;
@@ -291,6 +302,7 @@ void SetPresentationEtwTarget(DWORD processId) {
         g_lastFrame = {};
         g_reflexMarkers = false;
         ResetFrameStateLocked();
+        ReadLossLocked();   // Not returned: what was dropped until now belongs to the last game.
         if (g_targetPid && g_enabled && !g_session) StartSessionLocked();
         stop = !g_targetPid && g_session;
     }
@@ -342,6 +354,7 @@ EtwFrameBatch TakePresentationFrames() {
     batch.frames.swap(g_pendingFrames);
     batch.latency.swap(g_pendingLatency);
     batch.reflexMarkers = g_reflexMarkers;
+    if (std::chrono::steady_clock::now() - g_lossRead >= std::chrono::seconds(1)) batch.loss = ReadLossLocked();
     return batch;
 }
 

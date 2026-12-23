@@ -23,6 +23,9 @@ namespace spikebuster::updater {
 
 constexpr wchar_t kRepo[] = L"EeK9X/Flatline";   // The one place the repository is named.
 
+// A test switch's value (core/test_switches.h), or empty when unset.
+std::wstring TestSwitch(const wchar_t* name);
+
 // Folder for the download (the app's Data folder).
 void SetDataFolder(std::filesystem::path folder);
 

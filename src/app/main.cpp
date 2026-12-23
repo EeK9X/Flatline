@@ -58,6 +58,8 @@
 #include "../core/gsync.h"
 #include "../core/hdr.h"
 #include "../core/text_size.h"
+#include "../core/test_switches.h"
+#include "../core/feedback.h"
 #include "../core/hdr_fix.h"
 #include "../core/sdr_hdr.h"
 #include "../core/reshade_preset.h"
@@ -178,6 +180,7 @@ enum : int {
     kIdAboutChannelLabel, kIdAboutChannel,   // 1.48: update channel, Stable or Experimental.
     kIdAboutAdmin,                       // 1.56: why Flatline asks for administrator rights.
     kIdAboutAuto,                        // 1.79: Check at startup.
+    kIdAboutFeedback,                    // 1.86: Send feedback (a GitHub issue filled in with the versions).
     // Settings > Detection (1.20)
     kIdExclusionsHint = 1670, kIdShowBuiltIn, kIdAllowLabel, kIdAllow, kIdBrowseAllow, kIdAllowHint,
     // 1.21: "Not a game" shortcut; what anti-cheat games use.
@@ -390,7 +393,7 @@ struct Snapshot {
     std::wstring presentationModel;
     bool mpoActive = false;
     bool mpoReported = false;
-    spikebuster::MpoPolicy mpoPolicy = spikebuster::MpoPolicy::Unknown;
+    spikebuster::MpoSetting mpo;
     spikebuster::EtwCollectorState etwState = spikebuster::EtwCollectorState::Stopped;
     DWORD etwError = 0;
     UINT dpi = 96;
@@ -461,7 +464,7 @@ struct Controls {
     HWND presentHeader{}, presentStatus{}, expPresent{};                  // 1.53
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
-    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
+    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutFeedback{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
     HWND expHint{}, expOverlayBlock{}, expOverlayChoose{}, expBgApps{}, expBgChoose{}, expCompare{};
     // Motion tab (1.24).
     HWND motionDriver{}, motionGames{}, motionGamesOff{};   // 1.84: what it changed in the driver; the games it is on in.
@@ -1951,7 +1954,7 @@ Snapshot Measure(HWND window) {
     s.presentationModel = !etw.presentationModel.empty() ? etw.presentationModel : telemetry.presentationModel;
     s.mpoActive = etw.mpoReported ? etw.mpoActive : telemetry.mpoActive;
     s.mpoReported = etw.mpoReported || telemetry.mpoReported;
-    s.mpoPolicy = spikebuster::ReadMpoPolicy();
+    s.mpo = spikebuster::ReadMpoPolicy();
     s.etwState = etw.state;
     s.etwError = etw.errorCode;
     if (s.renderNative && s.presentReported) {
@@ -1988,7 +1991,7 @@ bool Equivalent(const Snapshot& a, const Snapshot& b) {
         a.renderWidth == b.renderWidth && a.renderHeight == b.renderHeight && a.outputWidth == b.outputWidth && a.outputHeight == b.outputHeight &&
         a.upscaler == b.upscaler && a.upscalerMode == b.upscalerMode && a.upscalerQuality == b.upscalerQuality && a.upscalerPreset == b.upscalerPreset &&
         a.presentRuntime == b.presentRuntime && a.presentationModel == b.presentationModel &&
-        a.mpoActive == b.mpoActive && a.mpoReported == b.mpoReported && a.mpoPolicy == b.mpoPolicy &&
+        a.mpoActive == b.mpoActive && a.mpoReported == b.mpoReported && a.mpo.policy == b.mpo.policy && a.mpo.offSetting == b.mpo.offSetting &&
         a.etwState == b.etwState && a.etwError == b.etwError;
 }
 
@@ -2017,7 +2020,7 @@ core::PresentationInfo PresentationInfoOf(const Snapshot& s) {
     info.likelyExclusive = s.mode == WindowMode::LikelyExclusive;
     info.mpoReported = s.mpoReported;
     info.mpoActive = s.mpoActive;
-    info.mpoPolicyDisabled = s.mpoPolicy == spikebuster::MpoPolicy::Disabled;
+    info.mpoOffSetting = s.mpo.offSetting;
     info.presentRuntime = s.presentRuntime;
     info.collector = CollectorShortName(s);
     return info;
@@ -2449,7 +2452,7 @@ std::wstring SnapshotJson(const Snapshot& s) {
     if (!s.presentRuntime.empty()) out << L",\"presentRuntime\":\"" << spikebuster::JsonEscape(s.presentRuntime) << L"\"";
     if (s.mpoReported) out << L",\"mpoActive\":" << (s.mpoActive ? L"true" : L"false");
     out << L",\"presentationGrade\":\"" << PresentationGradeName(GradePresentation(s)) << L"\"";
-    out << L",\"mpoPolicy\":\"" << (s.mpoPolicy == spikebuster::MpoPolicy::Disabled ? L"Disabled" : s.mpoPolicy == spikebuster::MpoPolicy::Enabled ? L"Enabled" : L"Unknown") << L"\"";
+    out << L",\"mpoPolicy\":\"" << (s.mpo.policy == spikebuster::MpoPolicy::Disabled ? L"Disabled" : s.mpo.policy == spikebuster::MpoPolicy::Enabled ? L"Enabled" : L"Unknown") << L"\"";
     out << L",\"collector\":\"" << spikebuster::JsonEscape(CollectorShortName(s)) << L"\"";
     if (s.processId == g_sessionPid && g_liveStats.frames > 0) {
         out << L",\"frames\":{\"avgFps\":" << g_liveStats.avgFps << L",\"low1Fps\":" << g_liveStats.low1Fps
@@ -4346,6 +4349,7 @@ int UiTextWidth(const wchar_t* text) { return TextWidth(text, g_uiFont); }
 // Settings > About: the support link (text and the page it opens).
 constexpr const wchar_t* kSupportText = L"Support me on Ko-fi: ko-fi.com/eek9x";
 constexpr const wchar_t* kSupportUrl = L"https://ko-fi.com/eek9x";
+constexpr const wchar_t* kFeedbackText = L"Send feedback";
 
 int UiTextHeight() {
     if (!g_settingsWindow || !g_uiFont) return Ui(16);
@@ -4469,7 +4473,7 @@ void RecreateUiFont() {
                        g_controls.inGameKeys[0], g_controls.inGameKeys[1], g_controls.inGameKeys[2], g_controls.inGameKeys[3]})
         if (field) SendMessageW(field, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(Ui(8), Ui(8)));
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
-    for (HWND link : {g_controls.notGame, g_controls.aboutSupport})
+    for (HWND link : {g_controls.notGame, g_controls.aboutSupport, g_controls.aboutFeedback})
         if (link) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), TRUE);
     for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.itemsHeader, g_controls.styleHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
                       g_controls.motionGame, g_controls.motionTipsHeader, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
@@ -5500,6 +5504,8 @@ std::wstring LatencyReport() {
     return out.str();
 }
 
+core::TraceLoss g_traceLoss;   // 1.87: frame events Windows dropped in this session.
+
 void EndSession() {
     if (g_sessionPid && g_analyzer.SessionSeconds() >= 5.0) AppendSessionLog(g_analyzer.Stats());
     g_analyzer = core::FrameAnalyzer(AnalyzerConfigFromSettings());
@@ -5508,6 +5514,7 @@ void EndSession() {
     g_sessionPid = 0;
     g_sessionProcess.clear();
     g_sessionStarted.clear();
+    g_traceLoss = {};
     ResetLatencySession();
 }
 
@@ -5773,6 +5780,7 @@ void UpdateAnalyzerPage(bool includeSession) {
     else {
         status = L"Measuring " + g_sessionProcess + L" with PresentMon 2.6.1 timing.";
         if (g_analyzer.Truncated()) status += L" Oldest frames dropped to save memory.";
+        if (g_traceLoss.Any()) status += L"\n" + core::TraceLossWarning(g_traceLoss);
     }
     if (!g_analyzerMessage.empty()) status = g_analyzerMessage;
     const bool relayout = ControlText(g_controls.analyzerStatus) != status;
@@ -5865,6 +5873,7 @@ void AnalyzerTick() {
     if (batch.qpcFrequency) g_analyzer.SetQpcFrequency(batch.qpcFrequency);
     // LFC is rated with the driver's own doubling rule for this display (0: refresh unknown).
     g_analyzer.SetLfcModel(g_snapshot.valid && g_snapshot.processId == g_sessionPid ? GsyncDisplayHz() : 0, GsyncFrameSplit());
+    g_traceLoss.Add(batch.loss);
     AddMeasuredFrames(batch.processId, batch.frames);
     NoteReflexMarkers(batch.processId, batch.reflexMarkers);
     ++g_analyzerTicks;
@@ -7980,8 +7989,8 @@ void UpdatePresentationPage() {
     const std::wstring model = PresentationModelDisplay(g_snapshot);
     const std::wstring runtime = g_snapshot.presentRuntime.empty() ? L"Unavailable" : g_snapshot.presentRuntime;
     const std::wstring mpo = g_snapshot.mpoReported ? (g_snapshot.mpoActive ? L"Active" : L"Inactive") : L"Unavailable";
-    const std::wstring policy = g_snapshot.mpoPolicy == spikebuster::MpoPolicy::Disabled ? L"Disabled by registry" :
-        g_snapshot.mpoPolicy == spikebuster::MpoPolicy::Enabled ? L"Driver controlled" : L"Unknown";
+    const std::wstring policy = g_snapshot.mpo.policy == spikebuster::MpoPolicy::Unknown ? std::wstring(L"Unknown") :
+        core::MpoPolicyText(g_snapshot.mpo.offSetting, g_snapshot.mpoReported && g_snapshot.mpoActive);
     std::wstring collector;
     if (g_snapshot.etwState == spikebuster::EtwCollectorState::Running) collector = L"ETW running";
     else if (g_snapshot.etwState == spikebuster::EtwCollectorState::AccessDenied) collector = L"Access denied: run as administrator";
@@ -8800,7 +8809,11 @@ constexpr UINT kAutoUpdateCheckedMessage = WM_APP + 13;   // lParam: new updater
 std::wstring g_updateNoticeVersion;                        // Set when the check at start found a newer build.
 void SetTrayTip();
 
-long long UnixNow() { return static_cast<long long>(std::time(nullptr)); }
+// FLATLINE_TEST_NOW (tests only, core/test_switches.h) sets this clock, so a test can step through days.
+long long UnixNow() {
+    static const auto testNow = core::ParseTestClock(updater::TestSwitch(L"FLATLINE_TEST_NOW"));
+    return testNow ? *testNow : static_cast<long long>(std::time(nullptr));
+}
 
 // Tests that don't test this set FLATLINE_TEST_NO_AUTO_CHECK, so no test reaches GitHub.
 bool AutoCheckAllowedHere() { return GetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", nullptr, 0) == 0; }
@@ -9706,12 +9719,14 @@ int LayoutSettingsPage(int w) {
         y += row + Ui(8);
     }
     open = header(kAboutSection);
-    SetVisible({c.aboutText, c.aboutSupport, c.aboutChannelLabel, c.aboutChannel, c.aboutAuto, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutCredits}, open);
+    SetVisible({c.aboutText, c.aboutSupport, c.aboutFeedback, c.aboutChannelLabel, c.aboutChannel, c.aboutAuto, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutCredits}, open);
     if (open) {
         const int textH = UiWrappedTextHeight(ControlText(c.aboutText), w);
         Place(c.aboutText, 0, y, w, textH);
         y += textH + Ui(6);
         Place(c.aboutSupport, 0, y, std::min(w, UiTextWidth(kSupportText) + Ui(4)), line + Ui(4));
+        y += line + Ui(8);
+        Place(c.aboutFeedback, 0, y, std::min(w, UiTextWidth(kFeedbackText) + Ui(4)), line + Ui(4));   // 1.86
         y += line + Ui(14);
         {
             // 1.48: Update channel, next to Check for updates.
@@ -12924,6 +12939,8 @@ void CreateSettingsControls(HWND window) {
         c.aboutText = AddText(p, kIdAboutText, FLATLINE_TITLE_W L"\nDeveloped by EeK9X\nLicense: GPL-3.0 \u00B7 \u00A9 2026 EeK9X", false);
         c.aboutSupport = AddLabel(p, kIdAboutSupport, kSupportText, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
         SetWindowSubclass(c.aboutSupport, HandCursorSubclassProc, 1, 0);
+        c.aboutFeedback = AddLabel(p, kIdAboutFeedback, kFeedbackText, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
+        SetWindowSubclass(c.aboutFeedback, HandCursorSubclassProc, 1, 0);
         c.aboutChannelLabel = AddLabel(p, kIdAboutChannelLabel, L"Update channel");
         c.aboutChannel = AddCombo(p, kIdAboutChannel);
         for (const auto* item : {L"Stable", L"Experimental"}) SendMessageW(c.aboutChannel, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
@@ -13081,6 +13098,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.engines[1], L"NVIDIA driver cap. Safe with anti-cheat.\nApplies on the next game start.");
     AddTooltip(c.engines[2], L"Flatline sets no cap: set the target in the game's own settings.\nFlatline checks that the game holds it.\nSwitching back restores Flatline's cap.");
     AddTooltip(c.aboutSupport, L"Opens ko-fi.com/eek9x in your browser.");
+    AddTooltip(c.aboutFeedback, L"Opens a new GitHub issue in your browser, with your Flatline and Windows versions filled in.\nNothing is sent until you submit it there.");
     AddTooltip(c.notGame, L"Stop treating this app as a game: no overlay, no measuring, no cap.\nAlso with your Not a game shortcut.\nUndo in Settings > Detection.");
     AddTooltip(c.capSlider, L"Drag to set your own cap. Switches Limiter to Manual.");
     AddTooltip(c.capReadout, L"In Manual, click to type a cap.");
@@ -13477,6 +13495,18 @@ std::wstring WindowsVersionText() {
         std::to_wstring(version.dwBuildNumber) + L"." + std::to_wstring(ubr);
 }
 
+// A web page in the browser. FLATLINE_TEST_LINKS (tests only): the address is added to that file instead.
+void OpenLink(const std::wstring& url) {
+    const std::wstring testFile = updater::TestSwitch(L"FLATLINE_TEST_LINKS");
+    if (!testFile.empty()) { std::wofstream(std::filesystem::path(testFile), std::ios::app) << url << L"\n"; return; }
+    ShellExecuteW(g_settingsWindow, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+}
+
+// 1.86: Settings > About > Send feedback. Only the Flatline and Windows versions; nothing is sent from here.
+std::wstring FeedbackLink() {
+    return Widen(core::FeedbackUrl(Utf8(updater::kRepo), SPIKEBUSTER_VERSION, kExperimentalBuild, core::WindowsName(Utf8(WindowsVersionText()))));
+}
+
 BOOL CALLBACK AppendMonitorInfo(HMONITOR monitor, HDC, LPRECT, LPARAM data) {
     auto& out = *reinterpret_cast<std::wstringstream*>(data);
     MONITORINFOEXW info{}; info.cbSize = sizeof(info);
@@ -13564,6 +13594,7 @@ std::wstring DiagnosticsReport() {
     out << L"\n== Frame analysis ==\n";
     out << L"Session: " << (g_sessionPid ? g_sessionProcess + L" (PID " + std::to_wstring(g_sessionPid) + L"), started " + Widen(g_sessionStarted) : L"none") << L"\n";
     out << L"VRR minimum: " << g_settings.vrrMinHz << L" Hz" << (g_analyzer.Truncated() ? L", oldest frames dropped" : L"") << L"\n";
+    out << core::TraceLossReport(g_traceLoss) << L"\n";
     if (g_gsync.nvidia) {
         out << L"G-SYNC driver values:";
         const auto& tweaks = core::GsyncTweaks();
@@ -15896,7 +15927,8 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdExpBgChoose: if (click) ChooseBackgroundApps(); return true;
     case kIdExpCompare: if (click) ShowBeforeAfter(); return true;
     case kIdAboutChannel: if (code == CBN_SELCHANGE) ChangeUpdateChannel(static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0))); return true;
-    case kIdAboutSupport: if (code == STN_CLICKED) ShellExecuteW(g_settingsWindow, L"open", kSupportUrl, nullptr, nullptr, SW_SHOWNORMAL); return true;
+    case kIdAboutSupport: if (code == STN_CLICKED) OpenLink(kSupportUrl); return true;
+    case kIdAboutFeedback: if (code == STN_CLICKED) OpenLink(FeedbackLink()); return true;
     case kIdAboutLicense: if (click) ShellExecuteW(g_settingsWindow, L"open", (ExeFolder() / L"Flatline-LICENSE.txt").c_str(), nullptr, nullptr, SW_SHOWNORMAL); return true;
     case 2006: CheckForUpdates(); return true;
     case 2007: NotAGameFromApp(); return true;
@@ -16017,7 +16049,7 @@ HBRUSH ColorStatic(HDC dc, HWND control) {
                 grade == PresentationGrade::Good ? FlickerRiskColorOnPage(core::FlickerRisk::Moderate) :
                 grade == PresentationGrade::Poor ? FlickerRiskColorOnPage(core::FlickerRisk::High) : MutedColor();
     } else if (control == c.gameName && !g_snapshot.valid) color = MutedColor();
-    else if (control == c.notGame || control == c.aboutSupport) color = AccentColor();
+    else if (control == c.notGame || control == c.aboutSupport || control == c.aboutFeedback) color = AccentColor();
     else if (control == c.motionWarning || control == c.hdrWarnings || control == c.hdrModsWarnings) color = FlickerRiskColorOnPage(core::FlickerRisk::Moderate);
     else if (control == c.motionStatus) {
         const auto live = pc::Status();
@@ -16365,6 +16397,16 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
 
 } // namespace
 
+
+// FLATLINE_TEST_OPEN (tests only, core/test_switches.h): opens a tab, and a Settings section, the way clicks do.
+void OpenForTest(const core::TestOpenTarget& target) {
+    HandleCommand(g_settingsWindow, kIdTabFirst + target.tab, BN_CLICKED, nullptr);
+    if (target.section < 0) return;
+    g_sectionOpen = {};
+    HandleCommand(g_settingsWindow, kIdSectionFirst + target.section, BN_CLICKED, g_controls.sections[static_cast<size_t>(target.section)]);
+    if (target.section == kAboutSection) SyncAboutControls();
+}
+
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     g_instance = instance;
     g_uiThread = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, FALSE, GetCurrentThreadId());
@@ -16470,6 +16512,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
 #if FLATLINE_SCREENSHOTS
     if (screenshotTab >= 0) ShowScreenshotDemo(screenshotTab);
 #endif
+    if (const auto open = core::ParseTestOpen(updater::TestSwitch(L"FLATLINE_TEST_OPEN"))) OpenForTest(*open);
     if (updated) ShowUpdatedNotice();
     StartExperimentalFeatures();   // 1.48.
     ScheduleAutoUpdateCheck();     // 1.79: once a day, after a short wait.
