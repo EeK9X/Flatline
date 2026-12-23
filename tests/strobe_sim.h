@@ -8,7 +8,7 @@
 // eye adds up, in whole frames) against the steady picture's. More than 10% off
 // is a blink, the change in brightness from which WCAG 2 counts a flash.
 //
-// Black frames at 2 refreshes per frame, the hardest pattern: any slip shows.
+// Black frames, the hardest pattern: any slip shows.
 #pragma once
 
 #include <algorithm>
@@ -28,6 +28,7 @@ constexpr double kHandOver = 0.79;   // Where in the refresh a picture is handed
 
 struct Scenario {
     double hz = 120;
+    int ratio = 2;                 // Refreshes per game frame: one lit, the others black.
     double seconds = 600;
     uint64_t seed = 1;
     double from = 0;               // Seconds: the faults below start here (the display is fine before).
@@ -47,7 +48,7 @@ struct Scenario {
     int lateNumbers = 0;           // They come this many refreshes late.
     // Design variants, for comparison.
     bool guard = true;             // False: strobes from the start and never stops.
-    bool ease = true;              // Half a step of light between the steady picture and strobing, both ways.
+    bool ease = true;              // Into the strobing and out of it by core::StrobeEase; false: at once.
     bool standby = false;          // A steady picture goes out right after each refresh and waits for the next, unless the real one replaces it.
 };
 
@@ -74,21 +75,23 @@ inline Result Run(const Scenario& sc) {
 
     // A picture: its light (1: fully lit), and whether it belongs to the strobing.
     struct Picture { double level = 0.5; bool strobe = false; };
-    const Picture Steady{0.5, false}, Lit{1.0, true}, Dark{0.0, true};
+    const Picture Steady{0.5, false};
+    core::StrobeEase ease;
+    int cycle = 0;                 // The next picture's place in its cycle.
     std::vector<core::DisplayLook> history;   // One per refresh, for lateNumbers.
 
     // The light on the screen, as (end time, light so far), for the 50 ms window.
     struct Mark { double time, sum; };
     std::vector<Mark> light{{0, 0}};
     size_t tail = 0;
-    const double window = std::round(0.05 * sc.hz / 2) * 2 * nominal;
+    const double window = std::round(0.05 * sc.hz / sc.ratio) * sc.ratio * nominal;
     double lastBlink = -1e18;
     std::vector<double> blinkTimes;
 
     Picture onScreen = Steady, next = Steady, late = Steady;
     bool haveNext = false, haveLate = false, nextStandby = false;
     uint32_t id = 1, shownId = 0, nextId = 0, lateId = 0, refresh = 0, shownRefresh = 0;
-    bool strobing = false, dark = false;
+    bool strobing = false;
     int afterFault = -1;
     double time = 0, busyUntil = -1;
 
@@ -161,18 +164,18 @@ inline Result Run(const Scenario& sc) {
             guard.Look(seen, clock.period);
         }
         const bool may = !sc.guard || guard.MayStrobe();
-        // The light of a strobe swings by half a refresh's worth. Going into its middle
-        // (a darker steady picture before the first lit one, and one step back after
-        // the last) keeps the switch itself under a blink.
-        if (may && !strobing) { strobing = true; dark = false; next = sc.ease ? Picture{0.25, false} : Lit; if (!sc.ease) dark = true; }
-        else if (may) { next = dark ? Dark : Lit; dark = !dark; }
-        else if (strobing) { strobing = false; next = sc.ease ? Picture{dark ? 0.25 : 0.75, false} : Steady; }
-        else next = Steady;
+        if (may && !strobing) cycle = 0;
+        strobing = may;
+        ease.Next(strobing, cycle == 0, sc.ratio, 1.0 / sc.hz, true);
+        const double depth = !strobing ? 0 : sc.ease ? ease.depth : 1.0;
+        const Picture lit{0.5 * (1 + depth * (sc.ratio - 1)), true}, dark{0.5 * (1 - depth), true};
+        next = !strobing ? Picture{sc.ease ? 0.5 * ease.level : 0.5, false} : cycle == 0 ? lit : dark;
+        cycle = strobing ? (cycle + 1) % sc.ratio : 0;
         id += static_cast<uint32_t>(bad ? std::max(1, sc.picturesPerRefresh) : 1);
         nextId = id;
         haveNext = true;
         // Not held: many pictures went out, and which of them the refresh catches is chance.
-        if (strobing && bad && sc.picturesPerRefresh > 1) next = rng.Chance(0.5) ? Lit : Dark;
+        if (strobing && bad && sc.picturesPerRefresh > 1) next = rng.Chance(0.5) ? lit : dark;
     }
     for (size_t i = 0; i < blinkTimes.size(); ++i) {
         size_t n = i;

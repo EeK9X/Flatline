@@ -288,9 +288,10 @@ private:
     uint64_t m_seenFast = 0, m_seenLosses = 0;
     bool m_checkOnly = true;    // This process only measures: nothing is strobed, the picture is unchanged.
     bool m_strobing = false;    // Strobing runs: off at once when it may not, on again at a cycle's start only.
+    core::StrobeEase m_ease;    // 1.89: into the strobing and out of it without a flicker.
     bool m_noSync = false;      // Self-test: present without waiting, as a display that doesn't hold does.
     bool m_needLock = false;    // Self-test: strobe only with the proof, as a game would.
-    bool m_testStandby = false, m_testFreeze = false, m_testBare = false;   // Self-test (kCaptureStandby ...).
+    bool m_testStandby = false, m_testFreeze = false, m_testBare = false, m_testEase = false;   // Self-test (kCaptureStandby ...).
     int64_t m_freezeAt = 0;
     int m_surplus = 0;          // Presents beyond one per refresh since the last look, by the display's own count.
     // 1.68: where each picture landed (measure only). The vblank before, and when each present was called, by its present count.
@@ -348,6 +349,7 @@ bool Presenter::Init() {
     m_testStandby = m_selfTest && (captureFlags & kCaptureStandby);
     m_testFreeze = m_selfTest && (captureFlags & kCaptureFreeze);
     m_testBare = m_selfTest && (captureFlags & kCaptureBare);
+    m_testEase = m_selfTest && (captureFlags & kCaptureEase);
     m_checkOnly = CheckOnly();
     if (!g_guard.Ready()) g_guard.Reset(static_cast<double>(host.qpcFrequency));   // Once: turning motion clarity off and on doesn't clear its failures.
     // A timer of this thread's own (the limiter's belongs to the game's thread).
@@ -712,6 +714,7 @@ void Presenter::Replan() {
     m_lock.Reset(static_cast<double>(host.qpcFrequency));
     m_seenFast = m_seenLosses = 0;
     g_guard.Restart();
+    m_ease = {};
     m_strobing = false;
     m_surplus = 0;
     SafeRelease(m_output);
@@ -1230,6 +1233,12 @@ void Presenter::Run() {
         // the display's full-screen brightness, so an OLED's own limiter doesn't dim it.
         m_ablBudget = m_ablLimit = 0;
         const bool wholeScreen = m_mode == core::MotionMode::BlackFrames || !(m_shaderScan & core::kShaderScanRolling);
+        const float steadyGain = params.gain;
+        if (!m_selfTest || m_testEase) {
+            m_ease.Next(!plan.hold, plan.newCycle, m_ratio, 1.0 / (m_planRefresh > 0 ? m_planRefresh : 120.0), wholeScreen);
+            params.soft = plan.hold ? 0.0f : static_cast<float>(1.0 - m_ease.depth);
+            if (plan.hold) params.gain *= static_cast<float>(m_ease.level);
+        }
         if (m_encoding != 0 && wholeScreen && !plan.hold) {
             const double peak = m_peakNits > 0 ? m_peakNits : 800.0;
             const double budget = core::AblBudgetNits(m_fullFrameNits, peak);
@@ -1258,6 +1267,7 @@ void Presenter::Run() {
         if (steadyBehind) {
             params.splitX = 1e9f;
             params.ceiling = 1.0f;
+            params.gain = steadyGain;   // Without m_ease's correction: it may stay up for long.
             Draw(params, views, m_steadyRtv);
         }
         for (auto*& v : views) SafeRelease(v);

@@ -6,6 +6,8 @@
 #include "core/strobe_guard.h"
 #include "strobe_sim.h"
 
+#include <cmath>
+
 using namespace spikebuster::core;
 using strobesim::Result;
 using strobesim::Run;
@@ -153,8 +155,67 @@ TEST(SimGoodDisplayStrobesForAnHourWithoutABlink) {
         CHECK(r.proofs >= 1);
         CHECK(r.failures == 0);
         CHECK(r.strobingAtEnd);
-        CHECK(r.blinks == 0);      // Not at the start either: it goes in by half a step.
+        CHECK(r.blinks == 0);      // Not at the start either (core::StrobeEase).
         CHECK(r.firstStrobe >= StrobeGuard::kProofSeconds[0]);
+    }
+}
+
+TEST(StrobingGrowsFromTheSteadyPictureOverASecond) {
+    for (int ratio : {2, 3, 4}) {
+        StrobeEase e;
+        double before = 0;
+        const int cycles = 60;   // 60 game frames a second.
+        for (int c = 0; c < cycles + 5; ++c) {
+            double light = 0;
+            for (int i = 0; i < ratio; ++i) {
+                e.Next(true, i == 0, ratio, 1.0 / (60 * ratio), true);
+                light += i == 0 ? 1 + e.depth * (ratio - 1) : 1 - e.depth;
+            }
+            CHECK(std::fabs(light - ratio) < 1e-9);   // Every cycle as bright as the steady picture.
+            CHECK(e.depth >= before && e.depth - before < 0.02);
+            before = e.depth;
+        }
+        CHECK(e.depth == 1.0);
+    }
+}
+
+TEST(StrobingStopsWithTheNextPictureAndMakesUpForItsLight) {
+    // After the lit picture the next one is darker, after the black one brighter; then plain steady.
+    for (bool afterLit : {true, false}) {
+        StrobeEase e;
+        for (int i = 0; i < 480; ++i) e.Next(true, i % 2 == 0, 2, 1.0 / 120, true);
+        if (afterLit) e.Next(true, true, 2, 1.0 / 120, true);
+        e.Next(false, false, 2, 1.0 / 120, true);
+        CHECK(e.depth == 0);
+        CHECK(std::fabs(e.level - (afterLit ? 0.5 : 1.5)) < 1e-9);
+        e.Next(false, false, 2, 1.0 / 120, true);
+        CHECK(std::fabs(e.level - 1) < 1e-9);
+    }
+    StrobeEase scan;   // A rolling scan lights every part of the screen in turn: nothing to make up for.
+    for (int i = 0; i < 481; ++i) scan.Next(true, i % 2 == 0, 2, 1.0 / 120, false);
+    scan.Next(false, false, 2, 1.0 / 120, false);
+    CHECK(scan.level == 1);
+}
+
+TEST(SimStartNeverBlinksAndTheStopIsHalfAsHard) {
+    // 60 fps at 120 to 240 Hz: the proof is reached, then the numbers stop (nothing else goes wrong).
+    for (int ratio : {2, 3, 4}) {
+        Scenario s;
+        s.hz = 60.0 * ratio;
+        s.ratio = ratio;
+        s.seconds = 200;
+        s.from = 160;
+        s.noNumbers = true;
+        const Result gentle = Run(s);
+        CHECK(gentle.proofs == 1);
+        CHECK(!gentle.strobingAtEnd);
+        CHECK(gentle.worst < 0.13);
+        if (ratio == 2) CHECK(gentle.blinks == 0);   // The start never blinks; the stop alone reaches 11 to 13% at 180 and 240 Hz.
+        s.ease = false;
+        const Result hard = Run(s);
+        CHECK(hard.blinks >= 2);   // One going in, one coming out.
+        CHECK(hard.worst > 0.15);
+        CHECK(gentle.worst < 0.6 * hard.worst);
     }
 }
 

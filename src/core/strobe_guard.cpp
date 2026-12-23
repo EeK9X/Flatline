@@ -1,5 +1,6 @@
 #include "core/strobe_guard.h"
 
+#include <algorithm>
 #include <cmath>
 
 namespace spikebuster::core {
@@ -77,6 +78,23 @@ void StrobeGuard::Look(const DisplayLook& look, double period) {
         m_proven = true;
         ++proofs;
     }
+}
+
+void StrobeEase::Next(bool strobe, bool newCycle, double ratio, double seconds, bool wholeScreen) {
+    if (strobe) {
+        level = 1;
+        if (newCycle || depth <= 0) {
+            depth = std::min(1.0, depth + ratio * seconds / kFadeSeconds);
+            m_off = 0.5 * depth * (ratio - 1.0);   // From as far under the middle, by the lit picture.
+        } else {
+            m_off -= depth;
+        }
+        if (!wholeScreen) m_off = 0;
+        return;
+    }
+    depth = 0;
+    level = std::clamp(1.0 - m_off, 0.0, 2.0);
+    m_off += level - 1.0;
 }
 
 } // namespace spikebuster::core

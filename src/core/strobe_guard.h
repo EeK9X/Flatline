@@ -87,4 +87,27 @@ private:
     int32_t m_behind = 0;         // Refreshes from the last picture's to the newest one: the same at every look, or one had no new picture.
 };
 
+// The gentle way into strobing and out of it (1.89). Going straight from a steady
+// picture to full strobing puts one extra lit refresh into the light the eye adds
+// up: a 17% flicker at 120 Hz, each time it starts or stops. So it grows out of
+// the steady picture over a second, in both directions around it, and the light
+// over each cycle stays the same all the way. A stop can't wait (a picture just
+// failed): the first steady picture is darker or brighter instead, by the light
+// the strobe was off its middle (a second one where one can't make up for it).
+class StrobeEase {
+public:
+    static constexpr double kFadeSeconds = 1.0;
+
+    // Once per picture, before it is drawn. `strobe`: it belongs to the strobing;
+    // `ratio`: pictures per cycle; `seconds`: how long one is up; `wholeScreen`:
+    // the whole screen lights at once (a rolling scan's light is even as it is).
+    void Next(bool strobe, bool newCycle, double ratio, double seconds, bool wholeScreen);
+
+    double depth = 0;             // This picture's strobe: 0 steady, 1 full.
+    double level = 1;             // Not strobed: its light against the steady picture's.
+
+private:
+    double m_off = 0;             // Light given so far beyond the strobe's middle, in steady pictures.
+};
+
 } // namespace spikebuster::core

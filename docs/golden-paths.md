@@ -81,8 +81,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     motion clarity's picture when it fits (1.84, 1.85). Unit: OsdIsRaisedOnlyWhenSomethingCoversIt,
     OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly, MotionTabTalliesTheLockWhileYouPlay.
     Nothing strobes without the display's own proof, and one miss ends it with the next picture (1.89; strobing is
-    still off in every build). A frozen PC shows a steady picture.
-    Unit: strobe_guard_tests, ThisBuildCannotStrobeInAGame. Self-test: `--motion-selftest` (freeze runs).
+    still off in every build). A frozen PC shows a steady picture,
+    and strobing starts gently.
+    Unit: strobe_guard_tests, ThisBuildCannotStrobeInAGame. Self-test: `--motion-selftest` (freeze and ease runs).
 29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
 

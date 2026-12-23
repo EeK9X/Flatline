@@ -145,10 +145,11 @@ The guard can't foresee the first miss, so 3 blinks a game is its limit, not 0.
 - The self-test freezes the presenter for 400 ms while it strobes and reads the screen: steady with the waiting picture, black or bright without it.
 - Windows 11's composition swapchain could close the open part: a present can carry a [target time](https://learn.microsoft.com/en-us/windows/win32/comp_swapchain/comp-swapchain) and be canceled later. That would replace the whole output path, so it is for later, and only if real PCs need it.
 
-Before `kMotionStrobeReleased` may turn true:
+**Gentle start and stop (1.89).** Going straight into full strobing is a 17% change in light over 50 ms at 120 Hz (25% at 240 Hz), and so is leaving it. `core::StrobeEase` lets the strobe grow out of the steady picture over one second, evenly in both directions, so every cycle gives the same light. In the simulation the start doesn't show up at all (0%).
 
-- Half a step in and out: a steady picture at half (or one and a half times) the light between steady and strobing. Without it, starting is itself a 17% change. In the simulation only so far.
-- The proof standing for whole play sessions on real PCs, by the report's own line.
+A stop can't fade, because a picture just failed. The first steady picture is darker or brighter instead, by the light the strobe was off its middle. That leaves 8% at 120 Hz, 11% at 180 Hz and 13% at 240 Hz, once. Near-white areas can't be made brighter, so they get less of it. Turning motion clarity off or switching to another window removes Flatline's window at once, without this.
+
+Before `kMotionStrobeReleased` may turn true, the proof has to stand for whole play sessions on real PCs, by the report's own line.
 
 A perfect lock is still a 60 to 72 Hz strobe, like a CRT. It isn't safe for everyone (see section 5), and turning it on stays a decision, not a result of this check. DXGI's counters: [flip model](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-flip-model). Flash limits: [WCAG 2](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html).
 
