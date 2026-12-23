@@ -1235,8 +1235,13 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         }
         if (freeze) {
             // Gray drawn at half the light of the lit picture: dark, steady and lit are far apart on the screen.
-            int brightest = 0;
-            for (const auto& s : watch.samples) brightest = std::max(brightest, s.level);
+            // The lit picture is the brightest level that comes back: one look in 200 once met something else on the build machine's screen.
+            std::vector<int> levels;
+            for (const auto& s : watch.samples) levels.push_back(s.level);
+            std::sort(levels.rbegin(), levels.rend());
+            constexpr size_t kStray = 2;
+            const int brightest = levels.size() > kStray ? levels[kStray] : 0;
+            out << L"\nscreenHighest=" << (levels.empty() ? 0 : levels.front());
             auto isSteady = [&](int level) { return level > 0.55 * brightest && level < 0.87 * brightest; };
             int dark = 0, lit = 0, freezes = 0, held = 0;
             for (const auto& s : watch.samples) { if (s.level < 0.2 * brightest) ++dark; else if (s.level > 0.95 * brightest) ++lit; }
