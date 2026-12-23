@@ -260,6 +260,10 @@ void Worker(uint64_t generation, DWORD processId, bool allowAntiCheat, bool earl
     USHORT processMachine = IMAGE_FILE_MACHINE_UNKNOWN, nativeMachine = IMAGE_FILE_MACHINE_UNKNOWN;
     const bool wow64 = IsWow64Process2(process, &processMachine, &nativeMachine) && processMachine != IMAGE_FILE_MACHINE_UNKNOWN;
     CloseHandle(process);
+    {
+        std::lock_guard lock(g_mutex);
+        if (generation == g_generation) g_status.wow64 = wow64;
+    }
 
     if (early && !WaitForLoader(processId, wow64)) { Finish(generation, HostState::Failed, L"The game didn't finish starting.", {}, nullptr, nullptr); return; }
     const std::wstring antiCheat = core::DetectAntiCheat(exePath, LoadedModules(processId), NearbyEntries(exePath));
@@ -307,6 +311,7 @@ void CloseLocked(bool keepCap = false) {
             g_block->targetMilliFps = 0;   // Pass frames through; the DLL stays until the game closes.
             if (g_block->dllVersion >= 12400 && g_block->motionMode) { g_block->motionMode = 0; g_block->motionSequence = g_block->motionSequence + 1; }
             if (g_block->dllVersion >= 14200) { g_block->hdrFixOn = 0; g_block->hdrFixCompare = 0; }   // 1.42: the game's picture as it is.
+            if (g_block->dllVersion >= core::kLoadCapDll) g_block->loadCapLowMilliFps = 0;
             if (g_block->dllVersion >= 14300) g_block->sdrHdrOn = 0;   // 1.43: a converted game shows plain SDR again.
         }
         g_block->appSequence = g_block->appSequence + 1;
@@ -362,6 +367,13 @@ void SetCap(double fps, core::PacingPoint point, bool ramp) {
     g_block->ramp = rampValue;
     g_block->targetMilliFps = milliFps;
     g_block->appSequence = g_block->appSequence + 1;
+}
+
+void SetLoadCap(int lowFps) {
+    std::lock_guard lock(g_mutex);
+    if (!g_block || g_block->dllVersion < core::kLoadCapDll) return;
+    const int32_t value = lowFps > 0 ? lowFps * 1000 : 0;
+    if (g_block->loadCapLowMilliFps != value) g_block->loadCapLowMilliFps = value;
 }
 
 void SetGpuCut(bool on) {
@@ -594,6 +606,15 @@ HostStatus Status() {
         if (b->dllVersion >= 15700) {
             copy.driverPacingState = static_cast<core::DriverPacingState>(b->driverPacingState);
             copy.driverIntervalUs = b->driverIntervalUs;
+        }
+        if (b->dllVersion >= core::kLoadCapDll) {
+            copy.loadCapState = static_cast<core::LoadCapState>(b->loadCapState);
+            copy.loadCapFps = b->loadCapNowMilliFps / 1000.0;
+            copy.loadCapWorkUs = b->loadCapWorkUs;
+            copy.loadCapDrops = b->loadCapDrops;
+            copy.loadCapRaises = b->loadCapRaises;
+            copy.loadCapFrames = b->loadCapFrames;
+            copy.loadCapMissed = b->loadCapMissed;
         }
         if (b->dllVersion >= 14100) {
             copy.hdrSignal = static_cast<core::HdrSignal>(b->hdrSignal);

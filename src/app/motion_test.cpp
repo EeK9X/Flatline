@@ -27,6 +27,7 @@
 #include <thread>
 #include <vector>
 
+#include "../core/load_cap.h"
 #include "../core/motion.h"
 #include "../core/motion_capture_check.h"
 #include "../core/osd_share.h"
@@ -1212,6 +1213,116 @@ int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     return ok ? 0 : 5;
 }
 
+// --loadcap-selftest-run <folder> <d3d11|d3d12> <low latency 0|1> (1.90): the load-based
+// cap in a real window. Easy frames hold 60 fps, heavy ones make the cap step down,
+// easy ones bring it back, and turning it off gives the 60 fps cap back at once.
+// Also writes what it costs the game's thread per frame.
+int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
+    const auto args = ArgsAfter(commandLine, L"--loadcap-selftest-run");
+    if (args.size() < 3) return 2;
+    const std::filesystem::path folder = args[0];
+    const Api api = ApiFromArg(args[1]);
+    const bool lowLatency = IntArg(args, 2, 0) != 0;
+    std::wofstream out(folder / L"result.txt");
+    std::wstring error;
+    core::PacerBlock* block = LoadPacer(error);
+    if (!block) { out << L"error=" << error << L"\n"; return 3; }
+    if (block->dllVersion < core::kLoadCapDll) { out << L"error=old limiter DLL\n"; return 3; }
+    block->ramp = 0;
+    block->pacingPoint = static_cast<int32_t>(lowLatency ? core::PacingPoint::LowLatency : core::PacingPoint::Smooth);
+    block->gpuCut = lowLatency ? 1 : 0;
+    const int w = 960, h = 540;
+    HWND window = MakeWindow(instance, RECT{60, 60, 60 + w, 60 + h}, false, L"Flatline load cap self-test");
+    std::unique_ptr<Renderer> renderer = MakeRenderer(block, api, window, w, h, true, false, error);
+    if (!renderer) { out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n"; return 10; }
+    auto scene = [&](int clears) {
+        std::vector<Layer> layers;
+        for (int i = 0; i < clears; ++i) {
+            Layer layer;
+            layer.color = Color{0.1f + 0.8f * static_cast<float>(i % 48) / 48.0f, 0.2f, 0.3f};
+            layer.rects.push_back(RECT{0, 0, w, h});
+            layers.push_back(layer);
+        }
+        return layers;
+    };
+    LARGE_INTEGER freq{};
+    QueryPerformanceFrequency(&freq);
+    auto seconds = [&] { LARGE_INTEGER now{}; QueryPerformanceCounter(&now); return static_cast<double>(now.QuadPart) / static_cast<double>(freq.QuadPart); };
+    auto frame = [&](const std::vector<Layer>& layers) { Pump(); renderer->Draw(layers); renderer->Present(0); };
+    // Runs frames until `done` or the time is up. Returns the seconds it took, -1 when the time ran out.
+    auto until = [&](const std::vector<Layer>& layers, double limit, auto&& done) {
+        const double start = seconds();
+        while (seconds() - start < limit) { frame(layers); if (done()) return seconds() - start; }
+        return -1.0;
+    };
+    auto never = [] { return false; };
+
+    // How many clears take this machine 24 ms (WARP's speed differs a lot between machines), without a cap.
+    const auto probe = scene(48);
+    until(probe, 0.5, never);
+    const double probeStart = seconds();
+    for (int i = 0; i < 40; ++i) frame(probe);
+    const double perClear = (seconds() - probeStart) / 40 / 48;
+    const auto easy = scene(1), heavy = scene(std::clamp(static_cast<int>(0.024 / std::max(perClear, 1e-7)), 1, 20000));
+
+    // What it costs: the thread's cycles per frame, median of 2 seconds, off and on.
+    ULONG64 cycles0 = 0, cycles1 = 0;
+    const double spinStart = seconds();
+    QueryThreadCycleTime(GetCurrentThread(), &cycles0);
+    while (seconds() - spinStart < 0.05) {}
+    QueryThreadCycleTime(GetCurrentThread(), &cycles1);
+    const double cyclesPerUs = static_cast<double>(cycles1 - cycles0) / 50000.0;
+    auto cost = [&] {
+        std::vector<double> costs;
+        until(easy, 0.5, never);
+        until(easy, 2.0, [&] {
+            QueryThreadCycleTime(GetCurrentThread(), &cycles1);
+            if (!costs.empty()) costs.back() = static_cast<double>(cycles1 - cycles0) / cyclesPerUs;
+            costs.push_back(0);
+            cycles0 = cycles1;
+            return false;
+        });
+        std::sort(costs.begin(), costs.end());
+        return costs[costs.size() / 2];
+    };
+    const int32_t top = 60 * 1000;
+    block->targetMilliFps = top;
+    const double costOff = cost();
+    block->loadCapLowMilliFps = 30 * 1000;
+    const double costOn = cost();
+
+    auto now = [&] { return block->loadCapNowMilliFps; };
+    const uint32_t easyDrops = block->loadCapDrops;
+    const int32_t easyFps = now();
+    const double downAfter = until(heavy, 8, [&] { return now() > 0 && now() < top; });
+    until(heavy, 2, never);
+    const int32_t heavyFps = now();
+    const double upAfter = until(easy, 40, [&] { return now() == top; });
+    const double downAgain = until(heavy, 12, [&] { return now() > 0 && now() < top; });
+    block->loadCapLowMilliFps = 0;
+    for (int i = 0; i < 3; ++i) frame(easy);
+    const int64_t offInterval = block->appliedIntervalUs;
+
+    out << L"api=" << ApiArg(api) << L"\nrenderer=" << renderer->name << L"\nlowLatency=" << (lowLatency ? 1 : 0)
+        << L"\nheavyClears=" << heavy.size() << L"\neasyFps=" << easyFps / 1000.0 << L"\neasyDrops=" << easyDrops
+        << L"\ndownAfter=" << downAfter << L"\nheavyFps=" << heavyFps / 1000.0 << L"\nupAfter=" << upAfter << L"\ndownAgain=" << downAgain
+        << L"\nintervalAfterOffUs=" << offInterval << L"\nstateAfterOff=" << block->loadCapState
+        << L"\nframes=" << block->loadCapFrames << L"\nmissed=" << block->loadCapMissed << L"\nworkMs=" << block->loadCapWorkUs / 1000.0
+        << L"\nthreadUsPerFrameOff=" << costOff << L"\nthreadUsPerFrameOn=" << costOn << L"\n";
+    int faults = 0;
+    auto need = [&](bool ok, const wchar_t* what) { if (!ok) { ++faults; out << L"FAIL: " << what << L"\n"; } };
+    need(easyFps == top && easyDrops == 0, L"the cap moved while the game held it easily");
+    need(downAfter >= 0 && heavyFps < top, L"the cap didn't go down in a heavy scene");
+    need(upAfter >= 10, L"the cap didn't come back after the heavy scene, or came back too soon");
+    need(downAgain >= 0, L"the cap didn't go down the second time");
+    need(offInterval > 16600 && offInterval < 16730, L"turned off, the cap of 60 fps didn't come back at once");
+    need(block->loadCapState == static_cast<int32_t>(core::LoadCapState::Off), L"turned off, it still says it is on");
+    need(costOn - costOff < 200, L"it costs the game's thread more than 0.2 ms per frame");
+    renderer.reset();
+    DestroyWindow(window);
+    return faults ? 5 : 0;
+}
+
 namespace {
 std::map<std::wstring, double> ReadResult(const std::filesystem::path& file) {
     std::map<std::wstring, double> values;
@@ -1242,10 +1353,10 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
     std::wofstream summary(folder / L"results.txt");
     int failures = 0;
     std::map<std::wstring, std::map<std::wstring, double>> results;
-    auto runOne = [&](const Run& run, const std::wstring& name) {
+    auto runOne = [&](const Run& run, const std::wstring& name, const wchar_t* child = L"--latency-selftest-run") {
         const auto sub = folder / name;
         std::filesystem::create_directories(sub, ec);
-        std::wstring cmd = L"\"" + std::wstring(self) + L"\" --latency-selftest-run \"" + sub.wstring() + L"\" " + run.api + L" " + std::to_wstring(run.cut);
+        std::wstring cmd = L"\"" + std::wstring(self) + L"\" " + child + L" \"" + sub.wstring() + L"\" " + run.api + L" " + std::to_wstring(run.cut);
         STARTUPINFOW si{sizeof(si)};
         PROCESS_INFORMATION pi{};
         DWORD code = 99;
@@ -1255,14 +1366,20 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
             CloseHandle(pi.hThread);
             CloseHandle(pi.hProcess);
         }
-        if (code != 0 && code != 10) ++failures;
         summary << L"[" << name << L"] exit " << code << L"\n";
         std::wifstream in(sub / L"result.txt");
         std::wstring line;
         while (std::getline(in, line)) summary << L"  " << line << L"\n";
         results[name] = ReadResult(sub / L"result.txt");
+        return code == 0 || code == 10;
     };
-    for (const auto& run : runs) runOne(run, std::wstring(run.api) + (run.cut ? L"-cut" : L"-nocut"));
+    for (const auto& run : runs) if (!runOne(run, std::wstring(run.api) + (run.cut ? L"-cut" : L"-nocut"))) ++failures;
+    // 1.90: the load-based cap, once with each pacing. A busy runner can make easy frames
+    // late too, so a failed run gets one more try, with the same limits.
+    for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d12", 1}}) {
+        const auto name = std::wstring(run.api) + L"-loadcap";
+        if (!runOne(run, name, L"--loadcap-selftest-run") && !runOne(run, name + L"-2", L"--loadcap-selftest-run")) ++failures;
+    }
     // Direct3D 11 (WARP runs frames ahead): the cut must leave fewer frames waiting.
     auto& off = results[L"d3d11-nocut"];
     auto& on = results[L"d3d11-cut"];
@@ -1271,8 +1388,8 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
     // better frame rate: the same 20% limit, compared at equal luck.
     if (off.count(L"queued") && off.at(L"queued") >= 0.5 && on.count(L"fps") && off.count(L"fps") && on.at(L"fps") < off.at(L"fps") * 0.8) {
         summary << L"d3d11 frame rate " << on.at(L"fps") << L" with the cut vs " << off.at(L"fps") << L" without: measuring both again\n";
-        runOne(runs[0], L"d3d11-nocut-2");
-        runOne(runs[1], L"d3d11-cut-2");
+        if (!runOne(runs[0], L"d3d11-nocut-2")) ++failures;
+        if (!runOne(runs[1], L"d3d11-cut-2")) ++failures;
         const auto& off2 = results[L"d3d11-nocut-2"];
         const auto& on2 = results[L"d3d11-cut-2"];
         if (off2.count(L"fps")) off[L"fps"] = std::max(off.at(L"fps"), off2.at(L"fps"));

@@ -225,12 +225,14 @@ enum : int {
     kIdExpHint = 2140, kIdExpOverlayBlock, kIdExpOverlayChoose, kIdExpBgApps, kIdExpBgChoose, kIdExpCompare,
     // G-SYNC tab: Vulkan/OpenGL present method (1.53).
     kIdPresentHeader = 2160, kIdPresentStatus, kIdPresentLayered,
-    // Settings > Limiter: NVIDIA driver low latency (1.57).
+    // Overview, under Pacing: NVIDIA driver low latency (1.57; in Settings > Limiter until 1.91).
     kIdDriverPacing = 2170,
     // Motion tab: motion clarity itself (1.60, Experimental build only).
     kIdExpMotion = 2180,
     // Settings > Shortcuts: in-game shortcuts (1.81).
     kIdInGameKeysOn = 2190, kIdInGameKeyLabelFirst = 2191, kIdInGameKeyFirst = 2195,   // 4 labels, 4 fields
+    // Overview: the load-based cap (1.90, Experimental build only).
+    kIdLoadCap = 2200, kIdLoadCapLow = 2201,
 };
 constexpr int kMaxFlickerApps = 24;
 constexpr int kHdrModLinks = 3;
@@ -414,6 +416,7 @@ struct Controls {
     std::array<HWND, 3> modes{};
     HWND engineLabel{};
     std::array<HWND, 3> engines{};       // Flatline (live), Driver, Game
+    HWND loadCap{}, loadCapLow{};        // 1.90, Experimental build only.
     HWND notGame{};                      // "Not a game" link beside the game name (1.21).
     // Overlay.
     HWND cornerLabel{}, marginLabel{}, marginSlider{}, marginReadout{}, textLabel{}, textSlider{}, textReadout{};
@@ -4407,11 +4410,18 @@ bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlicker
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
-    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdDriverPacing || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdAboutAuto; }
+    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdDriverPacing || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto; }
 
 int OverviewMinHeight();
+int DriverPacingRowH();
+bool DriverPacingShown();
+void SetVisible(HWND control, bool visible);
 
 int GsyncSideBySideWidth();
+int ComboWidthForText(int textW);
+// 1.90: the load-based cap's row (Experimental build only).
+constexpr const wchar_t* kLoadCapText = L"Lower the cap in heavy scenes (experimental)";
+std::wstring LoadCapLowText(int fps) { return L"to " + std::to_wstring(fps) + L" fps"; }
 
 // Smallest client width: the tab row and the widest fixed row of the Overview.
 // 1.65: and the G-SYNC tab's lists beside their labels (with the short Alt+F shortcut
@@ -4425,7 +4435,8 @@ int MinimumClientWidth() {
         for (const wchar_t* label : kTabLabels) tabRow += TextWidth(label, g_boldFont) + Ui(8);
     // The G-SYNC page: its content stops 16 DIP short of the scroll bar, which always keeps its place.
     const int gsyncRow = g_settingsWindow && g_uiFont ? GsyncSideBySideWidth() + Ui(12) + Ui(16) + GetSystemMetricsForDpi(SM_CXVSCROLL, g_windowDpi) : 0;
-    return std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), tabRow + Ui(24), gsyncRow});
+    const int loadCapRow = kExperimentalBuild ? Ui(29) + UiTextWidth(kLoadCapText) + Ui(8) + ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str())) : 0;
+    return std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), loadCapRow + Ui(24), tabRow + Ui(24), gsyncRow});
 }
 
 // Smallest client size: that width and the Overview stack (OverviewMinHeight).
@@ -4554,7 +4565,8 @@ int BaseClientWidth() {
 }
 
 // Height that shows the whole Overview at the current zoom. Shorter windows scroll it.
-int FullClientHeight() { return std::max(Ui(kBaseClientH), static_cast<int>(MinimumClientSize().cy)); }
+// With room for the driver pacing row, so it never brings a scroll bar at this size (1.91).
+int FullClientHeight() { return std::max(Ui(kBaseClientH), static_cast<int>(MinimumClientSize().cy) + DriverPacingRowH()); }
 
 // Shortest the window may get at the current zoom: the tabs and a few rows of the page.
 int SmallestClientHeight() { return Ui(12) + RowH() + Ui(12) + Ui(140) + Ui(16); }
@@ -4824,6 +4836,7 @@ bool CheckState(int id) {
     case kIdDriverPacing: return ExpOn(core::kDriverPacingSetting);
     case kIdExpMotion: return ExpOn(kExpMotionOn);
     case kIdInGameKeysOn: return ExpOn(core::kInGameKeysSetting);
+    case kIdLoadCap: return LimiterHasGame() && RuleFor(g_limiterExe).loadCap;
     default: return false;
     }
 }
@@ -6079,6 +6092,8 @@ bool UsingGameLimiter();
 bool LiveReady(const pc::HostStatus& status);
 std::wstring LiveFallbackReason(const pc::HostStatus& status, std::wstring* shortText);
 int LiveCapFps();
+int LoadCapNow(const pc::HostStatus& live, int cap);
+std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap);
 // Motion clarity (1.24; the Motion tab's code is further down).
 bool MotionWantedNow();
 bool HdrFixWantedNow();
@@ -6139,7 +6154,9 @@ std::wstring LimiterCapLine() {
     if (UsingLive()) {
         const int cap = LiveCapFps();
         if (cap <= 0) return L"waiting for display";
-        return LiveReady(pc::Status()) ? std::to_wstring(cap) + (mode == core::LimiterMode::Recommended ? L" NVIDIA" : L" manual") : L"starting";
+        const auto live = pc::Status();
+        if (LiveReady(live) && LoadCapNow(live, cap) < cap) return core::LoadCapText(LoadCapNow(live, cap), cap);
+        return LiveReady(live) ? std::to_wstring(cap) + (mode == core::LimiterMode::Recommended ? L" NVIDIA" : L" manual") : L"starting";
     }
     if (DriverUnavailable()) return L"no NVIDIA driver";
     if (g_limiterError) return L"driver write failed";
@@ -6422,7 +6439,8 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                 tip = L"Checking for anti-cheat.";
                 return;
             }
-            line = L"Flatline · " + fps;
+            const int now = LoadCapNow(live, cap);   // 1.90: lower than the cap in a heavy scene.
+            line = L"Flatline · " + (now < cap ? core::LoadCapText(now, cap) + L" · cap lowered" : fps);
             if (!live.antiCheat.empty()) line += L" · AC override";
             tip = L"Flatline paces this game itself";
             if (!live.lastHook.empty()) tip += L" (" + live.lastHook + L")";
@@ -6439,7 +6457,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                 tip += L"\nThe GPU is maxed out, so each frame starts just in time and nothing waits in line for it";
                 if (live.gpuFrameUs > 0) tip += L" (GPU " + FormatNumber(live.gpuFrameUs / 1000.0, 1) + L" ms per frame)";
                 tip += L".";
-            } else if (g_limiterRecentFps > 0 && g_limiterRecentFps < cap - 3 && live.antiCheat.empty()) {
+            } else if (g_limiterRecentFps > 0 && g_limiterRecentFps < now - 3 && live.antiCheat.empty()) {
                 line += L" · game below cap";
                 tip += L" The game runs below the cap.";
             }
@@ -6451,6 +6469,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                 else if (live.gpuCutState == core::GpuCutState::NoFence)
                     tip += L"\nCutting extra lag when the GPU is maxed out needs DirectX 11 or 12.";
             }
+            if (const auto loadCap = LoadCapStatusText(live, cap); !loadCap.empty()) tip += L"\n" + loadCap;
             if (!live.antiCheat.empty()) tip = live.antiCheat + L" found. You chose Flatline's limiter anyway. Click to change";
             return;
         }
@@ -6572,11 +6591,90 @@ int LiveCapNow() {
     return on ? LiveCapFps() : 0;
 }
 
+// The limited game's own Reflex answer (1.91). CurrentReflex() follows the app in front, which can be
+// another one when the game was picked by hand, so the last answer for this game is kept.
+core::ReflexSupport LimitedGameReflex() {
+    static DWORD pid = 0;
+    static core::ReflexSupport known = core::ReflexSupport::Unknown;
+    if (pid != g_limiterPid) { pid = g_limiterPid; known = core::ReflexSupport::Unknown; }
+    if (pid && g_reflex.pid == pid) known = CurrentReflex();
+    return known;
+}
+
+// 1.57: the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
+core::DriverPacingRequest DriverPacingWanted(int cap) {
+    return core::DriverPacingFor(ExpOn(core::kDriverPacingSetting), EffectivePacing() == 1, cap, LimitedGameReflex());
+}
+
+// 1.91: the check box for it, on the Overview under Low latency, only where it can work.
+bool g_sampleDriverPacing = false;   // --osd-preview: a game and an NVIDIA card it works with.
+bool NvidiaDriverHere() { return g_sampleDriverPacing || nv::Driver().available; }
+bool DriverPacingOfferedNow() {
+    if (g_sampleDriverPacing) return EffectivePacing() == 1;
+    const auto live = pc::Status();
+    core::DriverPacingSituation s;
+    s.settingOn = ExpOn(core::kDriverPacingSetting);
+    s.flatlinePaces = LimiterGameRunning() && CurrentLimiterMode() != core::LimiterMode::Off && UsingLive();
+    s.lowLatency = EffectivePacing() == 1;
+    s.nvidia = NvidiaDriverHere();
+    if (live.processId == g_limiterPid && live.state == pc::HostState::Running) {
+        s.game64 = !live.wow64;
+        s.presentApi = live.presentApi;
+    }
+    s.reflex = LimitedGameReflex();
+    return core::DriverPacingOffered(s);
+}
+
+// 1.90, Experimental: why the cap never moves in this game although its box is checked.
+core::LoadCapBlock LoadCapBlockNow(int cap) {
+    static DWORD pid = 0;
+    static unsigned version = 0;
+    static bool frameGeneration = false;
+    // Only from a list that is already read: the cache holds one process, and the app in front
+    // may need it. A game's list is read when it comes to the front.
+    if (pid != g_limiterPid) { pid = g_limiterPid; version = 0; frameGeneration = false; }
+    if (g_modules.pid == pid && g_modules.version != version) {
+        version = g_modules.version;
+        frameGeneration = core::DetectUpscaler(g_modules.paths).frameGeneration;
+    }
+    core::LoadCapSituation s;
+    s.antiCheat = !pc::Status().antiCheat.empty();
+    s.gameReflex = CurrentReflex() == core::ReflexSupport::Yes;
+    s.frameGeneration = frameGeneration;
+    s.motionClarity = MotionWantedNow();
+    s.driverPacing = DriverPacingWanted(cap) == core::DriverPacingRequest::On;
+    s.capFps = cap;
+    s.lowFps = RuleFor(g_limiterExe).loadCapLow;
+    return core::LoadCapBlocked(s);
+}
+
+bool LoadCapChecked() { return kExperimentalBuild && LimiterHasGame() && RuleFor(g_limiterExe).loadCap; }
+
+// The cap in force: the user's, or lower in a heavy scene. Not from the DLL's word alone: it
+// says nothing new while something else paces the game (motion clarity, the NVIDIA driver).
+int LoadCapNow(const pc::HostStatus& live, int cap) {
+    if (!LoadCapChecked() || LoadCapBlockNow(cap) != core::LoadCapBlock::None) return cap;
+    if (live.loadCapState != core::LoadCapState::Running || live.loadCapFps <= 0) return cap;
+    return std::min(cap, static_cast<int>(std::lround(live.loadCapFps)));
+}
+
+// One line for the tooltip and the report; empty while the box is unchecked.
+std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap) {
+    if (!LoadCapChecked()) return {};
+    const auto block = LoadCapBlockNow(cap);
+    if (block != core::LoadCapBlock::None) return core::LoadCapBlockText(block);
+    if (live.dllVersion && live.dllVersion < core::kLoadCapDll) return L"Restart the game to let the cap step down in heavy scenes.";
+    if (live.loadCapState == core::LoadCapState::NoSignal) return L"The cap isn't lowered here: that needs DirectX 11 or 12.";
+    if (LoadCapNow(live, cap) < cap) return L"The cap is lower because frames weren't ready in time. It goes back up once there is room.";
+    return L"The cap goes down to " + std::to_wstring(RuleFor(g_limiterExe).loadCapLow) + L" fps at the lowest in heavy scenes.";
+}
+
 void ApplyGpuCut() {
     pc::SetGpuCut(GpuCutWanted());
-    // 1.57: the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
-    pc::SetDriverPacing(core::DriverPacingFor(ExpOn(core::kDriverPacingSetting), EffectivePacing() == 1,
-                                              LiveCapNow(), CurrentReflex()));
+    const int cap = LiveCapNow();
+    pc::SetDriverPacing(DriverPacingWanted(cap));
+    const bool lowers = LoadCapChecked() && cap > 0 && LoadCapBlockNow(cap) == core::LoadCapBlock::None;
+    pc::SetLoadCap(lowers ? RuleFor(g_limiterExe).loadCapLow : 0);
 }
 
 void ApplyLiveCap() {
@@ -7275,6 +7373,13 @@ std::wstring LimiterReport() {
             out << L"NVIDIA driver pacing: setting " << (ExpOn(core::kDriverPacingSetting) ? L"on" : L"off") << L", "
                 << (driverPacing ? driverPacing : L"off.") << L" Driver interval " << FormatNumber(live.driverIntervalUs / 1000.0, 3) << L" ms\n";
         }
+        if (LoadCapChecked()) {
+            const auto rule = RuleFor(g_limiterExe);
+            out << L"Lower the cap in heavy scenes (experimental): on, lowest " << rule.loadCapLow << L" fps, now "
+                << LoadCapNow(live, LiveCapFps()) << L" of " << LiveCapFps() << L" fps, went down " << live.loadCapDrops << L" and up " << live.loadCapRaises
+                << L" times, frames not ready in time " << live.loadCapMissed << L" of " << live.loadCapFrames
+                << L", frame work " << FormatNumber(live.loadCapWorkUs / 1000.0, 2) << L" ms. " << LoadCapStatusText(live, LiveCapFps()) << L"\n";
+        }
         // 1.63: with any pacing, and without a game. (1.60 wrote it only with Low
         // latency pacing, so the first report from a real PC had no motion line.)
         if (kExperimentalBuild) out << MotionReportLines(live);
@@ -7898,6 +8003,34 @@ const wchar_t* OffTooltip() {
                                                          : L"No cap.\nApplies on the next game start.";
 }
 
+// 1.90: the lowest cap's list. A value typed in the game's profile file gets a row of its own.
+void SyncLoadCapLow(int fps) {
+    HWND combo = g_controls.loadCapLow;
+    if (SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0)) return;
+    const int at = static_cast<int>(SendMessageW(combo, CB_GETCURSEL, 0, 0));
+    if (at >= 0 && SendMessageW(combo, CB_GETITEMDATA, static_cast<WPARAM>(at), 0) == fps) return;
+    std::set<int> values{40, 50, 60, 70, 80, 90, 100, 110, 120, 140, 160};
+    values.insert(fps);
+    SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+    for (int value : values) {
+        const auto row = SendMessageW(combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(LoadCapLowText(value).c_str()));
+        SendMessageW(combo, CB_SETITEMDATA, static_cast<WPARAM>(row), value);
+        if (value == fps) SendMessageW(combo, CB_SETCURSEL, static_cast<WPARAM>(row), 0);
+    }
+    InvalidateRect(combo, nullptr, TRUE);
+}
+
+void SaveLoadCapRule(const std::function<void(core::GameRule&)>& change) {
+    if (!LimiterHasGame()) return;
+    auto rule = RuleFor(g_limiterExe);
+    change(rule);
+    g_gameRules.Set(g_limiterExe, rule);
+    SaveGameRules();
+    ApplyGpuCut();
+    UpdateLimiterUi();
+    RenderOverlay();
+}
+
 void UpdateLimiterUi() {
     if (!g_controls.limiterStatus) return;
     {
@@ -7938,6 +8071,21 @@ void UpdateLimiterUi() {
     for (int i = 0; i < 2; ++i) {
         HWND segment = g_controls.pacings[static_cast<size_t>(i)];
         if (IsWindowEnabled(segment) != (pacingOn ? TRUE : FALSE)) EnableWindow(segment, pacingOn);
+    }
+    // Laid out again when the row comes or goes, and once the NVIDIA driver has answered (room for it).
+    static bool laidOutNvidia = false;
+    const bool offered = DriverPacingOfferedNow(), nvidia = NvidiaDriverHere();
+    if (offered != DriverPacingShown() || nvidia != laidOutNvidia) {
+        laidOutNvidia = nvidia;
+        SetVisible(g_controls.driverPacing, offered);
+        if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
+    }
+    if (g_controls.loadCap) {
+        for (HWND control : {g_controls.loadCap, g_controls.loadCapLow})
+            if (IsWindowEnabled(control) != (pacingOn ? TRUE : FALSE)) EnableWindow(control, pacingOn);
+        static bool shownLoadCap = false;
+        if (shownLoadCap != rule.loadCap) { shownLoadCap = rule.loadCap; InvalidateRect(g_controls.loadCap, nullptr, FALSE); }
+        SyncLoadCapLow(rule.loadCapLow);
     }
     static int shownPacing = -1;
     if (shownPacing != EffectivePacing()) {
@@ -8095,7 +8243,14 @@ int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font = nullp
 }
 
 // Header, tiles, sparkline (68 DIP at least), limiter, cap slider, method, pacing, status and the bottom row, with 8/16 gaps.
-int OverviewMinHeight() { return Ui(216) + RowH() * 5 + UiTextHeight() + Ui(2); }
+// 1.90: and the load-based cap's row in the Experimental build.
+int OverviewMinHeight() { return Ui(216) + RowH() * 5 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? RowH() + Ui(8) : 0); }
+
+// 1.91: the driver pacing row comes and goes with the game and the pacing. On NVIDIA PCs the
+// graph leaves room for it, so only the rows below Pacing move, never the one being clicked.
+int DriverPacingRowH() { return RowH() + Ui(8); }
+bool DriverPacingShown() { return g_controls.driverPacing && (GetWindowLongPtrW(g_controls.driverPacing, GWL_STYLE) & WS_VISIBLE); }
+int OverviewHeightNow() { return OverviewMinHeight() + (DriverPacingShown() ? DriverPacingRowH() : 0); }
 
 void LayoutOverviewRows(int w, int h);
 
@@ -8103,7 +8258,7 @@ void LayoutOverviewRows(int w, int h);
 // screen, 1.36); otherwise it fills the page as before, with no scroll bar.
 void LayoutOverview(int w, int h) {
     HWND page = g_controls.pages[kOverviewTab];
-    const int full = OverviewMinHeight();
+    const int full = OverviewHeightNow();
     const bool scrolls = h < full;
     auto& scroll = g_scroll[kOverviewTab];
     if (!scrolls) {
@@ -8140,7 +8295,7 @@ void LayoutOverviewRows(int w, int h) {
     int y = row + Ui(8);
     Place(c.tiles, 0, y, w, Ui(44));
     y += Ui(44) + Ui(8);
-    const int sparkH = Ui(68) + std::max(0, h - OverviewMinHeight());
+    const int sparkH = Ui(68) + std::max(0, h - OverviewMinHeight() - (NvidiaDriverHere() ? DriverPacingRowH() : 0));
     Place(c.sparkline, 0, y, w, sparkH);
     y += sparkH + Ui(16);
     const int labelW = MaxTextWidth({L"Limiter", L"Method", L"Cap", L"Target", L"Pacing"}) + Ui(12);
@@ -8161,8 +8316,18 @@ void LayoutOverviewRows(int w, int h) {
     Place(c.pacingLabel, 0, y, labelW, row);
     for (int i = 0; i < 2; ++i) Place(c.pacings[static_cast<size_t>(i)], labelW + i * pairW, y, i == 1 ? w - labelW - pairW : pairW, row);
     y += row + Ui(8);
+    if (DriverPacingShown()) {
+        Place(c.driverPacing, 0, y, w, row);
+        y += DriverPacingRowH();
+    }
+    if (c.loadCap) {
+        const int comboW = ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str()));
+        Place(c.loadCap, 0, y, w - comboW - Ui(8), row);
+        PlaceCombo(c.loadCapLow, w - comboW, y, comboW, row);
+        y += row + Ui(8);
+    }
     Place(c.limiterStatus, 0, y, w, UiTextHeight() + Ui(2));
-    y += UiTextHeight() + Ui(2) + Ui(16);
+    y = h - row;   // The last row stays at the bottom.
     const int exportW = ButtonW(L"Export report");
     const int checkW = ButtonW(L"Check other apps");
     Place(c.showOverlay, 0, y, w - exportW - checkW - Ui(16), row);
@@ -8781,14 +8946,19 @@ bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error);
 const wchar_t* AboutCredits() {
     return L"Third-party code: PresentMon (Intel, MIT), NVAPI (NVIDIA, MIT), MinHook (BSD 2-clause), Vulkan-Headers (Apache 2.0 and MIT), "
            L"cereal (BSD 3-clause) and concurrentqueue (simplified BSD).\n\n"
-           L"Overlay ideas: CapFrameX (MIT).\n"
+           L"Overlay: the OLED pixel shift comes from CapFrameX (MIT), and Tiles follows its design.\n"
+           L"Make this game HDR: the highlight curve from PumboAutoHDR by Filippo Tarpini (MIT), with a color blend by MaxG3D.\n"
            L"G-SYNC research: Orbmu2k (NvidiaGsyncTweaks) and u/PykeFeed.\n"
            L"Motion clarity: the CRT beam simulator by Mark Rejhon (Blur Busters) and Timothy Lottes (MIT); "
            L"the sharper rolling scan from Timothy Lottes' rolling black frame shaders (MIT).\n"
            L"Low latency pacing ideas: ReLimiter (MIT), LatencyFleX (Apache 2.0).\n"
-           L"HDR ideas: Luma and PumboAutoHDR by Filippo Tarpini.\n\n"
+           L"In-game limiter and driver pacing ideas: RTSS and Special K.\n"
+           L"Stutter analysis ideas: Stuttometer (pauses, uneven pacing) and stutter-guard (dropped frame data, the second MPO setting).\n"
+           L"Check other apps and blocking overlays: ideas from ZeroHook.\n"
+           L"Motion clarity ideas: BFI Presenter and ShaderBeam.\n"
+           L"HDR ideas: Luma by Filippo Tarpini.\n\n"
            L"NVIDIA and Reflex are trademarks of NVIDIA Corporation. Flatline isn't made or endorsed by NVIDIA.\n\n"
-           L"The PresentMon, MinHook, CapFrameX, Vulkan-Headers, CRT beam simulator and Lottes rolling black frame license files are in the Flatline folder.";
+           L"The PresentMon, MinHook, CapFrameX, Vulkan-Headers, CRT beam simulator, Lottes rolling black frame and PumboAutoHDR license files are in the Flatline folder.";
 }
 
 // 1.79: the check at start. At most one a day, with its own switch in About (on by default). No timer runs
@@ -9600,13 +9770,11 @@ int LayoutSettingsPage(int w) {
         y = FlowButtons({c.reportBrowse, c.reportOpen, c.reportDelete}, y, w) + Ui(8);
     }
     open = header(5);
-    SetVisible({c.capNewGames, c.gpuCut, c.driverPacing, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps}, open);
+    SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps}, open);
     if (open) {
         Place(c.capNewGames, 0, y, w, row);
         y += row + Ui(4);
         Place(c.gpuCut, 0, y, w, row);
-        y += row + Ui(8);
-        Place(c.driverPacing, 0, y, w, row);
         y += row + Ui(8);
         Place(c.antiCheatLabel, 0, y, labelW, row);
         PlaceCombo(c.antiCheatEngine, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.antiCheatEngine))), row);
@@ -11758,7 +11926,7 @@ void LayoutSettingsControls(HWND window) {
     const int pageW = width - pad * 2, pageH = std::max(0, height - pageY - Ui(16));
     // Scrolling pages run to the window's right edge, so their scroll bar sits there.
     // The Overview reaches the right edge too when it scrolls (1.36: large text on a small screen).
-    const bool overviewScrolls = pageH < OverviewMinHeight();
+    const bool overviewScrolls = pageH < OverviewHeightNow();
     for (int i = 0; i < kTabCount; ++i)
         Place(g_controls.pages[static_cast<size_t>(i)], pad, pageY, i == kOverviewTab && !overviewScrolls ? pageW : width - pad, pageH);
     LayoutOverview(pageW, pageH);
@@ -12661,6 +12829,13 @@ void CreateSettingsControls(HWND window) {
         c.pacingLabel = AddLabel(p, kIdPacingLabel, L"Pacing");
         c.pacings[0] = AddButton(p, kIdPacingFirst, L"Smooth");
         c.pacings[1] = AddButton(p, kIdPacingFirst + 1, L"Low latency");
+        c.driverPacing = AddButton(p, kIdDriverPacing, L"Let the NVIDIA driver pace Low latency");
+        ShowWindow(c.driverPacing, SW_HIDE);   // UpdateLimiterUi shows it where it can work.
+        if (kExperimentalBuild) {
+            c.loadCap = AddButton(p, kIdLoadCap, kLoadCapText);
+            c.loadCapLow = AddCombo(p, kIdLoadCapLow);
+            SyncLoadCapLow(core::kLoadCapDefaultLowFps);
+        }
         c.capLabel = AddLabel(p, kIdCapLabel, L"Cap");
         c.capSlider = AddSlider(p, kIdCapSlider, 30, 240, 138, 1);
         SendMessageW(c.capSlider, TBM_SETLINESIZE, 0, 1);
@@ -12860,7 +13035,6 @@ void CreateSettingsControls(HWND window) {
         section(5);
         c.capNewGames = AddButton(p, kIdCapNewGames, L"Cap new games at the recommended rate");
         c.gpuCut = AddButton(p, kIdGpuCut, L"Cut extra lag when the GPU is maxed out");
-        c.driverPacing = AddButton(p, kIdDriverPacing, L"Let the NVIDIA driver pace Low latency");
         c.antiCheatLabel = AddLabel(p, kIdAntiCheatLabel, L"Anti-cheat");
         c.antiCheatEngine = AddCombo(p, kIdAntiCheatEngine);
         for (const auto* item : {L"Driver cap", L"Game's own limiter"}) SendMessageW(c.antiCheatEngine, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
@@ -13077,6 +13251,10 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.modes[2], L"Your own cap.");
     AddTooltip(c.pacings[0], L"Most even motion:\n\u2022 Frame times stay flat and steady.\n\u2022 Adds a little input lag.\n\u2022 Best for slower or story games.");
     AddTooltip(c.pacings[1], L"Fastest response to your input:\n\u2022 Works much like NVIDIA Reflex, on any GPU.\n\u2022 Cuts lag most when the GPU is maxed out.\n\u2022 Costs a few % fps when it does.");
+    if (c.loadCap) {
+        AddTooltip(c.loadCap, L"When frames aren't ready in time for your cap, Flatline lowers it in a few steps and raises it again once there is room.\nFrame times stay even instead of jumping. Saved for this game, off by default.\nWorks with Flatline's limiter in DirectX 11 and 12 games without frame generation or NVIDIA Reflex, and not while the NVIDIA driver paces.\nIf the game lowers its resolution by itself in heavy scenes, use only one of the two.");
+        AddTooltip(c.loadCapLow, L"The lowest cap Flatline goes down to.\nWith G-SYNC Pulsar, 90 fps or more keeps its motion clarity on.");
+    }
     AddTooltip(c.engines[0], L"Flatline's own limiter, loaded into the game. Changes apply at once.\nNot for anti-cheat games: Settings > Limiter decides what they use.");
     AddTooltip(c.engines[1], L"NVIDIA driver cap. Safe with anti-cheat.\nApplies on the next game start.");
     AddTooltip(c.engines[2], L"Flatline sets no cap: set the target in the game's own settings.\nFlatline checks that the game holds it.\nSwitching back restores Flatline's cap.");
@@ -13148,7 +13326,10 @@ void CreateSettingsControls(HWND window) {
             : L"Makes motion clarity available. Turn it on for each game below or with the shortcut in the game. This version only checks the timing: the picture is unchanged and nothing flickers.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n" + driver;
         AddTooltip(c.expMotion, tip.c_str());
     }
-    AddTooltip(c.driverPacing, L"Low latency pacing only, NVIDIA graphics cards, 64-bit DirectX 11 and 12 games.\nThe NVIDIA driver caps the frame rate and starts each frame just in time, as RTSS's NVIDIA Reflex mode does.\n\u2022 Games with NVIDIA Reflex of their own are left alone: turn it on in the game instead.\n\u2022 Nothing is saved in the driver: unchecking it or closing the game ends it.");
+    AddTooltip(c.driverPacing, L"The NVIDIA driver caps the frame rate and starts each frame just in time, as RTSS's NVIDIA Reflex mode does.\n"
+        L"\u2022 One setting for all your games with Low latency pacing.\n"
+        L"\u2022 For 64-bit DirectX 11 and 12 games. One with NVIDIA Reflex of its own is left alone: turn it on in the game instead.\n"
+        L"\u2022 Nothing is saved in the driver: unchecking it or closing the game ends it.");
     AddTooltip(c.gpuCut, L"Low latency pacing only.\nFrames no longer wait in line for the GPU, so your input shows up sooner.\n\u2022 Costs a few % fps.\n\u2022 Can rarely cause small stutters.");
     AddTooltip(c.powerYellow, L"Overlay POWER value turns yellow at or above this. Color only, no alert.");
     AddTooltip(c.powerRed, L"Overlay POWER value turns red at or above this. Color only, no alert.");
@@ -14201,7 +14382,8 @@ void ScheduleFolderRemoval(bool removeProfiles) {
     const auto folder = ExeFolder();
     std::wstring command = L"/d /c ping -n 4 127.0.0.1 >nul";
     const wchar_t* const files[] = {L"Flatline.exe", L"FlatlinePacer.dll", L"FlatlinePacer32.dll", L"PresentMon.exe", L"Flatline-LICENSE.txt",
-                                    L"CapFrameX-LICENSE.txt", L"MinHook-LICENSE.txt", L"PresentMon-LICENSE.txt", L"Vulkan-Headers-LICENSE.md", kPortableConfig};
+                                    L"CapFrameX-LICENSE.txt", L"MinHook-LICENSE.txt", L"PresentMon-LICENSE.txt", L"Vulkan-Headers-LICENSE.md",
+                                    L"CRT-Beam-Simulator-LICENSE.txt", L"Lottes-RBF-LICENSE.txt", L"PumboAutoHDR-LICENSE.md", kPortableConfig};
     for (const wchar_t* file : files)
         command += L" & del /f /q " + Quoted(folder / file) + L" " + Quoted(folder / (std::wstring(file) + L".old*")) + L" 2>nul";   // .old, .old1..: left by updates.
     command += L" & rd /s /q " + Quoted(folder / L"Data") + L" 2>nul";
@@ -14683,9 +14865,9 @@ void FillPreviewData() {
 void SampleOverviewGame(core::LimiterEngine engine) {
     FillPreviewData();
     g_activeTab = kOverviewTab;
-    g_snapshot.processName = L"Screamer.exe";
+    g_snapshot.processName = L"Game.exe";
     g_snapshot.title.clear();
-    g_limiterExe = L"Screamer.exe";
+    g_limiterExe = L"Game.exe";
     g_limiterPid = 4242;
     g_limiterMaxHz = 144;
     core::GameRule rule;
@@ -14712,7 +14894,7 @@ void SampleHdr(bool found) {
     FillPreviewData();
     g_activeTab = kHdrTab;
     g_scroll[kHdrTab] = 0;
-    g_limiterExe = L"Screamer.exe";
+    g_limiterExe = L"Game.exe";
     g_limiterPid = 4242;
     g_hdrDisplay = {};
     g_hdrDisplay.known = true; g_hdrDisplay.hdrOn = true;
@@ -14731,7 +14913,7 @@ void SampleHdr(bool found) {
     g_gameRules.Set(g_limiterExe, rule);
     if (found) {
         core::HdrMod mod;
-        mod.name = L"Screamer";
+        mod.name = L"Game";
         mod.link = kRenoDxListPage;
         g_hdrModList = {mod};
         g_hdrModsLoaded = true;
@@ -15004,8 +15186,8 @@ int RunOsdPreview(const std::wstring& folder) {
         }
         // 1.21 at 300%: the Overview with Method "Game" (the game's own limiter),
         // dark and light, and Settings > Shortcuts + Limiter.
-        auto capture300 = [&](const wchar_t* name, auto&& prepare) {
-            RECT box{0, 0, MulDiv(kBaseClientW, 288, 96), MulDiv(470, 288, 96)};
+        auto capture300 = [&](const wchar_t* name, auto&& prepare, int clientH = 470) {
+            RECT box{0, 0, MulDiv(kBaseClientW, 288, 96), MulDiv(clientH, 288, 96)};
             AdjustWindowRectExForDpi(&box, style, FALSE, WS_EX_APPWINDOW, 96);
             HWND shot = CreateWindowExW(WS_EX_APPWINDOW, L"Flatline.Settings", FLATLINE_TITLE_W, style, 0, 0,
                 box.right - box.left, box.bottom - box.top, nullptr, nullptr, g_instance, nullptr);
@@ -15083,11 +15265,40 @@ int RunOsdPreview(const std::wstring& folder) {
             });
         }
         g_settings.themeMode = 0; g_settings.darkMode = true;
+        // 1.90, Experimental: the load-based cap on for the game.
+        if (kExperimentalBuild)
+            for (const bool dark : {true, false}) {
+                g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
+                capture300(dark ? L"app-overview-load-cap-300pct.bmp" : L"app-overview-load-cap-light-300pct.bmp", [] {
+                    SampleOverviewGame(core::LimiterEngine::Live);
+                    auto rule = RuleFor(g_limiterExe);
+                    rule.loadCap = true;
+                    g_gameRules.Set(g_limiterExe, rule);
+                });
+            }
+        g_settings.themeMode = 0; g_settings.darkMode = true;
+        // 1.91: the NVIDIA driver's pacing offered under Low latency, and its room left free under Smooth.
+        g_sampleDriverPacing = true;
+        const int defaultH = MulDiv(FullClientHeight(), 96, static_cast<int>(g_windowDpi));
+        auto pacingSample = [](int pacing) {
+            return [pacing] {
+                SampleOverviewGame(core::LimiterEngine::Live);
+                auto rule = RuleFor(g_limiterExe);
+                rule.pacing = pacing;
+                g_gameRules.Set(g_limiterExe, rule);
+            };
+        };
+        capture300(L"app-overview-driver-pacing-300pct.bmp", pacingSample(1), defaultH);
+        capture300(L"app-overview-driver-pacing-smooth-300pct.bmp", pacingSample(0), defaultH);
+        g_settings.themeMode = 1; g_settings.darkMode = false;
+        capture300(L"app-overview-driver-pacing-light-300pct.bmp", pacingSample(1), defaultH);
+        g_settings.themeMode = 0; g_settings.darkMode = true;
+        g_sampleDriverPacing = false;
         capture300(L"app-overview-limiter-off-300pct.bmp", [] {
             FillPreviewData();
             g_activeTab = kOverviewTab;
             g_scroll[kOverviewTab] = 0;
-            g_limiterExe = L"Screamer.exe";
+            g_limiterExe = L"Game.exe";
             g_limiterPid = 4242;
             g_limiterMaxHz = 144;
             core::GameRule rule;
@@ -15118,7 +15329,7 @@ int RunOsdPreview(const std::wstring& folder) {
                 FillPreviewData();
                 g_activeTab = kMotionTab;
                 g_scroll[kMotionTab] = 0;
-                g_limiterExe = L"Screamer.exe";
+                g_limiterExe = L"Game.exe";
                 g_limiterPid = 4242;
                 g_limiterMaxHz = 144;
                 g_motionHz = 144;
@@ -15382,7 +15593,7 @@ int RunOsdPreview(const std::wstring& folder) {
             TASKDIALOGCONFIG antiCheat{sizeof(antiCheat)};
             antiCheat.pszWindowTitle = L"Flatline";
             antiCheat.pszMainIcon = TD_WARNING_ICON;
-            antiCheat.pszMainInstruction = L"Easy Anti-Cheat found in Screamer.exe";
+            antiCheat.pszMainInstruction = L"Easy Anti-Cheat found in Game.exe";
             antiCheat.pszContent = L"- Driver cap: the NVIDIA driver holds the cap. Safe with anti-cheat.\n"
                                    L"- Game's limiter: Flatline sets no cap. You set it in the game's settings, and Flatline checks it holds.\n"
                                    L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned.";
@@ -15911,6 +16122,13 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             UpdateLimiterUi();
         }
         return true;
+    case kIdLoadCap: if (click) SaveLoadCapRule([](core::GameRule& rule) { rule.loadCap = !rule.loadCap; }); return true;
+    case kIdLoadCapLow:
+        if (code == CBN_SELCHANGE) {
+            const auto fps = static_cast<int>(SendMessageW(control, CB_GETITEMDATA, static_cast<WPARAM>(SendMessageW(control, CB_GETCURSEL, 0, 0)), 0));
+            SaveLoadCapRule([fps](core::GameRule& rule) { rule.loadCapLow = fps; });
+        }
+        return true;
     case kIdExpMotion: if (click) ToggleExpMotion(); return true;
     case kIdInGameKeysOn: if (click) ToggleInGameKeys(); return true;
     case kIdExpBgChoose: if (click) ChooseBackgroundApps(); return true;
@@ -16409,6 +16627,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     // The motion clarity test pattern and the build's self-test (1.24): windows of their own, no settings.
     if (commandLine.find(L"--probe-selftest-run") != std::wstring::npos) return flatline::motiontest::RunProbeSelfTestChild(instance, commandLine);
     if (commandLine.find(L"--probe-selftest") != std::wstring::npos) return flatline::motiontest::RunProbeSelfTest(commandLine);
+    if (commandLine.find(L"--loadcap-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLoadCapSelfTestChild(instance, commandLine);
     if (commandLine.find(L"--latency-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLatencySelfTestChild(instance, commandLine);
     if (commandLine.find(L"--latency-selftest") != std::wstring::npos) return flatline::motiontest::RunLatencySelfTest(commandLine);
     if (commandLine.find(L"--motion-selftest-run") != std::wstring::npos) return flatline::motiontest::RunSelfTestChild(instance, commandLine);

@@ -17,6 +17,15 @@ report "no MessageBox/TaskDialog" "$(files 'src/**' | xargs -r grep -nE '\b(Mess
 # Text follows the Windows smoothing setting (ClearType or grayscale), so OLED users who chose grayscale get it here too.
 report "no forced ClearType fonts" "$(files 'src/**' | xargs -r grep -nE '\bCLEARTYPE_QUALITY\b' 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*//')"
 
+# Every license file a build ships is on both uninstall lists, or "Delete everything" leaves the folder behind (1.90).
+missing=""
+for name in $(grep -oE 'package/[A-Za-z0-9-]+-LICENSE\.(txt|md)' .github/workflows/build.yml | sed 's|package/||' | sort -u); do
+  for list in src/app/main.cpp tools/remove-apps/Remove-Flatline-and-Phosphor.cmd; do
+    grep -qF "$name" "$list" || missing="$missing$list doesn't remove $name"$'\n'
+  done
+done
+report "uninstall removes every license file" "$missing"
+
 # Privacy: no absolute personal paths or e-mail addresses (APP_RULES "Privacy").
 report "no personal paths or e-mail" "$(files | xargs -r grep -nIE '([A-Za-z]:\\\\?Users\\\\?[A-Za-z0-9._-]{2,}|/home/[a-z][a-z0-9_-]+/|/Users/[A-Za-z][A-Za-z0-9_-]+/|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.(com|net|org|me|io))' 2>/dev/null | grep -viE 'Users\\\\?(<you>|Public|Default|runneradmin)|/home/runner/|noreply@|@users\.noreply|example\.(com|org)|git@github\.com|https?://[a-z]+@')"
 

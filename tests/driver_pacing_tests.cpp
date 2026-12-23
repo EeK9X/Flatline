@@ -20,6 +20,35 @@ TEST(DriverPacingLeavesGamesWithTheirOwnReflexAlone) {
     CHECK(DriverPacingFor(false, true, 120, ReflexSupport::Yes) == DriverPacingRequest::Off);
 }
 
+// 1.91: the check box on the Overview.
+TEST(DriverPacingIsOfferedOnlyWhereItWorks) {
+    const DriverPacingSituation works{false, true, true, true, true, 11, ReflexSupport::No};
+    const auto offered = [&](auto&& change) { auto s = works; change(s); return DriverPacingOffered(s); };
+    CHECK(DriverPacingOffered(works));
+    CHECK(offered([](auto& s) { s.presentApi = 12; }));
+    CHECK(offered([](auto& s) { s.reflex = ReflexSupport::Unknown; }));   // As in DriverPacingFor.
+    CHECK(!DriverPacingOffered({}));
+    CHECK(!offered([](auto& s) { s.flatlinePaces = false; }));   // Limiter off, or the Driver or Game method.
+    CHECK(!offered([](auto& s) { s.lowLatency = false; }));
+    CHECK(!offered([](auto& s) { s.nvidia = false; }));
+    CHECK(!offered([](auto& s) { s.game64 = false; }));
+    CHECK(!offered([](auto& s) { s.reflex = ReflexSupport::Yes; }));
+    for (uint32_t api : {0u, 9u, 10u, 20u, 30u}) CHECK(!offered([api](auto& s) { s.presentApi = api; }));
+}
+
+// A game that misbehaves with it is closed by then: the box must still be there to uncheck.
+TEST(DriverPacingThatIsOnCanBeTurnedOffWithoutAGame) {
+    DriverPacingSituation s;
+    s.settingOn = s.lowLatency = s.nvidia = true;
+    CHECK(DriverPacingOffered(s));
+    s.reflex = ReflexSupport::Yes;
+    CHECK(DriverPacingOffered(s));
+    s.lowLatency = false;
+    CHECK(!DriverPacingOffered(s));
+    s.lowLatency = true; s.nvidia = false;
+    CHECK(!DriverPacingOffered(s));
+}
+
 TEST(DriverIntervalIsTheCapInMicroseconds) {
     CHECK_EQ(DriverIntervalUs(0), 0u);
     CHECK_EQ(DriverIntervalUs(-5), 0u);

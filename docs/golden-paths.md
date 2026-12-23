@@ -91,12 +91,22 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 
 34. Features that moved to Stable in 1.88 (in-game shortcuts, NVIDIA driver low latency, Prefer layered) are off by
     default and keep the settings they had in the Experimental build; after going back to Stable they stay off.
-    Unit: moved_settings_tests. UI: Experimental section (Shortcuts and Limiter checks);
+    Unit: moved_settings_tests. UI: Experimental section (Shortcuts and Overview checks);
     Close (saved settings carry over); Uninstall: Cancel (lists the present method). The present method in a real
     driver: EeK's PC (no NVIDIA card on CI).
+35. The load-based cap (Experimental, off by default) goes down in heavy scenes, comes back after 15 seconds with
+    room, stays between the user's two limits, and turned off gives the normal cap back at once (1.90).
+    Unit: load_cap_tests (steps, excluded games, whole play sessions). Self-test: `--latency-selftest`
+    (DirectX 11 and 12, also its cost per frame). UI: tab Overview (only in Experimental, labeled, off).
+36. "Let the NVIDIA driver pace Low latency" is on the Overview under Pacing, only where it can work: Low latency,
+    Flatline's limiter, an NVIDIA card, and a running 64-bit DirectX 11 or 12 game without its own Reflex. While
+    it is on, it can be turned off without a game. Off by default, and a saved setting carries over (1.91).
+    Unit: DriverPacingIsOfferedOnlyWhereItWorks, DriverPacingThatIsOnCanBeTurnedOffWithoutAGame.
+    UI: Experimental section (Overview checks); Close (saved settings carry over). Self-test: `--osd-preview` pictures.
 
 ## Uninstall
 
 30. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
 31. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
     folder, and shows no console window (bug fixed in 1.74). UI: Uninstall and delete everything.
+    Every license file in the zip is on the uninstall lists (1.90). Lint: uninstall removes every license file.

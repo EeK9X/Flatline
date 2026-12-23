@@ -28,6 +28,7 @@ struct State {
     ID3D12CommandQueue* queue = nullptr;
     ID3D12Fence* fence12 = nullptr;
     HANDLE event = nullptr;
+    HANDLE newestEvent = nullptr;     // NewestDoneEvent().
     uint64_t marked = 0;              // Value of the newest frame's signal.
 } g_state;
 
@@ -112,7 +113,7 @@ void SetUpLocked(IDXGISwapChain* swapChain, IUnknown* device, bool d3d12) {
 
 } // namespace
 
-bool MarkFrame(IDXGISwapChain* swapChain) {
+bool MarkFrame(IDXGISwapChain* swapChain, bool submit) {
     if (!swapChain) return false;
     bool d3d12 = false;
     IUnknown* device = DeviceOf(swapChain, d3d12);   // Referenced; released below.
@@ -128,6 +129,7 @@ bool MarkFrame(IDXGISwapChain* swapChain) {
     bool ok = false;
     if (g_state.fence11) {
         g_state.context->Signal(g_state.fence11, ++g_state.marked);
+        if (submit) g_state.context->Flush();
         ok = true;
     } else if (g_state.fence12) {
         ok = SUCCEEDED(g_state.queue->Signal(g_state.fence12, g_state.marked + 1));
@@ -155,6 +157,24 @@ int Pending() {
     ReleaseSRWLockShared(&g_lock);
     return pending;
 }
+
+HANDLE NewestDoneEvent() {
+    AcquireSRWLockExclusive(&g_lock);
+    HRESULT hr = E_FAIL;
+    if (HasFenceLocked() && g_state.marked) {
+        if (!g_state.newestEvent) g_state.newestEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+        if (g_state.newestEvent) {
+            ResetEvent(g_state.newestEvent);
+            if (g_state.fence11) hr = g_state.fence11->SetEventOnCompletion(g_state.marked, g_state.newestEvent);
+            else hr = g_state.fence12->SetEventOnCompletion(g_state.marked, g_state.newestEvent);
+        }
+    }
+    HANDLE event = SUCCEEDED(hr) ? g_state.newestEvent : nullptr;
+    ReleaseSRWLockExclusive(&g_lock);
+    return event;
+}
+
+bool NewestDone() { return Pending() == 0; }
 
 bool WaitAllButNewest(DWORD timeoutMs, int64_t& doneQpc) {
     AcquireSRWLockExclusive(&g_lock);
