@@ -225,7 +225,6 @@ private:
     void Destroy();
     void Pump();
     void Track(int64_t now);
-    bool AppThere(int64_t now);
     void Replan();
     bool Reconfigure();
     int Missed(int64_t wake);
@@ -322,8 +321,7 @@ private:
     uint64_t m_seenFast = 0, m_seenLosses = 0;
     bool m_checkOnly = true;    // It only measures here: nothing is strobed, the picture is unchanged.
     core::StrobeSwitch m_strobe;
-    uint32_t m_appBeat = 0;     // PacerBlock::motionAppBeat as last seen, and when it changed.
-    int64_t m_appBeatAt = 0;
+    core::AppWatch m_app;       // 1.98: Flatline.exe still runs.
     core::StrobeEase m_ease;    // 1.89: into the strobing and out of it without a flicker.
     bool m_noSync = false;      // Self-test: present without waiting, as a display that doesn't hold does.
     bool m_needLock = false;    // Self-test: strobe only with the proof, as a game would.
@@ -684,14 +682,6 @@ void Presenter::Show() {
 
 // The game's window: is it in front, where is it, and what does its display
 // refresh at. A hundred times a second (1.97), so the picture follows a moved window.
-// Flatline.exe still runs (1.98). A strobe with nothing left to turn it off must not go on.
-bool Presenter::AppThere(int64_t now) {
-    if (m_selfTest) return true;
-    const uint32_t beat = HostInfo().block->motionAppBeat;
-    if (beat != m_appBeat || !m_appBeatAt) { m_appBeat = beat; m_appBeatAt = now; }
-    return static_cast<double>(now - m_appBeatAt) < core::kMotionAppGoneSeconds * static_cast<double>(HostInfo().qpcFrequency);
-}
-
 void Presenter::Track(int64_t now) {
     if (now < m_trackAt) return;
     const int64_t freq = HostInfo().qpcFrequency;
@@ -1230,7 +1220,7 @@ void Presenter::Capture(const core::RefreshPlan& plan, int missed) {
     int saved = -1;
     const bool eightBit = m_format == DXGI_FORMAT_B8G8R8A8_UNORM || m_format == DXGI_FORMAT_R8G8B8A8_UNORM;
     // The gentle start (kCaptureEase): two seconds of dimming, then half a second into the strobing.
-    if (m_picture > 30 + (m_testEase ? std::llround(core::StrobeSwitch::kGlideSeconds * m_planRefresh) : 0) && (!m_advance || HostInfo().block->steadyAdvanced > 30) && m_captureTaken < m_captureCount && m_back && eightBit) {
+    if (m_picture > 30 + (m_testEase ? static_cast<uint64_t>(core::StrobeSwitch::kGlideSeconds * m_planRefresh) : 0u) && (!m_advance || HostInfo().block->steadyAdvanced > 30) && m_captureTaken < m_captureCount && m_back && eightBit) {
         D3D11_TEXTURE2D_DESC desc{};
         m_back->GetDesc(&desc);
         desc.BindFlags = 0; desc.MiscFlags = 0; desc.Usage = D3D11_USAGE_STAGING; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -1409,7 +1399,8 @@ void Presenter::Run() {
         // It stops at once and starts again at a cycle's start only. 1.89: the proof is
         // core::StrobeGuard's, by the display's own numbers for the picture before this one,
         // and a steady picture has to be waiting in case this one comes too late.
-        const bool mayStrobe = !m_checkOnly && !Steady() && AppThere(now) && core::MotionMayStrobe(!m_checkOnly, m_selfTest, m_selfTest && !m_needLock, g_guard.MayStrobe() && m_standbyOut);
+        const bool appThere = m_selfTest || m_app.There(b->motionAppBeat, static_cast<double>(now) / static_cast<double>(host.qpcFrequency));
+        const bool mayStrobe = !m_checkOnly && !Steady() && appThere && core::MotionMayStrobe(!m_checkOnly, m_selfTest, m_selfTest && !m_needLock, g_guard.MayStrobe() && m_standbyOut);
         if (!m_strobe.Next(mayStrobe, plan.newCycle, 1.0 / (m_planRefresh > 0 ? m_planRefresh : 120.0), m_selfTest && !m_testEase)) plan.hold = true;
         b->motionStrobing = m_strobe.On() ? 1 : 0;
 

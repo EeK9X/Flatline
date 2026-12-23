@@ -137,6 +137,7 @@ struct MotionProof {
     uint32_t failures = 0, clean = 0, needed = 0;   // Misses after the proof stood; seconds without a miss, and those it takes.
 };
 MotionStage MotionStageOf(const MotionProof& proof);
+constexpr bool MotionCantStrobe(MotionStage stage) { return stage == MotionStage::NoTiming || stage == MotionStage::NoStandby || stage == MotionStage::GaveUp; }
 // The notice before the strobing starts is over by the time it does: a notice window can cost the display a refresh.
 constexpr uint32_t kMotionStartNoticeSeconds = 10;
 constexpr bool MotionStartsSoon(MotionStage stage, const MotionProof& proof) {

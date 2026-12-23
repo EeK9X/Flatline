@@ -11028,6 +11028,9 @@ std::wstring MotionStatusText() {
     case core::MotionState::Failed:
         return L"Motion clarity stopped (" + HexError(live.motionError) + L"). The game runs as usual. Restart the game to try again.";
     case core::MotionState::Paused:
+        // 1.98: with one display the tab is only ever read in this state, so a check that can't pass is told here too.
+        if (const auto stage = core::MotionStageOf(MotionProofOf(live)); core::MotionStrobes(mode) && core::MotionCantStrobe(stage))
+            return core::MotionStageText(stage, MotionProofOf(live), MotionAnyRate(g_limiterExe), {});
         // 1.60: the presenter only shows over the game while its window is in front.
         return core::MotionReadyText(live.motionReasons, live.motionFrames, live.motionWaitSeen);
     case core::MotionState::Checking:

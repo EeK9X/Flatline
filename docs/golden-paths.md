@@ -110,7 +110,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 46. Black frames and CRT beam can strobe in the Experimental build only, after their flicker warning is accepted. The game keeps
     its own brightness until the display has passed the check; then the picture dims over two seconds and the strobing starts by
     itself. It also stops when Flatline is gone (1.98). Unit: OnlyTheExperimentalBuildMayStrobeAndOnlyAfterTheWarning,
-    ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs. Self-test: `--motion-selftest` (game and
+    ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs, StrobingStopsWhenFlatlineIsGone. Self-test: `--motion-selftest` (game and
     ease runs). UI: `--other-gpu`, Experimental build (Motion checks). The check passing: only on a real display.
 29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.

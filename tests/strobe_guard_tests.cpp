@@ -253,6 +253,16 @@ TEST(ThePictureStaysAsBrightAsTheGameUntilTheProofStands) {
     CHECK_EQ(early.SteadyGain(gain), 1.0);
 }
 
+TEST(StrobingStopsWhenFlatlineIsGone) {
+    AppWatch app;
+    uint32_t beat = 0;
+    double now = 1000;
+    for (int second = 0; second < 60; ++second, now += 1) CHECK(app.There(++beat, now));
+    CHECK(app.There(beat, now + 8));    // Busy for a moment.
+    CHECK(!app.There(beat, now + 9));   // Closed by force, or it crashed: ten seconds after its last sign.
+    CHECK(app.There(beat + 1, now + 20));   // Started again.
+}
+
 TEST(SimDisplaysSeenOnRealPcsNeverStrobe) {
     Scenario notHeld = Hour();     // 1.63: about 50 pictures per refresh, violent flicker.
     notHeld.picturesPerRefresh = 50;

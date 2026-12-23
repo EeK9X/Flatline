@@ -137,6 +137,21 @@ private:
     bool m_on = false;
 };
 
+// Whether Flatline.exe still runs (1.98): it counts a number up at least once a second.
+// A strobe with nothing left to turn it off must not go on.
+class AppWatch {
+public:
+    static constexpr double kGoneSeconds = 10.0;
+    bool There(uint32_t beat, double now) {
+        if (beat != m_beat || m_at < 0) { m_beat = beat; m_at = now; }
+        return now - m_at < kGoneSeconds;
+    }
+
+private:
+    uint32_t m_beat = 0;
+    double m_at = -1;             // Seconds: when it last changed.
+};
+
 // Whether the steady pictures in waiting work here (1.89). One goes up when the PC
 // stops for a moment, which is rare. A display that keeps showing them doesn't let
 // the next picture replace them, so they cost the game refreshes: no more of them then.

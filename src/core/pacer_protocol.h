@@ -313,7 +313,7 @@ struct PacerBlock {
     // (core::MotionStrobeAllowed: the Experimental build, its flicker warning accepted). 0, and with any other app: they only measure.
     int32_t motionMayStrobe;
     int32_t motionStrobing;       // Written by the DLL: 1 while it strobes.
-    uint32_t motionAppBeat;       // The app counts it up while it runs. Standing still for kMotionAppGoneSeconds: no strobing, as nothing could turn it off.
+    uint32_t motionAppBeat;       // The app counts it up while it runs. Standing still (core::AppWatch): no strobing, as nothing could turn it off.
     uint32_t motionReserved198;
 };
 
@@ -394,7 +394,6 @@ constexpr uint32_t kMotionOsdDll = 18500;
 // 1.89: from here on the DLL proves every refresh by the display's own numbers (core/strobe_guard.h, motionProof*).
 constexpr uint32_t kMotionProofDll = 18900;
 constexpr uint32_t kMotionSteadyDll = 19700;   // MotionMode::Steady.
-constexpr double kMotionAppGoneSeconds = 10;
 constexpr uint32_t kMotionStrobeDll = 19800;   // From here on the app decides if a game may strobe (motionMayStrobe).
 
 // Motion clarity modes. 1 to 3 show each game frame for part of the time
