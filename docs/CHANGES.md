@@ -8,6 +8,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 ## 1.95
 ### Stable
 - Fixed: Low latency pacing could hold DirectX 10 games to a low frame rate. Flatline took them for DirectX 11 games and waited for an answer from the graphics card that never came. The overlay now says DirectX 10 for them as well
+- The text size slider is now a plain line with the circle, without dots at each step. The five sizes are the same
 
 ### Experimental
 - Lower the cap in heavy scenes now also works in DirectX 9 and 10, OpenGL 3.2 or newer, and Vulkan. A Vulkan game that was already running needs one restart. Not yet tried in real games, so reports are welcome (Settings > About > Send feedback)
