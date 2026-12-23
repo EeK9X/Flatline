@@ -70,6 +70,25 @@ bool AutoCheckDue(bool enabled, long long lastCheck, long long now);
 // An offer to switch channel, "up to date" and every error stay silent.
 bool AutoNoticeWanted(UpdateOffer offer);
 
+// 1.92: where the builds branch's files come from. GitHub's API always gives the newest file but allows 60 requests
+// an hour per internet address; the plain address has no such hourly count but can be about 5 minutes behind.
+enum class BuildsSource { Api, Plain };
+std::wstring BuildsFileUrl(BuildsSource source, const std::wstring& repo, const std::wstring& name);
+// GitHub's answers when a limit is reached.
+constexpr bool GitHubLimited(unsigned long status) { return status == 403 || status == 429; }
+// Asks the API first, and the plain address only when the API says its limit is reached. `limited` remembers that for
+// the rest of the same check, because GitHub asks apps not to keep calling the API then. `get(source)` returns a
+// response with a `status` (0: no answer). When the plain address gives no answer either, the limit is the reason to show.
+template <class Get>
+auto GetFromBuilds(Get&& get, bool& limited) {
+    if (limited) return get(BuildsSource::Plain);
+    auto api = get(BuildsSource::Api);
+    if (!GitHubLimited(api.status)) return api;
+    limited = true;
+    auto plain = get(BuildsSource::Plain);
+    return plain.status ? plain : api;
+}
+
 // Lower-case hex of 32 bytes.
 std::string HexDigest(const unsigned char* bytes, size_t size);
 

@@ -59,6 +59,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 20. Choosing Experimental warns first, and Stay on Stable keeps Stable. An empty Experimental channel gives
     Stable. UI: Update channel. Unit: EmptyExperimentalChannelFallsBackToStable.
 
+37. When GitHub's hourly limit is reached, a check still finds the newer build, and an offer whose zip has since been
+    replaced says to check again in 5 minutes (1.92). Unit: PlainAddressIsAskedOnlyWhenGitHubsLimitIsReached,
+    GitHubsLimitIsNamedWhenThePlainAddressGivesNoAnswer, BuildsFileAddresses. UI: Check for updates at GitHub's limit.
+
 21. Settings > About > Send feedback opens a new GitHub issue that names only the Flatline version and edition
     and the Windows version; Flatline itself sends nothing. Unit: FeedbackUrlHoldsTheAppVersionAndWindowsOnly.
     UI: About, Send feedback.

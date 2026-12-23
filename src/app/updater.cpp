@@ -89,30 +89,40 @@ Response Get(const std::wstring& url, const wchar_t* accept) {
     return response;
 }
 
-// A file on the builds branch, raw. Follows the redirect to GitHub's file host.
+// This thread's check or install has been told that the API's limit is reached (each runs on its own thread).
+thread_local bool t_limited = false;
+
+// A file on the builds branch, raw: from GitHub's API, or from the plain address once the API's limit is reached.
 Response GetBuildsFile(const std::wstring& name) {
-    // Tests only: FLATLINE_TEST_BUILDS gives the update information from a folder and nothing else: any other file
-    // (a zip) is "not found", so a test never reaches GitHub or downloads a build.
-    const std::wstring testFolder = TestSwitch(L"FLATLINE_TEST_BUILDS");
-    if (!testFolder.empty()) {
-        Response local;
-        std::ifstream in;
-        if (core::TestBuildsFileAllowed(name)) in.open(std::filesystem::path(testFolder) / name, std::ios::binary);
-        local.status = in.is_open() ? 200 : 404;
-        std::ostringstream text;
-        if (in.is_open()) { text << in.rdbuf(); local.body = text.str(); }
-        return local;
-    }
-    const std::wstring url = std::wstring(L"https://api.github.com/repos/") + kRepo + L"/contents/" + name + L"?ref=builds";
-    Response response = Get(url, L"application/vnd.github.raw+json");
-    for (int hop = 0; hop < 3 && (response.status == 301 || response.status == 302 || response.status == 307) && !response.location.empty(); ++hop)
-        response = Get(response.location, L"application/octet-stream");
-    return response;
+    return core::GetFromBuilds([&](core::BuildsSource source) {
+        // Tests only: FLATLINE_TEST_BUILDS gives the update information from a folder and nothing else: any other file
+        // (a zip) is "not found", so a test never reaches GitHub or downloads a build. A file named "limited" in that
+        // folder makes the API answer that its limit is reached.
+        const std::wstring testFolder = TestSwitch(L"FLATLINE_TEST_BUILDS");
+        if (!testFolder.empty()) {
+            Response local;
+            std::error_code ec;
+            if (source == core::BuildsSource::Api && std::filesystem::exists(std::filesystem::path(testFolder) / L"limited", ec)) {
+                local.status = 403;
+                return local;
+            }
+            std::ifstream in;
+            if (core::TestBuildsFileAllowed(name)) in.open(std::filesystem::path(testFolder) / name, std::ios::binary);
+            local.status = in.is_open() ? 200 : 404;
+            std::ostringstream text;
+            if (in.is_open()) { text << in.rdbuf(); local.body = text.str(); }
+            return local;
+        }
+        Response response = Get(core::BuildsFileUrl(source, kRepo, name), L"application/vnd.github.raw+json");
+        for (int hop = 0; hop < 3 && (response.status == 301 || response.status == 302 || response.status == 307) && !response.location.empty(); ++hop)
+            response = Get(response.location, L"application/octet-stream");
+        return response;
+    }, t_limited);
 }
 
 std::wstring Problem(const Response& response, const wchar_t* what) {
     if (!response.status) return L"Flatline couldn't reach GitHub. Check the internet connection and try again.";
-    if (response.status == 403 || response.status == 429) return L"GitHub is limiting requests right now. Try again in an hour.";
+    if (core::GitHubLimited(response.status)) return L"GitHub is limiting requests right now. Try again in an hour.";
     if (response.status == 404) return std::wstring(L"No ") + what + L" was found on GitHub. Try again later.";
     return L"GitHub answered with error " + std::to_wstring(response.status) + L".";
 }
@@ -284,6 +294,8 @@ bool Install(const core::UpdateInfo& info, const std::filesystem::path& appFolde
     if (ec) { error = L"Flatline couldn't create its update folder."; return false; }
     // 1. Download.
     const Response response = GetBuildsFile(Widen(info.zip));
+    // Each publish replaces the zip, so a missing one means the offer was already out of date.
+    if (response.status == 404) { error = L"A newer version has just replaced this one. Check for updates again in 5 minutes."; return false; }
     if (response.status != 200 || response.body.empty()) { error = Problem(response, L"portable zip"); return false; }
     // 2. Verify.
     if (!info.sha256.empty()) {

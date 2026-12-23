@@ -143,6 +143,11 @@ UpdateOffer DecideUpdate(const std::string& current, bool runningExperimental, U
     return order >= 0 ? UpdateOffer::SwitchChannel : UpdateOffer::None;
 }
 
+std::wstring BuildsFileUrl(BuildsSource source, const std::wstring& repo, const std::wstring& name) {
+    if (source == BuildsSource::Plain) return L"https://raw.githubusercontent.com/" + repo + L"/builds/" + name;
+    return L"https://api.github.com/repos/" + repo + L"/contents/" + name + L"?ref=builds";
+}
+
 std::string HexDigest(const unsigned char* bytes, size_t size) {
     static const char kHex[] = "0123456789abcdef";
     std::string out;
