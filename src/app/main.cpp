@@ -351,7 +351,7 @@ struct Settings {
     int motionGamma = 220;        // Display gamma x100 (SDR).
     bool motionCompare = false;   // Left half without motion clarity, for comparing.
     bool motionWarned = false;    // The flicker warning was shown and accepted.
-    int motionLastMode = 1;       // The mode the shortcut turns on (the last one used).
+    int motionLastMode = 4;       // The mode the shortcut turns on (the last one used).
     int motionPanel = 0;          // 1.34: display type, kMotionPanel* (0: not asked yet).
     int motionCrtScan = 0;        // 1.49: CRT beam's scan, core::CrtScan (0 rolling, 1 global refresh).
     // 1.48: update channel, core::UpdateChannel (-1: not chosen yet, so the channel of this build).
@@ -939,7 +939,7 @@ void LoadSettings() {
             else if (key == L"motiongamma") g_settings.motionGamma = std::clamp(std::stoi(value), 180, 260);
             else if (key == L"motioncompare") g_settings.motionCompare = std::stoi(value) != 0;
             else if (key == L"motionwarned") g_settings.motionWarned = std::stoi(value) != 0;
-            else if (key == L"motionlastmode") g_settings.motionLastMode = std::clamp(std::stoi(value), 1, 3);
+            else if (key == L"motionlastmode") g_settings.motionLastMode = std::clamp(std::stoi(value), 1, 4);
             else if (key == L"motionpanel") g_settings.motionPanel = std::clamp(std::stoi(value), 0, 2);
             else if (key == L"motioncrtscan") g_settings.motionCrtScan = static_cast<int>(core::CrtScanFromInt(std::stoi(value)));
             else if (key == L"hintedgames") g_settings.hintedGames = value;
@@ -6147,7 +6147,7 @@ void SwitchMotionDisplayAtStart(DWORD pid, const std::wstring& exe);
 void MotionAutoTick(const pc::HostStatus& live);
 void MotionNoticeTick(const pc::HostStatus& live);
 void MotionTick();
-bool MotionRunning(const pc::HostStatus& live);
+bool MotionPaces(const pc::HostStatus& live);
 double MotionDisplayHz();
 DWORD g_motionCheckedPid = 0;                // Game run checked for a driver cap left from its start.
 bool g_motionDriverCapped = false;           // That run started with a driver cap below the refresh rate.
@@ -6952,7 +6952,7 @@ void LimiterStep() {
     ApplyLiveCap();
     MotionTick();
     MotionNoticeTick(live);   // Also when it can't run: that is when it matters most.
-    if (motionWanted && MotionRunning(live)) {
+    if (motionWanted && MotionPaces(live)) {
         MotionAutoTick(live);
         // Motion clarity sets the game's pace (each refresh is a present): a driver cap
         // below the refresh rate would hold it back. Flatline removes its own; the
@@ -7019,7 +7019,7 @@ void LimiterStep() {
     UpdateLimiterUi();
 }
 
-bool AmdMotionPaces() { return MotionWantedNow() && MotionRunning(pc::Status()); }   // Motion clarity sets the pace.
+bool AmdMotionPaces() { return MotionWantedNow() && MotionPaces(pc::Status()); }   // Motion clarity sets the pace.
 
 void LimiterTick() {
     LimiterStep();
@@ -10176,13 +10176,14 @@ int LayoutGsyncPage(int w) {
 
 // 1.60: Pulsar-style isn't offered (it needs the game's own presents on a G-SYNC
 // display, which the display-paced presenter doesn't do). A game saved with it runs without.
-constexpr std::array<core::MotionMode, 3> kMotionModes{core::MotionMode::Off, core::MotionMode::BlackFrames, core::MotionMode::CrtBeam};
+constexpr std::array<core::MotionMode, 4> kMotionModes{core::MotionMode::Off, core::MotionMode::Steady, core::MotionMode::BlackFrames, core::MotionMode::CrtBeam};
 constexpr std::array<int, 3> kMotionGammas{220, 240, 200};
 
 const wchar_t* MotionModeLabel(core::MotionMode mode) {
     switch (mode) {
     case core::MotionMode::BlackFrames: return L"Black frames";
     case core::MotionMode::CrtBeam: return L"CRT beam (Blur Busters)";
+    case core::MotionMode::Steady: return L"Steady motion";
     default: return L"Off";
     }
 }
@@ -10251,7 +10252,7 @@ bool MotionDisplayHas120() {
 // 120 when the game runs at 60 fps with the display at 120 Hz: chosen, picked
 // by Auto, or Auto with Flatline's own cap for the game at 60 fps or less.
 int MotionHzFor(const std::wstring& exe) {
-    if (MotionModeFor(exe) == core::MotionMode::Off) return 0;
+    if (!core::MotionStrobes(MotionModeFor(exe))) return 0;
     const auto rule = RuleFor(exe);
     if (rule.motionHz == core::kMotion120Hz) return core::kMotion120Hz;
     if (rule.motionFps == 0 && rule.mode == core::LimiterMode::Manual && rule.manualFps > 0 && rule.manualFps <= 62) return core::kMotion120Hz;
@@ -10270,7 +10271,7 @@ bool MotionClarityAvailable() { return kExperimentalBuild && ExpOn(kExpMotionOn)
 core::MotionMode MotionModeFor(const std::wstring& exe) {
     if (!MotionClarityAvailable() || exe.empty()) return core::MotionMode::Off;
     const int mode = RuleFor(exe).motionMode;
-    return mode >= 1 && mode <= 2 ? static_cast<core::MotionMode>(mode) : core::MotionMode::Off;
+    return std::find(kMotionModes.begin(), kMotionModes.end(), static_cast<core::MotionMode>(mode)) != kMotionModes.end() ? static_cast<core::MotionMode>(mode) : core::MotionMode::Off;
 }
 
 core::MotionMode CurrentMotionMode() { return LimiterHasGame() ? MotionModeFor(g_limiterExe) : core::MotionMode::Off; }
@@ -10302,10 +10303,11 @@ pc::MotionRequest MotionRequestFor(const std::wstring& exe) {
     if (rate.contentMilliHz <= 0) return request;
     request.mode = mode;
     request.contentMilliHz = rate.contentMilliHz;
+    request.compare = g_settings.motionCompare;
+    if (!core::MotionStrobes(mode)) return request;   // The rest is about dark refreshes.
     const int saved = MotionGainSetting(mode);
     request.gainMilli = saved > 0 ? saved * 10 : 0;
     request.gammaMilli = g_settings.motionGamma * 10;
-    request.compare = g_settings.motionCompare;
     request.lcd = g_settings.motionPanel == kMotionPanelLcd;
     request.crtScan = g_settings.motionCrtScan;
     return request;
@@ -10326,6 +10328,9 @@ bool MotionRunning(const pc::HostStatus& live) {
     return live.state == pc::HostState::Running && live.processId == g_limiterPid && live.motionCapable &&
            (live.motionState == core::MotionState::Running || live.motionState == core::MotionState::Paused);
 }
+
+// ... and sets the game's pace. Steady motion shows a game at any rate, so its limiter goes on as usual.
+bool MotionPaces(const pc::HostStatus& live) { return core::MotionStrobes(CurrentMotionMode()) && MotionRunning(live); }
 
 // Only for the game the limiter follows: a game Flatline joined as it started
 // (OnGameStart) keeps its settings until the limiter follows it.
@@ -10495,7 +10500,7 @@ void MotionFixedRefreshOffAll() {
 
 void SetMotionMode(core::MotionMode mode) {
     if (!LimiterHasGame()) { SyncMotionControls(); return; }
-    if (mode != core::MotionMode::Off && !ConfirmMotionFlicker()) { SyncMotionControls(); return; }
+    if (core::MotionStrobes(mode) && !ConfirmMotionFlicker()) { SyncMotionControls(); return; }
     SaveMotionRule([&](core::GameRule& rule) { rule.motionMode = static_cast<int>(mode); });
     if (mode != core::MotionMode::Off) { g_settings.motionLastMode = static_cast<int>(mode); ScheduleSave(); }
     SyncMotionFixedRefresh(true);
@@ -10522,6 +10527,12 @@ void SetMotionRate(int index) {
     if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
 }
 
+// The mode picked last (Pulsar-style, 3, is no longer offered).
+core::MotionMode MotionLastMode() {
+    const auto mode = static_cast<core::MotionMode>(g_settings.motionLastMode);
+    return mode == core::MotionMode::Off || std::find(kMotionModes.begin(), kMotionModes.end(), mode) == kMotionModes.end() ? core::MotionMode::Steady : mode;
+}
+
 // The shortcut (Alt+M): on and off for the game being limited, with a toast.
 void ToggleMotionInGame() {
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
@@ -10533,16 +10544,16 @@ void ToggleMotionInGame() {
     if (CurrentMotionMode() != core::MotionMode::Off) {
         SaveMotionRule([](core::GameRule& rule) { rule.motionMode = 0; });
         ShowToast(L"Motion clarity off", monitor);
-    } else if (!g_settings.motionWarned) {
+    } else if (core::MotionStrobes(MotionLastMode()) && !g_settings.motionWarned) {
         ShowToast(L"Motion clarity: turn it on in Flatline's Motion tab first", monitor);
         return;
     } else {
-        const auto mode = static_cast<core::MotionMode>(std::clamp(g_settings.motionLastMode, 1, 2));
+        const auto mode = MotionLastMode();
         SaveMotionRule([&](core::GameRule& rule) { rule.motionMode = static_cast<int>(mode); });
         const auto rate = CurrentMotionRate();
         if (rate.contentMilliHz <= 0) {
             SaveMotionRule([](core::GameRule& rule) { rule.motionMode = 0; });
-            ShowToast(L"Motion clarity needs 110 Hz or more", monitor);
+            ShowToast(std::wstring(L"Motion clarity needs ") + (core::MotionStrobes(mode) ? L"110" : L"48") + L" Hz or more", monitor);
             return;
         }
         ShowToast(std::wstring(L"Motion clarity: ") + MotionModeLabel(mode) + L" · " + core::MotionRateLabel(mode, rate), monitor);
@@ -10685,7 +10696,7 @@ void MotionNoticeTick(const pc::HostStatus& live) {
 void MotionAutoTick(const pc::HostStatus& live) {
     const auto mode = CurrentMotionMode();
     const double hz = MotionDisplayHz();
-    if (!LimiterGameRunning() || mode == core::MotionMode::Off || RuleFor(g_limiterExe).motionFps != 0 ||
+    if (!LimiterGameRunning() || !core::MotionStrobes(mode) || RuleFor(g_limiterExe).motionFps != 0 ||
         MotionHzFor(g_limiterExe) == core::kMotion120Hz || !core::MotionOffers120(hz, MotionDisplayHas120())) {
         g_motionAutoSlowSince = 0;
         return;
@@ -10718,19 +10729,20 @@ std::wstring MotionHintText() {
                L"To try it: Settings > About > Update channel > Experimental.";
     if (!core::kMotionStrobeReleased) {
         // 1.64: this version only measures (core::kMotionStrobeReleased).
-        const std::wstring why = L"On the first real PC the display did not take one picture per refresh, and the strobing flickered violently. "
-                                 L"So this version only checks the timing: Flatline shows the game's picture unchanged, with nothing darkened and no flicker, "
-                                 L"and measures whether the display takes one picture per refresh. The strobing comes back only after a report from a real PC proves that.";
+        const std::wstring steady = L"Steady motion (new in 1.97) makes movement smoother and sharper without darkening anything: every refresh gets a picture of its own.";
+        const std::wstring why = L"Black frames and CRT beam are check only for now. On the first real PC the display did not take one picture per refresh, and their strobing flickered violently. "
+                                 L"So they show the game's picture unchanged, with nothing darkened and no flicker, "
+                                 L"and measure whether the display takes one picture per refresh. The strobing comes back only after a report from a real PC proves that.";
         if (!MotionClarityAvailable())
-            return L"Motion clarity is off. It is an experimental feature: check the box above, then turn it on for each game here or with its shortcut in the game.\n\n" + why + L" Your choices for each game are kept.";
+            return L"Motion clarity is off. It is an experimental feature: check the box above, then turn it on for each game here or with its shortcut in the game.\n\n" + steady + L"\n\n" + why + L" Your choices for each game are kept.";
         const auto keys = Trim(g_settings.reportHotkey);
-        return L"Check only in this version: nothing is darkened and nothing flickers.\n\n" + why + L"\n\n"
-               L"\u2022 To run the check: pick a mode, play for a minute, then " + (keys.empty() ? std::wstring(L"export the report (Settings tab)") : L"press " + keys + L" in the game") + L" and send the report.\n"
+        return steady + L"\n\n" + why + L"\n\n"
+               L"\u2022 To run the check: pick Black frames or CRT beam, play for a minute, then " + (keys.empty() ? std::wstring(L"export the report (Settings tab)") : L"press " + keys + L" in the game") + L" and send the report.\n"
                L"\u2022 For single-player games on DirectX 11 or 12, in borderless or windowed mode (not exclusive fullscreen).\n"
                L"\u2022 Not in games with anti-cheat: it runs inside the game, like Flatline's limiter.\n"
                L"\u2022 G-SYNC stays off in each game it is on for: Flatline sets fixed refresh in the game's NVIDIA profile "
                L"(listed under G-SYNC > Apps that flicker) and takes it out when you turn it off. The first time, restart the game.\n"
-               L"\u2022 It measures while the game's window is in front. Unchecking the box above ends it at once.";
+               L"\u2022 It works while the game's window is in front. Unchecking the box above ends it at once.";
     }
     if (!MotionClarityAvailable())
         return L"Motion clarity is off. It is an experimental feature: check the box above to try it.\n\n"
@@ -10763,6 +10775,11 @@ std::wstring MotionModeInfoText(core::MotionMode mode, double hz) {
     case core::MotionMode::CrtBeam:
         return L"Softer flicker than black frames, slightly less sharp (with the default scan).\n\n"
                L"Blur Busters' CRT beam simulator: each frame is drawn with a fading glow, like a CRT. Scan below picks how it is drawn.";
+    case core::MotionMode::Steady:
+        return L"Smoother and sharper movement, no flicker, full brightness.\n\n"
+               L"Flatline compares the game's last two frames to see what moves and where to. Then it shows a new picture on every refresh (" + persistence + L"), "
+               L"with everything moved on to where it should be at that moment. No frame is held back to do this, so the controls stay as quick as they were.\n\n"
+               L"The new pictures are a good guess. Look for small errors around the edges of fast things. The higher the game's own frame rate, the fewer there are.";
     default:
         return L"The game as usual. Pick a mode to try it. Each game keeps its own.";
     }
@@ -10886,6 +10903,9 @@ std::wstring MotionUnsupportedText(uint32_t api, int32_t error) {
         return L"Switch the game to borderless or windowed mode.\n\nIt runs in exclusive fullscreen, and Flatline's own window can't show over that. Until then the game runs as usual.";
     case core::kMotionErrorSharing:
         return L"This PC's graphics driver can't hand the game's frames to Flatline. The game runs as usual.\n\nA newer graphics driver may help.";
+    case core::kMotionErrorSlow:
+        return L"Steady motion stopped: the graphics card has no time left for it beside this game. The game runs as usual.\n\n"
+               L"Lower the game's graphics settings or its frame rate cap, then pick Steady motion again.";
     case 0:
         break;
     default:
@@ -10968,6 +10988,9 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.leadMicros = live.motionLeadMicros; r.leadLates = live.motionLeadLates;
     r.proofState = live.motionProofState; r.proofLast = live.motionProofLast; r.proofFailures = live.motionProofFailures;
     r.proofs = live.motionProofs; r.proofClean = live.motionProofClean; r.proofNeeded = live.motionProofNeeded; r.standby = live.motionStandby;
+    r.steady = r.game && CurrentMotionMode() == core::MotionMode::Steady;
+    r.steadyAdvanced = live.steadyAdvanced; r.steadyRepeats = live.steadyRepeats; r.steadyCuts = live.steadyCuts;
+    r.steadyCompareMicros = live.steadyCompareMicros; r.steadyShowMicros = live.steadyShowMicros;
     if (r.loaded && core::MotionPresenterShows(static_cast<core::MotionState>(r.state))) {
         const auto etw = spikebuster::ReadPresentationEtw();
         r.ownModel = etw.ownModel;
@@ -10982,6 +11005,11 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     return core::MotionReportText(r);
 }
 
+// The game's limiter DLL can do the mode picked (not one from before an update of Flatline).
+bool MotionDllFits(const pc::HostStatus& live) {
+    return live.motionCapable && (CurrentMotionMode() != core::MotionMode::Steady || live.dllVersion >= core::kMotionSteadyDll);
+}
+
 // The overlay's MOTION row (core::MotionOsdRowFor); no text without a mode for the game.
 core::MotionOsdRow MotionOverlayRow() {
     if (g_osdPreviewMode) return g_previewMotionRow;
@@ -10991,12 +11019,14 @@ core::MotionOsdRow MotionOverlayRow() {
     const auto live = pc::Status();
     const bool mine = LimiterGameRunning() && live.processId == g_limiterPid;
     // Flatline can't load into the game, or the game still runs an older limiter (restart it): not "starting".
-    if (mine && (live.state == pc::HostState::Blocked || live.state == pc::HostState::Failed || (live.state == pc::HostState::Running && !live.motionCapable)))
+    if (mine && (live.state == pc::HostState::Blocked || live.state == pc::HostState::Failed || (live.state == pc::HostState::Running && !MotionDllFits(live))))
         return core::MotionOsdRowFor(mode, rate, true, static_cast<int32_t>(core::MotionState::Unsupported));
     return core::MotionOsdRowFor(mode, rate, mine && live.state == pc::HostState::Running, static_cast<int32_t>(live.motionState));
 }
 
 std::wstring MotionStatusText() {
+    if (g_osdPreviewMode && LimiterGameRunning() && CurrentMotionMode() == core::MotionMode::Steady)
+        return L"On · DirectX 12 · a new picture on every refresh, 143.99 a second (the game draws 72) · SDR";
     if (g_osdPreviewMode && LimiterGameRunning() && CurrentMotionMode() != core::MotionMode::Off)   // --osd-preview: a sample of the running state.
         return CurrentMotionRate().displayHz == core::kMotion120Hz ? L"On · DirectX 12 · 60 fps, 2 refreshes each at 120 Hz (display switched from 144 Hz) · SDR"
                                                                    : L"On · DirectX 12 · 72 fps, 2 refreshes each at 143.99 Hz · SDR";
@@ -11005,6 +11035,7 @@ std::wstring MotionStatusText() {
     if (mode == core::MotionMode::Off) return L"Off for " + g_limiterExe + L".";
     const double hz = MotionDisplayHz();
     const auto rate = CurrentMotionRate();
+    if (rate.contentMilliHz <= 0 && !core::MotionStrobes(mode)) return L"Needs a display at 48 Hz or more. This one runs at " + core::FormatFps(hz) + L" Hz.";
     if (rate.contentMilliHz <= 0)
         return L"Needs a display at 110 Hz or more. This one runs at " + core::FormatFps(hz) + L" Hz.\n\n"
                L"Each frame needs a dark refresh after it. Set a higher refresh rate in Windows Settings > System > Display > Advanced display.";
@@ -11014,7 +11045,7 @@ std::wstring MotionStatusText() {
     if (live.processId != g_limiterPid || live.state == pc::HostState::Idle || live.state == pc::HostState::Checking) return L"Loading into the game…";
     if (live.state == pc::HostState::Blocked) return L"Not available in this game: " + live.reason;
     if (live.state == pc::HostState::Failed) return L"Couldn't load into the game: " + live.reason;
-    if (!live.motionCapable) return L"The game still runs an older Flatline limiter. Restart the game to use motion clarity.";
+    if (!MotionDllFits(live)) return L"The game still runs an older Flatline limiter. Restart the game to use motion clarity.";
     switch (live.motionState) {
     case core::MotionState::Unsupported:
         return MotionUnsupportedText(live.motionApi, live.motionError);
@@ -11028,6 +11059,14 @@ std::wstring MotionStatusText() {
         return core::MotionCheckStatusText(live.motionLocked, live.motionSubframes, live.motionFast, live.motionStatPresents, live.motionStatRefreshes,
                                            core::MotionLockTallyText(live.motionLandPictures, live.motionLandSlips, live.motionLandLongest, live.motionRefreshHz));
     case core::MotionState::Running: {
+        if (mode == core::MotionMode::Steady) {
+            std::wstring text = L"On · " + MotionApiName(live.motionApi) + L" · a new picture on every refresh";
+            if (live.motionRefreshHz > 0) text += L", " + core::FormatFps(live.motionRefreshHz) + L" a second";
+            if (g_limiterRecentFps > 0) text += L" (the game draws " + core::FormatFps(std::round(g_limiterRecentFps)) + L")";
+            text += live.motionHdr ? L" · HDR" : L" · SDR";
+            const auto cost = core::SteadyCostText(live.steadyCompareMicros, live.steadyShowMicros);
+            return cost.empty() ? text : text + L"\n\n" + cost;
+        }
         if (g_motionDriverCapped && g_motionCheckedPid == g_limiterPid)
             return L"Restart the game once.\n\nIt started with an NVIDIA driver cap below your refresh rate, which holds motion clarity back. Flatline has removed its cap for this game.";
         std::wstring text = L"On · " + MotionApiName(live.motionApi);
@@ -11052,6 +11091,14 @@ std::wstring MotionStatusText() {
 }
 
 std::wstring MotionTipsText() {
+    if (CurrentMotionMode() == core::MotionMode::Steady)
+        return L"• Play in borderless or windowed mode. Exclusive fullscreen isn't supported: Flatline draws in its own window over the game.\n"
+               L"• An even frame rate gives the smoothest result. Keep a frame rate limit on the Overview tab that the game can hold, 60 fps or more if possible.\n"
+               L"• Turn the game's own motion blur off. Turn off frame generation too: it makes pictures in between as well, and holds frames back for it.\n"
+               L"• Leave the graphics card some room. If it runs at 95% or more, lower the game's settings a little.\n"
+               L"• Laptops with two GPUs: connect the display to the port wired to the NVIDIA or AMD GPU, or set the laptop's GPU mode to that GPU only.\n"
+               L"• On the TV: Game Mode on, motion smoothing off.\n"
+               L"• To see what it does, check Split screen: the left half stays as the game draws it.";
     std::wstring tips;
     tips += L"• Play in borderless or windowed mode. Exclusive fullscreen isn't supported: Flatline draws in its own window over the game.\n";
     tips += L"• Turn G-SYNC off for this game, so every dark refresh stays in place: "
@@ -11105,6 +11152,7 @@ void SyncMotionControls() {
     enable(c.motionMode, game);
     enable(c.motionModeLabel, game);
     SetTextIfChanged(c.motionModeInfo, MotionModeInfoText(mode, hz));
+    SetTextIfChanged(c.motionHint, MotionHintText());
     // Frame rates for this mode and display: Auto first, then each rate.
     const auto rates = mode == core::MotionMode::Off ? std::vector<core::MotionRate>{} : core::MotionRates(mode, hz, MotionDisplayHas120());
     // The list is filled again when the window was opened anew (its combo starts empty).
@@ -11133,7 +11181,7 @@ void SyncMotionControls() {
     const bool hdr = MotionRunning(live) && live.motionHdr;
     // Brightness: from the mode's sharpest setting to the game's own brightness
     // (SDR; HDR games always run at 100%, see core::MotionDefaultGain).
-    if (mode != core::MotionMode::Off) {
+    if (core::MotionStrobes(mode)) {
         const double ratio = current.ratio > 0 ? current.ratio : 2.0;
         const int low = static_cast<int>(std::ceil(core::MotionMinGain(mode, ratio) * 100.0 - 1e-6));
         if (static_cast<int>(SendMessageW(c.motionGain, TBM_GETRANGEMIN, 0, 0)) != low) SendMessageW(c.motionGain, TBM_SETRANGEMIN, TRUE, low);
@@ -11172,8 +11220,8 @@ void MotionTick() {
 
 // Flatline.exe --motion-test: the test pattern in a window of its own (motion_test.cpp).
 void OpenMotionTest() {
-    const auto mode = CurrentMotionMode() != core::MotionMode::Off ? CurrentMotionMode() : static_cast<core::MotionMode>(std::clamp(g_settings.motionLastMode, 1, 3));
-    if (!ConfirmMotionFlicker()) return;
+    const auto mode = CurrentMotionMode() != core::MotionMode::Off ? CurrentMotionMode() : MotionLastMode();
+    if (core::MotionStrobes(mode) && !ConfirmMotionFlicker()) return;
     HMONITOR monitor = g_settingsWindow ? MonitorFromWindow(g_settingsWindow, MONITOR_DEFAULTTOPRIMARY) : nullptr;
     MONITORINFO info{sizeof(info)};
     POINT at{0, 0};
@@ -11227,7 +11275,7 @@ int LayoutMotionPage(int w) {
     SetVisible(c.motionDriver, !ControlText(c.motionDriver).empty());
     SetVisible(c.motionWarning, !ControlText(c.motionWarning).empty());   // 1.85: empty while every mode only measures.
     const auto mode = CurrentMotionMode();
-    const bool on = mode != core::MotionMode::Off;
+    const bool on = mode != core::MotionMode::Off, strobes = core::MotionStrobes(mode);   // Steady motion has none of the strobing settings.
     auto text = [&](HWND control, int gap) {
         const int h = UiWrappedTextHeight(ControlText(control), w);
         Place(control, 0, y, w, h);
@@ -11282,13 +11330,14 @@ int LayoutMotionPage(int w) {
         }
         y += row + Ui(8);
     }
-    SetVisible({c.motionRateLabel, c.motionRate, c.motionGainLabel, c.motionGain, c.motionGainReadout, c.motionGainInfo, c.motionGammaLabel, c.motionGamma, c.motionPanelLabel, c.motionPanel, c.motionCompare}, on);
-    const bool rateInfo = on && !ControlText(c.motionRateInfo).empty();
+    SetVisible({c.motionRateLabel, c.motionRate, c.motionGainLabel, c.motionGain, c.motionGainReadout, c.motionGainInfo, c.motionGammaLabel, c.motionGamma, c.motionPanelLabel, c.motionPanel}, strobes);
+    SetVisible(c.motionCompare, on);
+    const bool rateInfo = strobes && !ControlText(c.motionRateInfo).empty();
     SetVisible(c.motionRateInfo, rateInfo);
     // 1.49: CRT beam's scan (rolling or global refresh).
     const bool scanRow = mode == core::MotionMode::CrtBeam;
     SetVisible({c.motionScanLabel, c.motionScan, c.motionScanInfo}, scanRow);
-    if (on) {
+    if (strobes) {
         pair(c.motionRateLabel, c.motionRate, true);
         if (rateInfo) { y -= Ui(2); text(c.motionRateInfo, Ui(14)); }
         if (scanRow) {
@@ -11308,9 +11357,8 @@ int LayoutMotionPage(int w) {
         text(c.motionGainInfo, Ui(14));
         pair(c.motionGammaLabel, c.motionGamma, true);
         pair(c.motionPanelLabel, c.motionPanel, true);
-        Place(c.motionCompare, 0, y, w, row);
-        y += row + Ui(8);
     }
+    if (on) { Place(c.motionCompare, 0, y, w, row); y += row + Ui(8); }
     y = FlowButtons({c.motionTest}, y, w) + Ui(14);
     Place(c.motionTipsHeader, 0, y, w, line + Ui(4));
     y += line + Ui(6);
@@ -11488,7 +11536,7 @@ pc::HdrFixRequest HdrFixRequestNow() {
     r.gamePeakNits = HdrGamePeakNits(rule);
     r.targetNits = !rule.hdrTonemap ? 0 : rule.hdrPeakNits > 0 ? rule.hdrPeakNits : -1;   // -1: the display's peak, as the game's own display reports it.
     // Motion clarity has its own split screen: the two together would hide each other.
-    const bool motion = MotionClarityAvailable() && rule.motionMode >= 1 && rule.motionMode <= 2;
+    const bool motion = MotionModeFor(g_limiterExe) != core::MotionMode::Off;
     r.compare = g_hdrFixCompare && !motion;
     return r;
 }
@@ -11541,7 +11589,7 @@ void SyncHdrFixControls() {
     FillHdrGamePeaks();
     if (!SendMessageW(c.hdrFixGamePeak, CB_GETDROPPEDSTATE, 0, 0)) SetComboSelIfChanged(c.hdrFixGamePeak, HdrGamePeakIndex(rule.hdrGamePeakNits));
     // With motion clarity on, its own split screen (Motion tab) is the one that works.
-    enable(c.hdrFixCompare, on && !(MotionClarityAvailable() && rule.motionMode >= 1 && rule.motionMode <= 2));
+    enable(c.hdrFixCompare, on && MotionModeFor(g_limiterExe) == core::MotionMode::Off);
     for (HWND check : {c.hdrFixOn, c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixCompare}) InvalidateRect(check, nullptr, FALSE);
     // Peak brightness: 200 nits to the display's peak; the right end follows the display.
     const int maxPeak = HdrDisplayPeak();
@@ -13519,8 +13567,8 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.sdrHdrHighlights, L"Off (SDR brightness): fixes the washed-out look Windows gives SDR games in HDR, with no extra brightness.\nBrighter highlights: the brightest parts go up to Brightest highlights.\nBrighter highlights and colors: bright reds and blues glow too.");
     AddTooltip(c.motionScan, L"How CRT beam draws each frame:\nTop to bottom: softer flicker, like a CRT.\nWhole screen at once: no bands on any display, more flicker.\nTop to bottom, sharper: most of the screen as sharp as Whole screen at once, fewer bands.\nSame for all games.");
     AddTooltip(c.motionPanel, L"LCD: Flatline now and then shifts which refresh is lit, so long sessions don't leave a ghost image.\nOLED, plasma and CRT don't need this.");
-    AddTooltip(c.motionTest, L"Moving lines in a full-screen window. Keys:\n\u2022 1 to 4: mode.\n\u2022 C: split screen.\n\u2022 F: frame rate (CRT beam).\n\u2022 G: scan (CRT beam).\n\u2022 Up and Down: speed.\n\u2022 Esc: close.");
-    AddTooltip(c.motionCompare, L"Left half: the game without motion clarity, dimmed to the same average brightness, so only the sharpness differs.");
+    AddTooltip(c.motionTest, L"Moving lines in a full-screen window. Keys:\n\u2022 1 to 3: mode, 4: Steady motion.\n\u2022 C: split screen.\n\u2022 F: frame rate (CRT beam).\n\u2022 G: scan (CRT beam).\n\u2022 Up and Down: speed.\n\u2022 Esc: close.");
+    AddTooltip(c.motionCompare, L"Left half: the game without motion clarity, at the same average brightness, so only the sharpness differs.");
     AddTooltip(c.motionHotkey, L"Turns motion clarity on and off in the game.\nWorks while a game is in front; in other apps the keys stay theirs.\nBlank turns the shortcut off.");
     AddTooltip(c.checkOverlays, L"Look for other frame limiters and overlays around the game, and how to fix any that get in the way.");
     AddTooltip(c.resetItems, L"Restore the default items and appearance.\nThe corner stays.");
@@ -15780,6 +15828,8 @@ int RunOsdPreview(const std::wstring& folder) {
             capture300(dark ? L"app-motion-tab-300pct.bmp" : L"app-motion-tab-light-300pct.bmp", motionSample(1));
         }
         g_settings.themeMode = 0; g_settings.darkMode = true;
+        capture300(L"app-motion-steady-300pct.bmp", motionSample(4));
+        capture300(L"app-motion-steady-tips-300pct.bmp", [&] { motionSample(4)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionModeInfo); });
         capture300(L"app-motion-off-300pct.bmp", motionSample(0));
         capture300(L"app-motion-crt-300pct.bmp", motionSample(2));
         capture300(L"app-motion-120hz-300pct.bmp", [&] { motionSample(3, 120)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
@@ -16629,7 +16679,7 @@ void HandleSlider(HWND slider, int code) {
     if (slider == c.motionGain) {
         // Saved as the default (0) when it sits on the default, so the default follows the frame rate.
         const auto mode = CurrentMotionMode();
-        if (mode == core::MotionMode::Off) return;
+        if (!core::MotionStrobes(mode)) return;
         const auto rate = CurrentMotionRate();
         const double ratio = rate.ratio > 0 ? rate.ratio : 2.0;
         const int standard = static_cast<int>(std::lround(core::MotionDefaultGain(mode, ratio, false) * 100.0));

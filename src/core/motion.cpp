@@ -16,6 +16,10 @@ bool MotionOffers120(double refreshHz, bool displayHas120) {
 
 std::vector<MotionRate> MotionRates(MotionMode mode, double refreshHz, bool displayHas120) {
     std::vector<MotionRate> rates;
+    if (mode == MotionMode::Steady) {
+        if (refreshHz >= 48.0 && refreshHz <= 1000.0) rates.push_back({static_cast<int>(std::lround(refreshHz * 1000.0)), 1.0, false});
+        return rates;
+    }
     if (mode == MotionMode::Off || !(refreshHz >= 110.0) || refreshHz > 1000.0) return rates;
     auto add = [&](double ratio, bool fractional) {
         MotionRate r;
@@ -177,11 +181,11 @@ MotionNotice MotionNoticeFor(int32_t state, int32_t told) {
 
 MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state) {
     if (mode == MotionMode::Off) return {};
-    const std::wstring name = mode == MotionMode::CrtBeam ? L"CRT beam" : mode == MotionMode::Pulsar ? L"Pulsar-style" : L"Black frames";
+    const std::wstring name = mode == MotionMode::CrtBeam ? L"CRT beam" : mode == MotionMode::Pulsar ? L"Pulsar-style" : mode == MotionMode::Steady ? L"Steady motion" : L"Black frames";
     if (contentMilliHz <= 0) return {name + L" · display too slow", MotionOsdTone::CantRun};
     if (!inGame) return {name + L" · starting", MotionOsdTone::Waiting};
     switch (static_cast<MotionState>(state)) {
-    case MotionState::Running: return {name + L" · " + Number(contentMilliHz / 1000.0) + L" fps", MotionOsdTone::Showing};
+    case MotionState::Running: return {name + (MotionStrobes(mode) ? L" · " + Number(contentMilliHz / 1000.0) + L" fps" : std::wstring(L" · on")), MotionOsdTone::Showing};
     case MotionState::Checking: return {name + L" · check only", MotionOsdTone::Showing};   // 1.64: measuring, the picture unchanged.
     case MotionState::Unsupported:
     case MotionState::Failed: return {name + L" · can't run", MotionOsdTone::CantRun};
@@ -284,6 +288,11 @@ std::wstring MotionBlinkText(const MotionReport& r) {
     return out;
 }
 
+std::wstring SteadyCostText(uint32_t compareMicros, uint32_t showMicros) {
+    if (!compareMicros && !showMicros) return {};
+    return L"It takes the graphics card " + Ms(compareMicros / 1000.0) + L" ms per game frame and " + Ms(showMicros / 1000.0) + L" ms per refresh.";
+}
+
 std::wstring MotionReportText(const MotionReport& r) {
     std::wstring out = L"Motion clarity (experimental): setting ";
     out += r.setting ? L"on" : L"off";
@@ -315,10 +324,15 @@ std::wstring MotionReportText(const MotionReport& r) {
     out += L"  " + (r.api.empty() ? std::wstring(L"No graphics type seen") : r.api) + L", refresh " + Number(r.refreshHz) + L" Hz, " + Number(r.ratio) + L" refreshes each, display timing " +
            (r.timed ? L"reported" : L"not reported") + L", last hold-back " + Number(r.gateMicros / 1000.0) + L" ms" +
            (r.selfPaced ? L", the game sets its own pace" : L"") + L"\n";
+    if (r.steady && r.dllVersion >= kMotionSteadyDll) {
+        const auto cost = SteadyCostText(r.steadyCompareMicros, r.steadyShowMicros);
+        out += L"  Steady motion: " + std::to_wstring(r.steadyAdvanced) + L" pictures moved on to their refresh, " + std::to_wstring(r.steadyRepeats) +
+               L" game frames that were the one before again, " + std::to_wstring(r.steadyCuts) + L" shown as they were (a cut or a menu)." + (cost.empty() ? L"" : L" " + cost) + L"\n";
+    }
     if (r.dllVersion >= kMotionLockDll) {
         // 1.64: the proof that nothing may strobe without.
         out += L"  Lock check: " + MotionLockVerdict(r.locked, r.pictures, r.fast, r.statPresents, r.statRefreshes) +
-               L". Strobing in this version: " + (r.checkOnly ? L"off (check only, the picture is shown unchanged)" : L"only while the lock is proven") + L"\n";
+               L". Strobing in this version: " + (r.steady ? L"none, steady motion darkens nothing" : r.checkOnly ? L"off (check only, the picture is shown unchanged)" : L"only while the lock is proven") + L"\n";
         out += L"  Pictures the display did not hold: " + std::to_wstring(r.fast) + L" of " + std::to_wstring(r.pictures) +
                L"; the display's own count: " + (r.statRefreshes ? std::to_wstring(r.statPresents) + L" presents on " + std::to_wstring(r.statRefreshes) + L" refreshes" : std::wstring(L"none")) +
                L"; Flatline waited for the refresh itself " + std::to_wstring(r.ownWaits) + L" times (" + std::to_wstring(r.vblankWaits) + L" by the display's vblank signal)" +
@@ -473,6 +487,7 @@ std::wstring DriverSyncText(const DriverSync& d) {
 
 std::wstring MotionRateLabel(MotionMode mode, const MotionRate& rate) {
     if (rate.contentMilliHz <= 0) return L"";
+    if (mode == MotionMode::Steady) return Number(rate.contentMilliHz / 1000.0) + L" pictures a second";
     const std::wstring fps = Number(rate.contentMilliHz / 1000.0) + L" fps";
     if (rate.displayHz > 0) return (mode == MotionMode::Pulsar ? L"Up to " + fps : fps) + L" · display at " + std::to_wstring(rate.displayHz) + L" Hz";
     if (mode == MotionMode::Pulsar) return L"Up to " + fps;

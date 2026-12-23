@@ -45,7 +45,7 @@ GameRule RandomRule() {
     r.engine = static_cast<LimiterEngine>(Pick(0, 3));
     r.antiCheatOverride = Pick(0, 1) != 0;
     r.pacing = Pick(-1, 1);
-    r.motionMode = Pick(0, 3);
+    r.motionMode = Pick(0, 4);
     r.motionFps = Pick(0, 1000);
     r.motionHz = Pick(0, 1) ? 120 : 0;
     r.hdrFix = Pick(0, 1) != 0;
@@ -77,7 +77,7 @@ bool SameRule(const GameRule& a, const GameRule& b) {
 bool InRange(const GameRule& r) {
     return static_cast<int>(r.mode) >= 0 && static_cast<int>(r.mode) <= 2 && r.manualFps >= 0 && r.manualFps <= 1000 &&
            static_cast<int>(r.engine) >= 0 && static_cast<int>(r.engine) <= 3 && r.pacing >= -1 && r.pacing <= 1 &&
-           r.motionMode >= 0 && r.motionMode <= 3 && r.motionFps >= 0 && r.motionFps <= 1000 &&
+           r.motionMode >= 0 && r.motionMode <= 4 && r.motionFps >= 0 && r.motionFps <= 1000 &&
            (r.motionHz == 0 || r.motionHz == 120) && r.hdrPeakNits >= 0 && r.hdrPeakNits <= 10000 &&
            r.hdrBrightness >= 50 && r.hdrBrightness <= 200 && r.hdrGamePeakNits >= -1 && r.hdrGamePeakNits <= 10000 &&
            r.sdrHdrPeakNits >= 0 && r.sdrHdrPeakNits <= 10000 && r.sdrHdrHighlights >= 0 && r.sdrHdrHighlights <= 2 &&

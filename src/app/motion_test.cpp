@@ -150,11 +150,11 @@ std::vector<Layer> Pattern(int w, int h, double x, int activeMode, bool compare,
             ((i & 1) ? white : black).rects.push_back({left, y0, left + checkH, y0 + checkH});
         }
     }
-    // Mode boxes at the top left: Off, Black frames, CRT beam, Pulsar-style; then split screen.
+    // Mode boxes at the top left: Off, Black frames, CRT beam, Steady motion; then split screen.
     const int box = std::max(8, h / 36);
     for (int i = 0; i < 5; ++i) {
         const int left = box + i * box * 3 / 2;
-        const bool lit = i < 4 ? i == activeMode : compare;
+        const bool lit = i < 4 ? i == std::min(activeMode, 3) : compare;
         (lit ? accent : dim).rects.push_back({left, box, left + box, 2 * box});
     }
     // Split screen: a line where the halves meet (left: motion clarity off; right: the mode).
@@ -449,7 +449,8 @@ Keys g_keys;
 LRESULT CALLBACK TestProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_KEYDOWN:
-        if (wParam >= '1' && wParam <= '3') g_keys.mode = static_cast<int>(wParam - '1');
+        if (wParam == '4' || wParam == VK_NUMPAD4) g_keys.mode = static_cast<int>(core::MotionMode::Steady);
+        else if (wParam >= '1' && wParam <= '3') g_keys.mode = static_cast<int>(wParam - '1');
         else if (wParam >= VK_NUMPAD1 && wParam <= VK_NUMPAD3) g_keys.mode = static_cast<int>(wParam - VK_NUMPAD1);
         else if (wParam == 'C') g_keys.compare = true;
         else if (wParam == 'F') g_keys.rate = true;
@@ -489,6 +490,30 @@ HWND MakeWindow(HINSTANCE instance, const RECT& r, bool popup, const wchar_t* ti
     if (window) { ShowWindow(window, SW_SHOW); SetForegroundWindow(window); }
     return window;
 }
+
+// A game's own frame rate: waits for the time of the next frame, `seconds` after the last one's.
+class FramePace {
+public:
+    FramePace() : timer_(CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS)) { QueryPerformanceFrequency(&second_); }
+    ~FramePace() { if (timer_) CloseHandle(timer_); }
+    FramePace(const FramePace&) = delete;
+    FramePace& operator=(const FramePace&) = delete;
+    void Wait(double seconds) {
+        LARGE_INTEGER now{}, due{};
+        QueryPerformanceCounter(&now);
+        next_ += static_cast<LONGLONG>(seconds * static_cast<double>(second_.QuadPart));
+        if (now.QuadPart - next_ > second_.QuadPart / 4) next_ = now.QuadPart;   // Far behind, or the first one: from now on.
+        due.QuadPart = (now.QuadPart - next_) * 10000000 / second_.QuadPart;
+        if (due.QuadPart >= 0) return;
+        if (timer_ && SetWaitableTimer(timer_, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(timer_, 1000);
+        else Sleep(static_cast<DWORD>(-due.QuadPart / 10000));
+    }
+
+private:
+    HANDLE timer_ = nullptr;
+    LARGE_INTEGER second_{};
+    LONGLONG next_ = 0;
+};
 
 bool Pump() {
     MSG msg{};
@@ -587,7 +612,8 @@ static const wchar_t* ScanName(int crtScan) {
 
 int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
     const auto args = ArgsAfter(commandLine, L"--motion-test");
-    int mode = std::clamp(IntArg(args, 0, 1), 0, 2);   // 1.60: Pulsar-style (3) isn't offered.
+    int mode = std::clamp(IntArg(args, 0, 1), 0, 4);
+    if (mode == static_cast<int>(core::MotionMode::Pulsar)) mode = 0;   // 1.60: no longer offered.
     const int gainBfi = IntArg(args, 1, 0);
     const int gammaMilli = IntArg(args, 2, 2200);
     const POINT at{IntArg(args, 3, 0), IntArg(args, 4, 0)};
@@ -648,6 +674,10 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
         apply();
     };
     double x = 0;
+    // Steady motion shows a game at a rate of its own: the pattern then plays one at 60 fps
+    // (or half the display's rate, if that is less).
+    const double steadyFps = std::min(60.0, hz / 2.0);
+    FramePace pace;
     while (renderer && Pump()) {
         if (g_keys.mode >= 0) { mode = g_keys.mode; rateIndex = 0; apply(); }
         if (g_keys.compare) { compare = !compare; apply(); }
@@ -655,7 +685,10 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
             // F: the next frame rate the mode offers here (at 144 Hz only CRT beam has two: 72 and 60 fps).
             const auto m = static_cast<core::MotionMode>(mode);
             if (core::MotionRates(m, hz).size() > 1) { ++rateIndex; apply(); }
-            else {
+            else if (m == core::MotionMode::Steady) {
+                notice = L"F (frame rate): with Steady motion the pattern plays a game at " + std::to_wstring(static_cast<int>(std::lround(steadyFps))) + L" fps.";
+                noticeUntil = GetTickCount64() + 5000;
+            } else {
                 notice = L"F (frame rate): " + std::wstring(ModeName(m)) + L" has one frame rate on this display. CRT beam (3) offers a second one.";
                 noticeUntil = GetTickCount64() + 5000;
             }
@@ -681,9 +714,11 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
         const bool running = m != core::MotionMode::Off && block->motionState == static_cast<int32_t>(core::MotionState::Running);
         const double refresh = block->motionRefreshMilliHz > 0 ? block->motionRefreshMilliHz / 1000.0 : hz;
         double frameSeconds = 2.0 / refresh;   // Off: every second refresh, the same frame rate as the modes.
-        if (running && block->motionRatioMilli > 0) frameSeconds = block->motionRatioMilli / 1000.0 / refresh;
+        if (m == core::MotionMode::Steady) frameSeconds = 1.0 / steadyFps;
+        else if (running && block->motionRatioMilli > 0) frameSeconds = block->motionRatioMilli / 1000.0 / refresh;
         const double speed = w / 4.0 * std::pow(2.0, speedStep - 1);
         x += speed * frameSeconds;
+        if (m == core::MotionMode::Steady) pace.Wait(frameSeconds);
         renderer->Draw(Pattern(w, h, x, mode, compare, true));
         const RECT textArea{h / 36 * 9, h / 72, w, h / 6};
         if (HDC dc = renderer->BeginText(textArea)) {
@@ -698,14 +733,14 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine) {
             std::wstring split = compare ? std::wstring(L"  ·  Split: left off, right ") + ModeName(m) : std::wstring();
             if (m == core::MotionMode::CrtBeam) split = L"  ·  " + std::wstring(ScanName(crtScan)) + split;
             swprintf(line, std::size(line), L"Flatline motion test  ·  %ls  ·  %ls  ·  %ls  ·  %ls  ·  %d px/s%ls\n"
-                                             L"1 Off   2 Black frames   3 CRT beam   C split screen   F frame rate   G scan   A graphics API   Up/Down speed   Esc close%ls%ls",
+                                             L"1 Off   2 Black frames   3 CRT beam   4 Steady motion   C split screen   F frame rate   G scan   A graphics API   Up/Down speed   Esc close%ls%ls",
                      renderer->name, ModeName(m), rate.c_str(), StateText(block, m).c_str(), static_cast<int>(speed), split.c_str(), notice.empty() ? L"" : L"\nNote: ", notice.c_str());
             RECT r = textArea;
             DrawTextW(dc, line, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
             SelectObject(dc, old);
             renderer->EndText();
         }
-        renderer->Present(m == core::MotionMode::Off ? 2 : 1);
+        renderer->Present(m == core::MotionMode::Off ? 2 : m == core::MotionMode::Steady ? 0 : 1);
     }
     SetMotion(block, core::MotionMode::Off, 0, 0, gammaMilli, false);
     if (renderer) {
@@ -942,18 +977,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     // Steady motion: the game draws once per 2.5 refreshes, and moves by the time that takes. Its
     // middle bars then go 2.4 pixels a refresh, which the pictures on the screen must show.
     constexpr double kSteadyFrame = 2.5, kSteadyMove = 2.4;
-    const double steadyFrameMs = kSteadyFrame * 1000.0 / std::max(hz, 1.0);
-    HANDLE pace = steady ? CreateWaitableTimerExW(nullptr, nullptr, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS) : nullptr;
-    LARGE_INTEGER nextFrame = start;
-    auto waitForFrame = [&] {
-        nextFrame.QuadPart += static_cast<LONGLONG>(steadyFrameMs * static_cast<double>(freq.QuadPart) / 1000.0);
-        LARGE_INTEGER now{}, due{};
-        QueryPerformanceCounter(&now);
-        if (ms(nextFrame, now) > 250) nextFrame = now;   // Far behind: start over.
-        due.QuadPart = -static_cast<LONGLONG>(ms(now, nextFrame) * 10000.0);
-        if (due.QuadPart < 0 && pace && SetWaitableTimer(pace, &due, 0, nullptr, nullptr, FALSE)) WaitForSingleObject(pace, 1000);
-        else if (due.QuadPart < 0) Sleep(static_cast<DWORD>(-due.QuadPart / 10000));
-    };
+    FramePace pace;
     auto ranEnough = [&] {
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
@@ -967,7 +991,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     }
     for (int frame = 0; (frame < frames || !ranEnough()) && Pump(); ++frame) {
         x += steady ? kSteadyFrame * kSteadyMove : 6.0;
-        if (steady) waitForFrame();
+        if (steady) pace.Wait(kSteadyFrame / std::max(hz, 1.0));
         if (frame % 5 == 0) shareOsd();
         // Halfway: what a game does on alt-tab (Direct3D 9 Reset, which fails if
         // Flatline still holds video memory on the device).
@@ -1002,7 +1026,6 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     }
     QueryPerformanceCounter(&end);
     watch.Stop();
-    if (pace) CloseHandle(pace);
     const double seconds = ms(start, end) / 1000.0;
     const double runSeconds = running ? ms(runStart, end) / 1000.0 : 0;
     const double refreshHz = block->motionRefreshMilliHz / 1000.0;

@@ -113,6 +113,10 @@ struct HostStatus {
     int32_t motionProofState = 0, motionProofLast = 0;
     uint32_t motionProofFailures = 0, motionProofs = 0, motionProofClean = 0, motionProofNeeded = 0;
     bool motionStandby = false;
+    // 1.97, steady motion: pictures moved on, frames that were the one before again, frames shown as they were
+    // (a cut), and the graphics card's time for each game frame and each refresh.
+    uint64_t steadyAdvanced = 0, steadyRepeats = 0, steadyCuts = 0;
+    uint32_t steadyCompareMicros = 0, steadyShowMicros = 0;
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
     // 1.81 (DLL 1.81 and later): how the DLL found the game's DXGI Present (core::DxgiJoin),
     // and the tool that wraps new swap chains ("ReShade" or a file name) when that is why.
