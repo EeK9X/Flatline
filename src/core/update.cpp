@@ -160,6 +160,10 @@ bool ExperimentalChannelEmpty(const std::optional<UpdateInfo>& experimental, con
     return !experimental || CompareVersions(experimental->version, stable.version) < 0;
 }
 
+bool ExperimentalFileMayBeBehind(const std::optional<UpdateInfo>& experimental, const UpdateInfo& stable, bool limited) {
+    return limited && experimental && ExperimentalChannelEmpty(experimental, stable);
+}
+
 std::wstring NoExperimentalText() {
     return L"No experimental features right now, so the Experimental channel gives you the Stable build.";
 }

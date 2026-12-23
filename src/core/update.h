@@ -55,6 +55,10 @@ std::wstring ToExperimentalText(const std::wstring& installed, const std::wstrin
 // `experimental`: the Experimental file, if it exists and could be read; `stable`: latest.json.
 bool ExperimentalChannelEmpty(const std::optional<UpdateInfo>& experimental, const UpdateInfo& stable);
 
+// 1.92: just after a publish, the plain address can give the old Experimental file next to the new Stable one, which
+// would read as an empty channel and offer to go back to Stable. `limited`: the files came from the plain address.
+bool ExperimentalFileMayBeBehind(const std::optional<UpdateInfo>& experimental, const UpdateInfo& stable, bool limited);
+
 // What the update check says when the Experimental channel is empty: the channel gives Stable.
 std::wstring NoExperimentalText();
 

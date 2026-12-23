@@ -263,6 +263,10 @@ CheckResult Check(const std::string& currentVersion, bool runningExperimental, c
             result.message = stable.status == 200 ? L"The update information on GitHub couldn't be read." : Problem(stable, L"update information");
             return result;
         }
+        if (stableInfo && core::ExperimentalFileMayBeBehind(expInfo, *stableInfo, t_limited)) {
+            result.message = L"GitHub is still updating its files. Check for updates again in 5 minutes.";
+            return result;
+        }
         if (stableInfo && core::ExperimentalChannelEmpty(expInfo, *stableInfo)) {
             channel = core::UpdateChannel::Stable;
             result.noExperimentalFeatures = true;

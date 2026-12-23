@@ -171,6 +171,16 @@ TEST(GitHubsLimitIsNamedWhenThePlainAddressGivesNoAnswer) {
     CHECK_EQ(missing.Fetch(), 404ul);
 }
 
+TEST(OldExperimentalFileFromThePlainAddressIsNotAnEmptyChannel) {
+    const UpdateInfo stable{"1.92.300", "", "Flatline-1.92.300-portable.zip", ""};
+    const UpdateInfo old{"1.89.282", "", "Flatline-1.89.282-experimental-portable.zip", ""};
+    const UpdateInfo same{"1.92.300", "", "Flatline-1.92.300-experimental-portable.zip", ""};
+    CHECK(ExperimentalFileMayBeBehind(old, stable, true));
+    CHECK(!ExperimentalFileMayBeBehind(old, stable, false));            // The API is never behind: really empty.
+    CHECK(!ExperimentalFileMayBeBehind(same, stable, true));
+    CHECK(!ExperimentalFileMayBeBehind(std::nullopt, stable, true));    // No Experimental file: really empty.
+}
+
 TEST(BuildsFileAddresses) {
     CHECK(BuildsFileUrl(BuildsSource::Api, L"EeK9X/Flatline", L"latest.json") == L"https://api.github.com/repos/EeK9X/Flatline/contents/latest.json?ref=builds");
     CHECK(BuildsFileUrl(BuildsSource::Plain, L"EeK9X/Flatline", L"latest.json") == L"https://raw.githubusercontent.com/EeK9X/Flatline/builds/latest.json");
