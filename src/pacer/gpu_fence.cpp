@@ -2,7 +2,7 @@
 #include "pacer/motion_dxgi.h"
 #include "pacer/motion_vulkan.h"
 
-#include <d3d10.h>
+#include <d3d10_1.h>
 #include <d3d11_4.h>
 #include <d3d12.h>
 
