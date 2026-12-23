@@ -1,7 +1,7 @@
 {
-  "version": "1.91.299",
-  "zip": "Flatline-1.91.299-experimental-portable.zip",
-  "sha256": "3c73f7f0a7510f9eac4b8649dd55c583b895b008508a60e8724ff00dd8316a10",
+  "version": "1.92.313",
+  "zip": "Flatline-1.92.313-experimental-portable.zip",
+  "sha256": "0fc22a5c772f3e7d7aa2e0655e5cfd1797d8cf67b39965968c6a207403e2f6f2",
   "channel": "experimental",
-  "notes": "- \"Let the NVIDIA driver pace Low latency\" moved from Settings > Limiter to the Overview, right under Pacing. It shows up when Low latency is selected and the running game supports it: 64-bit DirectX 11 or 12, no Reflex of its own, NVIDIA card. Your saved setting is kept\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed. The report (Ctrl+Alt+D) says whether strobing would be safe on your display\n- Includes everything in Stable 1.91"
+  "notes": "- Updates keep working when GitHub's hourly limit is reached. GitHub counts everyone who shares your internet address, for example on a VPN\n- If a newer version replaces the one you were offered, Flatline tells you to check again in 5 minutes\n- An update without a published SHA-256 is refused\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed. The report (Ctrl+Alt+D) says whether strobing would be safe on your display\n- Includes everything in Stable 1.92"
 }

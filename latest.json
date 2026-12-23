@@ -1,6 +1,6 @@
 {
-  "version": "1.91.299",
-  "zip": "Flatline-1.91.299-portable.zip",
-  "sha256": "35648eab18b787ac42fba9ab3d29ac7e176902e27fe3a6a062add3d00608cacd",
-  "notes": "- \"Let the NVIDIA driver pace Low latency\" moved from Settings > Limiter to the Overview, right under Pacing. It shows up when Low latency is selected and the running game supports it: 64-bit DirectX 11 or 12, no Reflex of its own, NVIDIA card. Your saved setting is kept\n- Fixed: uninstall left two license files behind. About now credits every project Flatline learned from"
+  "version": "1.92.313",
+  "zip": "Flatline-1.92.313-portable.zip",
+  "sha256": "a4936445e427d182af71a3b9315b9337bd0979c923eb91248b8d706f4522e33f",
+  "notes": "- Updates keep working when GitHub's hourly limit is reached. GitHub counts everyone who shares your internet address, for example on a VPN\n- If a newer version replaces the one you were offered, Flatline tells you to check again in 5 minutes\n- An update without a published SHA-256 is refused"
 }
