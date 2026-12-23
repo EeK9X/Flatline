@@ -15,13 +15,16 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <map>
 #include <memory>
+#include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "../core/load_cap.h"
@@ -696,6 +699,33 @@ enum Variant {
     kFlatSharp = 8,
     kCheck = 9,        // 1.64: as a released build runs it: check only, the picture unchanged.
     kNoSync = 10,      // 1.64: a display that doesn't hold the presenter, as the first real PC's.
+    kFreeze = 11,      // 1.89: strobing, and the presenter stops for 400 ms once a second: the steady picture in waiting must be on the screen.
+    kFreezeNoSync = 12,   // ... on a display that shows the newest picture instead of queuing them.
+    kFreezeBare = 13,  // ... without the steady picture: the test must see a black or a bright screen, or it proves nothing.
+    kEase = 14,        // 1.89: strobing starts gently, as in a game (the other runs strobe fully at once).
+};
+
+// 1.89: what the screen itself shows at one point, from Windows' own picture of the desktop.
+struct ScreenWatch {
+    struct Sample { int64_t at; int level; };
+    std::vector<Sample> samples;
+    std::atomic<bool> stop{false};
+    std::thread thread;
+    void Start(POINT p) {
+        thread = std::thread([this, p] {
+            HDC screen = GetDC(nullptr);
+            while (!stop) {
+                const COLORREF c = GetPixel(screen, p.x, p.y);
+                LARGE_INTEGER now{};
+                QueryPerformanceCounter(&now);
+                if (c != CLR_INVALID) samples.push_back({now.QuadPart, GetGValue(c)});
+                Sleep(3);
+            }
+            ReleaseDC(nullptr, screen);
+        });
+    }
+    void Stop() { stop = true; if (thread.joinable()) thread.join(); }
+    ~ScreenWatch() { Stop(); }
 };
 } // namespace
 
@@ -714,6 +744,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const int variant = IntArg(args, 3, 0);
     const bool compare = variant == kSplit;
     const bool check = variant == kCheck, noSync = variant == kNoSync;
+    const bool freeze = variant >= kFreeze && variant <= kFreezeBare, ease = variant == kEase;
     const bool flat = variant >= kFlat && !noSync;   // The check run too: an even gray picture, to see it unchanged.
     const bool stalls = variant == kStalls;
     const int crtScan = variant == kGlobal || variant == kFlatGlobal ? static_cast<int>(core::CrtScan::Global)
@@ -782,8 +813,14 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     auto ranEnough = [&] {
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
-        return (running && runFrames >= 60) || ms(start, now) > 8000.0;
+        return freeze ? ms(start, now) > 7000.0 : (running && runFrames >= 60) || ms(start, now) > 8000.0;
     };
+    ScreenWatch watch;
+    if (freeze) {
+        POINT middle{w / 2, h / 2};
+        ClientToScreen(window, &middle);
+        watch.Start(middle);
+    }
     for (int frame = 0; (frame < frames || !ranEnough()) && Pump(); ++frame) {
         x += 6.0;
         if (frame % 5 == 0) shareOsd();
@@ -819,6 +856,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         }
     }
     QueryPerformanceCounter(&end);
+    watch.Stop();
     const double seconds = ms(start, end) / 1000.0;
     const double runSeconds = running ? ms(runStart, end) / 1000.0 : 0;
     const double refreshHz = block->motionRefreshMilliHz / 1000.0;
@@ -889,7 +927,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
                        block->motionPeriodMinNanos, block->motionPeriodMaxNanos, block->motionScreenMinMicros, block->motionScreenMaxMicros,
                        block->motionScreenAvgMicros, block->motionTimed != 0};
     const int32_t endCheckOnly = block->motionCheckOnly, endLocked = block->motionLocked, endGateMicros = block->motionGateMicros;
-    const uint32_t endOwnPace = block->motionOwnPace;
+    const uint32_t endOwnPace = block->motionOwnPace, endStandby = block->motionStandby;
     const uint64_t runShown = block->motionFrames - framesAtRun;
     out << L"\nrunShown=" << runShown << L"\nrunFast=" << (block->motionFast - fastAtRun);
     const uint64_t runFast = block->motionFast - fastAtRun, runPictures = block->motionSubframes - picturesAtRun, endOwnWaits = block->motionOwnWaits;
@@ -991,14 +1029,48 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(endOwnWaits > 0, L"the presenter never waited for the refresh itself");
             need(endOwnPace == 1, L"the presenter didn't take over the pace on a display that doesn't hold it");
         }
+        if (freeze) {
+            // Gray drawn at half the light of the lit picture: dark, steady and lit are far apart on the screen.
+            int brightest = 0;
+            for (const auto& s : watch.samples) brightest = std::max(brightest, s.level);
+            auto steady = [&](int level) { return level > 0.55 * brightest && level < 0.87 * brightest; };
+            int dark = 0, lit = 0, freezes = 0, held = 0;
+            for (const auto& s : watch.samples) { if (s.level < 0.2 * brightest) ++dark; else if (s.level > 0.95 * brightest) ++lit; }
+            std::istringstream log(ReadText(folder / L"freezes.txt"));
+            out << L"\nscreenSamples=" << watch.samples.size() << L"\nbrightest=" << brightest << L"\nsamplesDark=" << dark << L"\nsamplesLit=" << lit << L"\nfreezes=";
+            for (int64_t from = 0, to = 0; log >> from >> to;) {
+                int seen = 0, ok = 0, lowest = 255, highest = 0;
+                for (const auto& s : watch.samples) {
+                    if (s.at < from + freq.QuadPart / 10 || s.at > to - freq.QuadPart / 50) continue;   // The first 100 ms: the pictures on their way to the screen.
+                    ++seen;
+                    ok += steady(s.level);
+                    lowest = std::min(lowest, s.level);
+                    highest = std::max(highest, s.level);
+                }
+                if (!seen) continue;
+                ++freezes;
+                held += ok == seen;
+                out << L" " << lowest << L"-" << highest;
+            }
+            out << L"\nfreezesSteady=" << held << L" of " << freezes << L"\nstandby=" << endStandby;
+            need(dark > 0 && lit > 0, L"the strobing never reached the screen, so the freezes prove nothing");
+            need(freezes >= 3, L"too few freezes were seen on the screen");
+            if (variant == kFreezeBare) need(held < freezes, L"a freeze without the steady picture in waiting looked steady, so the test can't tell");
+            else {
+                need(held == freezes, L"a frozen presenter left a black or a bright picture on the screen");
+                need(endStandby == 1, L"the steady picture in waiting wasn't reported");
+            }
+        }
         need(std::fabs(ratio - whole) < 1e-3 && whole >= 2, L"the scan isn't a whole number of refreshes per frame");
         need(cadence.Ok(), L"a strobed cycle was cut short or shown out of order (this is what flashes)");
         need(cadence.cycles + cadence.held / std::max(2, whole) >= 20, L"too few pictures were shown");
         // One picture per refresh: the presenter keeps the display's pace whatever the game does.
-        need(picturesPerSecond >= (noSync ? 0.5 : 0.7) * refreshHz, L"the presenter fell behind the display");
+        if (!freeze) need(picturesPerSecond >= (noSync ? 0.5 : 0.7) * refreshHz, L"the presenter fell behind the display");
         need(picturesPerSecond <= 1.3 * refreshHz, L"the presenter ran faster than the display");
         const double contentFps = refreshHz / std::max(2, whole);
-        if (!stalls) {
+        if (freeze) {
+            // The presenter stopped on purpose: no pace to check.
+        } else if (!stalls) {
             // A game that keeps up loses no frame rate and has (almost) every frame shown.
             need(gameFps >= 0.7 * contentFps, L"the game lost frame rate");
             // Check only: the game keeps its own pace. No proof: this thread's own wait sets the scan's.
@@ -1043,7 +1115,10 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
                 // Black frames: all the light in the first picture, none in the others.
                 if (mode == core::MotionMode::BlackFrames) {
                     const auto [low, high] = std::minmax_element(rows.begin(), rows.end());
-                    if (cycle.size() == 1 ? *low < 0.02 : *high > 0.002) ++wrongLevel;
+                    // Starting gently (the pictures saved are about half a second in): both around the steady gray, neither all the way.
+                    const double gray = std::pow(128.0 / 255.0, 2.2) * core::MotionDefaultGain(mode, ratio, false);
+                    if (ease ? (cycle.size() == 1 ? *low < 1.1 * gray || *high > 1.9 * gray : *low < 0.1 * gray || *high > 0.9 * gray)
+                             : cycle.size() == 1 ? *low < 0.02 : *high > 0.002) ++wrongLevel;
                 }
                 if (static_cast<int>(cycle.size()) == whole) {
                     const double spread = core::RowLightSpread(cycle);
@@ -1056,7 +1131,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             out << L"\nlightCycles=" << checked << L"\nunevenCycles=" << uneven << L"\nworstSpread=" << worst << L"\nwrongLevel=" << wrongLevel;
             need(checked >= 2, L"no whole cycle was saved for the light check");
             need(uneven == 0, L"rows of the screen got different amounts of light (beams on part of the screen)");
-            need(wrongLevel == 0, L"black frames: a lit picture was partly dark, or a dark one partly lit");
+            need(wrongLevel == 0, ease ? L"strobing didn't start gently" : L"black frames: a lit picture was partly dark, or a dark one partly lit");
         }
     }
     out << L"\nfaults=" << faults;
@@ -1489,8 +1564,10 @@ int RunSelfTest(const std::wstring& commandLine) {
                      {L"d3d12", 1, kPlain}, {L"d3d12", 2, kPlain}, {L"d3d12", 1, kHdr}, {L"d3d12", 2, kGlobal}, {L"d3d12", 2, kStalls}, {L"d3d12", 1, kFlat}, {L"d3d12", 2, kFlat},
                      // 1.64: check only as released builds run it, and a display that doesn't hold the presenter.
                      {L"d3d11", 1, kCheck}, {L"d3d11", 2, kCheck}, {L"d3d12", 2, kCheck}, {L"d3d11", 1, kNoSync}, {L"d3d11", 2, kNoSync}, {L"d3d12", 1, kNoSync},
+                     // 1.89: a presenter that freezes while strobing.
+                     {L"d3d11", 1, kFreeze}, {L"d3d11", 1, kFreezeNoSync}, {L"d3d11", 1, kFreezeBare}, {L"d3d11", 1, kEase},
                      {L"vulkan", 1, kPlain}, {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
-    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync"};
+    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease"};
     // Optional second argument: only these APIs ("d3d11,d3d12").
     const std::wstring only = args.size() > 1 ? L"," + args[1] + L"," : std::wstring();
     std::wofstream summary(folder / L"results.txt");
@@ -1502,6 +1579,8 @@ int RunSelfTest(const std::wstring& commandLine) {
         std::filesystem::create_directories(sub, ec);
         // The even gray runs save whole cycles for the light check, and keep strobing whatever the runner's timing.
         SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", (sub.wstring() + (run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
+                                                                               : run.variant == kFreeze ? L"|12|nohold|standby|freeze" : run.variant == kFreezeNoSync ? L"|12|nohold|nosync|standby|freeze"
+                                                                               : run.variant == kFreezeBare ? L"|12|nohold|standby|freeze|bare" : run.variant == kEase ? L"|12|nohold|ease"
                                                                                : run.variant >= kFlat ? L"|12|nohold" : L"|4")).c_str());
         std::wstring cmd = L"\"" + std::wstring(self) + L"\" --motion-selftest-run \"" + sub.wstring() + L"\" " + run.api + L" " + std::to_wstring(run.mode) + L" " + std::to_wstring(run.variant);
         STARTUPINFOW si{sizeof(si)};

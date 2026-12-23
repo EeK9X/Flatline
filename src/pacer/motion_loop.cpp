@@ -106,7 +106,9 @@ bool CaptureConfig(wchar_t* folder, size_t size, int& count, uint32_t* flags) {
     count = _wtoi(bar + 1);
     if (flags) {
         *flags = (wcsstr(bar + 1, L"|nohold") ? kCaptureNoHold : 0u) | (wcsstr(bar + 1, L"|check") ? kCaptureCheck : 0u) |
-                 (wcsstr(bar + 1, L"|nosync") ? kCaptureNoSync : 0u) | (wcsstr(bar + 1, L"|lock") ? kCaptureLock : 0u);
+                 (wcsstr(bar + 1, L"|nosync") ? kCaptureNoSync : 0u) | (wcsstr(bar + 1, L"|lock") ? kCaptureLock : 0u) |
+                 (wcsstr(bar + 1, L"|standby") ? kCaptureStandby : 0u) | (wcsstr(bar + 1, L"|freeze") ? kCaptureFreeze : 0u) |
+                 (wcsstr(bar + 1, L"|bare") ? kCaptureBare : 0u) | (wcsstr(bar + 1, L"|ease") ? kCaptureEase : 0u);
     }
     wcsncpy_s(folder, size, value, _TRUNCATE);
     return count > 0;

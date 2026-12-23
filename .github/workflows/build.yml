@@ -97,7 +97,7 @@ jobs:
           if ("${{ github.event_name }}" -eq "workflow_dispatch") { $motion = "${{ inputs.motion }}" -eq "true" }
           elseif ("${{ github.event_name }}" -eq "pull_request") {
             $changed = git diff --name-only HEAD^1 HEAD
-            $pattern = '^(src/pacer/|src/core/(motion|refresh_pacing|frame_pacer|pacer_protocol)|src/app/(motion_test|pacer_host|display_mode)|tests/(motion|pacer|refresh_sim)|third_party/(crt-beam-simulator|lottes-rbf|vulkan)/|\.github/workflows/)'
+            $pattern = '^(src/pacer/|src/core/(motion|refresh_pacing|strobe_guard|frame_pacer|pacer_protocol)|src/app/(motion_test|pacer_host|display_mode)|tests/(motion|pacer|refresh_sim|strobe)|third_party/(crt-beam-simulator|lottes-rbf|vulkan)/|\.github/workflows/)'
             $motion = [bool]($changed | Where-Object { $_ -match $pattern })
           }
           Write-Host "Motion self-tests: $motion; UI tests: $ui"

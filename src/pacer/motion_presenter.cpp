@@ -28,6 +28,7 @@
 #include "core/motion.h"
 #include "core/osd_share.h"
 #include "core/refresh_pacing.h"
+#include "core/strobe_guard.h"
 #include "pacer/color_space.h"
 #include "pacer/motion_loop.h"
 #include "pacer/sdr_hdr.h"
@@ -99,6 +100,7 @@ bool g_threadUnsupported = false;
 // A failure on this swap chain: not tried again until the settings change.
 bool g_failed = false;
 uint32_t g_failedSequence = 0;
+core::StrobeGuard g_guard;                  // 1.89: the proof nothing strobes without; presenter thread only, its failures count for the whole game.
 core::LandingCheck g_landing;               // 1.68: where each picture landed; presenter thread only, kept for the whole game (as the block's counters are).
 
 // 1.63: why it is not showing, and which setup step failed, for the Motion tab
@@ -204,7 +206,9 @@ private:
     void SleepUntil(int64_t deadline);
     bool WaitForRefresh(int64_t turnStart);   // True: by the display's vblank signal.
     Params BuildParams(const core::RefreshPlan& plan, int64_t now);
-    void Draw(const Params& params, ID3D11ShaderResourceView* const views[3]);
+    void Draw(const Params& params, ID3D11ShaderResourceView* const views[3], ID3D11RenderTargetView* target);
+    bool PresentStandby();
+    void TestFreeze();
     bool EnsureMeasure();
     bool Measure(const Params& params, ID3D11ShaderResourceView* view, float* bins);
     void Capture(const core::RefreshPlan& plan, int missed);
@@ -214,7 +218,7 @@ private:
     void OpenOsd();
     bool MakeOsdDrawing();
     void TakeOsd();
-    bool DrawOsd();
+    bool DrawOsd(ID3D11RenderTargetView* target);
 
     IDXGIFactory2* m_factory = nullptr;
     ID3D11Device* m_dev = nullptr;
@@ -237,6 +241,14 @@ private:
     IDXGISwapChain1* m_swap = nullptr;
     ID3D11Texture2D* m_back = nullptr;
     ID3D11RenderTargetView* m_rtv = nullptr;
+    // 1.89: the steady picture that waits behind each one (PresentStandby).
+    ID3D11Texture2D* m_steady = nullptr;
+    ID3D11RenderTargetView* m_steadyRtv = nullptr;
+    bool m_standbyOut = false;   // It is waiting now.
+    core::StandbyCheck m_standbyCheck;
+    bool m_standbyFails = false; // The display kept showing them (StandbyCheck): none until the presenter starts again.
+    UINT m_standbyShown = 0;     // The last one that went up, by its present count.
+    uint32_t m_standbys = 0;     // How many went out: the display counts them as presents, but they aren't pictures.
     uint32_t m_generation = 0;
     UINT m_width = 0, m_height = 0;
     DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
@@ -279,8 +291,11 @@ private:
     uint64_t m_seenFast = 0, m_seenLosses = 0;
     bool m_checkOnly = true;    // This process only measures: nothing is strobed, the picture is unchanged.
     bool m_strobing = false;    // Strobing runs: off at once when it may not, on again at a cycle's start only.
+    core::StrobeEase m_ease;    // 1.89: into the strobing and out of it without a flicker.
     bool m_noSync = false;      // Self-test: present without waiting, as a display that doesn't hold does.
     bool m_needLock = false;    // Self-test: strobe only with the proof, as a game would.
+    bool m_testStandby = false, m_testFreeze = false, m_testBare = false, m_testEase = false;   // Self-test (kCaptureStandby ...).
+    int64_t m_freezeAt = 0;
     int m_surplus = 0;          // Presents beyond one per refresh since the last look, by the display's own count.
     // 1.68: where each picture landed (measure only). The vblank before, and when each present was called, by its present count.
     uint64_t m_lastSyncCount = 0;
@@ -290,7 +305,8 @@ private:
     bool m_latching = false;    // 1.77: the next picture goes out m_lead before the vblank.
     static constexpr int kLandSettle = 3;
     // arrival (1.77): a new game frame's hand-over, else 0; latched: presented m_lead before the vblank.
-    struct PresentCall { UINT count = 0; int64_t at = 0; double arrival = 0; bool latched = false; };
+    // picture (1.89): the present count without the steady pictures in waiting; one of those has the number of the picture it waits behind.
+    struct PresentCall { UINT count = 0; int64_t at = 0; double arrival = 0; bool latched = false; uint32_t picture = 0; bool standby = false; };
     PresentCall m_calls[64]{};
     double m_turn = 0;          // A picture's turn (plan, draw, present), smoothed.
     IDXGIOutput* m_output = nullptr;
@@ -333,7 +349,12 @@ bool Presenter::Init() {
     m_noHold = m_selfTest && (captureFlags & kCaptureNoHold);
     m_noSync = m_selfTest && (captureFlags & kCaptureNoSync);
     m_needLock = (captureFlags & kCaptureLock) != 0;
+    m_testStandby = m_selfTest && (captureFlags & kCaptureStandby);
+    m_testFreeze = m_selfTest && (captureFlags & kCaptureFreeze);
+    m_testBare = m_selfTest && (captureFlags & kCaptureBare);
+    m_testEase = m_selfTest && (captureFlags & kCaptureEase);
     m_checkOnly = CheckOnly();
+    if (!g_guard.Ready()) g_guard.Reset(static_cast<double>(host.qpcFrequency));   // Once: turning motion clarity off and on doesn't clear its failures.
     // A timer of this thread's own (the limiter's belongs to the game's thread).
     m_timer = CreateWaitableTimerExW(nullptr, nullptr, 0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */, TIMER_ALL_ACCESS);
     if (!m_timer) m_timer = CreateWaitableTimerExW(nullptr, nullptr, 0, TIMER_ALL_ACCESS);
@@ -448,6 +469,7 @@ void Presenter::Destroy() {
     }
     g_active.store(false);
     if (m_ctx) { m_ctx->ClearState(); m_ctx->Flush(); }
+    SafeRelease(m_steadyRtv); SafeRelease(m_steady);
     SafeRelease(m_rtv); SafeRelease(m_back); SafeRelease(m_output); SafeRelease(m_swap);
     if (m_timer) { CloseHandle(m_timer); m_timer = nullptr; }
     if (m_window) { DestroyWindow(m_window); m_window = nullptr; }
@@ -469,6 +491,7 @@ void Presenter::Pump() {
 
 void Presenter::Hide(core::MotionState state) {
     if (m_shown) { ShowWindow(m_window, SW_HIDE); m_shown = false; }
+    g_guard.Restart();
     if (m_active) {
         m_active = false;
         g_active.store(false);
@@ -546,7 +569,7 @@ void Presenter::TakeOsd() {
 
 // After the picture: the overlay over it. True when the picture carries what
 // Flatline.exe last wrote (the overlay, or nothing because it is hidden).
-bool Presenter::DrawOsd() {
+bool Presenter::DrawOsd(ID3D11RenderTargetView* target) {
     if (!m_osdSection || !m_osdSeq) return false;
     if (!m_osd.visible) return true;
     // Pixel for pixel only: a picture the display stretches (the game's frame isn't its
@@ -565,7 +588,7 @@ bool Presenter::DrawOsd() {
     // The picture's own state from Draw stays (target, shaders, its constants in b0).
     const D3D11_VIEWPORT viewport{x, y, static_cast<float>(m_osd.width), static_cast<float>(m_osd.height), 0, 1};
     m_ctx->RSSetViewports(1, &viewport);
-    m_ctx->OMSetRenderTargets(1, &m_rtv, nullptr);
+    m_ctx->OMSetRenderTargets(1, &target, nullptr);
     m_ctx->OMSetBlendState(m_osdBlend, nullptr, 0xFFFFFFFFu);
     m_ctx->VSSetShader(m_vs, nullptr, 0);
     m_ctx->PSSetShader(m_osdPs, nullptr, 0);
@@ -693,6 +716,8 @@ void Presenter::Replan() {
     // The proof starts over with the plan, and the display may be another one.
     m_lock.Reset(static_cast<double>(host.qpcFrequency));
     m_seenFast = m_seenLosses = 0;
+    g_guard.Restart();
+    m_ease = {};
     m_strobing = false;
     m_surplus = 0;
     SafeRelease(m_output);
@@ -720,13 +745,15 @@ bool Presenter::Reconfigure() {
     m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
     SafeRelease(m_rtv);
     SafeRelease(m_back);
+    SafeRelease(m_steadyRtv);
+    SafeRelease(m_steady);
     HRESULT hr = S_OK;
     if (!m_swap) {
         DXGI_SWAP_CHAIN_DESC1 d{};
         d.Width = m_width; d.Height = m_height; d.Format = m_format;
         d.SampleDesc.Count = 1;
         d.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-        d.BufferCount = 3;
+        d.BufferCount = 4;   // On screen, the next one, the steady one behind it (1.89), and the one being drawn.
         d.Scaling = DXGI_SCALING_STRETCH;   // The game's picture at its own size, stretched to its window as its own swap chain does.
         d.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
         d.AlphaMode = DXGI_ALPHA_MODE_UNSPECIFIED;
@@ -744,8 +771,14 @@ bool Presenter::Reconfigure() {
     }
     if (FAILED(hr = m_swap->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&m_back))) || !m_back) return Fail(hr);
     if (FAILED(hr = m_dev->CreateRenderTargetView(m_back, nullptr, &m_rtv))) return Fail(hr);
+    // 1.89: without it nothing waits behind the pictures, and nothing may strobe in a game.
+    D3D11_TEXTURE2D_DESC steady{};
+    steady.Width = m_width; steady.Height = m_height; steady.MipLevels = 1; steady.ArraySize = 1;
+    steady.Format = m_format; steady.SampleDesc.Count = 1; steady.BindFlags = D3D11_BIND_RENDER_TARGET;
+    if (SUCCEEDED(m_dev->CreateTexture2D(&steady, nullptr, &m_steady)) && FAILED(m_dev->CreateRenderTargetView(m_steady, nullptr, &m_steadyRtv))) SafeRelease(m_steady);
     m_generation = generation;
     m_haveStats = false;
+    g_guard.Restart();   // Its counts start over.
     SafeRelease(m_output);
     m_outputRetryAt = 0;
     if (auto* b = HostInfo().block) {
@@ -764,18 +797,38 @@ int Presenter::Missed(int64_t wake) {
     int missed = 0;
     DXGI_FRAME_STATISTICS st{};
     const HRESULT hr = m_swap ? m_swap->GetFrameStatistics(&st) : E_FAIL;
-    if (hr == S_OK && st.SyncQPCTime.QuadPart > 0 && st.PresentCount > 0) {
+    // 1.89: which picture that is. A steady one in waiting that went up is no new
+    // picture: the one before it was due again, as far as every count here goes.
+    const PresentCall& call = m_calls[st.PresentCount % std::size(m_calls)];
+    const bool known = call.at && call.count == st.PresentCount;
+    const uint32_t shown = known ? call.picture : st.PresentCount;
+    const uint32_t shownRefresh = known && call.standby && m_haveStats && shown == m_seenPresent ? m_seenPresentRefresh : st.PresentRefreshCount;
+    core::DisplayLook look;
+    look.timed = hr == S_OK && st.SyncQPCTime.QuadPart > 0 && st.PresentCount > 0 && (known || !m_standbys);
+    if (look.timed) m_clock.Observe(st.SyncRefreshCount, static_cast<double>(st.SyncQPCTime.QuadPart));
+    // Only by a display that reports its timing: without it the count doesn't say what went up.
+    if (look.timed && known && call.standby && st.PresentCount != m_standbyShown) {
+        m_standbyShown = st.PresentCount;
+        m_standbyCheck.Shown();
+        m_standbyFails = m_standbyFails || !m_standbyCheck.Works();
+    }
+    look.now = static_cast<double>(wake);
+    look.shownPicture = shown;
+    look.shownRefresh = shownRefresh;
+    look.syncRefresh = st.SyncRefreshCount;
+    look.syncTime = static_cast<double>(st.SyncQPCTime.QuadPart);
+    g_guard.Look(look, m_clock.period);
+    if (look.timed) {
         m_timed = true;
-        m_clock.Observe(st.SyncRefreshCount, static_cast<double>(st.SyncQPCTime.QuadPart));
         // 1.68: the refresh period from two vblanks one refresh apart.
         if (m_lastSyncTime && st.SyncRefreshCount == m_lastSyncCount + 1 && st.SyncQPCTime.QuadPart > m_lastSyncTime)
             g_landing.ObservePeriod(static_cast<double>(st.SyncQPCTime.QuadPart - m_lastSyncTime), m_clock.period);
         else if (st.SyncRefreshCount != m_lastSyncCount) g_landing.PeriodGap();   // 1.72: a vblank in between wasn't seen.
         m_lastSyncCount = st.SyncRefreshCount;
         m_lastSyncTime = st.SyncQPCTime.QuadPart;
-        if (m_haveStats && st.PresentCount != m_seenPresent) {
-            const auto presents = static_cast<int32_t>(st.PresentCount - m_seenPresent);
-            const auto refreshes = static_cast<int32_t>(st.PresentRefreshCount - m_seenPresentRefresh);
+        if (m_haveStats && shown != m_seenPresent) {
+            const auto presents = static_cast<int32_t>(shown - m_seenPresent);
+            const auto refreshes = static_cast<int32_t>(shownRefresh - m_seenPresentRefresh);
             if (presents > 0 && refreshes > presents && refreshes - presents < 1000) missed = refreshes - presents;
             // 1.64: more presents than refreshes is a display that doesn't hold them.
             if (presents > 0 && refreshes >= 0 && presents < 100000 && refreshes < 100000) {
@@ -786,8 +839,7 @@ int Presenter::Missed(int64_t wake) {
                 else {
                     g_landing.Observe(presents, refreshes);
                     // 1.77: a late picture moves the next ones earlier (only pictures that went out by the lead count).
-                    const PresentCall& last = m_calls[st.PresentCount % std::size(m_calls)];
-                    if (last.count == st.PresentCount && last.latched) m_lead.Landed(presents != refreshes, m_clock.period);
+                    if (known && call.latched) m_lead.Landed(presents != refreshes, m_clock.period);
                 }
                 if (auto* b = HostInfo().block) {
                     b->motionStatPresents = b->motionStatPresents + static_cast<uint64_t>(presents);
@@ -795,10 +847,9 @@ int Presenter::Missed(int64_t wake) {
                 }
             }
         }
-        if (!m_haveStats || st.PresentCount != m_seenPresent) {
+        if (!m_haveStats || shown != m_seenPresent) {
             // 1.68: from the present call to the refresh this picture went up on.
-            const PresentCall& call = m_calls[st.PresentCount % std::size(m_calls)];
-            if (call.at && call.count == st.PresentCount && m_clock.period > 0 && st.SyncRefreshCount >= st.PresentRefreshCount &&
+            if (known && !call.standby && m_clock.period > 0 && st.SyncRefreshCount >= st.PresentRefreshCount &&
                 st.SyncRefreshCount - st.PresentRefreshCount < 64) {
                 const double upAt = static_cast<double>(st.SyncQPCTime.QuadPart) - static_cast<double>(st.SyncRefreshCount - st.PresentRefreshCount) * m_clock.period;
                 const double delay = upAt - static_cast<double>(call.at);
@@ -807,8 +858,8 @@ int Presenter::Missed(int64_t wake) {
                 if (call.arrival > 0 && upAt > call.arrival && upAt - call.arrival < 16.0 * m_clock.period) g_landing.ObserveAge(upAt - call.arrival);
             }
             m_haveStats = true;
-            m_seenPresent = st.PresentCount;
-            m_seenPresentRefresh = st.PresentRefreshCount;
+            m_seenPresent = shown;
+            m_seenPresentRefresh = shownRefresh;
         }
     } else {
         if (hr == DXGI_ERROR_FRAME_STATISTICS_DISJOINT) { m_haveStats = false; m_lastSyncTime = 0; g_landing.PeriodGap(); }
@@ -866,6 +917,44 @@ bool Presenter::WaitForRefresh(int64_t turnStart) {
     return byVblank;
 }
 
+// 1.89: a PC that stops for a moment leaves the last picture on the screen, and
+// when strobing that is a black or a doubly bright one for as long as it lasts.
+// So right after each refresh a steady picture is handed over to wait for the
+// next one; the real next picture replaces it. DXGI_PRESENT_RESTART drops what
+// still waits where the display queues pictures; where it doesn't (every real PC
+// seen so far) the newest one is shown anyway. Handing both over at once would
+// always show the steady one there. What stays open is the short time from
+// handing a picture over until the refresh that shows it (core::PresentLead).
+bool Presenter::PresentStandby() {
+    m_ctx->CopyResource(m_back, m_steady);
+    const int64_t at = Qpc();
+    const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, 0);
+    if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; return Fail(hr); }
+    ++m_standbys;
+    m_standbyCheck.Sent();
+    if (UINT count = 0; SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, at, 0, false, count - m_standbys, true};
+    m_standbyOut = true;
+    return true;
+}
+
+// Self-test: this thread stops for 400 ms once a second, right after the steady
+// picture went out, and writes down when (the test reads the screen meanwhile).
+void Presenter::TestFreeze() {
+    const int64_t now = Qpc(), second = HostInfo().qpcFrequency;
+    if (!m_freezeAt) m_freezeAt = now + second;
+    // While a black or a fully lit picture is up only: the ones that matter.
+    if (now < m_freezeAt || !m_strobing) return;
+    Sleep(400);
+    const int64_t end = Qpc();
+    m_freezeAt = end + second * 6 / 10;
+    wchar_t path[MAX_PATH + 64]{};
+    swprintf(path, std::size(path), L"%ls\\freezes.txt", m_captureFolder);
+    FILE* log = nullptr;
+    if (_wfopen_s(&log, path, L"a") != 0 || !log) return;
+    fprintf(log, "%lld %lld\n", static_cast<long long>(now), static_cast<long long>(end));
+    fclose(log);
+}
+
 Params Presenter::BuildParams(const core::RefreshPlan& plan, int64_t now) {
     const Host& host = HostInfo();
     auto* b = host.block;
@@ -900,12 +989,12 @@ Params Presenter::BuildParams(const core::RefreshPlan& plan, int64_t now) {
     return p;
 }
 
-void Presenter::Draw(const Params& params, ID3D11ShaderResourceView* const views[3]) {
+void Presenter::Draw(const Params& params, ID3D11ShaderResourceView* const views[3], ID3D11RenderTargetView* target) {
     D3D11_MAPPED_SUBRESOURCE mapped{};
     if (SUCCEEDED(m_ctx->Map(m_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) { memcpy(mapped.pData, &params, sizeof(params)); m_ctx->Unmap(m_cb, 0); }
     const D3D11_VIEWPORT viewport{0, 0, static_cast<float>(m_width), static_cast<float>(m_height), 0, 1};
     m_ctx->RSSetViewports(1, &viewport);
-    m_ctx->OMSetRenderTargets(1, &m_rtv, nullptr);
+    m_ctx->OMSetRenderTargets(1, &target, nullptr);
     m_ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     m_ctx->VSSetShader(m_vs, nullptr, 0);
     m_ctx->PSSetShader(m_ps, nullptr, 0);
@@ -1034,7 +1123,7 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionHave = core::kMotionHaveAll & ~(m_copyFence ? 0u : static_cast<uint32_t>(core::kMotionHaveFence));
     b->motionCheckOnly = m_checkOnly ? 1 : 0;
     b->motionLocked = m_lock.locked ? 1 : 0;
-    b->motionOwnPace = m_lock.selfPaced ? 1 : 0;
+    b->motionOwnPace = m_lock.selfPaced || m_testStandby ? 1 : 0;
     if (m_lock.fast > m_seenFast) b->motionFast = b->motionFast + (m_lock.fast - m_seenFast);
     m_seenFast = m_lock.fast;
     if (m_lock.losses > m_seenLosses) b->motionLockLosses = b->motionLockLosses + static_cast<uint32_t>(m_lock.losses - m_seenLosses);
@@ -1068,6 +1157,13 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionAgeAvgMicros = micros(g_landing.AgeAverage());
     b->motionLeadMicros = m_latching ? micros(m_lead.lead) : 0;
     b->motionLeadLates = static_cast<uint32_t>(m_lead.lates);
+    b->motionProofState = static_cast<int32_t>(g_guard.State());
+    b->motionProofLast = static_cast<int32_t>(g_guard.last);
+    b->motionProofFailures = static_cast<uint32_t>(g_guard.failures);
+    b->motionProofs = static_cast<uint32_t>(g_guard.proofs);
+    b->motionProofClean = static_cast<uint32_t>(g_guard.CleanSeconds());
+    b->motionProofNeeded = static_cast<uint32_t>(g_guard.ProofNeeded());
+    b->motionStandby = m_standbyOut ? 1 : 0;
     // Check only: the regular limiter keeps pacing the game (GamePacing).
     SetState(m_checkOnly ? core::MotionState::Checking : core::MotionState::Running);
 }
@@ -1134,8 +1230,10 @@ void Presenter::Run() {
 
         // 1.64: nothing strobes without the proof that the display takes one
         // picture per refresh (and nothing at all in a build that only measures).
-        // It stops at once and starts again at a cycle's start only.
-        if (m_checkOnly || !core::MotionMayStrobe(core::kMotionStrobeReleased, m_selfTest, m_selfTest && !m_needLock, m_lock.locked)) m_strobing = false;
+        // It stops at once and starts again at a cycle's start only. 1.89: the proof is
+        // core::StrobeGuard's, by the display's own numbers for the picture before this one,
+        // and a steady picture has to be waiting in case this one comes too late.
+        if (m_checkOnly || !core::MotionMayStrobe(core::kMotionStrobeReleased, m_selfTest, m_selfTest && !m_needLock, g_guard.MayStrobe() && m_standbyOut)) m_strobing = false;
         else if (plan.newCycle) m_strobing = true;
         if (!m_strobing) plan.hold = true;
 
@@ -1145,6 +1243,12 @@ void Presenter::Run() {
         // the display's full-screen brightness, so an OLED's own limiter doesn't dim it.
         m_ablBudget = m_ablLimit = 0;
         const bool wholeScreen = m_mode == core::MotionMode::BlackFrames || !(m_shaderScan & core::kShaderScanRolling);
+        const float steadyGain = params.gain;
+        if (!m_selfTest || m_testEase) {
+            m_ease.Next(!plan.hold, plan.newCycle, m_ratio, 1.0 / (m_planRefresh > 0 ? m_planRefresh : 120.0), wholeScreen);
+            params.soft = plan.hold ? 0.0f : static_cast<float>(1.0 - m_ease.depth);
+            if (plan.hold) params.gain *= static_cast<float>(m_ease.level);
+        }
         if (m_encoding != 0 && wholeScreen && !plan.hold) {
             const double peak = m_peakNits > 0 ? m_peakNits : 800.0;
             const double budget = core::AblBudgetNits(m_fullFrameNits, peak);
@@ -1166,9 +1270,19 @@ void Presenter::Run() {
             m_ablHave = false;
         }
 
-        Draw(params, views);
+        Draw(params, views, m_rtv);
+        // 1.89: the same moment as a steady picture, for PresentStandby. Only where this
+        // thread sets the pace: a display that holds it has no room for a second picture.
+        const bool steadyBehind = m_steadyRtv && !m_standbyFails && !m_testBare && (m_testStandby || (m_lock.selfPaced && m_timed));
+        if (steadyBehind) {
+            params.splitX = 1e9f;
+            params.ceiling = 1.0f;
+            params.gain = steadyGain;   // Without m_ease's correction: it may stay up for long.
+            Draw(params, views, m_steadyRtv);
+        }
         for (auto*& v : views) SafeRelease(v);
-        b->motionOsdShown = DrawOsd() ? m_osdSeq : 0;   // 1.85: Flatline.exe hides its own overlay window while this holds.
+        b->motionOsdShown = DrawOsd(m_rtv) ? m_osdSeq : 0;   // 1.85: Flatline.exe hides its own overlay window while this holds.
+        if (steadyBehind) DrawOsd(m_steadyRtv);
         if (m_readFence && m_ctx4) m_ctx4->Signal(m_readFence, m_picture);
         if (m_selfTest) Capture(plan, missed);
         Show();
@@ -1177,9 +1291,10 @@ void Presenter::Run() {
         // waits for the refresh itself and the proof is gone.
         const int64_t turnStart = m_wake;
         const int64_t presentAt = Qpc();
-        const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, 0);
+        const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, m_standbyOut ? DXGI_PRESENT_RESTART : 0);
+        m_standbyOut = false;
         const int64_t done = Qpc();
-        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival, m_latching};
+        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival, m_latching, count - m_standbys, false};
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         TakeOsd();
@@ -1190,15 +1305,18 @@ void Presenter::Run() {
         }
         const double busy = static_cast<double>(done - turnStart);
         m_turn = m_turn > 0 ? m_turn + (busy - m_turn) * 0.05 : busy;
-        const bool notHeld = m_lock.Update(static_cast<double>(done), busy, m_clock.period, m_surplus);
+        const bool notHeld = m_lock.Update(static_cast<double>(done), busy, m_clock.period, m_surplus) || m_testStandby;
         m_surplus = 0;
         m_latching = false;
         if (notHeld) {
             // 1.77: by the vblank signal and the display's own times, the next picture
             // goes out m_lead before the next vblank, with the game's newest frame
             // (core::PresentLead). Its turn starts after that wait.
-            m_latching = WaitForRefresh(turnStart) && m_timed && m_clock.period > 0;
+            const bool byVblank = WaitForRefresh(turnStart);
+            m_latching = m_clock.period > 0 && ((byVblank && m_timed) || m_testStandby);
             if (m_latching) {
+                if (steadyBehind && !PresentStandby()) break;
+                if (m_testFreeze) TestFreeze();
                 const double offset = m_lead.Offset(m_clock.period);
                 if (offset > 0) SleepUntil(m_lastOwnWait + static_cast<int64_t>(offset));
             }
@@ -1208,8 +1326,9 @@ void Presenter::Run() {
         g_readsDone.store(m_readFence ? m_readFence->GetCompletedValue() : m_picture, std::memory_order_relaxed);
         // The logic counts the picture on screen and those waiting; DXGI counts
         // those waiting behind the one this thread is handing over.
-        if (plan.queueDepth != m_depth && m_dxgiDevice) {
-            m_depth = plan.queueDepth;
+        // The steady picture in waiting (1.89) takes a place of its own.
+        if (const int depth = plan.queueDepth + (m_standbyOut ? 1 : 0); depth != m_depth && m_dxgiDevice) {
+            m_depth = depth;
             m_dxgiDevice->SetMaximumFrameLatency(static_cast<UINT>(std::max(1, m_depth - 1)));
         }
         WriteBlock(plan);
