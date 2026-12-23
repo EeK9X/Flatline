@@ -3,6 +3,7 @@
 #include "pacer/steady_drawing.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstring>
 #include <iterator>
@@ -18,6 +19,45 @@ namespace {
 template <class T> void SafeRelease(T*& p) { if (p) { p->Release(); p = nullptr; } }
 
 UINT Groups(UINT pixels) { return (pixels + 7) / 8; }
+
+// The shaders' code, compiled once and kept while the game runs (Flatline's DLL stays in it).
+// The thread that does it is on its own, so turning steady motion off never waits for it.
+struct Code { const char* math; const char* pass; const char* entry; const char* target; };
+constexpr Code kCode[]{
+    {"", kSteadyGrayCode, "GrayCS", "cs_5_0"},
+    {"", kSteadyHalfCode, "HalfCS", "cs_5_0"},
+    {kAdvanceMatchCode, kSteadyMatchCode, "MatchCS", "cs_5_0"},
+    {"", kSteadyChangedCode, "ChangedCS", "cs_5_0"},
+    {"", kSteadyGatherCode, "GatherCS", "cs_5_0"},
+    {kAdvanceSettleCode, kSteadyFollowCode, "FollowCS", "cs_5_0"},
+    {kAdvanceSettleCode, kSteadySettleCode, "SettleCS", "cs_5_0"},
+    {kAdvanceStillCode, kSteadyStillCode, "StillCS", "cs_5_0"},
+    {kAdvanceLandCode, kSteadyLandCode, "LandCS", "cs_5_0"},
+    {kAdvanceShowCode, kSteadyShowCode, "ShowVS", "vs_5_0"},
+    {kAdvanceShowCode, kSteadyShowCode, "ShowPS", "ps_5_0"},
+};
+enum CodeState : int { kCodeNone, kCodeMaking, kCodeMade, kCodeBroken };
+ID3DBlob* g_code[std::size(kCode)]{};
+HRESULT g_codeError = S_OK;
+std::atomic<int> g_codeState{kCodeNone};
+
+DWORD WINAPI CompileCode(void*) {
+    for (size_t i = 0; i < std::size(kCode); ++i) {
+        const std::string source = std::string(kSteadyShaderHead) + kCode[i].math + "\n" + kCode[i].pass;
+        ID3DBlob* errors = nullptr;
+        HRESULT hr = CompileShader(source.c_str(), source.size(), kCode[i].entry, kCode[i].target, &g_code[i], &errors);
+        if (SUCCEEDED(hr) && !g_code[i]) hr = E_FAIL;
+        if (FAILED(hr) && errors) OutputDebugStringA(static_cast<const char*>(errors->GetBufferPointer()));
+        SafeRelease(errors);
+        if (FAILED(hr)) {
+            g_codeError = hr;
+            g_codeState.store(kCodeBroken, std::memory_order_release);
+            return 1;
+        }
+    }
+    g_codeState.store(kCodeMade, std::memory_order_release);
+    return 0;
+}
 
 } // namespace
 
@@ -73,21 +113,28 @@ void SteadyDrawing::Stopwatch::Read(ID3D11DeviceContext* context, double& second
 }
 
 bool SteadyDrawing::Start(ID3D11Device* device, ID3D11DeviceContext* context) {
-    if (m_state.load() != kNone) return !Failed();
-    if (device->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0) return Broken(DXGI_ERROR_UNSUPPORTED);
-    m_dev = device;
-    m_dev->AddRef();
-    m_ctx = context;
-    m_ctx->AddRef();
-    m_compareWatch.Make(m_dev);
-    m_showWatch.Make(m_dev);
-    m_state.store(kMaking);
-    m_make = std::thread([this] { MakeShaders(); });
-    return true;
+    if (m_made || m_failed) return !m_failed;
+    if (!m_dev) {
+        if (device->GetFeatureLevel() < D3D_FEATURE_LEVEL_11_0) return Broken(DXGI_ERROR_UNSUPPORTED);
+        m_dev = device;
+        m_dev->AddRef();
+        m_ctx = context;
+        m_ctx->AddRef();
+        m_compareWatch.Make(m_dev);
+        m_showWatch.Make(m_dev);
+    }
+    int none = kCodeNone;
+    if (g_codeState.compare_exchange_strong(none, kCodeMaking)) {
+        const HANDLE thread = CreateThread(nullptr, 0, CompileCode, nullptr, 0, nullptr);
+        if (!thread) { g_codeState.store(kCodeNone); return Broken(HRESULT_FROM_WIN32(GetLastError())); }
+        CloseHandle(thread);
+    }
+    const int state = g_codeState.load(std::memory_order_acquire);
+    if (state == kCodeBroken) return Broken(g_codeError);
+    return state != kCodeMade || MakeShaders();
 }
 
 void SteadyDrawing::Stop() {
-    if (m_make.joinable()) m_make.join();
     ReleaseImages();
     m_compareWatch.Release();
     m_showWatch.Release();
@@ -95,43 +142,18 @@ void SteadyDrawing::Stop() {
     SafeRelease(m_settle); SafeRelease(m_still); SafeRelease(m_land); SafeRelease(m_vs); SafeRelease(m_show);
     SafeRelease(m_constants); SafeRelease(m_showConstants); SafeRelease(m_smooth);
     SafeRelease(m_ctx); SafeRelease(m_dev);
-    m_state.store(kNone);
-    m_failed = false;
+    m_made = m_failed = false;
 }
 
-void SteadyDrawing::MakeShaders() {
+bool SteadyDrawing::MakeShaders() {
     HRESULT hr = S_OK;
-    const auto compile = [&hr](const char* math, const char* pass, const char* entry, const char* target) -> ID3DBlob* {
-        if (FAILED(hr)) return nullptr;
-        const std::string source = std::string(kSteadyShaderHead) + math + "\n" + pass;
-        ID3DBlob* blob = nullptr;
-        ID3DBlob* errors = nullptr;
-        hr = CompileShader(source.c_str(), source.size(), entry, target, &blob, &errors);
-        if (SUCCEEDED(hr) && !blob) hr = E_FAIL;
-        if (FAILED(hr) && errors) OutputDebugStringA(static_cast<const char*>(errors->GetBufferPointer()));
-        SafeRelease(errors);
-        return blob;
-    };
-    const auto compute = [&](const char* math, const char* pass, const char* entry, ID3D11ComputeShader*& shader) {
-        ID3DBlob* blob = compile(math, pass, entry, "cs_5_0");
-        if (SUCCEEDED(hr)) hr = m_dev->CreateComputeShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &shader);
-        SafeRelease(blob);
-    };
-    compute("", kSteadyGrayCode, "GrayCS", m_gray);
-    compute("", kSteadyHalfCode, "HalfCS", m_half);
-    compute(kAdvanceMatchCode, kSteadyMatchCode, "MatchCS", m_match);
-    compute("", kSteadyChangedCode, "ChangedCS", m_changed);
-    compute("", kSteadyGatherCode, "GatherCS", m_gather);
-    compute(kAdvanceSettleCode, kSteadyFollowCode, "FollowCS", m_follow);
-    compute(kAdvanceSettleCode, kSteadySettleCode, "SettleCS", m_settle);
-    compute(kAdvanceStillCode, kSteadyStillCode, "StillCS", m_still);
-    compute(kAdvanceLandCode, kSteadyLandCode, "LandCS", m_land);
-    ID3DBlob* blob = compile(kAdvanceShowCode, kSteadyShowCode, "ShowVS", "vs_5_0");
-    if (SUCCEEDED(hr)) hr = m_dev->CreateVertexShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &m_vs);
-    SafeRelease(blob);
-    blob = compile(kAdvanceShowCode, kSteadyShowCode, "ShowPS", "ps_5_0");
-    if (SUCCEEDED(hr)) hr = m_dev->CreatePixelShader(blob->GetBufferPointer(), blob->GetBufferSize(), nullptr, &m_show);
-    SafeRelease(blob);
+    ID3D11ComputeShader** const compute[]{&m_gray, &m_half, &m_match, &m_changed, &m_gather, &m_follow, &m_settle, &m_still, &m_land};
+    static_assert(std::size(compute) + 2 == std::size(kCode));
+    for (size_t i = 0; i < std::size(compute) && SUCCEEDED(hr); ++i) hr = m_dev->CreateComputeShader(g_code[i]->GetBufferPointer(), g_code[i]->GetBufferSize(), nullptr, compute[i]);
+    ID3DBlob* const vertex = g_code[std::size(compute)];
+    ID3DBlob* const pixel = g_code[std::size(compute) + 1];
+    if (SUCCEEDED(hr)) hr = m_dev->CreateVertexShader(vertex->GetBufferPointer(), vertex->GetBufferSize(), nullptr, &m_vs);
+    if (SUCCEEDED(hr)) hr = m_dev->CreatePixelShader(pixel->GetBufferPointer(), pixel->GetBufferSize(), nullptr, &m_show);
     D3D11_BUFFER_DESC cb{};
     cb.ByteWidth = sizeof(SteadyConstants);
     cb.Usage = D3D11_USAGE_DYNAMIC;
@@ -144,8 +166,8 @@ void SteadyDrawing::MakeShaders() {
     s.AddressU = s.AddressV = s.AddressW = D3D11_TEXTURE_ADDRESS_CLAMP;
     s.MaxLOD = D3D11_FLOAT32_MAX;
     if (SUCCEEDED(hr)) hr = m_dev->CreateSamplerState(&s, &m_smooth);
-    if (FAILED(hr)) m_error = static_cast<int32_t>(hr);
-    m_state.store(SUCCEEDED(hr) ? kMade : kBroken, std::memory_order_release);
+    if (FAILED(hr)) return Broken(hr);
+    return m_made = true;
 }
 
 bool SteadyDrawing::Make(Image& image, UINT width, UINT height, DXGI_FORMAT format, UINT bind) {
@@ -201,7 +223,7 @@ void SteadyDrawing::Forget() { m_frames = 0; m_comparing = false; }
 
 bool SteadyDrawing::Fit(UINT width, UINT height, DXGI_FORMAT format, int encoding, double peakNits) {
     if (!Ready() || m_failed) return false;
-    if (width < 128 || height < 128) return false;   // Nothing to compare in a window this small (a launcher's, say).
+    if (width < 128 || height < 128) { Forget(); return false; }   // Nothing to compare in a window this small (a launcher's, say).
     // scRGB counts light in units of 80 nits.
     const float linear = encoding == 1 ? static_cast<float>(80.0 / (peakNits > 0 ? peakNits : 1000.0)) : 0.0f;
     if (width == m_width && height == m_height && format == m_format && encoding == m_encoding) {

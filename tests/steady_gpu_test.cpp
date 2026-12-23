@@ -75,8 +75,7 @@ int main(int argc, char** argv) {
 
     flatline::motion::SteadyDrawing drawing;
     const ULONGLONG began = GetTickCount64();
-    if (!drawing.Start(device, context)) { printf("Start failed: 0x%08x\n", static_cast<unsigned>(drawing.Error())); return 1; }
-    while (!drawing.Ready() && !drawing.Failed()) Sleep(5);
+    while (drawing.Start(device, context) && !drawing.Ready()) Sleep(5);
     printf("  shaders made in %llu ms\n", GetTickCount64() - began);
     Check(drawing.Ready(), "the shaders compile");
     if (!drawing.Ready()) { printf("  0x%08x\n", static_cast<unsigned>(drawing.Error())); return 1; }

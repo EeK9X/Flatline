@@ -10860,7 +10860,7 @@ std::wstring MotionUnsupportedText(uint32_t api, int32_t error) {
         return L"This PC's graphics driver can't hand the game's frames to Flatline. The game runs as usual.\n\nA newer graphics driver may help.";
     case core::kMotionErrorSlow:
         return L"Steady motion stopped: the graphics card has no time left for it beside this game. The game runs as usual.\n\n"
-               L"Lower the game's graphics settings or its frame rate cap, then pick Steady motion again.";
+               L"Lower the game's graphics settings or its frame rate cap, then pick Off and Steady motion again.";
     case 0:
         break;
     default:

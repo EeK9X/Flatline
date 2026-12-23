@@ -4,7 +4,7 @@
 // graphics card does it while the frame before is still the one shown. Finish() says
 // when it is done (it never waits), and Show() draws the newest compared frame moved on
 // to the moment a refresh shows it. All on the presenter's thread; the shaders are
-// compiled on one of their own.
+// compiled once per game, on one of their own.
 #pragma once
 
 #ifndef NOMINMAX
@@ -12,9 +12,7 @@
 #endif
 #include <d3d11.h>
 
-#include <atomic>
 #include <cstdint>
-#include <thread>
 
 namespace flatline::motion {
 
@@ -23,11 +21,12 @@ struct SteadyConstants;
 class SteadyDrawing {
 public:
     ~SteadyDrawing() { Stop(); }
-    // Starts making the shaders. False: this graphics card can't (Direct3D feature level 11.0).
+    // Called for every picture: starts making the shaders, and puts them to use once they are
+    // ready. False: this graphics card can't (Direct3D feature level 11.0), or that failed.
     bool Start(ID3D11Device* device, ID3D11DeviceContext* context);
     void Stop();
-    bool Ready() const { return m_state.load(std::memory_order_acquire) == kMade; }
-    bool Failed() const { return m_failed || m_state.load(std::memory_order_acquire) == kBroken; }
+    bool Ready() const { return m_made; }
+    bool Failed() const { return m_failed; }
     int32_t Error() const { return m_error; }
 
     // The game's frames have this size and format from now on; forgets every frame when that is new.
@@ -81,9 +80,7 @@ private:
         void End(ID3D11DeviceContext* context);
         void Read(ID3D11DeviceContext* context, double& seconds);
     };
-    enum State : int { kNone, kMaking, kMade, kBroken };
-
-    void MakeShaders();
+    bool MakeShaders();
     bool Make(Image& image, UINT width, UINT height, DXGI_FORMAT format, UINT bind);
     bool MakeGray(GrayImage& image, UINT width, UINT height);
     void ReleaseImages();
@@ -94,10 +91,9 @@ private:
 
     ID3D11Device* m_dev = nullptr;
     ID3D11DeviceContext* m_ctx = nullptr;
-    std::thread m_make;
-    std::atomic<int> m_state{kNone};
     int32_t m_error = 0;
     bool m_failed = false;
+    bool m_made = false;
 
     ID3D11ComputeShader* m_gray = nullptr;
     ID3D11ComputeShader* m_half = nullptr;

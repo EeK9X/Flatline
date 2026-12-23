@@ -87,7 +87,8 @@ struct Shared {   // Under g_lock.
     core::AdvanceClock clock;
     double own[kSlots]{};
     HANDLE frameEvent = nullptr;
-    ID3D11Fence* copyFence = nullptr; // The presenter's, with a reference of its own.
+    ID3D11Fence* copyFence = nullptr; // The presenter's two, each with a reference of its own.
+    ID3D11Fence* readFence = nullptr;
 };
 Shared g;
 
@@ -496,6 +497,7 @@ bool Presenter::Init() {
         m_frameEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
         g.frameEvent = m_frameEvent;
         if (m_copyFence && m_frameEvent) { g.copyFence = m_copyFence; g.copyFence->AddRef(); }
+        if (m_readFence) { g.readFence = m_readFence; g.readFence->AddRef(); }
     }
     return true;
 }
@@ -509,6 +511,7 @@ void Presenter::Destroy() {
         SafeRelease(g.device);
         if (g.fenceHandle) { CloseHandle(g.fenceHandle); g.fenceHandle = nullptr; }
         SafeRelease(g.copyFence);
+        SafeRelease(g.readFence);
         g.frameEvent = nullptr;
     }
     g_active.store(false);
@@ -795,6 +798,9 @@ bool Presenter::Reconfigure() {
     }
     if (!m_width || !m_height) { m_generation = generation; return true; }
     m_step = core::MotionStep::OwnSwapChain;
+    // The frames compared so far have the old size or format.
+    m_drawing.Forget();
+    m_comparedArrival = m_newArrival = 0;
     m_ctx->OMSetRenderTargets(0, nullptr, nullptr);
     SafeRelease(m_rtv);
     SafeRelease(m_back);
@@ -1013,7 +1019,6 @@ void Presenter::TestFreeze() {
 // when the next picture has to be drawn (0: no such time).
 void Presenter::CompareNewest(int64_t until) {
     if (!m_advance || !m_width || m_drawing.Failed() || !m_drawing.Ready()) return;
-    if (m_readFence) g_readsDone.store(m_readFence->GetCompletedValue(), std::memory_order_relaxed);   // The game's thread may write those again.
     TakeCompared();
     if (m_drawing.Comparing()) return;
     if (until && static_cast<double>(until - Qpc()) < 1.3 * m_drawing.compareSeconds * static_cast<double>(HostInfo().qpcFrequency)) return;
@@ -1023,7 +1028,9 @@ void Presenter::CompareNewest(int64_t until) {
         Lock lock;
         int slot = -1;
         double arrival = 0;
-        if (g.ring.generation != m_generation || !g.logic.Queue().Newest(m_copyFence ? m_copyFence->GetCompletedValue() : UINT64_MAX, slot, arrival)) return;
+        const uint64_t completed = m_copyFence ? m_copyFence->GetCompletedValue() : UINT64_MAX;
+        g.copiesDone = completed;   // So that a fast game writes over the oldest waiting frame, not over this one.
+        if (g.ring.generation != m_generation || !g.logic.Queue().Newest(completed, slot, arrival)) return;
         if (arrival <= m_comparedArrival) return;
         m_comparedArrival = arrival;
         m_comparedOwn = g.own[slot];
@@ -1989,13 +1996,18 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
     // An image for this frame: never one the presenter still draws from.
     int slot = -1;
     uint64_t lastRead = 0;
+    ID3D11Fence* reads = nullptr;
     {
         Lock lock;
         slot = g.logic.AcquireWriteSlot(g.copiesDone);
         if (slot >= 0) lastRead = g.ring.lastRead[slot];
+        if ((reads = g.readFence)) reads->AddRef();
     }
-    if (slot < 0) return false;
-    for (int spins = 0; g_readsDone.load(std::memory_order_relaxed) < lastRead && spins < 2000 && g_active.load(std::memory_order_relaxed); ++spins) SwitchToThread();
+    if (slot < 0) { SafeRelease(reads); return false; }
+    // The fence itself: with steady motion the presenter may be asleep until this frame comes.
+    const auto stillRead = [&] { return (reads ? reads->GetCompletedValue() : g_readsDone.load(std::memory_order_relaxed)) < lastRead; };
+    for (int spins = 0; stillRead() && spins < 2000 && g_active.load(std::memory_order_relaxed); ++spins) SwitchToThread();
+    SafeRelease(reads);
 
     uint64_t fence = 0;
     if (!g_grabber->Copy(swapChain, slot, fence)) return GiveUp(g_grabber->api, static_cast<int32_t>(g_grabber->hr), false, core::MotionStep::CopyFrame);

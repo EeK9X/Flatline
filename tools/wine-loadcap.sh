@@ -32,8 +32,8 @@ bool Active() { return false; }
 CPP
 printf '#include <windows.h>\n#include <intrin.h>\n#define _ReturnAddress() __builtin_return_address(0)\n' > "$work/mingw.h"
 x86_64-w64-mingw32-g++ "${flags[@]}" -include "$work/mingw.h" -shared -static -o "$work/FlatlinePacer.dll" \
-  src/pacer/{pacer_dll,motion_loop,motion_dxgi,motion_presenter,motion_vulkan,motion_d3d9,gpu_fence,color_space,sdr_hdr,dxgi_join}.cpp \
-  src/core/{refresh_pacing,strobe_guard,frame_pacer,low_latency,load_cap,driver_pacing,motion,hdr,hdr_fix}.cpp \
+  src/pacer/{pacer_dll,motion_loop,motion_dxgi,motion_presenter,steady_drawing,motion_vulkan,motion_d3d9,gpu_fence,color_space,sdr_hdr,dxgi_join}.cpp \
+  src/core/{refresh_pacing,steady_motion,strobe_guard,frame_pacer,low_latency,load_cap,driver_pacing,motion,hdr,hdr_fix}.cpp \
   "$work"/{no_nvapi.cpp,buffer.o,hook.o,trampoline.o,hde64.o} -luser32 -luuid -lgdi32 || exit 100
 cat > "$work/main.cpp" <<'CPP'
 #include <windows.h>

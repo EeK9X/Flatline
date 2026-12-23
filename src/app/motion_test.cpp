@@ -911,7 +911,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const bool compare = variant == kSplit;
     const bool check = variant == kCheck, noSync = variant == kNoSync;
     const bool freeze = variant >= kFreeze && variant <= kFreezeBare, ease = variant == kEase, anyRate = variant == kAnyRate;
-    const bool flat = variant >= kFlat && !noSync && !anyRate;   // The check run too: an even gray picture, to see it unchanged.
+    const bool flat = variant >= kFlat && !noSync && !anyRate && mode != core::MotionMode::Steady;   // The check run too: an even gray picture, to see it unchanged.
     const bool stalls = variant == kStalls;
     const int crtScan = variant == kGlobal || variant == kFlatGlobal ? static_cast<int>(core::CrtScan::Global)
                       : variant == kSharp || variant == kFlatSharp ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
@@ -1252,7 +1252,9 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         const double contentFps = refreshHz / std::max(2, whole);
         if (steady) {
             need(gameFps >= (stalls ? 0.5 : 0.8) * refreshHz / kSteadyFrame, L"the game lost frame rate");
-            CheckSteady(folder, lines, kSteadyMove, w / 8, stalls, compare, false, endAdvanced, runPictures, out, need);
+            need(endAdvanced > 20, L"no picture was moved on to its refresh");
+            // (Only 8-bit pictures are saved, so an HDR run has none to look at.)
+            if (!hdr) CheckSteady(folder, lines, kSteadyMove, w / 8, stalls, compare, false, endAdvanced, runPictures, out, need);
         } else if (anyRate) {
             need(gameFps >= 0.8 * refreshHz / kSteadyFrame, L"the game lost frame rate");
             need(endGateMicros == 0, L"strobing at any rate held the game back");
