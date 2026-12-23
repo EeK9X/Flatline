@@ -3,5 +3,5 @@
   "zip": "Flatline-1.89.282-experimental-portable.zip",
   "sha256": "c83a53c484ae5256184d723e215f9ebf6495a058e9b8b98c4d94ed0df150188a",
   "channel": "experimental",
-  "notes": "- Motion clarity (Motion tab) now checks your display the whole time you play and says there whether strobing would be safe on it. It still only measures: nothing is darkened or strobed\n- Still being tested, off by default: keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Includes everything in Stable 1.88"
+  "notes": "- Motion clarity (Motion tab) now checks your display the whole time you play. The report (Ctrl+Alt+D) says whether strobing would be safe on it. It still only measures: nothing is darkened or strobed\n- Still being tested, off by default: keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Includes everything in Stable 1.88"
 }
