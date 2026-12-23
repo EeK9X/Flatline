@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "../core/load_cap.h"
+#include "../core/display_strobe.h"
 #include "../core/motion.h"
 #include "../core/motion_capture_check.h"
 #include "../core/osd_share.h"
@@ -191,6 +192,11 @@ class RendererDxgi : public Renderer {
 public:
     long Present(int interval) override { return swapChain ? swapChain->Present(static_cast<UINT>(interval), 0) : E_FAIL; }
     IDXGISwapChain1* swapChain = nullptr;
+    // Waits for the display's next refresh.
+    void WaitRefresh() {
+        IDXGIOutput* output = nullptr;
+        if (swapChain && SUCCEEDED(swapChain->GetContainingOutput(&output)) && output) { output->WaitForVBlank(); output->Release(); }
+    }
 };
 
 class Renderer11 : public RendererDxgi {
@@ -444,7 +450,7 @@ private:
 // The window.
 // ---------------------------------------------------------------------------
 
-struct Keys { int mode = -1; bool compare = false, rate = false, scan = false, faster = false, slower = false, api = false, quit = false; };
+struct Keys { int mode = -1; bool compare = false, rate = false, scan = false, faster = false, slower = false, api = false, quit = false, done = false; };
 Keys g_keys;
 
 LRESULT CALLBACK TestProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -460,6 +466,10 @@ LRESULT CALLBACK TestProc(HWND window, UINT message, WPARAM wParam, LPARAM lPara
         else if (wParam == VK_UP || wParam == VK_RIGHT) g_keys.faster = true;
         else if (wParam == VK_DOWN || wParam == VK_LEFT) g_keys.slower = true;
         else if (wParam == VK_ESCAPE) g_keys.quit = true;
+        if (wParam == VK_ESCAPE || wParam == VK_RETURN || wParam == VK_SPACE) g_keys.done = true;
+        return 0;
+    case WM_LBUTTONUP:
+        g_keys.done = true;
         return 0;
     case WM_SYSKEYDOWN:
         if (wParam == VK_F4) { g_keys.quit = true; return 0; }
@@ -764,6 +774,61 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine, bool experiment
     renderer.reset();
     DeleteObject(font);
     if (window) DestroyWindow(window);
+    return 0;
+}
+
+int RunStrobeTest(HINSTANCE instance, const std::wstring& commandLine) {
+    const auto args = ArgsAfter(commandLine, L"--strobe-test");
+    HMONITOR monitor = MonitorFromPoint({IntArg(args, 0, 0), IntArg(args, 1, 0)}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO info{sizeof(info)};
+    GetMonitorInfoW(monitor, &info);
+    const int w = info.rcMonitor.right - info.rcMonitor.left, h = info.rcMonitor.bottom - info.rcMonitor.top;
+    HWND window = MakeWindow(instance, info.rcMonitor, true, L"Flatline display test");
+    auto renderer = std::make_unique<Renderer11>();
+    if (!window || (!renderer->Init(window, false, true, false) && !(renderer = std::make_unique<Renderer11>())->Init(window, true, true, false))) {
+        if (window) DestroyWindow(window);
+        spikebuster::dialogs::SetDark(true);
+        spikebuster::dialogs::ThemedMessageBox(nullptr, (L"The display test couldn't start. " + renderer->error).c_str(), L"Flatline \u2014 Display test", MB_OK | MB_ICONWARNING);
+        return 1;
+    }
+    const double hz = MonitorHz(monitor);
+    const auto shape = core::StrobeTestFor(w, hz);
+    const HFONT font = CreateFontW(-std::max(14, h / 45), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                   CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, L"Segoe UI");
+    LARGE_INTEGER second{}, last{};
+    QueryPerformanceFrequency(&second);
+    QueryPerformanceCounter(&last);
+    for (long long refresh = 0; Pump() && !g_keys.done; ++refresh) {
+        Layer white{kWhite, {}};
+        for (const bool lower : {false, true}) {
+            const int top = h * (lower ? 62 : 26) / 100, bottom = top + h * 26 / 100;
+            const long at = static_cast<long>(core::StrobeTestAt(shape, lower, refresh) % shape.spacing);
+            for (long x = at - shape.spacing; x < w; x += shape.spacing)
+                if (x + shape.line > 0) white.rects.push_back({std::max(0L, x), top, std::min<long>(w, x + shape.line), bottom});
+        }
+        renderer->Draw({white});
+        const RECT area{w / 24, h / 40, w - w / 24, h / 5};
+        if (HDC dc = renderer->BeginText(area)) {
+            HGDIOBJ old = SelectObject(dc, font);
+            SetBkMode(dc, TRANSPARENT);
+            SetTextColor(dc, RGB(235, 235, 235));
+            RECT r = area;
+            DrawTextW(dc, L"Follow a line of the lower row with your eyes as it moves.\n"
+                          L"Two thin lines close together: your display is flashing. One wide, blurred line: it isn't.\n"
+                          L"Press Esc or click when you have seen it. Flatline then asks which one it was.", -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX | DT_WORDBREAK);
+            SelectObject(dc, old);
+            renderer->EndText();
+        }
+        if (FAILED(renderer->Present(1))) break;
+        // A driver setting can make the present return at once (seen on a real PC): then wait here.
+        LARGE_INTEGER now{};
+        QueryPerformanceCounter(&now);
+        if (static_cast<double>(now.QuadPart - last.QuadPart) < 0.5 * static_cast<double>(second.QuadPart) / hz) { renderer->WaitRefresh(); QueryPerformanceCounter(&now); }
+        last = now;
+    }
+    renderer.reset();
+    DeleteObject(font);
+    DestroyWindow(window);
     return 0;
 }
 

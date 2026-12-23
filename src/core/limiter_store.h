@@ -98,7 +98,7 @@ struct GameRule {
 // Per-app profile file (Profiles\Apps\<exe>.ini), one key per line:
 //   exe=game.exe  mode=manual|nvidia|off  fps=120  method=default|driver|in-game|game
 //   pacing=default|smooth|low-latency  anticheat-override=0|1
-//   motion=off|black-frames|crt-beam|pulsar  motion-fps=72  motion-hz=0|120
+//   motion=off|black-frames|crt-beam|pulsar|steady-motion|display-strobing  motion-fps=72  motion-hz=0|120
 //   hdr-fix=0|1  hdr-black-floor=0|1  hdr-tonemap=0|1  hdr-peak=0  hdr-brightness=100 (1.42)
 //   hdr-game-peak=0 (1.50)
 //   sdr-hdr=0|1  sdr-hdr-peak=0  sdr-hdr-limit=0|1  sdr-hdr-srgb=0|1 (1.43)

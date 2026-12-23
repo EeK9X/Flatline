@@ -112,6 +112,11 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     itself. It also stops when Flatline is gone (1.98). Unit: OnlyTheExperimentalBuildMayStrobeAndOnlyAfterTheWarning,
     ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs, StrobingStopsWhenFlatlineIsGone. Self-test: `--motion-selftest` (game and
     ease runs). UI: `--other-gpu`, Experimental build (Motion checks). The check passing: only on a real display.
+47. A display that strobes by itself (Experimental): its mode is in the list only after the test picture showed that it
+    flashes, saved for that display model. The game then gets a picture of its own for every flash, never a dark one; with
+    G-SYNC Pulsar it is left alone and the tab says when it is out of Pulsar's range (1.99). Unit: display_strobe_tests,
+    EveryFlashOfAStrobingDisplayShowsAPictureOfItsOwn. UI: OtherGpuRun, Experimental part. A real flashing display:
+    reports from users.
 29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
     Flatline.exe and both limiter DLLs name their maker and version.

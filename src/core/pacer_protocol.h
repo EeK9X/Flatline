@@ -405,6 +405,7 @@ enum class MotionMode : int32_t {
     CrtBeam = 2,      // CRT beam simulation (Blur Busters / Timothy Lottes, MIT): a rolling scan with phosphor fade.
     Pulsar = 3,       // Black frames with G-SYNC: one refresh lit, then black until the next game frame (variable rate).
     Steady = 4,       // 1.97: a new picture on every refresh, moved on from the game's newest frame (core/steady_motion.h). Nothing is darkened.
+    Display = 5,      // 1.99: with the display's own strobing (core/display_strobe.h). The app's word only: the DLL is told Steady or Off.
 };
 
 enum class MotionState : int32_t {

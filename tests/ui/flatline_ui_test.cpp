@@ -49,7 +49,7 @@ constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
-constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1759;   // 1.84: per game, first.
+constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1759, kIdMotionStrobeLine = 1760, kIdMotionStrobeSetup = 1761;   // 1.84: per game, first.
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
@@ -836,6 +836,50 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
             Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500), L"Motion: it asks only once");
             pick(0);
             Pause(500);
+            // 1.99: a display that flashes by itself. The runner's doesn't, but the test takes the user's word for what they saw.
+            const auto dialog = [&] { return WaitWindow(Pid(process), L"Flatline.Dialog", 8000); };
+            const auto choose = [&](HWND window, int radio) { if (window) SendMessageW(window, kPressMessage, static_cast<WPARAM>(radio), 0); };
+            const auto setUp = [&](int kind, int seen, bool shots) {
+                ClickLater(main, kIdMotionStrobeSetup);
+                HWND first = dialog();
+                if (!first) return false;
+                choose(first, 100 + kind);
+                if (shots) Shot(first, L"motion-strobe-kind");
+                Press(first, IDOK);
+                HWND steps = dialog();
+                if (!steps) return false;
+                if (shots) {
+                    const auto how = DialogText(steps);
+                    Check(Contains(how, L"Turn G-SYNC, FreeSync or Adaptive Sync off") && Contains(how, L"epilepsy"), L"Motion: display strobing says what to turn on, and warns about flicker");
+                    Shot(steps, L"motion-strobe-steps");
+                }
+                Press(steps, IDOK);
+                HWND test = WaitWindow(0, L"Flatline.MotionTest", 15000);
+                if (!test) return false;
+                Pause(1500);
+                if (shots) Shot(test, L"motion-strobe-test");
+                PostMessageW(test, WM_KEYDOWN, VK_ESCAPE, 0);
+                HWND question = dialog();
+                if (!question) return false;
+                choose(question, 100 + seen);
+                if (shots) Shot(question, L"motion-strobe-question");
+                Press(question, IDOK);
+                return true;
+            };
+            Check(SendMessageW(modes, CB_GETCOUNT, 0, 0) == 4, L"Motion: no mode for the display's strobing until it is set up");
+            Check(setUp(1, 0, true), L"Motion: display strobing is set up in four steps");
+            Check(waitFor([&] { return Contains(ReadFileText(ini2), L":1:") && SendMessageW(modes, CB_GETCOUNT, 0, 0) == 5; }, 5000), L"Motion: seen flashing, the display is saved and its mode is in the list");
+            Check(Contains(Text(Control(main, kIdMotionStrobeLine)), L"flashing backlight, tested at"), L"Motion: the tab says what this display was set up as");
+            pick(4);
+            Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 4, L"Motion: the display's own strobing can be picked for a game");
+            Shot(main, L"motion-display-strobing");
+            Check(setUp(2, 1, false), L"Motion: display strobing can be tested again");
+            HWND told = dialog();
+            Check(told && Contains(DialogText(told), L"wasn't flashing"), L"Motion: one blurred line means that nothing is set up");
+            if (told) Press(told, IDOK);
+            Check(Contains(Text(Control(main, kIdMotionStatus)), L"isn't set up"), L"Motion: a game that has the mode says that its display isn't set up");
+            pick(0);
+            Check(waitFor([&] { return SendMessageW(modes, CB_GETCOUNT, 0, 0) == 4; }, 5000), L"Motion: then the mode leaves the list");
             Click(main, kIdExpMotion, 800);
             Click(main, kIdTabFirst + kGsyncTab, 1000);
         }

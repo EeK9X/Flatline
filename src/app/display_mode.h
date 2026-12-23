@@ -30,6 +30,12 @@ int CurrentRefresh(const std::wstring& device);
 // The display offers `hz` (or `hz` - 1, as 119 for 120) at its current resolution.
 bool HasRefresh(const std::wstring& device, int hz);
 
+// The highest refresh rate it offers at its current resolution, 0 when unknown.
+int TopRefresh(const std::wstring& device);
+
+// The display's model as Windows names it ("MONITOR\\GSM5B09\\..."); empty when unknown.
+std::wstring ModelId(const std::wstring& device);
+
 // Runs the display at `hz` for now (Windows' saved setting is not changed).
 // False with `error` set when Windows refused.
 bool SwitchRefresh(const std::wstring& device, int hz, std::wstring& error);

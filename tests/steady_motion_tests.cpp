@@ -414,3 +414,30 @@ TEST(StrobedPicturesAreMovedOnToo) {
     }
 }
 
+TEST(EveryFlashOfAStrobingDisplayShowsAPictureOfItsOwn) {
+    // 1.99, core/display_strobe.h. A backlight that flashes for a tenth of each refresh at 120 Hz and a 60 fps game,
+    // as an eye that follows the movement sees it, against a game that really draws 120.
+    for (float speed : kSpeeds) {
+        constexpr double kFlash = 120;
+        Street scene;
+        scene.speed = speed;
+        const Box ground{40, 222, 380, 266};
+        Advance advance;
+        Play(advance, scene, 6);
+        Picture now = scene.Draw(1 + 6 / kFps);
+        std::vector<Picture> asIs, moved, real;
+        int frame = 6;
+        for (int k = 0; k < 8; ++k) {
+            const double at = 6 + k * kFps / kFlash;
+            while (frame + 1 <= at + 1e-9) { now = scene.Draw(1 + ++frame / kFps); advance.Frame(now); }
+            asIs.push_back(now);   // Each picture is flashed twice: double edges.
+            moved.push_back(advance.Show(static_cast<float>(at - frame)));
+            real.push_back(scene.Draw(1 + at / kFps));
+        }
+        const Picture seenReal = Seen(real, -scene.speed, kFlash, 0.1);
+        const double plain = Closeness(Seen(asIs, -scene.speed, kFlash, 0.1), seenReal, ground);
+        const double ours = Closeness(Seen(moved, -scene.speed, kFlash, 0.1), seenReal, ground);
+        printf("  %.0f pixels a second, against a real 120 fps on a strobing display: as is %.1f dB, moved on %.1f dB\n", static_cast<double>(speed), plain, ours);
+        CHECK(ours > plain + 10);
+    }
+}

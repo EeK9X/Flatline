@@ -16,7 +16,7 @@ bool MotionOffers120(double refreshHz, bool displayHas120) {
 
 std::vector<MotionRate> MotionRates(MotionMode mode, double refreshHz, bool displayHas120) {
     std::vector<MotionRate> rates;
-    if (mode == MotionMode::Steady) {
+    if (mode == MotionMode::Steady || mode == MotionMode::Display) {
         if (refreshHz >= 48.0 && refreshHz <= 1000.0) rates.push_back({static_cast<int>(std::lround(refreshHz * 1000.0)), 1.0, false});
         return rates;
     }
@@ -179,7 +179,7 @@ MotionNotice MotionNoticeFor(int32_t state, int32_t told) {
 
 MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state, MotionStage stage) {
     if (mode == MotionMode::Off) return {};
-    const std::wstring name = mode == MotionMode::CrtBeam ? L"CRT beam" : mode == MotionMode::Pulsar ? L"Pulsar-style" : mode == MotionMode::Steady ? L"Steady motion" : L"Black frames";
+    const std::wstring name = mode == MotionMode::CrtBeam ? L"CRT beam" : mode == MotionMode::Pulsar ? L"Pulsar-style" : mode == MotionMode::Steady ? L"Steady motion" : mode == MotionMode::Display ? L"Display strobing" : L"Black frames";
     if (contentMilliHz <= 0) return {name + L" · display too slow", MotionOsdTone::CantRun};
     if (!inGame) return {name + L" · starting", MotionOsdTone::Waiting};
     switch (static_cast<MotionState>(state)) {
@@ -517,7 +517,7 @@ std::wstring DriverSyncText(const DriverSync& d) {
 
 std::wstring MotionRateLabel(MotionMode mode, const MotionRate& rate) {
     if (rate.contentMilliHz <= 0) return L"";
-    if (mode == MotionMode::Steady) return Number(rate.contentMilliHz / 1000.0) + L" pictures a second";
+    if (mode == MotionMode::Steady || mode == MotionMode::Display) return Number(rate.contentMilliHz / 1000.0) + L" pictures a second";
     const std::wstring fps = Number(rate.contentMilliHz / 1000.0) + L" fps";
     if (rate.displayHz > 0) return (mode == MotionMode::Pulsar ? L"Up to " + fps : fps) + L" · display at " + std::to_wstring(rate.displayHz) + L" Hz";
     if (mode == MotionMode::Pulsar) return L"Up to " + fps;
