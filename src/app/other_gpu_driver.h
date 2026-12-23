@@ -1,4 +1,4 @@
-// AMD's and Intel's own driver DLLs (1.93): atiadlxx.dll (ADL) and ControlLib.dll (IGCL), loaded from
+// AMD's and Intel's own driver DLLs (1.94): atiadlxx.dll (ADL) and ControlLib.dll (IGCL), loaded from
 // System32 only when no NVIDIA card was found. core/gpu_apis.h has the calls and the undo rules.
 //
 // Reading is all the Stable build does. The Experimental build's AMD switches note the old value in

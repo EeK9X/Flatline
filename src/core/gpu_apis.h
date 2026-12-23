@@ -1,4 +1,4 @@
-// The parts of AMD's and Intel's driver interfaces Flatline calls (1.93), and what it does with them.
+// The parts of AMD's and Intel's driver interfaces Flatline calls (1.94), and what it does with them.
 //
 // AMD: ADL (atiadlxx.dll, comes with the AMD driver). Structures follow AMD's public headers (MIT,
 // Copyright (c) 2016 - 2022 Advanced Micro Devices, Inc., github.com/GPUOpen-LibrariesAndSDKs/display-library).

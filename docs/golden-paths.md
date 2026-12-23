@@ -105,11 +105,11 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     UI: Experimental section (Overview checks); Close (saved settings carry over). Self-test: `--osd-preview` pictures.
 
 38. On an AMD or Intel card the G-SYNC tab (named FreeSync or VRR there) shows what the driver says, with nothing
-    that needs NVIDIA, the report has the same values, and the Stable build writes nothing to the driver (1.93).
+    that needs NVIDIA, the report has the same values, and the Stable build writes nothing to the driver (1.94).
     Unit: other_gpu_tests. UI: `--other-gpu` run (stand-in driver).
 39. The AMD switches (Experimental, off by default) hold the cap with Radeon Chill and turn FreeSync off for the
     checked apps, and always put the user's values back: when the game or app closes, when Flatline closes, after
-    a crash, in the Stable build and on uninstall (1.93). Unit: other_gpu_tests (amd_*). UI: `--other-gpu` run.
+    a crash, in the Stable build and on uninstall (1.94). Unit: other_gpu_tests (amd_*). UI: `--other-gpu` run.
     A real AMD card: reports from users.
 
 ## Uninstall

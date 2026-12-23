@@ -16,7 +16,7 @@ Self-tests: `Flatline.exe --osd-preview`, `--motion-selftest`, `--latency-selfte
 | Overlay (OSD) | Unit: osd_tests; self-test: --osd-preview pictures | Drawn over a real game at 4K |
 | Game detection (built-in list, allow/block lists, anti-cheat) | Unit: game_filter_tests | Store games (Xbox app, Game Pass) |
 | G-SYNC tab, Apps that flicker, present method | Unit: gsync_tests | NVIDIA driver profile writes (no NVIDIA GPU on CI) |
-| AMD and Intel cards: FreeSync or VRR tab, report, AMD switches (Experimental, 1.93) | Unit: other_gpu_tests; UI: `--other-gpu` run against a stand-in driver | Everything the real AMD and Intel drivers do |
+| AMD and Intel cards: FreeSync or VRR tab, report, AMD switches (Experimental, 1.94) | Unit: other_gpu_tests; UI: `--other-gpu` run against a stand-in driver | Everything the real AMD and Intel drivers do |
 | HDR tab, HDR fixes, SDR to HDR, ReShade presets | Unit: hdr_tests, hdr_fix_tests, sdr_hdr_tests, reshade_preset_tests | Picture on an HDR display |
 | Motion clarity (Experimental, off by default, 1.60) | Unit: refresh_sim_tests (display-timing simulation of the pacing logic: late frames, 120/144/165/240 Hz, jitter, even light per row, no frame rate lost), motion_tests; self-test: --motion-selftest (real presenter on WARP, Direct3D 11 and 12; **fails the build**); UI: the switch is off by default and only in the Experimental build | A real graphics card and display: frame sharing on NVIDIA/AMD/Intel drivers, timing under GPU load, G-SYNC displays, other overlays and limiters |
 | Dialogs (themed, details links, text fit) | UI tests drive them; --osd-preview dialog-check.txt fails on cut-off text (100-525%) | Look at 4K / 300% with each text size |

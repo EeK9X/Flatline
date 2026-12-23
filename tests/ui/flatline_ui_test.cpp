@@ -58,7 +58,7 @@ constexpr int kIdLoadCap = 2200, kIdLoadCapLow = 2201;   // 1.90: the load-based
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
 constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
-constexpr int kIdGsyncStatus = 1621, kIdGsyncRestart = 1622, kIdFlickerHeader = 1870, kIdAmdCap = 2211;   // 1.93: AMD and Intel cards
+constexpr int kIdGsyncStatus = 1621, kIdGsyncRestart = 1622, kIdFlickerHeader = 1870, kIdFlickerHint = 1871, kIdAmdCapHeader = 2210, kIdAmdCap = 2211, kIdAmdCapHint = 2212;   // 1.94: AMD and Intel cards
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
 
@@ -567,7 +567,7 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
     return g_failed;
 }
 
-// --- AMD and Intel cards (1.93) -----------------------------------------------------------------------------------
+// --- AMD and Intel cards (1.94) -----------------------------------------------------------------------------------
 // Flatline against a stand-in driver (fake_gpu_driver.cpp) in System32, only on a machine without the real one.
 
 // A window for Flatline to see: a "game" (loads Direct3D) or an app that flickers. This program again, under
@@ -700,6 +700,26 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
     const auto report = ReportText(main);
     Check(Contains(report, L"FreeSync, display 1: on, 48 to 165 Hz") && Contains(report, L"Radeon Chill: off, 60 to 120 FPS"), L"AMD: the report has the driver's values");
     Shot(main, L"gpu-amd");
+    // The page's texts keep their full width and nothing overlaps at the smallest and largest text size.
+    for (const int stop : {0, 4}) {
+        SetTextSizeStop(main, stop);
+        Click(main, kIdTabFirst + kGsyncTab, 1000);
+        RECT client{};
+        GetClientRect(main, &client);
+        MapWindowPoints(main, nullptr, reinterpret_cast<POINT*>(&client), 2);
+        LONG bottom = client.top;
+        bool fits = true;
+        for (const int id : {kIdGsyncStatus, kIdFlickerHeader, kIdFlickerHint, kIdAmdCapHeader, kIdAmdCapHint, kIdAmdCap}) {
+            HWND control = Control(main, id);
+            RECT r{};
+            if (!shown(control) || !GetWindowRect(control, &r)) continue;
+            fits = fits && r.left >= client.left && r.right <= client.right && r.top >= bottom && r.bottom > r.top;
+            bottom = r.bottom;
+        }
+        Check(fits, L"AMD: the FreeSync tab fits at " + std::to_wstring(kTextSizeStops[stop]) + L"% text");
+        Shot(main, L"gpu-amd-" + std::to_wstring(kTextSizeStops[stop]));
+    }
+    SetTextSizeStop(main, 2);
 
     StandIn game(folder / L"standingame.exe");
     Check(game.window != nullptr, L"AMD: the stand-in game runs");
