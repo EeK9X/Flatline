@@ -104,6 +104,12 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Unit: DriverPacingIsOfferedOnlyWhereItWorks, DriverPacingThatIsOnCanBeTurnedOffWithoutAGame.
     UI: Experimental section (Overview checks); Close (saved settings carry over). Self-test: `--osd-preview` pictures.
 
+## Publishing
+
+37. Merging a new version into main puts its zips on the `builds` branch and makes the GitHub release with the same zips
+    and their checksums. An Experimental-only version leaves Stable alone. Script tests: `tests/publish_test.sh`,
+    `tests/release_files_test.sh` (Linux CI).
+
 ## Uninstall
 
 30. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.

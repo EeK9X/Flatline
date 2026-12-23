@@ -41,8 +41,8 @@ turns it off.
 Publish an Experimental build only while this table has features. Then every Stable release also gets
 an Experimental build (Stable plus the test features, same version), and its notes list the features
 with where to turn each on; a release with only fixes says "Same as Stable x.y, no new experimental
-changes" and still lists them. When the table is empty, publish no Experimental build and delete
-`latest-experimental.json` and the old Experimental zip from `builds`: the app then gives the
+changes" and still lists them. The notes go under "### Experimental" in `docs/CHANGES.md`. When the table is
+empty, write "none" there: publishing then takes the Experimental files off `builds`, and the app gives the
 Experimental channel Stable and says "No experimental features right now" (1.70).
 
 ## How each one is undone

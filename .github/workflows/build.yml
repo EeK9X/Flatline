@@ -16,6 +16,8 @@ name: Build and test
 #   checked to hold none of it.
 # - The Experimental build (EXPERIMENTAL.md) is built only to publish: on main, or on request
 #   with "Build the Experimental edition" ticked. Never on pull requests.
+# - A merge into main that changes the version publishes it: "Publish a new version" puts the tested zips on the builds
+#   branch and creates the GitHub release. Only that job may write, and pull requests never start it.
 on:
   push:
     branches: [main]
@@ -495,6 +497,9 @@ jobs:
           git fetch -q --depth=1 origin main || true
           bash tools/lint.sh
 
+      - name: Publishing tests
+        run: bash tests/publish_test.sh && bash tests/release_files_test.sh
+
       - name: Configure
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 
@@ -526,6 +531,38 @@ jobs:
           path: spirv-out/
           if-no-files-found: ignore
           retention-days: 7
+
+  # Publishing (tools/publish.sh). Notes come from docs/CHANGES.md. A main build without a new version changes nothing.
+  # If this fails, "Re-run failed jobs" finishes it with the same zips.
+  publish:
+    name: Publish a new version
+    needs: windows
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Find the version
+        run: |
+          line=$(sed -n 's/^project(Flatline VERSION \([0-9]*\.[0-9]*\) .*/\1/p' CMakeLists.txt)
+          echo "LINE=$line" >> "$GITHUB_ENV"
+          echo "VERSION=$line.${{ github.run_number }}" >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        with:
+          name: Flatline-${{ env.VERSION }}-portable
+          path: files/stable
+      - uses: actions/download-artifact@v4
+        with:
+          name: Flatline-${{ env.VERSION }}-experimental-portable
+          path: files/experimental
+      - name: Pack
+        run: bash tools/release-files.sh "$VERSION" files/stable files/experimental files/dist
+      - name: Publish
+        run: bash tools/publish.sh Flatline "$LINE" files/dist
 
   # The one check the main-branch rule requires. It always runs, so docs-only pull requests
   # aren't left waiting, and it fails if any job it follows failed or was canceled.
