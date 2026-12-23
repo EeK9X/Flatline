@@ -120,6 +120,8 @@ jobs:
 
       # FlatlinePacer32.dll: the in-game limiter for 32-bit games.
       - name: Build 32-bit limiter
+        env:
+          SPIKEBUSTER_BUILD_NUMBER: ${{ github.run_number }}
         run: |
           cmake -S . -B build32 -A Win32 -DFLATLINE_PACER_ONLY=ON
           cmake --build build32 --config Release --parallel
@@ -311,6 +313,18 @@ jobs:
             $dlls = $imports | Where-Object { $_ -match '^\s+\S+\.dll\s*$' } | ForEach-Object { $_.Trim().ToLower() }
             $bad = $dlls | Where-Object { $_ -notin @('kernel32.dll', 'user32.dll') }
             if ($bad) { Write-Error "$dll has unexpected imports: $($bad -join ', ')"; exit 1 }
+          }
+
+      # Files that don't say who made them are more likely to be flagged by antivirus tools.
+      - name: Check every Flatline file names its maker and version
+        shell: pwsh
+        run: |
+          foreach ($file in @("build/Release/Flatline.exe", "build/Release/FlatlinePacer.dll", "build32/Release/FlatlinePacer32.dll")) {
+            $info = (Get-Item $file).VersionInfo
+            Write-Host "$file | $($info.CompanyName) | $($info.FileDescription) | $($info.ProductVersion) | $($info.OriginalFilename)"
+            if ($info.CompanyName -ne "EeK9X" -or -not $info.FileDescription -or $info.ProductVersion -ne $env:SPIKEBUSTER_VERSION -or $info.OriginalFilename -ne (Split-Path $file -Leaf)) {
+              Write-Error "$file has wrong or missing version information"; exit 1
+            }
           }
 
       # The Analyzer's "Verify vs PresentMon" button runs PresentMon's console tool

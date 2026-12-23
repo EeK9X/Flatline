@@ -14,7 +14,7 @@ Flatline 1.18 and later. "Portable" is the zip (the default download); "installe
 | Start with Windows (opt-in) | Task Scheduler task "Flatline" | same | yes |
 | Driver frame-rate caps | NVIDIA driver profile of each capped game (Max Frame Rate) | same | asks: remove (restores each game's original value) or keep |
 | G-SYNC driver values (opt-in, G-SYNC tab) | `vrrFrameSplitBehavior`, `enableVrrFrameSmoothing`, `vrrDeflickerMaxUs`, `vrrMonAdj`, `minVrrCursorFPS` in the NVIDIA adapter's driver key (`HKLM\SYSTEM\CurrentControlSet\Control\Class\{4d36e968-e325-11ce-bfc1-08002be10318}\000N`); their old values in `Data\gsync-backup.ini` | same; backup in `%LOCALAPPDATA%\Flatline` | yes: always put back as they were before Flatline |
-| Vulkan/OpenGL present method (Experimental build, opt-in, G-SYNC tab) | NVIDIA global profile, setting `OGL_CPL_PREFER_DXPRESENT`; its old state in `Data\present-method-backup.ini` | same; backup in `%LOCALAPPDATA%\Flatline` | yes: always put back as it was before Flatline |
+| Vulkan/OpenGL present method (opt-in, G-SYNC tab) | NVIDIA global profile, setting `OGL_CPL_PREFER_DXPRESENT`; its old state in `Data\present-method-backup.ini` | same; backup in `%LOCALAPPDATA%\Flatline` | yes: always put back as it was before Flatline |
 | Shortcuts (opt-in) | — | Start menu, desktop | yes (setup) |
 | Uninstall entry | — | Windows Apps list | yes (setup) |
 | Older versions' data | — | `%LOCALAPPDATA%\SpikeBuster` (copied once on first start) | yes |

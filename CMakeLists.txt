@@ -1,7 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.87 LANGUAGES C CXX)
+project(Flatline VERSION 1.88 LANGUAGES C CXX)
+set(SPIKEBUSTER_BUILD_NUMBER 0)
+if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
+    set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
+endif()
+set(SPIKEBUSTER_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${SPIKEBUSTER_BUILD_NUMBER}")
 
 # Builds must not reveal the build machine: trim the source folder from __FILE__
 # (PresentMon's asserts and logs use it), in both slash styles.
@@ -43,6 +48,7 @@ add_library(spikebuster_core STATIC
     src/core/low_latency.cpp
     src/core/driver_pacing.cpp
     src/core/motion.cpp
+    src/core/moved_settings.cpp
     src/core/osd.cpp
     src/core/overlays.cpp
     src/core/overlay_block.cpp
@@ -109,8 +115,14 @@ if(WIN32)
         ${MINHOOK_ROOT}/src/hook.c
         ${MINHOOK_ROOT}/src/trampoline.c
         ${MINHOOK_ROOT}/src/hde/${FLATLINE_HDE}.c
+        src/pacer/pacer.rc
     )
-    target_include_directories(FlatlinePacer PRIVATE src ${MINHOOK_ROOT}/include ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
+    set(FLATLINE_PACER_FILE FlatlinePacer.dll)
+    if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+        set(FLATLINE_PACER_FILE FlatlinePacer32.dll)
+    endif()
+    configure_file(src/pacer/pacer_version.h.in ${CMAKE_CURRENT_BINARY_DIR}/generated/pacer_version.h @ONLY)
+    target_include_directories(FlatlinePacer PRIVATE src ${CMAKE_CURRENT_BINARY_DIR}/generated ${MINHOOK_ROOT}/include ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
     target_compile_features(FlatlinePacer PRIVATE cxx_std_20)
     target_compile_definitions(FlatlinePacer PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00
         FLATLINE_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} FLATLINE_VERSION_MINOR=${PROJECT_VERSION_MINOR})
@@ -225,11 +237,6 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
     )
     target_compile_definitions(Flatline PRIVATE _WIN32_WINNT=0x0A00 FLATLINE_SCREENSHOTS=$<BOOL:${FLATLINE_SCREENSHOTS}>)
     # Version and commit, shown in the title bar, the report and the file properties.
-    set(SPIKEBUSTER_BUILD_NUMBER 0)
-    if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
-        set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
-    endif()
-    set(SPIKEBUSTER_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${SPIKEBUSTER_BUILD_NUMBER}")
     set(SPIKEBUSTER_BUILD_ID "local")
     if(DEFINED ENV{SPIKEBUSTER_COMMIT})
         string(SUBSTRING "$ENV{SPIKEBUSTER_COMMIT}" 0 7 SPIKEBUSTER_BUILD_ID)
@@ -284,6 +291,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/frame_analysis_tests.cpp
         tests/gsync_tests.cpp
         tests/update_tests.cpp
+        tests/moved_settings_tests.cpp
         tests/test_switches_tests.cpp
         tests/feedback_tests.cpp
         tests/limiter_tests.cpp

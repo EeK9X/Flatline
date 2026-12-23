@@ -183,7 +183,7 @@ struct PacerBlock {
     // 2 Bright colors. Off (0) needs no DLL support: the app sends peak = white.
     int32_t sdrHdrHighlights;
 
-    // NVIDIA driver low latency (1.57, Experimental, DLL version 15700 and later;
+    // NVIDIA driver low latency (1.57, DLL version 15700 and later;
     // core/driver_pacing.h). Older DLLs ignore driverPacing and leave the rest at 0.
     int32_t driverPacing;         // DriverPacingRequest, written by the app.
     int32_t driverPacingState;    // DriverPacingState, written by the DLL.

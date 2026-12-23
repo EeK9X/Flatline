@@ -74,6 +74,10 @@ Install Visual Studio 2026 (or 2022) with "Desktop development with C++", then d
 
 Copyright © 2026 EeK9X. Licensed under the GNU General Public License v3.0 (GPL-3.0). See [LICENSE.txt](LICENSE.txt). Shared copies and changed versions must stay under GPL-3.0 with their source code.
 
+## Code signing policy
+
+Flatline isn't code-signed yet. Who approves releases, what will be signed and what goes online: [docs/CODE_SIGNING_POLICY.md](docs/CODE_SIGNING_POLICY.md).
+
 ## Credits
 
 Developed by EeK9X. Support: [ko-fi.com/eek9x](https://ko-fi.com/eek9x).
