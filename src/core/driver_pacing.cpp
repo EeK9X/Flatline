@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "core/frame_pacer.h"
+#include "core/pacer_protocol.h"
 
 namespace spikebuster::core {
 
@@ -13,6 +14,14 @@ DriverPacingRequest DriverPacingFor(bool settingOn, bool lowLatency, double capF
     // driver whether the game sleeps on its own before it turns anything on.
     if (reflex == ReflexSupport::Yes) return DriverPacingRequest::LeaveAlone;
     return DriverPacingRequest::On;
+}
+
+bool DriverPacingOffered(const DriverPacingSituation& s) {
+    if (!s.lowLatency || !s.nvidia) return false;
+    if (s.settingOn) return true;
+    const bool directX = s.presentApi == kMotionApiD3D11 || s.presentApi == kMotionApiD3D12;
+    // Unknown Reflex counts as none, as in DriverPacingFor.
+    return s.flatlinePaces && s.game64 && directX && s.reflex != ReflexSupport::Yes;
 }
 
 uint32_t DriverIntervalUs(int32_t targetMilliFps) {
