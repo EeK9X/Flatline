@@ -516,7 +516,7 @@ jobs:
       # Flatline for Linux (docs/LINUX.md): the Vulkan loader and Mesa's software driver run its layer test, and
       # g++-multilib builds the layer for 32-bit games.
       - name: Vulkan for the Linux layer
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libvulkan1 mesa-vulkan-drivers fonts-dejavu-core $(cat tools/linux/packages.txt) >/dev/null
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libvulkan1 mesa-vulkan-drivers fonts-dejavu-core locales $(cat tools/linux/packages.txt) >/dev/null && sudo localedef -i de_DE -f UTF-8 de_DE.UTF-8
 
       # Qt for the window: built from qt.io's source once (about 15 minutes), then kept until the script changes.
       - name: Find Qt from an earlier run
