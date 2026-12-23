@@ -606,11 +606,12 @@ std::vector<CaptureLine> Cycles(int count, int ratio, int first = 1) {
 } // namespace
 
 TEST(CaptureLogParsesWhatThePresenterWrites) {
-    const auto lines = ParseCaptureLog("1 0.000 1 1 0 0 -1\n2 1.000 0 0 0 2 0\nnot a line\n3 0.000 1 0 1 0 1\n");
+    const auto lines = ParseCaptureLog("1 0.000 1 1 0 0 -1\n2 1.000 0 0 0 2 0 16.625\nnot a line\n3 0.000 1 0 1 0 1\n");
     CHECK_EQ(lines.size(), size_t{3});
     CHECK(lines[0].newCycle && lines[0].latched && !lines[0].hold && lines[0].saved == -1);
     CHECK_EQ(lines[1].missed, 2);
     CHECK_EQ(lines[1].saved, 0);
+    CHECK(lines[1].wakeMs == 16.625 && lines[0].wakeMs == 0);
     CHECK(lines[2].hold && !lines[2].latched);
 }
 

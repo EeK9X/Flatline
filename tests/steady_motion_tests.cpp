@@ -271,6 +271,34 @@ TEST(SteadyMotionNeverPulses) {
     }
 }
 
+TEST(SteadyMotionLosesNoThinBars) {
+    // Each band's light, at every point between two frames: a bar that drops out for one refresh is a flicker.
+    for (double step : {4.0, 6.0}) {
+        Bars scene;
+        Advance advance;
+        double x = 0, worst = 0;
+        for (int frame = 0; frame < 24; ++frame) {
+            advance.Frame(scene.Draw(x += step));
+            if (frame < 4 || frame % 2) continue;
+            for (float part : {0.2f, 0.4f, 0.6f, 0.8f}) {
+                const Picture shown = advance.Show(part), truth = scene.Draw(x + static_cast<double>(part) * step);
+                for (int band = 0; band < 3; ++band) {
+                    double got = 0, want = 0;
+                    for (int y = scene.BandTop(band) + scene.BandHeight() / 2; y < scene.BandTop(band) + scene.BandHeight() * 8 / 10; ++y)
+                        for (int i = scene.Spacing(); i < 7 * scene.Spacing(); ++i) {
+                            const double s = shown.Clamped(i, y).y, t = truth.Clamped(i, y).y;
+                            got += s * s;
+                            want += t * t;
+                        }
+                    worst = std::max(worst, std::fabs(got / want - 1));
+                }
+            }
+        }
+        printf("  thin bars, %.0f pixels a frame: a band's light is off by at most %.1f%%\n", step, 100 * worst);
+        CHECK(worst < 0.1);   // One bar of six is 15%.
+    }
+}
+
 TEST(SteadyMotionIsEvenAtAnyFrameRate) {
     struct { const char* name; std::vector<GameFrame> game; double least; } games[]{
         {"60 fps", Limited(60, 0.3), 10}, {"60 fps, uneven hand-over", Limited(60, 1.5), 7}, {"30 fps", Limited(30, 0.5), 20},

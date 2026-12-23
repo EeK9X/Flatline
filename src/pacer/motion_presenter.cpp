@@ -1241,9 +1241,9 @@ void Presenter::Capture(const core::RefreshPlan& plan, int missed) {
     }
     if (!m_captureLog) return;
     // Read by core::ParseCaptureLog: picture, step of the scan, new cycle, new game frame,
-    // held steady, refreshes the display repeated before it, saved picture's number.
-    fprintf(m_captureLog, "%llu %.3f %d %d %d %d %d\n", static_cast<unsigned long long>(m_picture), plan.windowStart, plan.newCycle ? 1 : 0,
-            plan.latched ? 1 : 0, plan.hold ? 1 : 0, missed, saved);
+    // held steady, refreshes the display repeated before it, saved picture's number, when its turn began (ms).
+    fprintf(m_captureLog, "%llu %.3f %d %d %d %d %d %.3f\n", static_cast<unsigned long long>(m_picture), plan.windowStart, plan.newCycle ? 1 : 0,
+            plan.latched ? 1 : 0, plan.hold ? 1 : 0, missed, saved, static_cast<double>(m_wake) * 1000.0 / static_cast<double>(HostInfo().qpcFrequency));
     fflush(m_captureLog);
     ++m_captureLines;
 }

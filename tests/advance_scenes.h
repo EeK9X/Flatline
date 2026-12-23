@@ -82,6 +82,38 @@ struct Street {
     }
 };
 
+// The motion test's pattern (motion_test.cpp): thin bars on a plain ground and small checkers, in
+// three bands at half, full and double `x`. They repeat, so many motions fit: the hardest case.
+struct Bars {
+    int width = 320, height = 180;
+    int Spacing() const { return width / 8; }
+    int BandTop(int band) const { return height / 6 + band * BandHeight(); }
+    int BandHeight() const { return (height - height / 6 - height / 12) / 3; }
+
+    Picture Draw(double x) const {
+        Picture out(width, height);
+        for (float3& p : out.px) p = float3(0.16f, 0.16f, 0.17f);
+        const auto fill = [&out](int left, int top, int right, int bottom, float v) {
+            for (int y = top; y < bottom; ++y)
+                for (int i = std::max(0, left); i < std::min(out.width, right); ++i) out.At(i, y) = float3(v, v, v);
+        };
+        for (int band = 0; band < 3; ++band) {
+            const double moved = x * (band == 0 ? 0.5 : band);
+            const int top = BandTop(band) + BandHeight() / 10, bottom = BandTop(band) + BandHeight() * 9 / 10, checks = 8;
+            for (int i = -1; i <= 9; ++i) {
+                const int left = static_cast<int>(std::lround(i * Spacing() + std::fmod(moved, static_cast<double>(Spacing()))));
+                fill(left, top + checks, left + 2, bottom, 1);
+                fill(left + 2, top + checks, left + 4, bottom, 0);
+            }
+            for (int i = -2; i <= width / checks + 2; ++i) {
+                const int left = static_cast<int>(std::lround(i * checks + std::fmod(moved, 2.0 * checks)));
+                fill(left, top, left + checks, top + checks, i & 1 ? 1.0f : 0.0f);
+            }
+        }
+        return out;
+    }
+};
+
 struct Box { int left, top, right, bottom; };
 inline Box Whole(const Picture& p) { return {0, 0, p.width, p.height}; }
 

@@ -54,12 +54,22 @@ float GrayDiff(int2 corner, float2 back, int level) {
 
 struct Match { float2 v; float cost; float raw; };
 
-Match TryMotion(Match best, float2 v, float2 guess, int2 corner, float unit, int level) {
+// `pull`: how strongly it holds on to `guess` where the picture doesn't say.
+Match TryMotion(Match best, float2 v, float2 guess, float pull, int2 corner, float unit, int level) {
     if (v.x == best.v.x && v.y == best.v.y && best.cost < 1e8f) return best;
     float raw = GrayDiff(corner, v / unit, level);
     float2 off = abs(v - guess) / unit;
-    float cost = raw + 0.0006f * min(off.x + off.y, 12.0f);
+    float cost = raw + pull * min(off.x + off.y, 12.0f);
     if (cost < best.cost) { best.v = v; best.cost = cost; best.raw = raw; }
+    return best;
+}
+
+// What moved this way a frame ago still does, unless something else fits clearly better: in a
+// pattern that repeats (bars, tiles) many motions fit.
+Match Keep(Match best, float2 past, int2 corner, float unit, int level) {
+    float raw = GrayDiff(corner, past / unit, level);
+    float cost = raw - (level == 0 ? 0.004f : 0.010f);
+    if (cost < best.cost) { best.v = past; best.cost = cost; best.raw = raw; }
     return best;
 }
 
@@ -69,27 +79,27 @@ float4 MatchCell(int2 cell, int level, int coarsest) {
     Match best;
     best.v = float2(0.0f, 0.0f); best.cost = 1e9f; best.raw = 1e9f;
     float2 guess = float2(0.0f, 0.0f);
+    float pull = level == coarsest ? 0.0045f : 0.0006f;   // At first: the shortest way that fits.
     float2 past = PastFlow((float2(float(cell.x), float(cell.y)) + 0.5f) * unit);
     if (level == coarsest) {
         FL_LOOP for (int y = -5; y <= 5; ++y) {
             FL_LOOP for (int x = -7; x <= 7; ++x) {
-                best = TryMotion(best, float2(float(x), float(y)) * unit, guess, corner, unit, level);
+                best = TryMotion(best, float2(float(x), float(y)) * unit, guess, pull, corner, unit, level);
             }
         }
-        best = TryMotion(best, past, past, corner, unit, level);
     } else {
         int2 parent = int2(cell.x >> 1, cell.y >> 1);
         int2 side = int2((cell.x & 1) * 2 - 1, (cell.y & 1) * 2 - 1);
         guess = ParentFlow(parent);
-        best = TryMotion(best, guess, guess, corner, unit, level);
-        best = TryMotion(best, ParentFlow(parent + int2(side.x, 0)), guess, corner, unit, level);
-        best = TryMotion(best, ParentFlow(parent + int2(0, side.y)), guess, corner, unit, level);
-        best = TryMotion(best, ParentFlow(parent + side), guess, corner, unit, level);
-        best = TryMotion(best, ParentFlow(parent - int2(side.x, 0)), guess, corner, unit, level);
-        best = TryMotion(best, ParentFlow(parent - int2(0, side.y)), guess, corner, unit, level);
-        best = TryMotion(best, float2(0.0f, 0.0f), guess, corner, unit, level);
-        best = TryMotion(best, past, guess, corner, unit, level);
+        best = TryMotion(best, guess, guess, pull, corner, unit, level);
+        best = TryMotion(best, ParentFlow(parent + int2(side.x, 0)), guess, pull, corner, unit, level);
+        best = TryMotion(best, ParentFlow(parent + int2(0, side.y)), guess, pull, corner, unit, level);
+        best = TryMotion(best, ParentFlow(parent + side), guess, pull, corner, unit, level);
+        best = TryMotion(best, ParentFlow(parent - int2(side.x, 0)), guess, pull, corner, unit, level);
+        best = TryMotion(best, ParentFlow(parent - int2(0, side.y)), guess, pull, corner, unit, level);
+        best = TryMotion(best, float2(0.0f, 0.0f), guess, pull, corner, unit, level);
     }
+    best = Keep(best, past, corner, unit, level);
     int rounds = level == 0 ? 5 : 2;
     float stride = unit;
     float2 last = float2(0.0f, 0.0f);
@@ -99,7 +109,7 @@ float4 MatchCell(int2 cell, int level, int coarsest) {
         if (r == 1 && c.x == last.x && c.y == last.y) continue;
         last = c;
         FL_LOOP for (int i = 0; i < 9; ++i) {
-            if (i % 2 == 1) best = TryMotion(best, c + float2(float(i % 3 - 1), float(i / 3 - 1)) * stride, guess, corner, unit, level);
+            if (i % 2 == 1) best = TryMotion(best, c + float2(float(i % 3 - 1), float(i / 3 - 1)) * stride, guess, pull, corner, unit, level);
         }
     }
     float lo = 1.0f;
@@ -320,7 +330,8 @@ float2 PickMotion(float2 at, float advance, int2 cell) {
     float2 zb = xb - va * scale;
     float front = PastMisfit(za, va * scale) - PastMisfit(za, vb * scale) - PastMisfit(zb, vb * scale) + PastMisfit(zb, va * scale);
     if (!isA && !isB) front = -front;
-    bool aFront = abs(front) > 0.002f ? front > 0.0f : aa <= bb;
+    // If that doesn't say: the one with detail to go by. A plain part fits any motion.
+    bool aFront = abs(front) > 0.002f ? front > 0.0f : ab - aa >= ba - bb;
     return aFront ? va : vb;
 }
 

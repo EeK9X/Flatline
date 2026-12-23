@@ -23,9 +23,10 @@ struct CaptureLine {
     bool hold = false;        // Held steady: evenly lit, no strobing.
     int missed = 0;           // Refreshes the display repeated just before this picture.
     int saved = -1;           // Number of the saved picture (refreshNNN.bmp), -1: not saved.
+    double wakeMs = 0;        // When its turn began: as the display took the picture before it (1.97).
 };
 
-// Parses refreshes.txt ("picture windowStart newCycle latched hold missed saved" per line).
+// Parses refreshes.txt ("picture windowStart newCycle latched hold missed saved [wakeMs]" per line).
 std::vector<CaptureLine> ParseCaptureLog(const std::string& text);
 
 struct CadenceCheck {

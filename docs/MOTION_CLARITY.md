@@ -15,13 +15,14 @@ What the Motion tab does, why it is built this way, and where it stops. Written 
 1. Each new game frame is compared with the one before, in small blocks, from coarse to fine, on the graphics card. The result is where each block came from.
 2. Blocks that disagree with their neighbors take the neighbor's answer when it fits as well. Things that stay put on the screen (a HUD) are told apart from what moves behind them.
 3. For each refresh the movement is carried on, and each pixel of the new picture looks up what lands there. Where something in front uncovers what is behind, the picture before fills in.
+   In patterns that repeat (fences, tiles, blinds) many motions fit. The one from the frame before is kept unless another fits clearly better, and the shortest one wins at first.
 4. Cuts, flashes and menus are shown as they are. A frame on its own refresh is shown bit for bit.
 
 It goes forward from the newest frame, never between two frames, so no frame waits for the one after it. Frame generation and TV motion smoothing do wait, which is why they add lag.
 
 **What it costs in lag.** What moves is where it should be, so movement is less late than without it (table below). Something new, such as a muzzle flash, needs its frame compared first. A frame that comes too late for that before a refresh shows on the next one, so new things are later by about the time of one comparison on average, and by one refresh at most.
 
-**Light.** Pixels between two others are mixed in light, not as the game encoded them. Even so, a bright line 2 pixels wide on a dark background comes out up to 8% darker when it falls between two pixels. That is the largest change found; it was 14% when mixed as encoded.
+**Light.** Pixels between two others are mixed in light, not as the game encoded them. A bright line 2 pixels wide would otherwise lose up to a quarter of its light between two pixels and shimmer as it moves.
 
 **Timing** (`core::AdvanceClock`). A game hands its frames over unevenly even when its world moves evenly. The clock smooths that, finds how far on each refresh is from the newest frame, and leaves out frames that were presented twice. After 1.25 frames without a new one the picture stops, so a hitch looks like a hitch and nothing flies off.
 
@@ -31,12 +32,12 @@ It goes forward from the newest frame, never between two frames, so no frame wai
 
 | | The game as it is | Steady motion |
 | --- | --- | --- |
-| Pictures in between, against what the game would have drawn (240 to 500 pixels a second) | 20 to 29 dB | 34 to 42 dB |
-| 60 fps at 120 Hz to an eye that follows the movement, against a real 120 fps (the ground, moving evenly) | 28 to 29 dB | 53 dB or more |
+| Pictures in between, against what the game would have drawn (240 to 500 pixels a second) | 20 to 29 dB | 35 to 43 dB |
+| 60 fps at 120 Hz to an eye that follows the movement, against a real 120 fps (the ground, moving evenly) | 28 to 29 dB | 54 dB or more |
 | How far things are from their place at 120 to 240 Hz | 1.9 to 9.8 ms | 0.04 to 0.4 ms (1.5 ms for a very uneven game) |
 | How old movement on the screen is, 60 fps at 144 Hz | 18.7 ms | 11.3 ms |
-| Light of the whole picture, off the true value by at most | 0.6% | 0.5% (black frames: 100%) |
-| Light of any 48 x 45 pixel part, the same way | 10 to 19% | 3 to 6% |
+| Light of the whole picture, off the true value by at most | 0.6% | 0.3% (black frames: 100%) |
+| Light of any 48 x 45 pixel part, the same way | 10 to 19% | 4 to 6% |
 
 **If the graphics card is too busy** for it (more than half its time, ten seconds in a row), it stops, says so on the Motion tab, and the game goes on as usual.
 
