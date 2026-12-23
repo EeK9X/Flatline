@@ -1458,8 +1458,8 @@ int RunSelfTest(const std::wstring& commandLine) {
         std::filesystem::create_directories(sub, ec);
         // The even gray runs save whole cycles for the light check, and keep strobing whatever the runner's timing.
         SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", (sub.wstring() + (run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
-                                                                               : run.variant == kFreeze ? L"|1|nohold|standby|freeze" : run.variant == kFreezeNoSync ? L"|1|nohold|nosync|standby|freeze"
-                                                                               : run.variant == kFreezeBare ? L"|1|nohold|standby|freeze|bare"
+                                                                               : run.variant == kFreeze ? L"|12|nohold|standby|freeze" : run.variant == kFreezeNoSync ? L"|12|nohold|nosync|standby|freeze"
+                                                                               : run.variant == kFreezeBare ? L"|12|nohold|standby|freeze|bare"
                                                                                : run.variant >= kFlat ? L"|12|nohold" : L"|4")).c_str());
         std::wstring cmd = L"\"" + std::wstring(self) + L"\" --motion-selftest-run \"" + sub.wstring() + L"\" " + run.api + L" " + std::to_wstring(run.mode) + L" " + std::to_wstring(run.variant);
         STARTUPINFOW si{sizeof(si)};
