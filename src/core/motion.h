@@ -314,11 +314,11 @@ struct SubframeSchedule {
     int NextFrame(double& firstWindowStart);
 };
 
-// LCD image-retention guard (1.34). An LCD drives every refresh with the
-// opposite voltage of the one before, so over time it evens out. With motion
-// clarity at an even number of refreshes per frame (2 at 144 Hz, 4 at 240 Hz)
-// every lit refresh gets the same voltage, and long sessions can leave a
-// temporary ghost of the image (HUDs, menus). The guard moves the light to the
+// LCD image-retention guard (1.34). LCD panels flip each pixel's polarity on
+// every refresh, which keeps charge from building up. Motion clarity at an even
+// number of refreshes per frame (2 at 144 Hz, 4 at 240 Hz) lights only refreshes
+// of the same polarity, and after a long session a faint ghost of still parts
+// (HUDs, menus) can stay for a while. The guard moves the light to the
 // neighboring refresh now and then, so the lit refreshes take turns:
 //   - 2 refreshes per frame: every 5 s the light slides to the other refresh
 //     within half a second (Blur Busters' advice for 2:1, "Sudden"). While it
