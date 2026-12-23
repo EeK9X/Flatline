@@ -17,9 +17,11 @@ DriverPacingRequest DriverPacingFor(bool settingOn, bool lowLatency, double capF
 }
 
 bool DriverPacingOffered(const DriverPacingSituation& s) {
+    if (!s.lowLatency || !s.nvidia) return false;
+    if (s.settingOn) return true;
     const bool directX = s.presentApi == kMotionApiD3D11 || s.presentApi == kMotionApiD3D12;
     // Unknown Reflex counts as none, as in DriverPacingFor.
-    return s.flatlinePaces && s.lowLatency && s.nvidia && s.game64 && directX && s.reflex != ReflexSupport::Yes;
+    return s.flatlinePaces && s.game64 && directX && s.reflex != ReflexSupport::Yes;
 }
 
 uint32_t DriverIntervalUs(int32_t targetMilliFps) {

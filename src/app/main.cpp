@@ -6589,9 +6589,19 @@ int LiveCapNow() {
     return on ? LiveCapFps() : 0;
 }
 
+// The limited game's own Reflex answer (1.91). CurrentReflex() follows the app in front, which can be
+// another one when the game was picked by hand, so the last answer for this game is kept.
+core::ReflexSupport LimitedGameReflex() {
+    static DWORD pid = 0;
+    static core::ReflexSupport known = core::ReflexSupport::Unknown;
+    if (pid != g_limiterPid) { pid = g_limiterPid; known = core::ReflexSupport::Unknown; }
+    if (pid && g_reflex.pid == pid) known = CurrentReflex();
+    return known;
+}
+
 // 1.57: the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
 core::DriverPacingRequest DriverPacingWanted(int cap) {
-    return core::DriverPacingFor(ExpOn(core::kDriverPacingSetting), EffectivePacing() == 1, cap, CurrentReflex());
+    return core::DriverPacingFor(ExpOn(core::kDriverPacingSetting), EffectivePacing() == 1, cap, LimitedGameReflex());
 }
 
 // 1.91: the check box for it, on the Overview under Low latency, only where it can work.
@@ -6601,6 +6611,7 @@ bool DriverPacingOfferedNow() {
     if (g_sampleDriverPacing) return EffectivePacing() == 1;
     const auto live = pc::Status();
     core::DriverPacingSituation s;
+    s.settingOn = ExpOn(core::kDriverPacingSetting);
     s.flatlinePaces = LimiterGameRunning() && CurrentLimiterMode() != core::LimiterMode::Off && UsingLive();
     s.lowLatency = EffectivePacing() == 1;
     s.nvidia = NvidiaDriverHere();
@@ -6608,7 +6619,7 @@ bool DriverPacingOfferedNow() {
         s.game64 = !live.wow64;
         s.presentApi = live.presentApi;
     }
-    s.reflex = CurrentReflex();
+    s.reflex = LimitedGameReflex();
     return core::DriverPacingOffered(s);
 }
 
@@ -13313,7 +13324,7 @@ void CreateSettingsControls(HWND window) {
     }
     AddTooltip(c.driverPacing, L"The NVIDIA driver caps the frame rate and starts each frame just in time, as RTSS's NVIDIA Reflex mode does.\n"
         L"\u2022 One setting for all your games with Low latency pacing.\n"
-        L"\u2022 Shown only where it works: 64-bit DirectX 11 and 12 games without NVIDIA Reflex of their own.\n"
+        L"\u2022 For 64-bit DirectX 11 and 12 games. One with NVIDIA Reflex of its own is left alone: turn it on in the game instead.\n"
         L"\u2022 Nothing is saved in the driver: unchecking it or closing the game ends it.");
     AddTooltip(c.gpuCut, L"Low latency pacing only.\nFrames no longer wait in line for the GPU, so your input shows up sooner.\n\u2022 Costs a few % fps.\n\u2022 Can rarely cause small stutters.");
     AddTooltip(c.powerYellow, L"Overlay POWER value turns yellow at or above this. Color only, no alert.");

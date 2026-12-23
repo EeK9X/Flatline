@@ -43,8 +43,10 @@ enum class DriverPacingState : int32_t {
 // `lowLatency`: Low latency pacing; `capFps`: the live cap (0: no cap).
 DriverPacingRequest DriverPacingFor(bool settingOn, bool lowLatency, double capFps, ReflexSupport reflex);
 
-// 1.91: whether the Overview offers the setting, under Pacing: only where it can work.
+// 1.91: whether the Overview offers the setting, under Pacing: only where it can work. While it is
+// on, Low latency on an NVIDIA PC is enough, so it can be turned off without starting a game.
 struct DriverPacingSituation {
+    bool settingOn = false;
     bool flatlinePaces = false;    // A cap is on and Flatline's own limiter applies it.
     bool lowLatency = false;       // Low latency pacing.
     bool nvidia = false;           // An NVIDIA driver answered.

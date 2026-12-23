@@ -95,9 +95,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Unit: load_cap_tests (steps, excluded games, whole play sessions). Self-test: `--latency-selftest`
     (DirectX 11 and 12, also its cost per frame). UI: tab Overview (only in Experimental, labeled, off).
 36. "Let the NVIDIA driver pace Low latency" is on the Overview under Pacing, only where it can work: Low latency,
-    Flatline's limiter, an NVIDIA card, and a running 64-bit DirectX 11 or 12 game without its own Reflex. Off by
-    default, and a saved setting carries over (1.91). Unit: DriverPacingIsOfferedOnlyWhereItWorks. UI: Experimental
-    section (Overview checks); Close (saved settings carry over). Self-test: `--osd-preview` pictures.
+    Flatline's limiter, an NVIDIA card, and a running 64-bit DirectX 11 or 12 game without its own Reflex. While
+    it is on, it can be turned off without a game. Off by default, and a saved setting carries over (1.91).
+    Unit: DriverPacingIsOfferedOnlyWhereItWorks, DriverPacingThatIsOnCanBeTurnedOffWithoutAGame.
+    UI: Experimental section (Overview checks); Close (saved settings carry over). Self-test: `--osd-preview` pictures.
 
 ## Uninstall
 
