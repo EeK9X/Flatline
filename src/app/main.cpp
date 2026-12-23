@@ -2096,7 +2096,7 @@ constexpr COLORREF kOsdWarning = RGB(245, 194, 66);
 constexpr COLORREF kOsdDanger = RGB(239, 99, 99);
 
 // One overlay row: LABEL and value, a full-width line (warnings), or the graph.
-constexpr int kNoticeLines = 7;   // A message is never cut: NoticeAloneCheck holds the longest one against it.
+constexpr int kNoticeLines = 16;   // A message is never cut: NoticeAloneCheck holds the longest one against it.
 
 struct OsdRow {
     std::wstring label;
@@ -2968,7 +2968,7 @@ int LayoutOsdRows(const OsdMetrics& base, std::vector<OsdDraw>& out, const std::
             } else if (row.wide) {
                 if (any) y += m.rowGap;
                 SelectObject(m.dc, m.valueFont);
-                for (const auto& line : WrapOsdText(m.dc, row.value, right - left, 2)) {
+                for (const auto& line : WrapOsdText(m.dc, row.value, right - left, row.maxLines)) {
                     OsdDraw text{OsdDraw::Text, m.rightCorner ? right : left, y + m.ascent, 0, 0, m.valueFont, row.color, line};
                     text.rightAlign = m.rightCorner;
                     out.push_back(text);
@@ -7264,12 +7264,14 @@ void ShowAntiCheatChoice() {
 
 // --- Not a game (1.21) ---------------------------------------------------------
 
-// A short message on the overlay for 5 seconds, also when no game is in front.
+// A short message on the overlay for 5 seconds or more, also when no game is in front.
 void ShowToast(std::wstring text, HMONITOR monitor) {
+    // Long enough to read it: 5 seconds, or about 17 characters a second.
+    const UINT shownMs = std::max(5000u, static_cast<UINT>(text.size()) * 60u);
     g_toast = std::move(text);
-    g_toastUntil = GetTickCount64() + 5000;
+    g_toastUntil = GetTickCount64() + shownMs;
     g_toastMonitor = monitor;
-    if (g_settingsWindow) SetTimer(g_settingsWindow, kToastTimer, 5000, nullptr);
+    if (g_settingsWindow) SetTimer(g_settingsWindow, kToastTimer, shownMs, nullptr);
     RenderOverlay();
 }
 
@@ -15337,7 +15339,8 @@ void SaveOverlayPreview(const std::filesystem::path& path) {
 // what is on screen with a full repaint. Any difference is a stale picture left
 // behind by the move (the "Not a ga◖●" header EeK saw). Results in resize-check.txt.
 // --osd-preview (1.78): a message alone on the overlay shows whole (nothing cut
-// to "…"), in both designs, at 100% and 300%. Results in notice-check.txt.
+// to "…"), in both designs, at 100% and 300%, also as narrow as over a small
+// overlay. Results in notice-check.txt.
 void NoticeAloneCheck(const std::wstring& folder) {
     std::wofstream log(std::filesystem::path(folder) / L"notice-check.txt");
     const std::wstring text = MotionStrobeNotice(core::MotionMode::CrtBeam) + core::kMotionRestartNotice + L" Ctrl+Shift+F10 turns it off.";
@@ -15345,20 +15348,23 @@ void NoticeAloneCheck(const std::wstring& folder) {
     HDC dc = CreateCompatibleDC(screen);
     int misses = 0;
     for (const UINT dpi : {96u, 288u})
-        for (const bool tiles : {false, true}) {
+        for (const int layout : {0, 1, 2, 3}) {
+            const bool tiles = (layout & 1) != 0, narrow = (layout & 2) != 0;
             EnsureOverlayFonts(dpi);
             OsdMetrics m;
             FillOsdMetrics(m, dc, dpi, 110, 50);   // 11 pt at 50%: a small overlay.
             std::vector<OsdDraw> draws;
             const auto blocks = OsdNoticeOnly(text);
-            const int minW = OsdNoticeMinWidth(m, text);
+            const int minW = narrow ? 16 * m.em : OsdNoticeMinWidth(m, text);
             if (tiles) LayoutOsdTiles(m, draws, blocks, minW);
             else LayoutOsd(m, draws, blocks, false, minW);
             std::wstring shown;
             for (const auto& d : draws) if (d.kind == OsdDraw::Text) shown += d.text + L" ";
-            const bool whole = shown.find(L"…") == std::wstring::npos && shown.find(L"turns it off.") != std::wstring::npos;
+            const size_t dots = shown.find(L'…');
+            if (dots != std::wstring::npos) shown.replace(dots, 1, L"[cut]");   // The log takes plain letters only: it stopped at "…".
+            const bool whole = dots == std::wstring::npos && shown.find(L"turns it off.") != std::wstring::npos;
             if (!whole) ++misses;
-            log << (tiles ? L"tiles" : L"classic") << L" at " << dpi * 100 / 96 << L"%: " << (whole ? L"whole" : L"cut") << L": " << shown << L"\n";
+            log << (tiles ? L"tiles" : L"classic") << (narrow ? L", narrow" : L"") << L" at " << dpi * 100 / 96 << L"%: " << (whole ? L"whole" : L"cut") << L": " << shown << L"\n";
         }
     DeleteDC(dc);
     ReleaseDC(nullptr, screen);

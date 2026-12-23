@@ -27,6 +27,7 @@ none
 - A missed refresh stops the flashing at once, and you may see one blink. Flatline then checks for 5 minutes, then 10. After the third miss it stays off until the game restarts
 - They flash 72 times a second on a 144 Hz display, which many people can see, and the picture is dimmer. Don't use them if you have photosensitive epilepsy or are sensitive to flicker. Alt+M turns them off. Steady motion has no flicker
 - They haven't been tried on a real display since the rebuild. Some displays won't pass the check
+- Long messages on the overlay are no longer cut after two lines in the Classic design, and they stay up long enough to read
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
 - Includes everything in Stable 1.96
 
