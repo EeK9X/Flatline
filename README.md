@@ -111,7 +111,7 @@ I haven't benchmarked it yet, so I won't quote a number. Flatline is one program
 
 ### Does it do black frame insertion?
 
-Not yet. The Experimental build has a Motion tab, but for now it only measures whether your display could do it without flicker. Nothing is strobed or darkened.
+The Experimental build can try, in DirectX 11 and 12 games. Steady motion on its Motion tab shows a new picture on every refresh, which makes movement sharper without flicker or a darker picture. It hasn't been tried on a real graphics card yet. Black frames and CRT beam only measure for now whether your display could do them without flicker.
 
 ### Do I need an NVIDIA card?
 

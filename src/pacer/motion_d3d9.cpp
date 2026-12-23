@@ -2,8 +2,6 @@
 
 #include "pacer/motion_d3d9.h"
 
-#include <d3dcompiler.h>
-
 #include <algorithm>
 #include <cstring>
 #include <iterator>
@@ -11,6 +9,7 @@
 #include "core/motion.h"
 #include "pacer/gpu_fence.h"
 #include "pacer/motion_loop.h"
+#include "pacer/shader_compiler.h"
 
 namespace flatline::motion::d3d9 {
 namespace {
@@ -92,24 +91,7 @@ float4 PS(float2 vpos : VPOS) : COLOR {
 }
 )HLSL";
 
-using CompileFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, LPCSTR, LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**);
-CompileFn Compiler() {
-    static CompileFn compile = [] {
-        HMODULE module = LoadLibraryW(L"d3dcompiler_47.dll");
-        return module ? reinterpret_cast<CompileFn>(GetProcAddress(module, "D3DCompile")) : nullptr;
-    }();
-    return compile;
-}
-
-HRESULT Compile(const char* entry, const char* target, ID3DBlob** blob) {
-    auto compile = Compiler();
-    if (!compile) return HRESULT_FROM_WIN32(ERROR_MOD_NOT_FOUND);
-    ID3DBlob* errors = nullptr;
-    const HRESULT hr = compile(kShader, sizeof(kShader) - 1, "flatline-motion-d3d9", nullptr, nullptr, entry, target,
-                               D3DCOMPILE_OPTIMIZATION_LEVEL3, 0, blob, &errors);
-    SafeRelease(errors);
-    return hr;
-}
+HRESULT Compile(const char* entry, const char* target, ID3DBlob** blob) { return CompileShader(kShader, sizeof(kShader) - 1, entry, target, blob); }
 
 bool FormatOk(D3DFORMAT format) {
     switch (format) {

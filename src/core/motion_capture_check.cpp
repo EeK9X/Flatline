@@ -15,6 +15,7 @@ std::vector<CaptureLine> ParseCaptureLog(const std::string& text) {
         CaptureLine line;
         int newCycle = 0, latched = 0, hold = 0;
         if (!(fields >> line.picture >> line.windowStart >> newCycle >> latched >> hold >> line.missed >> line.saved)) continue;
+        fields >> line.wakeMs;
         line.newCycle = newCycle != 0;
         line.latched = latched != 0;
         line.hold = hold != 0;

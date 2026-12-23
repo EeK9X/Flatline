@@ -65,6 +65,50 @@ TEST(MotionRatesOtherDisplays) {
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 60).contentMilliHz, 72000);
 }
 
+// 1.97: steady motion darkens nothing, so none of the strobing's limits and settings concern it.
+TEST(SteadyMotionRunsAtTheDisplaysOwnRate) {
+    CHECK(!MotionStrobes(MotionMode::Off));
+    CHECK(!MotionStrobes(MotionMode::Steady));
+    CHECK(MotionStrobes(MotionMode::BlackFrames) && MotionStrobes(MotionMode::CrtBeam) && MotionStrobes(MotionMode::Pulsar));
+    for (double hz : {60.0, 143.99, 240.0}) {
+        const auto rates = MotionRates(MotionMode::Steady, hz, true);
+        CHECK_EQ(rates.size(), size_t{1});
+        CHECK_EQ(rates[0].contentMilliHz, static_cast<int>(std::lround(hz * 1000)));
+        CHECK_EQ(rates[0].displayHz, 0);   // The display is never switched to 120 Hz for it.
+        CHECK_EQ(PickMotionRate(MotionMode::Steady, hz, 60, 120, true).contentMilliHz, rates[0].contentMilliHz);
+    }
+    CHECK(MotionRates(MotionMode::Steady, 0).empty());
+    CHECK_EQ(MotionRateLabel(MotionMode::Steady, MotionRates(MotionMode::Steady, 143.99)[0]), std::wstring(L"144 pictures a second"));
+    CHECK_EQ(MotionOsdRowFor(MotionMode::Steady, 143990, true, static_cast<int32_t>(MotionState::Running)).text, std::wstring(L"Steady motion · on"));
+}
+
+TEST(SteadyMotionIsInTheReportAndTheProfile) {
+    MotionReport r;
+    r.setting = r.game = r.loaded = r.steady = true;
+    r.choice = L"Steady motion";
+    r.dllVersion = kMotionSteadyDll;
+    r.state = static_cast<int32_t>(MotionState::Running);
+    r.checkOnly = true;   // The build may not strobe: that is not about this mode.
+    r.steadyAdvanced = 1200; r.steadyRepeats = 3; r.steadyCuts = 2;
+    r.steadyCompareMicros = 1400; r.steadyShowMicros = 600;
+    const auto text = MotionReportText(r);
+    CHECK(text.find(L"1200 pictures moved on to their refresh, 3 game frames that were the one before again, 2 shown as they were") != std::wstring::npos);
+    CHECK(text.find(L"1.40 ms per game frame and 0.60 ms per refresh") != std::wstring::npos);
+    CHECK(text.find(L"Lock check: not made, steady motion sets its own pace. Strobing in this version: none") != std::wstring::npos);
+    r.steady = false;
+    CHECK(MotionReportText(r).find(L"  Steady motion:") == std::wstring::npos);
+    CHECK(SteadyCostText(0, 0).empty());
+
+    GameRule rule;
+    rule.motionMode = static_cast<int>(MotionMode::Steady);
+    const auto profile = WriteAppProfile(L"game.exe", rule);
+    CHECK(profile.find(L"motion=steady-motion") != std::wstring::npos);
+    std::wstring exe;
+    GameRule back;
+    CHECK(ReadAppProfile(profile, exe, back));
+    CHECK_EQ(back.motionMode, static_cast<int>(MotionMode::Steady));
+}
+
 TEST(MotionRatioSnapsNearWholeNumbers) {
     CHECK(Near(MotionRatio(143.86, 72.0, false), 2.0));
     CHECK(Near(MotionRatio(144.0, 60.0, false), 2.4));
@@ -177,10 +221,6 @@ TEST(Motion60At120Hz) {
     CHECK(!PickMotionRate(MotionMode::CrtBeam, 144.0, 60, 0, false).fractional);
     // Without a 120 Hz mode a saved 120 Hz choice falls back to the first offered.
     CHECK_EQ(PickMotionRate(MotionMode::BlackFrames, 144.0, 0, 120, false).contentMilliHz, 72000);
-    CHECK(MotionAutoFits60(58.0));
-    CHECK(MotionAutoFits60(60.0));
-    CHECK(!MotionAutoFits60(70.0));
-    CHECK(!MotionAutoFits60(45.0));
 }
 
 TEST(MotionGammaRoundTrip) {
@@ -561,15 +601,6 @@ TEST(SharpRollingLcdGuardShiftStillSlides) {
         const double expected = std::max(0.0, std::min(start + 1.5, std::floor(start + 0.5) + 1.0) - std::max(start + 0.5, std::floor(start + 0.5)));
         CHECK(Near(out[0], expected));
     }
-}
-
-// 1.60: Auto moves a game to 60 fps at 120 Hz when it keeps missing the full rate.
-TEST(MotionGameBehindNeedsASteadyShareOfLateCycles) {
-    CHECK(MotionGameBehind(12, 60));     // 60 fps on a 72 fps scan: 1 cycle in 6 repeats.
-    CHECK(!MotionGameBehind(0, 72));     // Holds the rate.
-    CHECK(!MotionGameBehind(3, 69));     // A hitch.
-    CHECK(!MotionGameBehind(5, 5));      // Too few frames to tell (loading, paused).
-    CHECK(MotionGameBehind(36, 36));     // Half the rate.
 }
 
 // 1.63: on the first real PC motion clarity never started, and neither the

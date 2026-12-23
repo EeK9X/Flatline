@@ -1297,6 +1297,13 @@ int wmain(int argc, wchar_t** argv) {
         Click(main, kIdExpMotion, 1000);
         if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
         Check(motionMode && IsWindowVisible(motionMode), L"Motion: its switch shows the mode list");
+        {
+            // 1.97: steady motion comes first: the one mode that shows something in a build that may not strobe.
+            wchar_t item[64]{};
+            if (motionMode && SendMessageW(motionMode, CB_GETLBTEXTLEN, 1, 0) < static_cast<LRESULT>(std::size(item))) SendMessageW(motionMode, CB_GETLBTEXT, 1, reinterpret_cast<LPARAM>(item));
+            Check(std::wstring(item) == L"Steady motion", L"Motion: Steady motion is the first mode offered (is \"" + std::wstring(item) + L"\")");
+            Check(motionHint && Contains(Text(motionHint), L"Steady motion") && Contains(Text(motionHint), L"check only"), L"Motion: says which mode shows and which ones only check");
+        }
         // 1.63: the status has a label and sits above the settings (it was an unlabeled
         // paragraph below all of them, out of sight without scrolling).
         HWND motionStatus = Control(main, kIdMotionStatus);

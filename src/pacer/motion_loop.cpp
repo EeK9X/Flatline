@@ -194,7 +194,8 @@ GradeResult GradeFrame(Target& t) {
 
 bool GamePacing() {
     auto* b = g_host.block;
-    if (!b || b->motionMode == static_cast<int32_t>(core::MotionMode::Off)) return true;
+    // Steady motion, and strobing at any frame rate (1.97), show whatever the game draws: its limiter goes on pacing it.
+    if (!b || b->motionMode == static_cast<int32_t>(core::MotionMode::Off) || b->motionMode == static_cast<int32_t>(core::MotionMode::Steady) || b->motionAnyRate) return true;
     return b->motionState != static_cast<int32_t>(core::MotionState::Running);
 }
 

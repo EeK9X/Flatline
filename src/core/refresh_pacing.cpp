@@ -65,6 +65,18 @@ void FrameQueue::Publish(int slot, uint64_t fence, double arrival) {
     m_waiting[m_waitingCount++] = Entry{slot, fence, arrival};
 }
 
+bool FrameQueue::Newest(uint64_t completedFence, int& slot, double& arrival) const {
+    for (int i = m_waitingCount - 1; i >= 0; --i)
+        if (m_waiting[i].fence <= completedFence) {
+            slot = m_waiting[i].slot;
+            arrival = m_waiting[i].arrival;
+            return true;
+        }
+    slot = m_shown[0];
+    arrival = m_shownArrival;
+    return slot >= 0;
+}
+
 bool FrameQueue::Latch(uint64_t completedFence) {
     if (m_waitingCount > 0 && m_waiting[0].fence <= completedFence) {
         const Entry next = m_waiting[0];

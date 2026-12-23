@@ -401,13 +401,16 @@ void SetMotionLocked(const MotionRequest& request) {
     auto* b = g_block;
     // 1.60: a game still running an older FlatlinePacer.dll would show the added
     // refreshes from its own thread (the fault 1.56 turned off): only off goes to it.
-    const int32_t mode = b->dllVersion >= core::kMotionPresenterDll ? static_cast<int32_t>(request.mode) : 0;
+    // 1.97: nor steady motion to one that doesn't have it.
+    const int32_t mode = b->dllVersion >= (request.mode == core::MotionMode::Steady ? core::kMotionSteadyDll : core::kMotionPresenterDll) ? static_cast<int32_t>(request.mode) : 0;
     if (b->motionMode == mode && b->motionContentMilliHz == request.contentMilliHz && b->motionGainMilli == request.gainMilli &&
         b->motionGammaMilli == request.gammaMilli && b->motionCompare == (request.compare ? 1 : 0) &&
         (b->dllVersion < 13400 || b->motionLcd == (request.lcd ? 1 : 0)) &&
-        (b->dllVersion < 14900 || b->motionCrtScan == request.crtScan)) return;
+        (b->dllVersion < 14900 || b->motionCrtScan == request.crtScan) &&
+        (b->dllVersion < core::kMotionSteadyDll || b->motionAnyRate == (request.anyRate ? 1 : 0))) return;
     if (b->dllVersion >= 13400) b->motionLcd = request.lcd ? 1 : 0;
     if (b->dllVersion >= 14900) b->motionCrtScan = request.crtScan;
+    if (b->dllVersion >= core::kMotionSteadyDll) b->motionAnyRate = request.anyRate ? 1 : 0;
     b->motionContentMilliHz = request.contentMilliHz;
     b->motionGainMilli = request.gainMilli;
     b->motionGammaMilli = request.gammaMilli;
@@ -594,6 +597,13 @@ HostStatus Status() {
             copy.motionProofClean = b->motionProofClean;
             copy.motionProofNeeded = b->motionProofNeeded;
             copy.motionStandby = b->motionStandby != 0;
+        }
+        if (b->dllVersion >= core::kMotionSteadyDll) {
+            copy.steadyAdvanced = b->steadyAdvanced;
+            copy.steadyRepeats = b->steadyRepeats;
+            copy.steadyCuts = b->steadyCuts;
+            copy.steadyCompareMicros = b->steadyCompareMicros;
+            copy.steadyShowMicros = b->steadyShowMicros;
         }
         if (b->dllVersion >= 13900) {
             copy.gpuCutState = static_cast<core::GpuCutState>(b->gpuCutState);

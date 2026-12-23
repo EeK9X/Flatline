@@ -80,6 +80,9 @@ public:
     const int* Shown() const { return m_shown; }
     bool HasFrame() const { return m_shown[0] >= 0; }
     int Waiting() const { return m_waitingCount; }
+    // Steady motion (1.97): the newest frame the GPU has finished, waiting or shown, whatever
+    // the cadence does with it. False: none yet.
+    bool Newest(uint64_t completedFence, int& slot, double& arrival) const;
     double ShownArrival() const { return m_shownArrival; }
 
     uint64_t latched = 0;    // Cycles that started with a new frame.

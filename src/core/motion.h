@@ -68,22 +68,18 @@ bool MotionOffers120(double refreshHz, bool displayHas120);
 // refresh is no whole multiple of 60 (2.4 at 144 Hz). Pulsar: one entry,
 // "up to" refresh / 2. With `displayHas120` (see MotionOffers120) every mode
 // ends with "60 fps at 120 Hz". Empty below 110 Hz (no room for a dark refresh).
+// Steady motion (1.97): one entry, the display's own rate, on any display from 48 Hz up.
 std::vector<MotionRate> MotionRates(MotionMode mode, double refreshHz, bool displayHas120 = false);
+
+// The mode shows dark refreshes, so it flickers and dims the picture: everything about
+// strobing concerns it. Steady motion darkens nothing.
+constexpr bool MotionStrobes(MotionMode mode) { return mode != MotionMode::Off && mode != MotionMode::Steady; }
 
 // The rate to use for a saved choice (`contentFps` 0 = the first offered), or
 // the nearest one offered. `displayHz` 120 picks the 120 Hz entry when offered.
 // contentMilliHz 0 when the mode can't run.
 MotionRate PickMotionRate(MotionMode mode, double refreshHz, int contentFps, int displayHz = 0, bool displayHas120 = false);
 
-// Auto (the default frame rate, 1.31): full rate (refresh / 2) for games that
-// reach it; a game that holds about 60 fps but not the full rate gets 60 fps at
-// 120 Hz instead. True for a measured game frame rate that fits 60 fps.
-bool MotionAutoFits60(double gameFps);
-// 1.60: the game doesn't hold the motion clarity rate. `late` is the number of
-// cycles that showed the frame before again, `shown` the game frames shown, both
-// over the same second or so. A 60 fps game on a 72 fps scan is late in 1 of 6
-// cycles; a game that hitches now and then stays far below 1 in 10.
-bool MotionGameBehind(uint64_t late, uint64_t shown);
 // 1.60: what the Motion tab's status adds while motion clarity runs (each part
 // starts with " · "; empty when all is well). `hold`: the strobing is held steady
 // now after the display skipped refreshes; `holds`: how often that happened;
@@ -95,6 +91,8 @@ std::wstring MotionHealthText(bool hold, uint64_t holds, uint64_t missed, bool s
 // never started and neither the Motion tab nor the report said why.
 // "off", "showing", "ready, not showing", "not supported", "failed".
 std::wstring MotionStateName(int32_t state);
+// 1.97: steady motion's line in the status while it shows: what it costs the graphics card.
+std::wstring SteadyCostText(uint32_t compareMicros, uint32_t showMicros);
 // One reason (core::MotionWait), as the end of "Not showing because ...". Empty for None.
 std::wstring MotionWaitText(int32_t wait);
 // The reasons in `seen` (one bit per MotionWait), separated by "; ". Empty for none.
@@ -219,6 +217,10 @@ struct MotionReport {
     int32_t proofState = 0, proofLast = 0;
     uint32_t proofFailures = 0, proofs = 0, proofClean = 0, proofNeeded = 0;   // The last two in seconds.
     bool standby = false;          // A steady picture waits behind each one, for a PC that stops for a moment.
+    // 1.97, steady motion (`steady`: the mode is on).
+    bool steady = false;
+    uint64_t steadyAdvanced = 0, steadyRepeats = 0, steadyCuts = 0;
+    uint32_t steadyCompareMicros = 0, steadyShowMicros = 0;
     // 1.75: how Windows shows Flatline's window and the game's own (covered) swap
     // chain, by PresentMon's present mode ("Hardware Composed: Independent Flip");
     // empty: not seen. G-SYNC can only vary the refresh of an independent flip.

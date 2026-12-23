@@ -298,6 +298,17 @@ struct PacerBlock {
     uint32_t loadCapRaises;
     uint64_t loadCapFrames;       // Frames watched, and those not finished in time.
     uint64_t loadCapMissed;
+
+    // 1.97 (DLL 1.97 and later): steady motion (MotionMode::Steady; core/steady_motion.h).
+    uint64_t steadyAdvanced;      // Pictures shown moved on to their own moment.
+    uint64_t steadyRepeats;       // Game frames that repeated the one before,
+    uint64_t steadyCuts;          // and that didn't continue it (a cut, a flash): shown as they are.
+    uint32_t steadyCompareMicros; // What the graphics card needs for each game frame,
+    uint32_t steadyShowMicros;    // and for each refresh, microseconds; 0: not measured yet.
+    int32_t steadyAdvanceMilli;   // How far the last picture was moved on, 1/1000 game frame.
+    // Black frames and CRT beam at any frame rate (1.97): the strobing keeps its own time, the game is never held for it,
+    // and each picture shown is moved on to its refresh, as in steady motion. 0: the game is held to motionContentMilliHz.
+    int32_t motionAnyRate;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -376,8 +387,9 @@ constexpr uint32_t kMotionLatchDll = 17700;
 constexpr uint32_t kMotionOsdDll = 18500;
 // 1.89: from here on the DLL proves every refresh by the display's own numbers (core/strobe_guard.h, motionProof*).
 constexpr uint32_t kMotionProofDll = 18900;
+constexpr uint32_t kMotionSteadyDll = 19700;   // MotionMode::Steady.
 
-// Motion clarity modes. All of them show each game frame for part of the time
+// Motion clarity modes. 1 to 3 show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar
 // backlight does, so the eye stops smearing moving objects across the frame.
 enum class MotionMode : int32_t {
@@ -385,6 +397,7 @@ enum class MotionMode : int32_t {
     BlackFrames = 1,  // Black frame insertion: the frame on the first refresh, black on the others. Fixed refresh.
     CrtBeam = 2,      // CRT beam simulation (Blur Busters / Timothy Lottes, MIT): a rolling scan with phosphor fade.
     Pulsar = 3,       // Black frames with G-SYNC: one refresh lit, then black until the next game frame (variable rate).
+    Steady = 4,       // 1.97: a new picture on every refresh, moved on from the game's newest frame (core/steady_motion.h). Nothing is darkened.
 };
 
 enum class MotionState : int32_t {
@@ -458,6 +471,7 @@ enum MotionError : int32_t {
     kMotionErrorApi = 0x464C0006,         // Not Direct3D 11 or 12 (Vulkan, Direct3D 9, OpenGL: not yet).
     kMotionErrorFullscreen = 0x464C0007,  // Exclusive fullscreen: Flatline's window can't show over it. Use borderless or windowed.
     kMotionErrorSharing = 0x464C0008,     // The graphics driver can't share the game's frames with Flatline's presenter.
+    kMotionErrorSlow = 0x464C0009,        // Steady motion: the graphics card can't draw the pictures in time beside the game.
 };
 
 enum PacerUpscaler : uint32_t {
