@@ -5,6 +5,16 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 1.95
+### Stable
+none
+
+### Experimental
+- Lower the cap in heavy scenes now also works in DirectX 9 and 10, OpenGL 3.2 or newer, and Vulkan. A Vulkan game that was already running needs one restart. Not yet tried in real games, so reports are welcome (Settings > About > Send feedback)
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed. The report (Ctrl+Alt+D) says whether strobing would be safe on your display
+- Includes everything in Stable 1.93
+
 ## 1.93
 ### Stable
 - On AMD and Intel cards the G-SYNC tab is now called FreeSync or VRR. It shows the card, whether VRR is on and its range, as the driver reports them, and what you can change by hand on AMD. The NVIDIA-only lists and buttons are hidden there. Not yet tried on a real AMD or Intel card, so reports are welcome (Settings > About > Send feedback)
