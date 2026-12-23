@@ -14,7 +14,7 @@ namespace {
 
 // A made-up AMD driver: one card with two outputs (display 0 on \\.\DISPLAY1, display 1 on \\.\DISPLAY2).
 struct FakeAmd {
-    bool present = true, chillSupported = true, refuseChill = false, ignoreChill = false, antiLag = false, refuseFreeSync = false;
+    bool present = true, chillSupported = true, refuseChill = false, ignoreChill = false, antiLag = false, refuseFreeSync = false, unreadable = false;
     bool secondDisplay = true;
     int freeSync[2] = {4, 6};
     AdlChillSettings chill{0, 0, 60, 120, 30, 300, 1};
@@ -46,7 +46,7 @@ AdlApi Api() {
     };
     api.release = [](void* p) { std::free(p); };
     api.freeSyncGet = [](void*, int adapter, int display, int* now, int* preferred, int* low, int* high) {
-        if (adapter != display || display > 1) return -1;
+        if (fake.unreadable || adapter != display || display > 1) return -1;
         *now = fake.freeSync[display]; *preferred = 4; *low = 48'000'000; *high = display ? 120'000'000 : 240'000'000;
         return 0;
     };
@@ -57,7 +57,7 @@ AdlApi Api() {
         return 0;
     };
     api.chillCaps = [](void*, int, int* supported, int* check) { *supported = fake.chillSupported; *check = 1; return 0; };
-    api.chillGet = [](void*, int, AdlChillSettings* s) { *s = fake.chill; return 0; };
+    api.chillGet = [](void*, int, AdlChillSettings* s) { if (fake.unreadable) return -1; *s = fake.chill; return 0; };
     api.chillSet = [](void*, int, AdlChillSettings s, AdlChillChanges changes, AdlErrorReason* why) {
         if (fake.refuseChill) { why->antiLag = fake.antiLag; return -1; }
         ++fake.writes;
@@ -217,6 +217,18 @@ TEST(amd_freesync_off_and_back) {
     // The screen is unplugged: the note waits.
     fake.freeSync[1] = 0; fake.secondDisplay = false;
     CHECK(!Switches("freesync|PCI_CARD_A|1|6\n").RestoreFreeSync(error) && fake.saved == "freesync|PCI_CARD_A|1|6\n");
+    fake = {};
+}
+
+TEST(amd_restore_keeps_the_note_when_the_driver_cant_be_read) {
+    fake = {};
+    const std::string both = "chill|PCI_CARD_A|0|60|120|117\nfreesync|PCI_CARD_A|1|6\n";
+    fake.freeSync[1] = 0; fake.chill = {0, 1, 117, 117, 30, 300, 1}; fake.unreadable = true;
+    auto s = Switches(both);
+    std::wstring error;
+    CHECK(!s.RestoreCap(error) && !s.RestoreFreeSync(error) && fake.saved == both);
+    fake.unreadable = false;
+    CHECK(s.RestoreCap(error) && s.RestoreFreeSync(error) && fake.saved.empty() && ChillIs(0, 60, 120) && fake.freeSync[1] == 6);
     fake = {};
 }
 

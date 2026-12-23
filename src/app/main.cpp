@@ -4707,7 +4707,6 @@ int GroupAllState(int group) {
 }
 
 bool FlickerChecked(const std::wstring& exe);
-bool FlickerAvailable();
 void SetFlickerFix(const std::wstring& exe, bool on);
 void SyncMotionFixedRefresh(bool chosen);
 std::wstring FlickerExeAt(int index);
@@ -6066,7 +6065,9 @@ bool DriverUnavailable() {
 // 1.93: an AMD or Intel card and no NVIDIA one.
 bool OtherCard() { return g_otherGpu.vendor != core::OtherVendor::None; }
 // The Experimental build's switches for AMD cards (EXPERIMENTAL.md, feature 4).
-bool AmdSwitchesAvailable() { return kExperimentalBuild && g_otherGpu.vendor == core::OtherVendor::Amd; }
+// A second open Flatline leaves them to the first, which holds the driver's old values.
+bool g_firstCopy = true;
+bool AmdSwitchesAvailable() { return kExperimentalBuild && g_firstCopy && g_otherGpu.vendor == core::OtherVendor::Amd; }
 bool AmdCapOn();
 
 int RecommendedFps() { return core::RecommendedCapFps(g_limiterMaxHz); }
@@ -9418,6 +9419,7 @@ bool RestoreAllBackgroundApps(std::wstring& summary, std::wstring& error) {
 }
 
 // 1.93: FreeSync and Radeon Chill as they were before Flatline's AMD switches.
+void ReadFlickerApps();
 bool RestoreAmd(std::wstring& error) {
     KillTimer(g_settingsWindow, kFreeSyncTimer);
     g_freeSyncOffOn.clear();
@@ -9434,6 +9436,7 @@ bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error) {
     }
     SetExpValue(kExpAmdFlicker, L"");
     SetExpValue(kExpAmdCap, L"");
+    if (OtherCard()) ReadFlickerApps();   // The list in use follows.
     std::wstring bgError;
     if (!RestoreAllBackgroundApps(summary, bgError)) { ok = false; error = bgError; }
     SetExpValue(kExpOverlayOn, L"");
@@ -10910,7 +10913,7 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     if (r.game) r.driver = core::DriverSyncText(g_driverSync);
     if (r.game && CurrentMotionMode() != core::MotionMode::Off) {
         const auto exe = core::LowerName(g_limiterExe);
-        r.fixedRefresh = core::MotionFixedRefreshText(FlickerAvailable(), FlickerChecked(exe), InList(g_settings.motionFixedApps, exe),
+        r.fixedRefresh = core::MotionFixedRefreshText(g_gsync.nvidia, FlickerChecked(exe), InList(g_settings.motionFixedApps, exe),
                                                       GsyncAppAtStart());
     }
     return core::MotionReportText(r);
@@ -11025,7 +11028,7 @@ void SyncMotionControls() {
     {
         const auto exe = core::LowerName(g_limiterExe);
         const bool fixed = game && FlickerChecked(exe);
-        SetTextIfChanged(c.motionDriver, game ? core::MotionDriverText(FlickerAvailable(), mode != core::MotionMode::Off, fixed, InList(g_settings.motionFixedApps, exe),
+        SetTextIfChanged(c.motionDriver, game ? core::MotionDriverText(g_gsync.nvidia, mode != core::MotionMode::Off, fixed, InList(g_settings.motionFixedApps, exe),
                                                                        core::MotionNeedsGameRestart(GsyncAppAtStart(), fixed), g_limiterExe)
                                               : std::wstring());
         const auto on = MotionGamesOn();
@@ -16648,7 +16651,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (wParam == kHotkeyId) { if (!CancelPowerSafeguard()) ToggleOverlayShown(); return 0; }
         break;
     case WM_ENDSESSION:
-        if (wParam) { std::wstring error; RestoreAmd(error); }   // Windows is closing: WM_DESTROY never comes.
+        if (wParam && g_firstCopy) { std::wstring error; RestoreAmd(error); }   // Windows is closing: WM_DESTROY never comes.
         return 0;
     case WM_DISPLAYCHANGE:
         if (g_monitoring) SampleForeground();
@@ -16764,7 +16767,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         flatline::gamestart::Stop();
         // Caps stay in the NVIDIA profiles: the driver applies them at the next game start.
         spikebuster::nvidia::StopDrsWorker();
-        { std::wstring error; RestoreAmd(error); }   // 1.93: these are for the whole card, so they end with Flatline.
+        if (std::wstring error; g_firstCopy) RestoreAmd(error);   // 1.93: these are for the whole card, so they end with Flatline.
         // The live limiter lets frames through once Flatline is gone.
         pc::Detach();
         spikebuster::sensors::Stop();
@@ -16825,7 +16828,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         }
     }
     // Lets the setup program see a running Flatline (AppMutex) and close it first.
-    CreateMutexW(nullptr, FALSE, L"FlatlineAppMutex");
+    if (CreateMutexW(nullptr, FALSE, L"FlatlineAppMutex"); GetLastError() == ERROR_ALREADY_EXISTS) g_firstCopy = false;
     flatline::gamestart::StopLeftover();   // From a Flatline that didn't close properly.
 
     InitializeDarkModeSupport();
@@ -16843,7 +16846,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) {
         ReadGsync();   // Once; the G-SYNC tab reads again when opened.
         // 1.93: left over from a Flatline that didn't close properly. The Stable build does this in StartExperimentalFeatures.
-        if (std::wstring error; kExperimentalBuild && !flatline::othergpu::RestoreAll(error)) g_flickerMessage = error;
+        if (std::wstring error; kExperimentalBuild && g_firstCopy && !flatline::othergpu::RestoreAll(error)) g_flickerMessage = error;
     }
 
     WNDCLASSEXW settingsClass{sizeof(settingsClass)};

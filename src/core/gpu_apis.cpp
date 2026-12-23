@@ -220,11 +220,12 @@ bool AmdSwitches::Restore(AmdNote::Kind kind, std::wstring& error) {
         else if (!displayThere) done = false;   // The screen is off or unplugged: later.
         else if (kind == AmdNote::Kind::FreeSync) {
             int current = 0, preferred = 0, minimum = 0, maximum = 0;
-            if (Ok(api_.freeSyncGet(api_.context, card->index, n.display, &current, &preferred, &minimum, &maximum)) && !current)
-                done = Ok(api_.freeSyncSet(api_.context, card->index, n.display, n.oldValue, 0));
+            done = Ok(api_.freeSyncGet(api_.context, card->index, n.display, &current, &preferred, &minimum, &maximum));
+            if (done && !current) done = Ok(api_.freeSyncSet(api_.context, card->index, n.display, n.oldValue, 0));
         } else {
             AdlChillSettings now;
-            if (ChillSettings(api_, card->index, now) && HoldsCap(now, n.ours)) {
+            done = ChillSettings(api_, card->index, now);   // Not read: the note stays for the next try.
+            if (done && HoldsCap(now, n.ours)) {
                 AdlChillSettings old = now;
                 old.enable = n.oldValue; old.minFps = n.oldMin; old.maxFps = n.oldMax;
                 AdlErrorReason reason;

@@ -599,6 +599,7 @@ struct StandIn {
         fs::copy_file(self, exe, fs::copy_options::overwrite_existing, ec);
         process = Start(exe, L"--stand-in");
         window = WaitWindow(Pid(process), L"FlatlineStandIn", 15000);
+        Pause(700);   // It puts itself in front once it is up; not after the test's own switch.
     }
     void Close() {
         if (window) PostMessageW(window, WM_CLOSE, 0, 0);
@@ -725,6 +726,13 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         Check(waitFor([&] { return chillIs(1, 100, 100); }, 12000), L"AMD cap: Radeon Chill holds the game's 100 fps");
         Check(Contains(ReadFileText(note), L"chill|PCI_TEST_CARD|0|60|120|100"), L"AMD cap: the user's values are noted");
         Check(Contains(ReportText(main), L"Radeon Chill cap on, holding 100 fps"), L"AMD cap: the report says so");
+        {   // A second Flatline from the same folder, opened and closed.
+            HANDLE second = nullptr;
+            HWND window = open(second);
+            Pause(1500);
+            if (window) close(second, window); else Kill(second);
+            Check(window && chillIs(1, 100, 100) && fs::exists(note), L"AMD cap: a second Flatline leaves the first one's cap alone");
+        }
         game.Close();
         Check(waitFor([&] { return chillIs(0, 60, 120) && !fs::exists(note); }, 12000), L"AMD cap: the user's values are back when the game closes");
 
