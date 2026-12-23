@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.90 LANGUAGES C CXX)
+project(Flatline VERSION 1.93 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -43,6 +43,8 @@ add_library(spikebuster_core STATIC
     src/core/game_join.cpp
     src/core/ingame_keys.cpp
     src/core/gsync.cpp
+    src/core/other_gpu.cpp
+    src/core/gpu_apis.cpp
     src/core/latency.cpp
     src/core/limiter_store.cpp
     src/core/low_latency.cpp
@@ -226,6 +228,7 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
         src/app/presentmon_log.cpp
         src/app/nvidia_drs.cpp
         src/app/nvidia_vrr.cpp
+        src/app/other_gpu_driver.cpp
         src/app/updater.cpp
         src/app/overlay_block.cpp
         src/app/background_apps.cpp
@@ -279,6 +282,12 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
     target_compile_options(flatline_ui_test PRIVATE /W4 /WX /EHsc /utf-8 /permissive-)
     target_link_libraries(flatline_ui_test PRIVATE dwmapi shell32 ole32 user32 gdi32)
     target_compile_features(flatline_ui_test PRIVATE cxx_std_20)
+    # Stand-in AMD and Intel driver for the UI test's --other-gpu run. Not shipped.
+    add_library(fake_gpu_driver SHARED tests/ui/fake_gpu_driver.cpp)
+    target_include_directories(fake_gpu_driver PRIVATE src)
+    target_compile_definitions(fake_gpu_driver PRIVATE UNICODE _UNICODE)
+    target_compile_options(fake_gpu_driver PRIVATE /W4 /WX /EHsc /utf-8 /permissive-)
+    target_compile_features(fake_gpu_driver PRIVATE cxx_std_20)
 
 endif()
 
@@ -294,6 +303,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/adapter_and_text_tests.cpp
         tests/frame_analysis_tests.cpp
         tests/gsync_tests.cpp
+        tests/other_gpu_tests.cpp
         tests/update_tests.cpp
         tests/moved_settings_tests.cpp
         tests/test_switches_tests.cpp

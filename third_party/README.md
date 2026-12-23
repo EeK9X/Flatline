@@ -16,6 +16,7 @@ All code here is vendored unmodified, except the PresentMon fixes listed below a
 | `crt-beam-simulator` (license only) | https://github.com/blurbusters/crt-beam-simulator | main (2024-2025) | MIT | The Motion tab's CRT beam mode: the beam and phosphor formula is rewritten in `src/pacer/motion_shader.h` for Flatline's subframe schedule (`core/motion.h`) |
 | `lottes-rbf` (license only) | Timothy Lottes' rolling black frame shaders (RBF, BF2) on Shadertoy | 2024 | MIT | CRT beam's "Top to bottom, sharper" scan: the row timing is rewritten in `src/pacer/motion_shader.h` |
 | `pumbo-autohdr` (license only) | https://github.com/Filoppi/PumboAutoHDR | main 915ae16 (2024-11) | MIT | "Make this game HDR": the highlight curve and the bright-color blend (by MaxG3D) are rewritten in `src/pacer/sdr_hdr.cpp` |
+| (no folder) AMD Display Library | https://github.com/GPUOpen-LibrariesAndSDKs/display-library | 18.1 | MIT, Copyright (c) 2016 - 2022 Advanced Micro Devices, Inc. | `src/core/gpu_apis.h`: the layout of the few structures Flatline passes to the AMD driver |
 | `concurrentqueue` | https://github.com/cameron314/concurrentqueue | v1.0.4 | Simplified BSD / Boost | Required by PresentMon's logging channel |
 
 Only the PresentMon files reachable from `PresentData` and `CommonUtilities/mc` are included. To upgrade, check out the new PresentMon tag, copy `PresentData/`, `CommonUtilities/mc/` and the same CommonUtilities files over these, and update the source list in the top-level `CMakeLists.txt` if PresentMon added or removed files.
