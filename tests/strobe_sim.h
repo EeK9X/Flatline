@@ -24,6 +24,7 @@ namespace strobesim {
 namespace core = spikebuster::core;
 using refsim::Rng;
 constexpr double kSecond = refsim::kSecond;
+constexpr double kHandOver = 0.79;   // Where in the refresh a picture is handed over: 1.75 ms before the next at 120 Hz (EeK's 1.83 run).
 
 struct Scenario {
     double hz = 120;
@@ -47,7 +48,7 @@ struct Scenario {
     // Design variants, for comparison.
     bool guard = true;             // False: strobes from the start and never stops.
     bool ease = true;              // Half a step of light between the steady picture and strobing, both ways.
-    bool standby = false;          // A steady picture always waits behind the next one, dropped when that comes in time.
+    bool standby = false;          // A steady picture goes out right after each refresh and waits for the next, unless the real one replaces it.
 };
 
 struct Result {
@@ -144,11 +145,15 @@ inline Result Run(const Scenario& sc) {
         history.push_back(look);
 
         // The presenter's turn, just before the next refresh.
-        const double turn = time + lasts * 0.75;
+        // The steady picture in waiting goes out at the refresh's start, so a stall
+        // in the last part (from the hand-over to the next refresh) comes before it.
+        const double turn = time + lasts * kHandOver;
+        const bool idle = time >= busyUntil;
+        if (idle && chance(sc.stallsPerSecond)) busyUntil = time + rng.Uniform() * lasts + sc.stallMs * kSecond / 1000.0;
         time += lasts;
+        nextStandby = sc.standby && idle;
+        if (turn < busyUntil && turn > busyUntil - sc.stallMs * kSecond / 1000.0) continue;
         nextStandby = false;
-        if (turn < busyUntil) { nextStandby = sc.standby; continue; }
-        if (chance(sc.stallsPerSecond)) { busyUntil = turn + sc.stallMs * kSecond / 1000.0; nextStandby = sc.standby; continue; }
         if (static_cast<int>(history.size()) > sc.lateNumbers) {
             core::DisplayLook seen = history[history.size() - 1 - static_cast<size_t>(sc.lateNumbers)];
             seen.now = turn;

@@ -134,10 +134,21 @@ The simulation (tests/strobe_sim.h, tests/strobe_guard_tests.cpp) judges the lig
 | Goes wrong while strobing (G-SYNC, an overlay, numbers stop) | keeps blinking | steady within 2 refreshes, 1 blink at most |
 | 4 slips an hour | 4 blinks an hour | 2 on average, never more than 3 a game |
 
-The guard can't foresee the first miss, so 3 blinks a game is its limit, not 0. Before `kMotionStrobeReleased` may turn true, the presenter also needs two things that so far exist in the simulation only:
+The guard can't foresee the first miss, so 3 blinks a game is its limit, not 0.
 
-- Half a step in and out: a steady picture at half (or one and a half times) the light between steady and strobing. Without it, starting is itself a 17% change.
-- A steady picture waiting behind each strobed one, dropped with `DXGI_PRESENT_RESTART` when the next one comes in time. When the PC stalls for half a second, the screen then holds a steady picture (17% change) instead of a dark or fully lit one (100%). How the frame statistics count dropped pictures isn't documented, so it has to be measured first.
+**PC freezes (1.89).** When a PC stops for a moment, the last picture stays up, and while strobing that is a black or a doubly bright one. So the presenter hands over a second, steady picture right after each refresh. It waits for the next refresh, and the real next picture replaces it in time. In a freeze the steady one goes up instead.
+
+- `DXGI_PRESENT_RESTART` drops the waiting picture where the display queues pictures. Where it shows the newest one instead (Flatline's window on every real PC so far), the next picture replaces it anyway. That is also why the two aren't handed over together: the steady one would always win there.
+- Still open: a freeze that starts between a picture's hand-over and its refresh, 1.75 of 8.3 ms in the 1.83 run. In the simulation a half-second freeze leaves a black or bright picture up in every case without the steady one, and in about a fifth with it.
+- The counts leave these pictures out. If one goes up, that is a refresh without a new picture, so the guard stops the strobing.
+- It runs only where Flatline sets the pace itself and the display reports its timing. Without it nothing may strobe in a game. A display that holds each present (none seen on a real PC so far) therefore never strobes yet.
+- The self-test freezes the presenter for 400 ms while it strobes and reads the screen: steady with the waiting picture, black or bright without it.
+- Windows 11's composition swapchain could close the open part: a present can carry a [target time](https://learn.microsoft.com/en-us/windows/win32/comp_swapchain/comp-swapchain) and be canceled later. That would replace the whole output path, so it is for later, and only if real PCs need it.
+
+Before `kMotionStrobeReleased` may turn true:
+
+- Half a step in and out: a steady picture at half (or one and a half times) the light between steady and strobing. Without it, starting is itself a 17% change. In the simulation only so far.
+- The proof standing for whole play sessions on real PCs, by the report's own line.
 
 A perfect lock is still a 60 to 72 Hz strobe, like a CRT. It isn't safe for everyone (see section 5), and turning it on stays a decision, not a result of this check. DXGI's counters: [flip model](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-flip-model). Flash limits: [WCAG 2](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html).
 

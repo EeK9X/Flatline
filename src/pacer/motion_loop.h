@@ -132,6 +132,9 @@ constexpr uint32_t kCaptureNoHold = 1;   // Pixel runs: repeated refreshes and a
 constexpr uint32_t kCaptureCheck = 2;    // 1.64: run as a released build does (check only, see CheckOnly).
 constexpr uint32_t kCaptureNoSync = 4;   // 1.64: the display doesn't hold the presenter (it presents without waiting), as on the first real PC.
 constexpr uint32_t kCaptureLock = 8;     // 1.64: strobe only with the proof (core::RefreshLock), as a game would; the other runs test the strobing itself.
+constexpr uint32_t kCaptureStandby = 16; // 1.89: this thread sets the pace and keeps a steady picture in waiting, though the build machine's display holds it and reports no timing.
+constexpr uint32_t kCaptureFreeze = 32;  // 1.89: this thread stops for 400 ms now and then, as on a PC that freezes.
+constexpr uint32_t kCaptureBare = 64;    // 1.89: ... without the steady picture: shows that the test would see the difference.
 bool CaptureConfig(wchar_t* folder, size_t size, int& count, uint32_t* flags = nullptr);
 // 1.64: this process only measures (core::kMotionStrobeReleased): the game's
 // picture is shown unchanged, the game isn't timed to the scan and its own

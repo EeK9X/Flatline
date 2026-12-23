@@ -240,20 +240,30 @@ TEST(SimLateNumbersDelayTheStopByAsMuch) {
     }
 }
 
-TEST(SimSteadyPictureInWaitingCoversAStalledPc) {
-    // Not in the DLL yet: a steady picture waits behind each one, so a PC that stops
-    // for half a second leaves that on the screen, not a dark or a lit one.
-    Scenario s = Hour();
-    s.stallsPerSecond = 12.0 / 3600;
+TEST(SimSteadyPictureInWaitingCoversMostFreezes) {
+    // Half a second without Flatline's thread while strobing. Without the steady picture in
+    // waiting, a black or a fully lit one stays up; with it, only when the freeze starts
+    // in the short time from a picture's hand-over to its refresh.
+    Scenario s;
+    s.seconds = 140;
+    s.from = 130;
+    s.stallsPerSecond = 2;
     s.stallMs = 500;
-    double without = 0, with = 0;
-    Each(s, [&](const Result& r) { without = std::max(without, r.worst); });
-    s.standby = true;
-    Each(s, [&](const Result& r) {
-        with = std::max(with, r.worst);
-        CHECK(r.blinks <= StrobeGuard::kMaxFailures);
-        CHECK(r.longestAfterFault == 0);
-    });
-    CHECK(without > 0.9);
-    CHECK(with < 0.2);
+    int bare = 0, covered = 0, froze = 0;
+    for (int i = 1; i <= 200; ++i) {
+        s.seed = static_cast<uint64_t>(i);
+        s.standby = false;
+        const Result without = Run(s);
+        s.standby = true;
+        const Result with = Run(s);
+        froze += with.failures;
+        bare += without.worst > 0.25;
+        covered += with.worst > 0.25;
+        CHECK(with.failures <= 1);
+        CHECK(!with.strobingAtEnd || with.failures == 0);
+    }
+    CHECK(froze >= 195);
+    CHECK(bare >= 195);
+    CHECK(covered <= 60);   // About a fifth (1 - kHandOver).
+    CHECK(covered >= 20);   // Not none: the docs say so too.
 }

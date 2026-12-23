@@ -110,6 +110,7 @@ struct HostStatus {
     // 1.89 (DLL 1.89 and later): the proof nothing strobes without (PacerBlock::motionProof*).
     int32_t motionProofState = 0, motionProofLast = 0;
     uint32_t motionProofFailures = 0, motionProofs = 0, motionProofClean = 0, motionProofNeeded = 0;
+    bool motionStandby = false;
     uint32_t presentApi = 0;        // The API the game presents with (DLL 1.29 and later; PacerBlock::presentApi).
     // 1.81 (DLL 1.81 and later): how the DLL found the game's DXGI Present (core::DxgiJoin),
     // and the tool that wraps new swap chains ("ReShade" or a file name) when that is why.

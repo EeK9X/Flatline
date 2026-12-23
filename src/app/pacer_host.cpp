@@ -581,6 +581,7 @@ HostStatus Status() {
             copy.motionProofs = b->motionProofs;
             copy.motionProofClean = b->motionProofClean;
             copy.motionProofNeeded = b->motionProofNeeded;
+            copy.motionStandby = b->motionStandby != 0;
         }
         if (b->dllVersion >= 13900) {
             copy.gpuCutState = static_cast<core::GpuCutState>(b->gpuCutState);

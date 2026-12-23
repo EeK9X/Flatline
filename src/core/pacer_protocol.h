@@ -286,6 +286,8 @@ struct PacerBlock {
     uint32_t motionProofs;         // Times the proof was reached.
     uint32_t motionProofClean;     // Seconds without a failed check,
     uint32_t motionProofNeeded;    // ... of the seconds the proof takes now.
+    uint32_t motionStandby;        // 1: a steady picture waits behind the one on screen, for a PC that stops for a moment.
+    uint32_t motionStandbyReserved;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).

@@ -218,6 +218,7 @@ struct MotionReport {
     // 1.89: the proof nothing strobes without (core::StrobeGuard; DLL 1.89 and later).
     int32_t proofState = 0, proofLast = 0;
     uint32_t proofFailures = 0, proofs = 0, proofClean = 0, proofNeeded = 0;   // The last two in seconds.
+    bool standby = false;          // A steady picture waits behind each one, for a PC that stops for a moment.
     // 1.75: how Windows shows Flatline's window and the game's own (covered) swap
     // chain, by PresentMon's present mode ("Hardware Composed: Independent Flip");
     // empty: not seen. G-SYNC can only vary the refresh of an independent flip.

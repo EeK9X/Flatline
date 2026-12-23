@@ -269,7 +269,7 @@ std::wstring MotionProofText(const MotionReport& r) {
         case StrobeFault::Period: out += L"; last miss: a longer or shorter refresh"; break;
         case StrobeFault::Stalled: out += L"; last miss: no new picture for several refreshes"; break;
     }
-    return out;
+    return out + (r.standby ? L"; a steady picture waits behind each one" : L"; no steady picture in waiting");
 }
 
 std::wstring MotionBlinkText(const MotionReport& r) {
