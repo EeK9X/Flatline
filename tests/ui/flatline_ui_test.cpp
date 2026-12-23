@@ -1634,11 +1634,11 @@ int wmain(int argc, wchar_t** argv) {
             quit();
             {
                 std::ifstream in(settings, std::ios::binary);
-                std::string saved((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+                std::string iniText((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
                 in.close();
-                const size_t at = saved.find("startupMoveAsked=1");
+                const size_t at = iniText.find("startupMoveAsked=1");
                 Check(at != std::string::npos, L"the answer is saved");
-                if (at != std::string::npos) std::ofstream(settings, std::ios::binary | std::ios::trunc) << saved.erase(at, 18);
+                if (at != std::string::npos) std::ofstream(settings, std::ios::binary | std::ios::trunc) << iniText.erase(at, 18);
             }
             Check(Contains(reopen(), L"[101] Leave it here"), L"Start with Windows on from before: the move is offered when the window opens");
             quit();
