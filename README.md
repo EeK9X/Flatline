@@ -1,4 +1,4 @@
-# Flatline
+# <img src="docs/icon.png" width="48" height="48" align="absmiddle" alt=""> Flatline
 
 A Windows frame-rate limiter and frame-time analyzer for flat frame times with VRR/G-SYNC on, and as little OLED VRR flicker as the hardware allows.
 
