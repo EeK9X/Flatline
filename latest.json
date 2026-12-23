@@ -1,6 +1,6 @@
 {
-  "version": "1.95.351",
-  "zip": "Flatline-1.95.351-portable.zip",
-  "sha256": "edeec86f29579f9e818062790a92c3cfbdf5b3ef292ae78a8a2476f61c28e809",
-  "notes": "- Fixed: Low latency pacing could hold DirectX 10 games to a low frame rate. Flatline took them for DirectX 11 games and waited for an answer from the graphics card that never came. The overlay now says DirectX 10 for them as well\n- The text size slider is now a plain line with the circle, without dots at each step. The five sizes are the same"
+  "version": "1.96.361",
+  "zip": "Flatline-1.96.361-portable.zip",
+  "sha256": "3bd815be2a2a11cd69e4f307a071040acf1578918bd1c31c57db5d25c5e68a8d",
+  "notes": "- New: a preview of Flatline for Linux, with a frame limiter and frame-time reports for Vulkan games and for Windows games on Proton. It has not been tried with real games yet, so reports are welcome\n- Security fix for Windows: Flatline could load a fake copy of a few Windows system files if another program had put one in Flatline's folder. It now always uses the ones in Windows' own folder"
 }
