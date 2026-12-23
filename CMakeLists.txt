@@ -48,6 +48,7 @@ add_library(spikebuster_core STATIC
     src/core/low_latency.cpp
     src/core/driver_pacing.cpp
     src/core/motion.cpp
+    src/core/moved_settings.cpp
     src/core/osd.cpp
     src/core/overlays.cpp
     src/core/overlay_block.cpp
@@ -290,6 +291,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/frame_analysis_tests.cpp
         tests/gsync_tests.cpp
         tests/update_tests.cpp
+        tests/moved_settings_tests.cpp
         tests/test_switches_tests.cpp
         tests/feedback_tests.cpp
         tests/limiter_tests.cpp

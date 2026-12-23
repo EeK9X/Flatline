@@ -1,4 +1,4 @@
-// 1.57 Experimental: NVIDIA driver low latency (core/driver_pacing.h).
+// 1.57: NVIDIA driver low latency (core/driver_pacing.h).
 #include "check.h"
 
 #include "core/driver_pacing.h"
@@ -6,19 +6,18 @@
 
 using namespace spikebuster::core;
 
-TEST(DriverPacingOnlyInExperimentalLowLatencyWithACap) {
-    CHECK(DriverPacingFor(true, true, true, 120, ReflexSupport::No) == DriverPacingRequest::On);
-    CHECK(DriverPacingFor(true, true, true, 120, ReflexSupport::Unknown) == DriverPacingRequest::On);
-    CHECK(DriverPacingFor(false, true, true, 120, ReflexSupport::No) == DriverPacingRequest::Off);   // Stable build.
-    CHECK(DriverPacingFor(true, false, true, 120, ReflexSupport::No) == DriverPacingRequest::Off);   // Setting off (default).
-    CHECK(DriverPacingFor(true, true, false, 120, ReflexSupport::No) == DriverPacingRequest::Off);   // Smooth pacing.
-    CHECK(DriverPacingFor(true, true, true, 0, ReflexSupport::No) == DriverPacingRequest::Off);      // No cap.
+TEST(DriverPacingOnlyInLowLatencyWithACap) {
+    CHECK(DriverPacingFor(true, true, 120, ReflexSupport::No) == DriverPacingRequest::On);
+    CHECK(DriverPacingFor(true, true, 120, ReflexSupport::Unknown) == DriverPacingRequest::On);
+    CHECK(DriverPacingFor(false, true, 120, ReflexSupport::No) == DriverPacingRequest::Off);   // Setting off (default).
+    CHECK(DriverPacingFor(true, false, 120, ReflexSupport::No) == DriverPacingRequest::Off);   // Smooth pacing.
+    CHECK(DriverPacingFor(true, true, 0, ReflexSupport::No) == DriverPacingRequest::Off);      // No cap.
 }
 
 TEST(DriverPacingLeavesGamesWithTheirOwnReflexAlone) {
-    CHECK(DriverPacingFor(true, true, true, 120, ReflexSupport::Yes) == DriverPacingRequest::LeaveAlone);
+    CHECK(DriverPacingFor(true, true, 120, ReflexSupport::Yes) == DriverPacingRequest::LeaveAlone);
     // Off still wins: the setting off never touches the driver for any game.
-    CHECK(DriverPacingFor(true, false, true, 120, ReflexSupport::Yes) == DriverPacingRequest::Off);
+    CHECK(DriverPacingFor(false, true, 120, ReflexSupport::Yes) == DriverPacingRequest::Off);
 }
 
 TEST(DriverIntervalIsTheCapInMicroseconds) {

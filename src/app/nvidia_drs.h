@@ -107,14 +107,14 @@ int RestoreFixedRefreshNow(std::wstring& error);
 
 // Vulkan/OpenGL present method (1.53): the Control Panel's global setting of that
 // name (OGL_CPL_PREFER_DXPRESENT) in the current global profile. Reading is always
-// safe. Setting "Prefer layered on DXGI swapchain" is Experimental: the old state is
+// safe. Setting "Prefer layered on DXGI swapchain" is opt-in: the old state is
 // recorded in its own backup file first, and undoing it puts that state back.
 void RequestPresentMethodRead();
 // layered: record the old state and set Prefer layered. Otherwise put the old state back.
 void RequestPresentMethod(bool layered);
 // Flatline's change is in place (its backup file exists).
 bool PresentMethodChanged();
-// Synchronous undo, for uninstall, going back to Stable and the Stable build's start.
+// Synchronous undo, for uninstall.
 bool RestorePresentMethodNow(std::wstring& error);
 
 } // namespace spikebuster::nvidia
