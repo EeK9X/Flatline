@@ -301,6 +301,22 @@ TEST(SimLateNumbersDelayTheStopByAsMuch) {
     }
 }
 
+TEST(SteadyPicturesInWaitingStopWhereTheDisplayShowsThem) {
+    StandbyCheck stuck;   // Every other refresh shows one: over within a third of a second at 120 Hz.
+    int refreshes = 0;
+    while (stuck.Works() && refreshes < 1000) {
+        stuck.Sent();
+        if (++refreshes % 2) stuck.Shown();
+    }
+    CHECK(refreshes <= 40);
+    StandbyCheck busy;    // A PC that freezes for a moment every 5 seconds keeps them.
+    for (int i = 0; i < 120 * 3600; ++i) {
+        busy.Sent();
+        if (i % 600 == 0) busy.Shown();
+    }
+    CHECK(busy.Works());
+}
+
 TEST(SimSteadyPictureInWaitingCoversMostFreezes) {
     // Half a second without Flatline's thread while strobing. Without the steady picture in
     // waiting, a black or a fully lit one stays up; with it, only when the freeze starts

@@ -245,6 +245,9 @@ private:
     ID3D11Texture2D* m_steady = nullptr;
     ID3D11RenderTargetView* m_steadyRtv = nullptr;
     bool m_standbyOut = false;   // It is waiting now.
+    core::StandbyCheck m_standbyCheck;
+    bool m_standbyFails = false; // The display kept showing them (StandbyCheck): none until the presenter starts again.
+    UINT m_standbyShown = 0;     // The last one that went up, by its present count.
     uint32_t m_standbys = 0;     // How many went out: the display counts them as presents, but they aren't pictures.
     uint32_t m_generation = 0;
     UINT m_width = 0, m_height = 0;
@@ -800,6 +803,11 @@ int Presenter::Missed(int64_t wake) {
     const bool known = call.at && call.count == st.PresentCount;
     const uint32_t shown = known ? call.picture : st.PresentCount;
     const uint32_t shownRefresh = known && call.standby && m_haveStats && shown == m_seenPresent ? m_seenPresentRefresh : st.PresentRefreshCount;
+    if (hr == S_OK && known && call.standby && st.PresentCount != m_standbyShown) {
+        m_standbyShown = st.PresentCount;
+        m_standbyCheck.Shown();
+        m_standbyFails = m_standbyFails || !m_standbyCheck.Works();
+    }
     core::DisplayLook look;
     look.timed = hr == S_OK && st.SyncQPCTime.QuadPart > 0 && st.PresentCount > 0 && (known || !m_standbys);
     if (look.timed) m_clock.Observe(st.SyncRefreshCount, static_cast<double>(st.SyncQPCTime.QuadPart));
@@ -922,6 +930,7 @@ bool Presenter::PresentStandby() {
     const HRESULT hr = m_swap->Present(m_noSync ? 0 : 1, 0);
     if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; return Fail(hr); }
     ++m_standbys;
+    m_standbyCheck.Sent();
     if (UINT count = 0; SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, at, 0, false, count - m_standbys, true};
     m_standbyOut = true;
     return true;
@@ -1263,7 +1272,7 @@ void Presenter::Run() {
         Draw(params, views, m_rtv);
         // 1.89: the same moment as a steady picture, for PresentStandby. Only where this
         // thread sets the pace: a display that holds it has no room for a second picture.
-        const bool steadyBehind = m_steadyRtv && !m_testBare && (m_testStandby || (m_lock.selfPaced && m_timed));
+        const bool steadyBehind = m_steadyRtv && !m_standbyFails && !m_testBare && (m_testStandby || (m_lock.selfPaced && m_timed));
         if (steadyBehind) {
             params.splitX = 1e9f;
             params.ceiling = 1.0f;

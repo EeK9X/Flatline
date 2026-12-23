@@ -110,4 +110,19 @@ private:
     double m_off = 0;             // Light given so far beyond the strobe's middle, in steady pictures.
 };
 
+// Whether the steady pictures in waiting work here (1.89). One goes up when the PC
+// stops for a moment, which is rare. A display that keeps showing them doesn't let
+// the next picture replace them, so they cost the game refreshes: no more of them then.
+class StandbyCheck {
+public:
+    static constexpr uint32_t kFew = 20;     // Shown this often, whatever the share: could still be the PC.
+    static constexpr uint32_t kShare = 50;   // And more than one of this many.
+    void Sent() { ++m_sent; }
+    void Shown() { ++m_shown; }
+    bool Works() const { return m_shown < kFew || m_shown * kShare <= m_sent; }
+
+private:
+    uint64_t m_sent = 0, m_shown = 0;
+};
+
 } // namespace spikebuster::core

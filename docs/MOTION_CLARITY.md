@@ -140,6 +140,7 @@ The guard can't foresee the first miss, so 3 blinks a game is its limit, not 0.
 
 - `DXGI_PRESENT_RESTART` drops the waiting picture where the display queues pictures. Where it shows the newest one instead (Flatline's window on every real PC so far), the next picture replaces it anyway. That is also why the two aren't handed over together: the steady one would always win there.
 - Still open: a freeze that starts between a picture's hand-over and its refresh, 1.75 of 8.3 ms in the 1.83 run. In the simulation a half-second freeze leaves a black or bright picture up in every case without the steady one, and in about a fifth with it.
+- A display that keeps showing them (20 times and more than 2%) doesn't replace them, so it would lose refreshes: none are sent for the rest of the run (`core::StandbyCheck`).
 - The counts leave these pictures out. If one goes up, that is a refresh without a new picture, so the guard stops the strobing.
 - It runs only where Flatline sets the pace itself and the display reports its timing. Without it nothing may strobe in a game. A display that holds each present (none seen on a real PC so far) therefore never strobes yet.
 - The self-test freezes the presenter for 400 ms while it strobes and reads the screen: steady with the waiting picture, black or bright without it.
