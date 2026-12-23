@@ -108,6 +108,7 @@ struct HostStatus {
     int32_t motionAgeMinMicros = 0, motionAgeMaxMicros = 0, motionAgeAvgMicros = 0;
     int32_t motionLeadMicros = 0;
     uint32_t motionLeadLates = 0;
+    bool wow64 = false;             // 1.91: the game is a 32-bit program.
     // 1.89 (DLL 1.89 and later): the proof nothing strobes without (PacerBlock::motionProof*).
     int32_t motionProofState = 0, motionProofLast = 0;
     uint32_t motionProofFailures = 0, motionProofs = 0, motionProofClean = 0, motionProofNeeded = 0;
