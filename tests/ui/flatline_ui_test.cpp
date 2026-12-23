@@ -58,7 +58,7 @@ constexpr int kIdLoadCap = 2200, kIdLoadCapLow = 2201;   // 1.90: the load-based
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
 constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
-constexpr int kIdGsyncStatus = 1621, kIdGsyncRestart = 1622, kIdFlickerHeader = 1870, kIdFlickerHint = 1871, kIdAmdCapHeader = 2210, kIdAmdCap = 2211, kIdAmdCapHint = 2212;   // 1.94: AMD and Intel cards
+constexpr int kIdGsyncStatus = 1621, kIdGsyncRestart = 1622, kIdFlickerHeader = 1870, kIdFlickerHint = 1871, kIdAmdCapHeader = 2210, kIdAmdCap = 2211, kIdAmdCapHint = 2212;   // 1.93: AMD and Intel cards
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
 
@@ -567,7 +567,7 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
     return g_failed;
 }
 
-// --- AMD and Intel cards (1.94) -----------------------------------------------------------------------------------
+// --- AMD and Intel cards (1.93) -----------------------------------------------------------------------------------
 // Flatline against a stand-in driver (fake_gpu_driver.cpp) in System32, only on a machine without the real one.
 
 // A window for Flatline to see: a "game" (loads Direct3D) or an app that flickers. This program again, under

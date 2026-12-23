@@ -1,4 +1,4 @@
-// AMD and Intel graphics cards (1.94): what the G-SYNC tab and the report say about them, and the
+// AMD and Intel graphics cards (1.93): what the G-SYNC tab and the report say about them, and the
 // decisions behind the two AMD switches of the Experimental build. Pure logic, no Windows headers;
 // the driver calls are in core/gpu_apis.h.
 #pragma once

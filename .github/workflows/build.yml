@@ -140,7 +140,7 @@ jobs:
           if (-not $proc.WaitForExit(600000)) { $proc.Kill(); Write-Error "UI tests timed out"; exit 1 }
           if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) UI check(s) failed"; exit 1 }
 
-      # AMD and Intel cards (1.94): the same app against a stand-in driver, which the test puts in System32 and removes.
+      # AMD and Intel cards (1.93): the same app against a stand-in driver, which the test puts in System32 and removes.
       - name: UI tests (AMD and Intel cards)
         if: env.RUN_UI == 'True'
         shell: pwsh
@@ -403,7 +403,7 @@ jobs:
           $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$bin`"", "`"$env:SPIKEBUSTER_VERSION Experimental`"", "`"$out`"") -PassThru -NoNewWindow
           if (-not $proc.WaitForExit(600000)) { $proc.Kill(); Write-Error "UI tests timed out"; exit 1 }
           if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) UI check(s) failed in the Experimental edition"; exit 1 }
-          # The AMD switches (1.94), against the stand-in driver.
+          # The AMD switches (1.93), against the stand-in driver.
           $out = Join-Path $PWD "ui-test-experimental-other-gpu"
           $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$bin`"", "`"$env:SPIKEBUSTER_VERSION Experimental`"", "`"$out`"", "--other-gpu", "`"$PWD\build\Release\fake_gpu_driver.dll`"") -PassThru -NoNewWindow
           if (-not $proc.WaitForExit(300000)) { $proc.Kill(); Write-Error "AMD UI tests timed out"; exit 1 }

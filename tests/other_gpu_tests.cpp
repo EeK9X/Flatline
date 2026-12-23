@@ -1,4 +1,4 @@
-// AMD and Intel cards (1.94): the text on the G-SYNC tab, and the AMD switches against a made-up driver.
+// AMD and Intel cards (1.93): the text on the G-SYNC tab, and the AMD switches against a made-up driver.
 #include "check.h"
 
 #include "core/gpu_apis.h"
