@@ -7,7 +7,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Lean: no new dependency, network use, background process, telemetry or "Start with Windows" unless asked; say why when adding one.
 - Dark theme by default (Light, Dark, Match Windows); themed dialogs only, never MessageBox/TaskDialog.
 - Text at 100%: body 14 px Regular, Semibold >= 14 px, captions 12 px Regular only, headings 16-20 px Semibold, max 3 sizes per screen, Segoe UI Variable Text else Segoe UI.
-- Must fit at 4K / 300% at every text size (slider, 5 stops: 70/85/100/125/150%, 100% default in the middle, a dot on the track at each stop); window opens at its default size; content scales with width.
+- Must fit at 4K / 300% at every text size (slider, 5 stops: 70/85/100/125/150%, 100% default in the middle; a plain line with the circle, no dots at the stops); window opens at its default size; content scales with width.
 - README screenshots: one per main tab or feature, made-up sample data from a screenshot build (never in a release), real Segoe UI Variable under Wine (dev-rules `snippets/screenshots/setup-segoe-wine.sh`), never EeK's PC; re-capture after visible changes. Capture spec: APP_RULES.
 - Admin rights: if the app asks for them, About and the README say exactly why, what it does not do, and what works without them.
 - Portable: everything in `<app folder>\Data`; nothing outside the folder unless the user opts in. Clean uninstall reverts every change.

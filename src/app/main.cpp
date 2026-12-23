@@ -203,7 +203,7 @@ enum : int {
     kIdMotionDriver, kIdMotionGames, kIdMotionGamesOff,     // 1.84
     // Overlay > Frames: which latencies show (1.30): Automatic, then one per core::LatencyMetric.
     kIdLatencyShowFirst = 1790,
-    // Settings > General: text size (1.36): label. 1.73: a slider with 7 stops (70% to 200%) and its readout.
+    // Settings > General: text size (1.36): label. 1.73: a slider with 5 stops (70% to 150%) and its readout.
     kIdTextSizeLabel = 1850, kIdTextSizeSlider = 1851, kIdTextSizeReadout = 1852,
     // 1.37: Settings > General: back to the default window size for the text size.
     kIdResetWindowSize = 1860,
@@ -4992,14 +4992,6 @@ LRESULT CustomDrawSlider(NMCUSTOMDRAW* draw) {
         Fill(draw->hdc, track, BorderColor());
         RECT done = track; done.right = std::clamp(static_cast<int>((thumb.left + thumb.right) / 2), static_cast<int>(track.left), static_cast<int>(track.right));
         if (enabled) Fill(draw->hdc, done, AccentColor());
-        if (slider == g_controls.textSizeSlider) {   // 1.76: a dot at every stop, 8 px across (accent up to the thumb, gray after)
-            const int thumbW = static_cast<int>(thumb.right - thumb.left), dot = std::max(4, Ui(8));
-            const int thumbMid = static_cast<int>(thumb.left + thumb.right) / 2;
-            for (size_t i = 0; i < kTextSizes.size(); ++i) {
-                const int cx = static_cast<int>(track.left) + thumbW / 2 + MulDiv(static_cast<int>(track.right - track.left) - thumbW, static_cast<int>(i), static_cast<int>(kTextSizes.size()) - 1);
-                FillDisc(draw->hdc, cx + 0.5, mid + 0.5, dot / 2.0, enabled && cx <= thumbMid ? AccentColor() : BorderColor());
-            }
-        }
         return CDRF_SKIPDEFAULT;
     }
     if (draw->dwItemSpec == TBCD_THUMB) {
@@ -9791,7 +9783,7 @@ int LayoutSettingsPage(int w) {
         Place(c.themes[1], x + segW, y, segW, row);
         Place(c.themes[2], x + segW * 2, y, matchW, row);
         y += row + Ui(4);
-        // Text size (1.73): a slider with 7 stops and the chosen size beside it.
+        // Text size (1.73): a slider with 5 stops and the chosen size beside it.
         {
             const int readW = SliderReadoutWidth();
             Place(c.textSizeLabel, 0, y, labelW, row);
