@@ -1,7 +1,7 @@
 {
-  "version": "1.93.316",
-  "zip": "Flatline-1.93.316-experimental-portable.zip",
-  "sha256": "e34ccb3f3e6f0655c647b0b9d261a49a8b0a811a02c9c10e22635465d7b8d4bf",
+  "version": "1.94.347",
+  "zip": "Flatline-1.94.347-experimental-portable.zip",
+  "sha256": "fe0ef1b52e7dde430695735802d0be54ac964b5469c264872aa977275b21643e",
   "channel": "experimental",
-  "notes": "- New, AMD cards only, off by default, on the FreeSync tab. Apps that flicker: FreeSync turns off while an app you check is in front. Cap with Radeon Chill: the driver holds the cap in games with anti-cheat, for the whole card while the game runs. Your own settings come back afterwards. Neither has run on a real AMD card yet\n- Lower the cap in heavy scenes: it no longer drops right after a loading screen, and it finds its way back up when the graphics card has slowed itself down\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed. The report (Ctrl+Alt+D) says whether strobing would be safe on your display\n- Includes everything in Stable 1.93"
+  "notes": "- Nothing new to test\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Apps that flicker and Cap with Radeon Chill for AMD cards (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Motion clarity (Motion tab) still only measures: nothing is darkened or strobed\n- Includes everything in Stable 1.94"
 }

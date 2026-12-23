@@ -1,6 +1,6 @@
 {
-  "version": "1.93.316",
-  "zip": "Flatline-1.93.316-portable.zip",
-  "sha256": "06802ffd44cf086d8d7f0765945b28a0366fdf08491051fc822cd3cf23bdbb0c",
-  "notes": "- On AMD and Intel cards the G-SYNC tab is now called FreeSync or VRR. It shows the card, whether VRR is on and its range, as the driver reports them, and what you can change by hand on AMD. The NVIDIA-only lists and buttons are hidden there. Not yet tried on a real AMD or Intel card, so reports are welcome (Settings > About > Send feedback)\n- Fixed: Flatline could think a closed game was still running"
+  "version": "1.94.347",
+  "zip": "Flatline-1.94.347-portable.zip",
+  "sha256": "fb79c9be011880e7d250e7ffa4a57a05a847164d4ee151202dcd2be747c0872b",
+  "notes": "- Start with Windows now offers to move Flatline to Program Files first, with its settings, logs and reports. Only an administrator can change files there. If you already use Start with Windows, Flatline asks once, when you open it\n- Links, the license and Windows settings pages open without Flatline's administrator rights\n- Restore from a folder leaves out a reports folder on another computer, unless it's the one you already use\n- Smaller checks on the files Flatline loads and reads"
 }
