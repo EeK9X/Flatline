@@ -1115,7 +1115,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
                 if (mode == core::MotionMode::BlackFrames) {
                     const auto [low, high] = std::minmax_element(rows.begin(), rows.end());
                     // Starting gently (the pictures saved are about half a second in): both around the steady gray, neither all the way.
-                    const double gray = std::pow(128.0 / 255.0, 2.2);
+                    const double gray = std::pow(128.0 / 255.0, 2.2) * core::MotionDefaultGain(mode, ratio, false);
                     if (ease ? (cycle.size() == 1 ? *low < 1.1 * gray || *high > 1.9 * gray : *low < 0.1 * gray || *high > 0.9 * gray)
                              : cycle.size() == 1 ? *low < 0.02 : *high > 0.002) ++wrongLevel;
                 }

@@ -147,7 +147,7 @@ The guard can't foresee the first miss, so 3 blinks a game is its limit, not 0.
 
 **Gentle start and stop (1.89).** Going straight into full strobing is a 17% change in light over 50 ms at 120 Hz (25% at 240 Hz), and so is leaving it. `core::StrobeEase` lets the strobe grow out of the steady picture over one second, evenly in both directions, so every cycle gives the same light. In the simulation the start doesn't show up at all (0%).
 
-A stop can't fade, because a picture just failed. The first steady picture is darker or brighter instead, by the light the strobe was off its middle. That leaves 8% at 120 Hz, 11% at 180 Hz and 13% at 240 Hz, once. Near-white areas can't be made brighter, so they get less of it. Turning motion clarity off or switching to another window removes Flatline's window at once, without this.
+A stop can't fade, because a picture just failed. The first steady picture is darker or brighter instead, by the light the strobe was off its middle. That leaves 8% at 120 Hz, 11% at 180 Hz and 13% at 240 Hz, once. With the Brightness setting turned up, near-white areas have no room for more light and get less of it. Turning motion clarity off or switching to another window removes Flatline's window at once, without this.
 
 Before `kMotionStrobeReleased` may turn true, the proof has to stand for whole play sessions on real PCs, by the report's own line.
 
