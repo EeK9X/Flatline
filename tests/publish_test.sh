@@ -24,7 +24,8 @@ case "$1 $2" in
     d=$RELEASES/$3; mkdir -p "$d"; rm -f "$d/draft"; echo "$*" > "$d/args"; shift 3
     while [ $# -gt 0 ]; do case "$1" in -R|--title) shift;; --notes-file) shift; cp "$1" "$d/notes";; --*) ;; *) cp "$1" "$d/";; esac; shift; done;;
   "api -X") git -C "$ORIGIN" update-ref -d "refs/${4##*/git/refs/}";;
-  "api "*/git/refs) ref=$4 sha=$6; git -C "$ORIGIN" update-ref "${ref#ref=}" "${sha#sha=}";;
+  "api "*/git/refs) [ "${6#sha=}" != "${REFUSE:-}" ] || { echo "gh: Resource not accessible by integration (HTTP 403)" >&2; exit 1; }
+    ref=$4 sha=$6; git -C "$ORIGIN" update-ref "${ref#ref=}" "${sha#sha=}";;
   *) exit 1;;
 esac
 SH
@@ -106,6 +107,17 @@ setup; before=$(tip); put "$t/dist" 1.92.5 ""; FAIL_LOOKUP=1 publish 1.92; rc=$?
 check "an unclear answer from GitHub stops it, nothing published" '[ $rc != 0 ] && [ "$(tip)" = "$before" ] && ! grep -q "release create" "$GH_LOG"'
 mkdir "$RELEASES/v1.92.5"; publish 1.92; rc=$?
 check "a released version never gets other files on the branch" '[ $rc != 0 ] && [ "$(tip)" = "$before" ]'
+# GitHub refuses a tag on a commit whose workflow files differ from main's (seen with 1.93.316).
+later() { echo "$2" > "$1"; mkdir -p .github; echo new > .github/ci.yml; g add .; g commit -qm later; git push -q origin HEAD:main; GITHUB_SHA=$(git rev-parse HEAD); }
+setup; put "$t/dist" 1.92.5 ""; first=$GITHUB_SHA; FAIL_CREATE=1 publish 1.92
+later README.md new; REFUSE=$first publish 1.92; rc=$?
+check "tag refused, same app files on main: main's commit is tagged" '[ $rc = 0 ] && [ -f "$RELEASES/v1.92.5/notes" ] && [ "$(git -C "$t/origin" rev-parse v1.92.5)" = "$GITHUB_SHA" ]'
+setup; put "$t/dist" 1.92.5 ""; first=$GITHUB_SHA; FAIL_CREATE=1 publish 1.92
+later code changed; REFUSE=$first publish 1.92; rc=$?
+check "tag refused, app files changed since: the job fails, no release" '[ $rc != 0 ] && [ ! -d "$RELEASES/v1.92.5" ]'
+rm -rf "$t/dist"; put "$t/dist" 1.93.7 ""; REFUSE=$first publish 1.93; rc=$?
+check "that never holds back the next version" '[ $rc = 0 ] && [ -f "$RELEASES/v1.93.7/App-1.93.7-portable.zip" ]'
+
 setup; put "$t/dist" 1.92.5 ""; FAIL_CREATE=race publish 1.92; rc=$?
 check "a release made by hand at the same moment is fine" '[ $rc = 0 ]'
 setup; put "$t/dist" 1.92.5 ""; mkdir "$RELEASES/v1.92.5"; touch "$RELEASES/v1.92.5/draft"; publish 1.92; rc=$?
