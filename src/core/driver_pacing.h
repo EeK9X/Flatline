@@ -1,6 +1,6 @@
 // Flatline core (1.57): NVIDIA driver low latency.
 //
-// With "Let the NVIDIA driver pace Low latency" on,
+// With "Let the NVIDIA driver pace Low latency" on (Overview, under Pacing; 1.91),
 // Low latency pacing hands the cap to the NVIDIA driver instead of Flatline's
 // own timer, as RTSS's "NVIDIA Reflex" limiter mode does: FlatlinePacer.dll
 // calls NvAPI_D3D_SetSleepMode (low latency mode on, minimum frame interval =
@@ -42,6 +42,19 @@ enum class DriverPacingState : int32_t {
 // The request for the current game. `settingOn`: the setting (off by default);
 // `lowLatency`: Low latency pacing; `capFps`: the live cap (0: no cap).
 DriverPacingRequest DriverPacingFor(bool settingOn, bool lowLatency, double capFps, ReflexSupport reflex);
+
+// 1.91: whether the Overview offers the setting, under Pacing: only where it can work. While it is
+// on, Low latency on an NVIDIA PC is enough, so it can be turned off without starting a game.
+struct DriverPacingSituation {
+    bool settingOn = false;
+    bool flatlinePaces = false;    // A cap is on and Flatline's own limiter applies it.
+    bool lowLatency = false;       // Low latency pacing.
+    bool nvidia = false;           // An NVIDIA driver answered.
+    bool game64 = false;           // The game is a 64-bit program.
+    uint32_t presentApi = 0;       // PacerBlock::presentApi (0: not known yet, or no game running).
+    ReflexSupport reflex = ReflexSupport::Unknown;
+};
+bool DriverPacingOffered(const DriverPacingSituation& s);
 
 // The driver's minimum frame interval for a cap in 1/1000 fps, in whole
 // microseconds rounded to nearest (0: no cap).
