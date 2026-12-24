@@ -343,6 +343,7 @@ private:
     // picture (1.89): the present count without the steady pictures in waiting; one of those has the number of the picture it waits behind.
     struct PresentCall { UINT count = 0; int64_t at = 0; double arrival = 0; bool latched = false; uint32_t picture = 0; bool standby = false; };
     PresentCall m_calls[64]{};
+    size_t m_lastCall = 0;      // Of the last picture that wasn't a steady one in waiting.
     double m_turn = 0;          // A picture's turn (plan, draw, present), smoothed.
     IDXGIOutput* m_output = nullptr;
     int64_t m_outputRetryAt = 0, m_lastOwnWait = 0;
@@ -1505,7 +1506,10 @@ void Presenter::Run() {
         m_standbyOut = false;
         const int64_t done = Qpc();
         if (m_unseen > 0 && --m_unseen == 0) SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA);
-        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival, m_latching && m_pace.BySignal(), count - m_standbys, false};
+        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) {
+            m_lastCall = count % std::size(m_calls);
+            m_calls[m_lastCall] = {count, presentAt, arrival, m_latching && m_pace.BySignal(), count - m_standbys, false};
+        }
         if (Steady()) m_pace.Handed(static_cast<double>(presentAt) + m_drawing.showSeconds * static_cast<double>(host.qpcFrequency));
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
@@ -1542,7 +1546,11 @@ void Presenter::Run() {
                 double due = static_cast<double>(m_lastOwnWait) + offset;
                 if (Steady()) {
                     due = m_pace.Next(static_cast<double>(m_lastOwnWait), m_clock.period, offset);
-                    if (m_pace.AtOnce()) { b->steadyLate = b->steadyLate + 1; m_lead.Landed(true, m_clock.period); }
+                    if (m_pace.AtOnce()) {
+                        b->steadyLate = b->steadyLate + 1;
+                        // Here and not in Missed: with G-SYNC or VRR a late picture still gets a refresh of its own.
+                        if (std::exchange(m_calls[m_lastCall].latched, false)) m_lead.Landed(true, m_clock.period);
+                    }
                 }
                 if (offset > 0 && m_advance) CompareUntil(static_cast<int64_t>(due - drawing));
                 else if (offset > 0) SleepUntil(m_lastOwnWait + static_cast<int64_t>(offset));

@@ -38,7 +38,8 @@ bool AdvanceClock::Take(double own, bool same) {
     m_have = m_fresh = true;
     if (interval <= 0 || interval > 1.4 * m_usual) m_sinceHitch = 0;
     else if (m_sinceHitch < 3) ++m_sinceHitch;
-    if (interval > 0) m_usual = m_usual > 0 ? m_usual + 0.2 * (interval - m_usual) : interval;
+    // Without the repeats: a game that stands still has them taken further and further apart.
+    if (interval > 0 && !same) m_usual = m_usual > 0 ? m_usual + 0.2 * (interval - m_usual) : interval;
     return true;
 }
 

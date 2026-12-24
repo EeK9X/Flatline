@@ -427,6 +427,11 @@ TEST(SteadyMotionTellsAHitchByTheClock) {
         CHECK(next(1) && next(1));
         for (int f = 0; f < 3; ++f) next(1);
         CHECK(!next(1));
+        // The game stands still for a while, then moves again and hitches.
+        for (int f = 0; f < 24; ++f) clock.Take(clock.Stamp(t += 1000 / fps), true);
+        for (int f = 0; f < 4; ++f) next(1);
+        CHECK(!clock.AfterHitch());
+        CHECK(next(2.2));
     }
 }
 
