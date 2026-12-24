@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 2.01 LANGUAGES C CXX)
+project(Flatline VERSION 2.02 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -38,6 +38,7 @@ add_library(spikebuster_core STATIC
     src/core/adapter_telemetry.cpp
     src/core/anticheat.cpp
     src/core/frame_analysis.cpp
+    src/core/frame_gen.cpp
     src/core/frame_pacer.cpp
     src/core/game_filter.cpp
     src/core/game_join.cpp
@@ -375,6 +376,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/trace_loss_tests.cpp
         tests/adapter_and_text_tests.cpp
         tests/frame_analysis_tests.cpp
+        tests/frame_gen_tests.cpp
         tests/gsync_tests.cpp
         tests/other_gpu_tests.cpp
         tests/update_tests.cpp
@@ -450,5 +452,13 @@ if(SPIKEBUSTER_BUILD_TESTS)
         endif()
         target_link_libraries(steady_gpu_test PRIVATE spikebuster_core d3d11 dxguid)
         add_test(NAME steady_gpu_test COMMAND steady_gpu_test)
+        if(MSVC)
+            # Real and generated FPS through a real trace session. Needs administrator rights, as on CI.
+            add_executable(frame_gen_etw_test tests/frame_gen_etw_test.cpp src/app/presentation_etw.cpp src/app/presentmon_log.cpp)
+            target_compile_definitions(frame_gen_etw_test PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 NOMINMAX)
+            target_compile_options(frame_gen_etw_test PRIVATE /EHsc /utf-8 /permissive-)
+            target_link_libraries(frame_gen_etw_test PRIVATE spikebuster_core presentmon_data d3d11 dxgi winmm)
+            add_test(NAME frame_gen_etw_test COMMAND frame_gen_etw_test)
+        endif()
     endif()
 endif()

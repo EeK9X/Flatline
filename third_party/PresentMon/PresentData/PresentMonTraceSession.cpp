@@ -539,7 +539,7 @@ ULONG PMTraceSession::Start(
         mIsRealtimeSession,            // IS_REALTIME_SESSION
         mPMConsumer->mTrackDisplay,    // TRACK_DISPLAY
         mPMConsumer->mTrackInput,      // TRACK_INPUT
-        mPMConsumer->mTrackFrameType || mPMConsumer->mTrackPMMeasurements || mPMConsumer->mTrackAppTiming, // TRACK_PRESENTMON
+        mPMConsumer->mTrackFrameType || mPMConsumer->mTrackPMMeasurements || mPMConsumer->mTrackAppTiming || mPMConsumer->mCountAppFrames, // TRACK_PRESENTMON (FLATLINE PATCH: mCountAppFrames)
         mPMConsumer->mTrackPcLatency); // TRACK_PC_LATENCY
 
     mTraceHandle = OpenTraceW(&traceProps);
@@ -953,9 +953,9 @@ ULONG EnableProvidersListing(
 
     // Intel_PresentMon
     //
-    if (pmConsumer->mTrackFrameType || pmConsumer->mTrackPMMeasurements || pmConsumer->mTrackAppTiming) {
+    if (pmConsumer->mTrackFrameType || pmConsumer->mTrackPMMeasurements || pmConsumer->mTrackAppTiming || pmConsumer->mCountAppFrames) {   // FLATLINE PATCH: mCountAppFrames
         provider.ClearFilter();
-        if (pmConsumer->mTrackFrameType) {
+        if (pmConsumer->mTrackFrameType || pmConsumer->mCountAppFrames) {
             provider.AddEvent<Intel_PresentMon::PresentFrameType_Info>();
             provider.AddEvent<Intel_PresentMon::PresentFrameType_Info_2>();
             provider.AddEvent<Intel_PresentMon::FlipFrameType_Info>();

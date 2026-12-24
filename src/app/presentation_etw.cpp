@@ -37,6 +37,7 @@ uint64_t ThreadCpu(HANDLE thread) {
            ((static_cast<uint64_t>(user.dwHighDateTime) << 32) | user.dwLowDateTime);
 }
 DWORD g_targetPid{};
+DWORD g_companionPid{};   // 2.02: SetPresentationEtwCompanion.
 EtwPresentationValues g_latest;
 std::atomic<uint64_t> g_ownChain{0};   // 1.75: Flatline's motion clarity swap chain in the target.
 std::chrono::steady_clock::time_point g_lastFrame{};
@@ -49,6 +50,7 @@ namespace mc = pmon::util::metrics;
 std::unordered_map<uint64_t, mc::UnifiedSwapChain> g_chains;
 std::vector<core::FrameRecord> g_pendingFrames;
 std::vector<core::LatencySample> g_pendingLatency;
+std::vector<core::FrameGenEvent> g_pendingFrameGen;
 constexpr size_t kMaxPendingFrames = 200000;
 bool g_reflexMarkers = false;   // 1.38: the target sent NVIDIA Reflex (PCL) markers since it became the target.
 bool g_trackInput = false;   // Opt-in: input and PC latency (SetPresentationEtwInputTracking).
@@ -69,6 +71,7 @@ void ResetFrameStateLocked() {
     g_chains.clear();
     g_pendingFrames.clear();
     g_pendingLatency.clear();
+    g_pendingFrameGen.clear();
     g_systemEvents.clear();
 }
 
@@ -131,6 +134,26 @@ void ConsumeFramesLocked(const std::vector<std::shared_ptr<PresentEvent>>& event
     }
 }
 
+// 2.02: the game's markers, the frame types its library or the driver names, and the companion's presents.
+void ConsumeFrameGenLocked(const std::vector<std::shared_ptr<PresentEvent>>& events) {
+    auto add = [](uint64_t qpc, uint64_t value, core::FrameGenEventKind kind) {
+        if (g_pendingFrameGen.size() < kMaxPendingFrames) g_pendingFrameGen.push_back({qpc, value, kind});
+    };
+    std::vector<AppFrameEvent> appFrames;
+    g_consumer->DequeueAppFrameEvents(appFrames);
+    for (const auto& e : appFrames) {
+        using Kind = AppFrameEvent::Kind;
+        using Out = core::FrameGenEventKind;
+        if (e.Type != Kind::FlipFrameType && e.ProcessId != g_targetPid) continue;
+        add(e.QpcTime, e.Value, e.Type == Kind::PclSimulationStart ? Out::MarkerSimulation : e.Type == Kind::PclRenderSubmitStart ? Out::MarkerRender
+                              : e.Type == Kind::PclPresentStart ? Out::MarkerPresent : e.Type == Kind::PresentFrameType ? Out::TypedPresent : Out::DriverFrame);
+    }
+    if (!g_companionPid) return;
+    for (const auto& event : events)
+        if (event && event->ProcessId == g_companionPid && !event->IsLost && !event->PresentFailed)
+            add(event->PresentStartTime, event->SwapChainAddress, core::FrameGenEventKind::OtherPresent);
+}
+
 std::wstring RuntimeName(Runtime runtime) {
     switch (runtime) {
     case Runtime::DXGI: return L"DXGI";
@@ -166,6 +189,7 @@ void ConsumeLatestLocked() {
     std::vector<std::shared_ptr<PresentEvent>> events;
     g_consumer->DequeuePresentEvents(events);
     ConsumeFramesLocked(events);
+    ConsumeFrameGenLocked(events);
     std::map<PresentMode, size_t> modes, ownModes;
     std::map<Runtime, size_t> runtimes;
     const uint64_t ownChain = g_ownChain.load(std::memory_order_relaxed);
@@ -222,10 +246,14 @@ bool StartSessionLocked() {
     // Reflex. Only Reflex games send them, and only a few per frame; the PC
     // latency reading itself still waits for input measuring (below).
     g_consumer->mTrackPcLatency = true;
+    // 2.02: the numbers in those markers and the frame types some frame generation names, so real
+    // and generated frames can be told apart. Nothing is sent in games without either.
+    g_consumer->mCountAppFrames = true;
     // DLL loads in the game: overlays that load late (Discord, OBS, frame generation)
     // arrive as events, so nothing has to re-read the game's modules on a timer.
     g_consumer->mTrackImageLoads = true;
     if (g_targetPid) g_consumer->AddTrackedProcessForFiltering(g_targetPid);
+    if (g_companionPid && g_companionPid != g_targetPid) g_consumer->AddTrackedProcessForFiltering(g_companionPid);
     g_session = std::make_unique<PMTraceSession>();
     g_session->mPMConsumer = g_consumer.get();
     ULONG status = g_session->Start(nullptr, kSessionName);
@@ -286,14 +314,19 @@ void StopPresentationEtw() {
     g_targetPid = 0;
 }
 
+// The target and the companion share PresentMon's one list of processes, so what the other still needs stays on it.
+void ReplaceTrackedLocked(DWORD& tracked, DWORD processId, DWORD other) {
+    if (g_consumer && tracked && tracked != other) g_consumer->RemoveTrackedProcessForFiltering(tracked);
+    tracked = processId;
+    if (g_consumer && tracked && tracked != other) g_consumer->AddTrackedProcessForFiltering(tracked);
+}
+
 void SetPresentationEtwTarget(DWORD processId) {
     bool stop = false;
     {
         std::lock_guard lock(g_mutex);
         if (processId == g_targetPid) return;
-        if (g_consumer && g_targetPid) g_consumer->RemoveTrackedProcessForFiltering(g_targetPid);
-        g_targetPid = processId;
-        if (g_consumer && g_targetPid) g_consumer->AddTrackedProcessForFiltering(g_targetPid);
+        ReplaceTrackedLocked(g_targetPid, processId, g_companionPid);
         const auto state = g_latest.state;
         const auto error = g_latest.errorCode;
         g_latest = {};
@@ -329,6 +362,12 @@ void SetPresentationEtwOwnChain(uint64_t swapChain) {
     g_ownChain.store(swapChain, std::memory_order_relaxed);
 }
 
+void SetPresentationEtwCompanion(DWORD processId) {
+    std::lock_guard lock(g_mutex);
+    if (processId == g_companionPid) return;
+    ReplaceTrackedLocked(g_companionPid, processId, g_targetPid);
+}
+
 // ETW hands events to the consumer when a buffer fills or once a second. Asking
 // for a flush on every analyzer tick delivers each frame within one tick instead.
 void FlushSessionLocked() {
@@ -353,6 +392,7 @@ EtwFrameBatch TakePresentationFrames() {
     if (g_session) batch.qpcFrequency = static_cast<uint64_t>(g_session->mTimestampFrequency.QuadPart);
     batch.frames.swap(g_pendingFrames);
     batch.latency.swap(g_pendingLatency);
+    batch.frameGen.swap(g_pendingFrameGen);
     batch.reflexMarkers = g_reflexMarkers;
     if (std::chrono::steady_clock::now() - g_lossRead >= std::chrono::seconds(1)) batch.loss = ReadLossLocked();
     return batch;

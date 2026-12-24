@@ -1,6 +1,6 @@
 # Third-party code
 
-All code here is vendored unmodified, except the PresentMon fixes listed below and one small Flatline patch to PresentMon marked `FLATLINE PATCH`: an opt-in `mTrackImageLoads` flag that adds the Microsoft-Windows-Kernel-Process ImageLoad event, so Flatline sees DLLs (overlays, upscalers) load into the tracked game without polling. It is off unless the consumer sets it. Re-apply it when upgrading PresentMon (search for `FLATLINE PATCH`). Each directory keeps its upstream license file.
+All code here is vendored unmodified, except the PresentMon fixes listed below and two small Flatline patches to PresentMon marked `FLATLINE PATCH`. The first is an opt-in `mTrackImageLoads` flag that adds the Microsoft-Windows-Kernel-Process ImageLoad event, so Flatline sees DLLs (overlays, upscalers) load into the tracked game without polling. The second is an opt-in `mCountAppFrames` flag (2.02) that hands over the frame numbers of PC latency markers and the frame types of the Intel-PresentMon provider, without attaching them to presents as `mTrackFrameType` does, so every other number stays as it was. Both are off unless the consumer sets them. Re-apply them when upgrading PresentMon (search for `FLATLINE PATCH`). Each directory keeps its upstream license file.
 
 | Directory | Upstream | Version | License | Used for |
 | --- | --- | --- | --- | --- |

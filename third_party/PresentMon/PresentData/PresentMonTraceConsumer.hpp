@@ -163,6 +163,16 @@ struct AppTimingData {
     bool PresentCompleted = false;
 };
 
+// FLATLINE PATCH: something that tells an application's frame from a generated one (mCountAppFrames):
+// one of the application's PC latency markers, or a frame type from the Intel-PresentMon provider.
+struct AppFrameEvent {
+    enum class Kind : uint8_t { PclSimulationStart, PclRenderSubmitStart, PclPresentStart, PresentFrameType, FlipFrameType };
+    uint64_t QpcTime;
+    uint64_t Value;       // The marker's frame id, or the frame type as sent (also the ones FrameType doesn't list).
+    uint32_t ProcessId;   // FlipFrameType: whichever process the driver's event was raised in.
+    Kind     Type;
+};
+
 // A ProcessEvent occurs whenever a Process starts or stops.
 struct ProcessEvent {
     std::wstring ImageFileName = {};    // The name of the process exe file.  This is only available on process start events.
@@ -336,6 +346,7 @@ struct PMTraceConsumer
     bool mTrackGPU = false;            // ... GPU work.
     bool mTrackGPUVideo = false;       // ... GPU video work (separately from non-video GPU work).
     bool mTrackImageLoads = false;     // FLATLINE PATCH: ... DLL loads in tracked processes (ProcessEvent::IsImageLoad).
+    bool mCountAppFrames = false;      // FLATLINE PATCH: ... AppFrameEvents, without attaching them to presents as mTrackFrameType does.
     bool mTrackInput = false;          // ... keyboard/mouse latency.
     bool mTrackFrameType = false;      // ... the frame type communicated through the Intel-PresentMon provider.
     bool mTrackPMMeasurements = false; // ... external measurements provided through the Intel-PresentMon provider
@@ -374,6 +385,7 @@ struct PMTraceConsumer
     // separate swapchains may appear out of order.
 
     void DequeueProcessEvents(std::vector<ProcessEvent>& outProcessEvents);
+    void DequeueAppFrameEvents(std::vector<AppFrameEvent>& outEvents);   // FLATLINE PATCH
     void DequeuePresentEvents(std::vector<std::shared_ptr<PresentEvent>>& outPresentEvents);
     uint32_t GetNumOverflowedPresents() const
     {
@@ -619,6 +631,11 @@ struct PMTraceConsumer
     void HandleNvidiaDisplayDriverEvent(EVENT_RECORD* pEventRecord);
     void HandleTraceLoggingEvent(EVENT_RECORD* pEventRecord);
     void HandlePclEvent(EVENT_RECORD* pEventRecord);
+    // FLATLINE PATCH: see mCountAppFrames.
+    void AddAppFrameEvent(AppFrameEvent::Kind kind, uint64_t value, EVENT_HEADER const& hdr);
+    void CountFrameType(EVENT_RECORD* pEventRecord);
+    std::mutex mAppFrameEventMutex;
+    std::vector<AppFrameEvent> mAppFrameEvents;
 
     void HandleWin7DxgkBlt(EVENT_RECORD* pEventRecord);
     void HandleWin7DxgkFlip(EVENT_RECORD* pEventRecord);

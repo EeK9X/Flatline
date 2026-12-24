@@ -7,6 +7,7 @@
 using namespace spikebuster::core;
 
 TEST(BuiltInListBlocksDesktopAppsByNameInAnyCase) {
+    CHECK(IsBuiltInBlocked(L"LosslessScaling.exe"));   // The name of its program; the list had a space in it until 2.02.
     CHECK(IsBuiltInBlocked(L"chrome.exe"));
     CHECK(IsBuiltInBlocked(L"C:\\Program Files\\Mozilla Firefox\\FIREFOX.EXE"));
     CHECK(IsBuiltInBlocked(L"msedge.exe"));

@@ -5,6 +5,19 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.02
+### Stable
+- New on the Overlay tab: Real and generated FPS. It adds two rows, one for the frames the game draws and one for the frames that frame generation adds, with the multiplier (for example 46 and 92 · 3x)
+- It works with DLSS frame generation up to 6x, XeSS frame generation, FSR frame generation 4, AMD Fluid Motion Frames and Lossless Scaling. Flatline only reads what Windows reports, so nothing is loaded into the game
+- FSR 3 and NVIDIA Smooth Motion can be told apart only in games that also support NVIDIA Reflex. In others the rows show a dash
+- The choice is off by default, and gray in games with nothing that generates frames
+- Lossless Scaling's own window is no longer taken for a game
+- It passed Flatline's own tests with stand-in games. It hasn't been tried with real frame generation yet, so reports are welcome (Settings > About > Send feedback)
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Includes everything in Stable 2.02
+
 ## 2.01
 ### Stable
 - The HDR fix and SDR to HDR load into the game, which some online games ban. Flatline now says so the first time you turn one on in a game
