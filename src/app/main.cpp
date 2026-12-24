@@ -6015,7 +6015,7 @@ void AnalyzerTick() {
     }
     if (slow || g_analyzerTicks % 5 == 0) g_liveStats = g_analyzer.RecentStats(kLiveWindowSeconds);
     // Not before the game's DLLs were looked at: until then nothing says whether frames can be told apart.
-    if (second && g_overlays.pid == g_sessionPid) g_frameGenHistory.Add(g_frameGenMeter.NewestPresent(), g_frameGenMeter.Rates(FrameGenTools()));
+    if (second && g_overlays.pid == g_sessionPid) g_frameGenHistory.Add(g_frameGenMeter.NewestPresent(), g_frameGenMeter.Rates(FrameGenTools()), FrameGenTools());
     if (second) { LimiterTick(); HdrTick(); PowerGuardTick(); SampleCpuUse(); ReadGameRam(); }
     CheckVerification();
     if (g_verifyReportPending && !g_gameForeground) ShowPendingVerificationReport();
@@ -15664,7 +15664,7 @@ void FillPreviewData() {
     g_fastStats.presentIntervals = 69; g_fastStats.avgFps = 138; g_fastStats.avgFrameTimeMs = 7.2;
     g_frameGen.known = true; g_frameGen.realFps = 46; g_frameGen.shownFps = 138;   // 3x.
     g_frameGenHistory.Reset();
-    for (uint64_t second = 1; second <= 10; ++second) g_frameGenHistory.Add(second * 10'000'000, g_frameGen);
+    for (uint64_t second = 1; second <= 10; ++second) g_frameGenHistory.Add(second * 10'000'000, g_frameGen, core::kFrameGenDlss);
     g_analyzer.SetQpcFrequency(10'000'000);
     uint64_t qpc = 1'000'000'000;
     for (int i = 0; i < 1500; ++i) {

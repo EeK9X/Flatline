@@ -406,7 +406,8 @@ std::wstring FrameStatsReport(const FrameStats& s, const wchar_t* title, const F
     out += L"\nAverage: " + Fixed(s.avgFps, 1) + L" fps (" + Fixed(s.avgFrameTimeMs, 2) + L" ms)";
     if (gen.samples) {
         out += L"\nReal / generated FPS: ";
-        if (!gen.known) out += L"can't be told apart in this game";
+        if (!gen.found) out += L"nothing that generates frames was found";
+        else if (!gen.known) out += L"can't be told apart in this game";
         else out += FrameGenSummaryText(gen) + (gen.generatingPct > 0 ? L" (" + Fixed(gen.generatingPct, 0) + L"% of the time)" : std::wstring());
     }
     out += L"\n1% / 0.1% low: " + Fixed(s.low1Fps, 1) + L" / " + Fixed(s.low01Fps, 1) + L" fps";

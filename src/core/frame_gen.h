@@ -99,27 +99,30 @@ private:
 // One reading a second, for the Analyzer, the report, the session log and the frame CSV (2.03).
 struct FrameGenSample {
     uint64_t qpc = 0;          // Newest present in the reading.
-    FrameGenRates rates;
+    FrameGenRates rates;       // Unknown too where nothing that generates frames was found.
+    bool found = false;        // Something in the game could generate frames.
 };
 
 struct FrameGenSummary {
     size_t samples = 0;
     bool known = false;        // At least half of the readings could tell real frames apart.
-    double generatingPct = 0;  // Share of the known readings with frames being generated.
+    bool found = false;        // Something that generates frames was there in one of them.
+    double generatingPct = 0;  // Share of the readings with frames being generated.
     // Averages over the readings with generated frames, so a menu without them doesn't blur the
-    // multiplier; over all known readings when none were generated.
+    // multiplier; over the ones without when frame generation wasn't used.
     double realFps = 0, shownFps = 0;
     FrameGenRates Rates() const { return {known, realFps, shownFps}; }
 };
 
-// "43 / 129 \u00B7 4x", "Not used", or a dash when unknown or not measured yet.
+// "43 / 129 \u00B7 4x", "Not used", "None found", or a dash when unknown or not measured yet.
+// "None found" isn't "Not used": FSR 3 built into a game's exe has no DLL to find.
 std::wstring FrameGenSummaryText(const FrameGenSummary& summary);
 
 class FrameGenHistory {
 public:
     void Reset() { m_samples.clear(); }
-    // Skipped while no new frame came (a pause, a loading screen).
-    void Add(uint64_t qpc, const FrameGenRates& rates);
+    // Skipped while no new frame came (a pause, a loading screen). `tools`: what the rates were worked out with.
+    void Add(uint64_t qpc, FrameGenRates rates, uint32_t tools);
     FrameGenSummary Summary() const { return SummaryFrom(0); }
     FrameGenSummary Recent(double seconds, uint64_t qpcFrequency) const;
     const std::vector<FrameGenSample>& Samples() const { return m_samples; }

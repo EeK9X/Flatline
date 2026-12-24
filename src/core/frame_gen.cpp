@@ -181,14 +181,17 @@ FrameGenRates FrameGenMeter::Rates(uint32_t tools) const {
 }
 
 std::wstring FrameGenSummaryText(const FrameGenSummary& summary) {
+    if (summary.samples && !summary.found) return L"None found";
     if (!summary.known) return L"\u2014";
     if (summary.generatingPct <= 0) return L"Not used";
     return std::to_wstring(std::llround(summary.realFps)) + L" / " + GeneratedFpsText(summary.Rates());
 }
 
-void FrameGenHistory::Add(uint64_t qpc, const FrameGenRates& rates) {
+void FrameGenHistory::Add(uint64_t qpc, FrameGenRates rates, uint32_t tools) {
     if (!qpc || (!m_samples.empty() && qpc <= m_samples.back().qpc)) return;
-    m_samples.push_back({qpc, rates});
+    const bool found = tools != 0 || rates.Generating();
+    if (!found) rates = {};
+    m_samples.push_back({qpc, rates, found});
 }
 
 FrameGenSummary FrameGenHistory::Recent(double seconds, uint64_t qpcFrequency) const {
@@ -199,26 +202,33 @@ FrameGenSummary FrameGenHistory::Recent(double seconds, uint64_t qpcFrequency) c
 
 FrameGenSummary FrameGenHistory::SummaryFrom(uint64_t qpc) const {
     FrameGenSummary s;
-    size_t known = 0, generating = 0;
-    FrameGenRates all, generated;   // Sums.
-    for (auto it = m_samples.rbegin(); it != m_samples.rend() && it->qpc >= qpc; ++it) {
+    size_t known = 0, generating = 0, stray = 0;
+    FrameGenRates off, generated;   // Sums.
+    // One reading on its own is a loading screen or a hitch: frame generation runs for longer.
+    auto generatingAt = [&](size_t i) { return i < m_samples.size() && m_samples[i].rates.Generating(); };
+    for (size_t i = m_samples.size(); i-- > 0 && m_samples[i].qpc >= qpc;) {
+        const auto& rates = m_samples[i].rates;
         ++s.samples;
-        if (!it->rates.known) continue;
+        s.found = s.found || m_samples[i].found;
+        if (!rates.known) continue;
         ++known;
-        all.realFps += it->rates.realFps;
-        all.shownFps += it->rates.shownFps;
-        if (!it->rates.Generating()) continue;
-        ++generating;
-        generated.realFps += it->rates.realFps;
-        generated.shownFps += it->rates.shownFps;
+        const bool on = rates.Generating();
+        if (on && !(i > 0 && generatingAt(i - 1)) && !generatingAt(i + 1)) { ++stray; continue; }
+        auto& sums = on ? generated : off;
+        sums.realFps += rates.realFps;
+        sums.shownFps += rates.shownFps;
+        if (on) ++generating;
     }
     s.known = known > 0 && known * 2 >= s.samples;
     if (!s.known) return s;
-    s.generatingPct = 100.0 * static_cast<double>(generating) / static_cast<double>(known);
-    const auto& sums = generating ? generated : all;
-    const auto count = static_cast<double>(generating ? generating : known);
-    s.realFps = sums.realFps / count;
-    s.shownFps = sums.shownFps / count;
+    // Under 1% of the time the average would speak for almost nothing of the session.
+    const bool used = generating > 0 && generating * 100 >= s.samples;
+    const size_t count = used ? generating : known - generating - stray;
+    if (!count) { s.known = false; return s; }
+    if (used) s.generatingPct = 100.0 * static_cast<double>(generating) / static_cast<double>(s.samples);
+    const auto& sums = used ? generated : off;
+    s.realFps = sums.realFps / static_cast<double>(count);
+    s.shownFps = sums.shownFps / static_cast<double>(count);
     return s;
 }
 

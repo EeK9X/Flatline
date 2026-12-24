@@ -7,7 +7,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 
 ## 2.03
 ### Stable
-- The Analyzer shows real and generated FPS too, for the last 10 seconds and for the whole session, for example 46 / 92 · 3x. "Not used" means no frames were generated, a dash means the game gives no way to tell
+- The Analyzer shows real and generated FPS too, for the last 10 seconds and for the whole session, for example 46 / 92 · 3x. "Not used" means no frames were generated, "None found" that Flatline found nothing in the game that could, and a dash that it can't tell
 - The report and the session log have the same numbers, with how much of the time frames were generated
 - Export CSV has two new columns, RealFps and GeneratedFps. They are what Flatline measured in that second, they don't mark single frames as real or generated
 - All of it works without the overlay

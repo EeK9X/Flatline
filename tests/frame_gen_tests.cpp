@@ -274,7 +274,7 @@ constexpr FrameGenRates kOff{true, 60, 60}, kFour{true, 43, 172}, kUnknown{};
 FrameGenHistory History(std::initializer_list<FrameGenRates> seconds) {
     FrameGenHistory history;
     uint64_t qpc = kSecond;
-    for (const auto& rates : seconds) history.Add(qpc += kSecond, rates);
+    for (const auto& rates : seconds) history.Add(qpc += kSecond, rates, kFrameGenDlss);
     return history;
 }
 // Two frames, at 1.5 and 9 seconds, and the session they are in.
@@ -298,7 +298,7 @@ TEST(SessionAveragesCountOnlyTheTimeFramesWereGenerated) {
 
 TEST(TheLastTenSecondsLeaveOlderReadingsOut) {
     FrameGenHistory history;
-    for (uint64_t i = 1; i <= 30; ++i) history.Add(i * kSecond, i <= 20 ? kOff : kFour);
+    for (uint64_t i = 1; i <= 30; ++i) history.Add(i * kSecond, i <= 20 ? kOff : kFour, kFrameGenDlss);
     CHECK_EQ(history.Recent(10, kSecond).samples, size_t(10));
     CHECK_NEAR(history.Recent(10, kSecond).generatingPct, 100.0, 0.01);
     CHECK_NEAR(history.Summary().generatingPct, 100.0 / 3, 0.01);
@@ -311,11 +311,36 @@ TEST(MostlyUnknownReadingsStayUnknown) {
     CHECK(History({kUnknown, kFour, kFour}).Summary().known);   // The first second has too few frames.
 }
 
+TEST(OneStrayReadingIsNotFrameGeneration) {
+    // A loading screen can look like it for a second: it must not become the session's result.
+    const auto stray = History({kOff, kOff, kFour, kOff, kOff}).Summary();
+    CHECK_EQ(FrameGenSummaryText(stray), std::wstring(L"Not used"));
+    CHECK_NEAR(stray.realFps, 60.0, 0.01);
+    FrameGenHistory hour;   // Three seconds in an hour.
+    for (uint64_t i = 1; i <= 3600; ++i) hour.Add(i * kSecond, i >= 100 && i < 103 ? kFour : kOff, kFrameGenDlss);
+    CHECK_EQ(FrameGenSummaryText(hour.Summary()), std::wstring(L"Not used"));
+}
+
+TEST(TheShareOfTimeCountsUnknownReadings) {
+    CHECK_NEAR(History({kUnknown, kUnknown, kFour, kFour, kFour}).Summary().generatingPct, 60.0, 0.01);
+}
+
+TEST(NothingFoundIsNotTheSameAsNotUsed) {
+    // FSR 3 inside the game's exe has no DLL to find: never say its frames are all real.
+    FrameGenHistory history;
+    history.Add(kSecond, kOff, 0);
+    CHECK_EQ(FrameGenSummaryText(history.Summary()), std::wstring(L"None found"));
+    CHECK(!history.Summary().known);
+    CHECK(!history.Samples()[0].rates.known);
+    history.Add(2 * kSecond, kFour, 0);   // Named by the library itself: found after all.
+    CHECK(history.Summary().found);
+}
+
 TEST(APauseAddsNoReadings) {
     FrameGenMeter meter;
     FrameGenHistory history;
     Presents(meter, 60);
-    for (int i = 0; i < 5; ++i) history.Add(meter.NewestPresent(), meter.Rates(0));
+    for (int i = 0; i < 5; ++i) history.Add(meter.NewestPresent(), meter.Rates(0), 0);
     CHECK_EQ(history.Samples().size(), size_t(1));
     meter.Reset();
     CHECK_EQ(meter.NewestPresent(), uint64_t(0));
@@ -326,7 +351,7 @@ TEST(RealAndGeneratedFpsReachTheTableTheReportAndTheLog) {
     analyzer.SetQpcFrequency(kSecond);
     for (const auto& frame : TwoFrames()) analyzer.Add(frame);
     const auto stats = analyzer.Stats();
-    const auto summary = History({kOff, kFour}).Summary();
+    const auto summary = History({kOff, kOff, kFour, kFour}).Summary();
     const auto rows = FrameStatsRows(stats, summary);
     CHECK(rows[3].label == std::wstring(L"Real / generated FPS"));
     CHECK_EQ(rows[3].value, std::wstring(L"43 / 129 \u00B7 4x"));
