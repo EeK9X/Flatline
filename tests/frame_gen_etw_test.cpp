@@ -51,21 +51,25 @@ void SendDriverFrame(uint64_t presentId, uint8_t type) {
     EventWrite(g_types, &event, 5, data);
 }
 
+// A minimized window: CI's Windows has no display that reports when a frame reached the screen, and would leave its
+// presents open for good. The ones of a minimized window end at once, everywhere.
 struct Window {
+    HRESULT last = S_OK;
     HWND hwnd = nullptr;
     IDXGISwapChain* chain = nullptr;
     ID3D11Device* device = nullptr;
 
     bool Open() {
-        hwnd = CreateWindowExW(0, L"STATIC", L"Flatline frame generation test", WS_POPUP | WS_VISIBLE, 40, 40, 320, 180, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        hwnd = CreateWindowExW(0, L"STATIC", L"Flatline frame generation test", WS_OVERLAPPEDWINDOW, 40, 40, 320, 180, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        ShowWindow(hwnd, SW_SHOWMINNOACTIVE);
         DXGI_SWAP_CHAIN_DESC desc{};
-        desc.BufferCount = 3;
+        desc.BufferCount = 1;
         desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
         desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
         desc.OutputWindow = hwnd;
         desc.SampleDesc.Count = 1;
         desc.Windowed = TRUE;
-        desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+        desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
         for (const auto driver : {D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP})
             if (SUCCEEDED(D3D11CreateDeviceAndSwapChain(nullptr, driver, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &desc, &chain, &device, nullptr, nullptr))) return true;
         return false;
@@ -73,7 +77,7 @@ struct Window {
     void Present() {
         MSG msg;
         while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&msg);
-        chain->Present(0, 0);
+        last = chain->Present(0, 0);
     }
 };
 
@@ -136,9 +140,9 @@ int wmain(int argc, wchar_t** argv) {
         Play(60, 3, frame, read);
         for (int i = 0; i < 3; ++i) { Sleep(100); read(); }
         const auto rates = meter.Rates(tools);
-        char text[256];
-        std::snprintf(text, sizeof(text), "%s: real %.1f, shown %.1f, known %d (%zu presents, %zu events, %zu of the other program)", name,
-                      rates.realFps, rates.shownFps, rates.known ? 1 : 0, presents, events, others);
+        char text[320];
+        std::snprintf(text, sizeof(text), "%s: real %.1f, shown %.1f, known %d (%zu presents, %zu events, %zu of the other program, last present 0x%08lX)", name,
+                      rates.realFps, rates.shownFps, rates.known ? 1 : 0, presents, events, others, static_cast<unsigned long>(window.last));
         Check(rates.known && std::abs(rates.realFps - real) < real * 0.08 && std::abs(rates.shownFps - shown) < shown * 0.08, text);
     };
 
