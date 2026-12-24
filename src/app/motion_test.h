@@ -13,7 +13,7 @@ namespace flatline::motiontest {
 // monitor holding (x, y). Keys: 1 to 4 mode, C split screen, F frame rate,
 // A graphics API (Direct3D 11, 12, Vulkan, Direct3D 9, OpenGL), Up and Down
 // speed, Esc closes.
-int RunTest(HINSTANCE instance, const std::wstring& commandLine);
+int RunTest(HINSTANCE instance, const std::wstring& commandLine, bool experimentalBuild);
 
 // --motion-selftest <folder> [api,api]: runs every API (or only those named) (software rendering where there
 // is one: WARP, Mesa) in every mode in child processes, captures refreshes as

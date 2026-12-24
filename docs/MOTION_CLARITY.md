@@ -2,6 +2,15 @@
 
 What the Motion tab does, why it is built this way, and where it stops. Written for the Samsung S90F (QD-OLED, 4K 144 Hz, G-SYNC compatible) on an RTX 4090, but it applies to any display of 110 Hz or more.
 
+**1.98: Black frames and CRT beam may strobe again, in the Experimental build only** (EeK's go, 2026-12-23).
+
+- `core::MotionStrobeAllowed`: the Experimental build, and its flicker warning accepted. Both builds ship the same FlatlinePacer.dll, so Flatline.exe tells it (`PacerBlock::motionMayStrobe`, 0 by default). Stable never sets it, and Stable strobing needs a go of its own.
+- Then the proof of 1.89 (`core::StrobeGuard`) has to stand on that PC: 2 minutes without a miss, 5 after one, 10 after two, and the third miss ends it for that game.
+- Until then the picture is as bright as the game's own. At any frame rate it is moved on as in steady motion, so the check runs under the same load as the strobing. With a picked frame rate the game is held to it from the start.
+- `core::StrobeSwitch`: once the proof stands the picture dims to the strobing's brightness over 2 seconds, then the strobing grows over 1 second (`core::StrobeEase`). A miss stops it with the next picture.
+- The DLL stops it as well when Flatline.exe hasn't counted up `motionAppBeat` for 10 seconds: a strobe nobody can turn off must not go on.
+- Not proven: the check passing, and strobing, on any real display. Builds up to 1.97 saw clean stretches of up to 4 minutes on the first PC.
+
 ## 0a. Steady motion (1.97): sharp movement without dark frames
 
 **The idea.** A display that holds each picture until the next one smears movement by the time each picture stays up. Black frames shorten that time by darkening, which costs light and flickers. The other way is a new picture on every refresh. At 144 Hz each one is then up for 6.9 ms, exactly as long as the lit refresh of black frames at 144 Hz, so movement is as sharp, with all of the light and nothing to flicker. Games rarely draw 144 frames a second. Steady motion makes up the difference: it shows the newest game frame with everything moved on to where it will be when the refresh is on the screen.
@@ -41,7 +50,7 @@ It goes forward from the newest frame, never between two frames, so no frame wai
 
 **If the graphics card is too busy** for it (more than half its time, ten seconds in a row), it stops, says so on the Motion tab, and the game goes on as usual.
 
-**Strobing at any frame rate** (behind `core::kMotionStrobeReleased`, so off in every build). The same moved-on pictures let black frames and CRT beam keep their own steady time while the game runs at any rate. The game is not held any more, which was the lag of the fixed rates, and 60 fps on a 144 Hz display no longer needs a switch to 120 Hz. In the simulation a 60 fps game strobed 72 times a second comes to 48 dB or more of one that really draws 72, against 25 dB without. What strobing can't escape is its own flicker: at 72 times a second most people see it on a bright screen, and it takes about 90 or more to fade. That needs a 180 Hz display or faster.
+**Strobing at any frame rate** (behind the check in section 0). The same moved-on pictures let black frames and CRT beam keep their own steady time while the game runs at any rate. The game is not held any more, which was the lag of the fixed rates, and 60 fps on a 144 Hz display no longer needs a switch to 120 Hz. In the simulation a 60 fps game strobed 72 times a second comes to 48 dB or more of one that really draws 72, against 25 dB without. What strobing can't escape is its own flicker: at 72 times a second most people see it on a bright screen, and it takes about 90 or more to fade. That needs a 180 Hz display or faster.
 
 **Not checked yet**: a real graphics card and display (time per frame at 4K, how real games look), and games with frame generation.
 
@@ -53,7 +62,7 @@ The second try on a real PC (2026-12-12, Flatline 1.63, a DirectX 11 game at 60 
 
 1.64 does not try a second fix on trust. It removes the possibility and measures:
 
-- **No released build can show a dark refresh** (`core::kMotionStrobeReleased` is false; a unit test guards it). With the Motion clarity box checked and a mode picked, Flatline's window shows the game's picture unchanged, the game keeps its own pace and its own V-SYNC setting, and the regular limiter keeps working. The status, the notice in the game and the overlay say "check only".
+- **No released build can show a dark refresh** (until 1.98, see the top). With the Motion clarity box checked and a mode picked, Flatline's window shows the game's picture unchanged, the game keeps its own pace and its own V-SYNC setting, and the regular limiter keeps working. The status, the notice in the game and the overlay say "check only".
 - **The proof** (`core::RefreshLock`): the presenter measures every picture's turn (plan, draw, hand over) against the refresh period and adds up how far its pictures have run ahead of the display. They may never be more than half a refresh ahead, and the display's own count may show no more than one present per refresh. Two seconds of that prove the lock; one picture that isn't held loses it, and every loss doubles the time needed (up to 64 seconds). Strobing, when it returns, runs only while the proof stands, stops at once when it is lost, and starts again only at the start of a cycle.
 - **Never faster than the display**: when the display does not hold a picture, the presenter waits for the next refresh itself, by the display's vblank signal, or by the clock where that fails. A second such picture within a second means the display does not hold pictures at all; from then on the presenter waits for every refresh itself, which gives one picture per refresh on any display. The 6,300 pictures a second cannot happen again whatever the driver does.
 - **A fast game still shows**: in check mode the game is not held back, so it can hand frames over faster than their copies finish. The frame queue now keeps the oldest waiting frame (the first that can be shown) instead of dropping it for a newer one whose copy isn't finished; before, such a game could end up as one frozen picture.
@@ -193,7 +202,7 @@ The guard can't foresee the first miss, so 3 blinks a game is its limit, not 0.
 
 A stop can't fade, because a picture just failed. The first steady picture is darker or brighter instead, by the light the strobe was off its middle. That leaves 8% at 120 Hz, 11% at 180 Hz and 13% at 240 Hz, once. With the Brightness setting turned up, near-white areas have no room for more light and get less of it. Turning motion clarity off or switching to another window removes Flatline's window at once, without this.
 
-Before `kMotionStrobeReleased` may turn true, the proof has to stand for whole play sessions on real PCs, by the report's own line.
+Before the Stable build may strobe, the proof has to stand for whole play sessions on real PCs, by the report's own line.
 
 A perfect lock is still a 60 to 72 Hz strobe, like a CRT. It isn't safe for everyone (see section 5), and turning it on stays a decision, not a result of this check. DXGI's counters: [flip model](https://learn.microsoft.com/en-us/windows/win32/direct3ddxgi/dxgi-flip-model). Flash limits: [WCAG 2](https://www.w3.org/WAI/WCAG22/Understanding/three-flashes-or-below-threshold.html).
 

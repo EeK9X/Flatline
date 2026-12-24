@@ -293,13 +293,13 @@ private:
     int m_clean = 0, m_sinceLate = 0;
 };
 
-// Whether the presenter may strobe now. `released`: core::kMotionStrobeReleased
-// (core/motion.h). `selfTest`: the build's own test game
+// Whether the presenter may strobe now. `allowed`: core::MotionStrobeAllowed
+// (core/motion.h), as the app says it. `selfTest`: the build's own test game
 // (never a real game). `selfTestFree`: its runs that test the strobing itself
 // (cycles, light per row), not the proof: the build machine's display misses
 // refreshes, so the proof can't be counted on there.
-constexpr bool MotionMayStrobe(bool released, bool selfTest, bool selfTestFree, bool locked) {
-    return selfTest ? (selfTestFree || locked) : (released && locked);
+constexpr bool MotionMayStrobe(bool allowed, bool selfTest, bool selfTestFree, bool locked) {
+    return selfTest ? (selfTestFree || locked) : (allowed && locked);
 }
 
 // What one refresh shows.

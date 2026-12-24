@@ -679,12 +679,16 @@ TEST(RowLightSpreadTellsEvenLightFromHalfAScreen) {
 // 1.64: the lock (the display holds the presenter to one picture per refresh)
 // ---------------------------------------------------------------------------
 
-TEST(ThisBuildCannotStrobeInAGame) {
-    // After the flicker on the first real PC: measure only, until a report from a
-    // real graphics card proves the lock. Not to be changed without the user's go.
-    CHECK(!kMotionStrobeReleased);
-    for (bool locked : {false, true}) CHECK(!MotionMayStrobe(kMotionStrobeReleased, false, false, locked));
-    // A released build strobes only with the proof.
+TEST(OnlyTheExperimentalBuildMayStrobeAndOnlyAfterTheWarning) {
+    // EeK's go of 2026-12-23 is for the Experimental build. Stable needs another one.
+    for (MotionMode mode : {MotionMode::Off, MotionMode::BlackFrames, MotionMode::CrtBeam, MotionMode::Steady})
+        for (bool experimental : {false, true})
+            for (bool accepted : {false, true})
+                CHECK_EQ(MotionStrobeAllowed(experimental, accepted, mode), experimental && accepted && (mode == MotionMode::BlackFrames || mode == MotionMode::CrtBeam));
+    // An app that says nothing (Stable, or a Flatline.exe from before 1.98) leaves the block at 0: measure only.
+    CHECK_EQ(PacerBlock{}.motionMayStrobe, 0);
+    for (bool locked : {false, true}) CHECK(!MotionMayStrobe(false, false, false, locked));
+    // Allowed, it still takes the proof.
     CHECK(!MotionMayStrobe(true, false, false, false));
     CHECK(MotionMayStrobe(true, false, false, true));
     // The build's own test game: with the proof, or in the runs that test the strobing itself.

@@ -141,7 +141,7 @@ void ReleaseRing() {   // Lock held.
 }
 
 // Steady motion is chosen (1.97): every refresh shows a picture of its own and nothing is
-// darkened, so neither the proof nor the build's lock on strobing (CheckOnly) concerns it.
+// darkened, so neither the proof nor the app's word on strobing (CheckOnly) concerns it.
 bool SteadyMode() {
     auto* b = HostInfo().block;
     return b && b->motionMode == static_cast<int32_t>(core::MotionMode::Steady);
@@ -319,8 +319,9 @@ private:
     // thread's own wait for the refresh where it doesn't.
     core::RefreshLock m_lock;
     uint64_t m_seenFast = 0, m_seenLosses = 0;
-    bool m_checkOnly = true;    // This process only measures: nothing is strobed, the picture is unchanged.
-    bool m_strobing = false;    // Strobing runs: off at once when it may not, on again at a cycle's start only.
+    bool m_checkOnly = true;    // It only measures here: nothing is strobed, the picture is unchanged.
+    core::StrobeSwitch m_strobe;
+    core::AppWatch m_app;       // 1.98: Flatline.exe still runs.
     core::StrobeEase m_ease;    // 1.89: into the strobing and out of it without a flicker.
     bool m_noSync = false;      // Self-test: present without waiting, as a display that doesn't hold does.
     bool m_needLock = false;    // Self-test: strobe only with the proof, as a game would.
@@ -548,6 +549,8 @@ void Presenter::Hide(core::MotionState state) {
         m_shown = false;
     }
     g_guard.Restart();
+    m_strobe = {};
+    m_ease = {};
     if (m_active) {
         m_active = false;
         g_active.store(false);
@@ -757,10 +760,12 @@ void Presenter::Replan() {
     const double ratio = std::clamp(std::round(core::MotionRatio(refresh, content, true)), 2.0, static_cast<double>(core::kMotionMaxRatio));
     // Brightness, gamma, scan or split screen changed: the next picture takes
     // them (BuildParams). The cadence, and what it learned about this PC, go on.
-    const bool same = !m_replan && mode == m_mode && m_advance == Advancing() && ratio == m_ratio && refresh == m_planRefresh;
+    const bool checkOnly = CheckOnly();   // 1.98: the app may allow strobing while the game runs.
+    const bool same = !m_replan && checkOnly == m_checkOnly && mode == m_mode && m_advance == Advancing() && ratio == m_ratio && refresh == m_planRefresh;
     m_replan = false;
     m_sequence = b->motionSequence;
     if (same) return;
+    m_checkOnly = checkOnly;
     m_mode = mode;
     m_advance = Advancing();
     // The next frame may be of another game scene, long after the last one.
@@ -783,7 +788,7 @@ void Presenter::Replan() {
     m_seenFast = m_seenLosses = 0;
     g_guard.Restart();
     m_ease = {};
-    m_strobing = false;
+    m_strobe = {};
     m_surplus = 0;
     SafeRelease(m_output);
     m_outputRetryAt = 0;
@@ -1011,7 +1016,7 @@ void Presenter::TestFreeze() {
     const int64_t now = Qpc(), second = HostInfo().qpcFrequency;
     if (!m_freezeAt) m_freezeAt = now + second;
     // While a black or a fully lit picture is up only: the ones that matter.
-    if (now < m_freezeAt || !m_strobing) return;
+    if (now < m_freezeAt || !m_strobe.On()) return;
     Sleep(400);
     const int64_t end = Qpc();
     m_freezeAt = end + second * 6 / 10;
@@ -1214,7 +1219,8 @@ bool Presenter::Measure(const Params& params, ID3D11ShaderResourceView* view, fl
 void Presenter::Capture(const core::RefreshPlan& plan, int missed) {
     int saved = -1;
     const bool eightBit = m_format == DXGI_FORMAT_B8G8R8A8_UNORM || m_format == DXGI_FORMAT_R8G8B8A8_UNORM;
-    if (m_picture > 30 && (!m_advance || HostInfo().block->steadyAdvanced > 30) && m_captureTaken < m_captureCount && m_back && eightBit) {
+    // The gentle start (kCaptureEase): two seconds of dimming, then half a second into the strobing.
+    if (m_picture > 30 + (m_testEase ? static_cast<uint64_t>(core::StrobeSwitch::kGlideSeconds * m_planRefresh) : 0u) && (!m_advance || HostInfo().block->steadyAdvanced > 30) && m_captureTaken < m_captureCount && m_back && eightBit) {
         D3D11_TEXTURE2D_DESC desc{};
         m_back->GetDesc(&desc);
         desc.BindFlags = 0; desc.MiscFlags = 0; desc.Usage = D3D11_USAGE_STAGING; desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
@@ -1389,13 +1395,14 @@ void Presenter::Run() {
         }
 
         // 1.64: nothing strobes without the proof that the display takes one
-        // picture per refresh (and nothing at all in a build that only measures).
+        // picture per refresh (and nothing at all without the app's word, 1.98).
         // It stops at once and starts again at a cycle's start only. 1.89: the proof is
         // core::StrobeGuard's, by the display's own numbers for the picture before this one,
         // and a steady picture has to be waiting in case this one comes too late.
-        if (m_checkOnly || Steady() || !core::MotionMayStrobe(core::kMotionStrobeReleased, m_selfTest, m_selfTest && !m_needLock, g_guard.MayStrobe() && m_standbyOut)) m_strobing = false;
-        else if (plan.newCycle) m_strobing = true;
-        if (!m_strobing) plan.hold = true;
+        const bool appThere = m_selfTest || m_app.There(b->motionAppBeat, static_cast<double>(now) / static_cast<double>(host.qpcFrequency));
+        const bool mayStrobe = !m_checkOnly && !Steady() && appThere && core::MotionMayStrobe(!m_checkOnly, m_selfTest, m_selfTest && !m_needLock, g_guard.MayStrobe() && m_standbyOut);
+        if (!m_strobe.Next(mayStrobe, plan.newCycle, 1.0 / (m_planRefresh > 0 ? m_planRefresh : 120.0), m_selfTest && !m_testEase)) plan.hold = true;
+        b->motionStrobing = m_strobe.On() ? 1 : 0;
 
         // 1.97: the newest frame, moved on to the moment this picture is on the screen. Until
         // the shaders are ready and a frame is compared: the frame as it is.
@@ -1431,7 +1438,8 @@ void Presenter::Run() {
         // the display's full-screen brightness, so an OLED's own limiter doesn't dim it.
         m_ablBudget = m_ablLimit = 0;
         const bool wholeScreen = m_mode == core::MotionMode::BlackFrames || !(m_shaderScan & core::kShaderScanRolling);
-        const float steadyGain = params.gain;
+        const float steadyGain = static_cast<float>(m_strobe.SteadyGain(params.gain));   // 1.98: as bright as the game's own picture while nothing strobes.
+        if (plan.hold) params.gain = steadyGain;
         if (!m_selfTest || m_testEase) {
             m_ease.Next(!plan.hold, plan.newCycle, m_ratio, 1.0 / (m_planRefresh > 0 ? m_planRefresh : 120.0), wholeScreen);
             params.soft = plan.hold ? 0.0f : static_cast<float>(1.0 - m_ease.depth);

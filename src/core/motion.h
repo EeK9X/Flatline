@@ -36,6 +36,7 @@
 
 #include "core/frame_analysis.h"
 #include "core/pacer_protocol.h"
+#include "core/strobe_guard.h"
 
 namespace spikebuster::core {
 
@@ -111,11 +112,40 @@ std::wstring MotionReadyText(bool reasons, uint64_t gameFrames, uint32_t waitSee
 // What to say in the game, once per game run and state: `told` is the state
 // last spoken of (0: nothing yet). Ready-but-not-showing says nothing, so going
 // to Flatline's window and back doesn't repeat it.
-// 1.64: this build measures only. After the flicker on the first real PC, no
-// released build shows a dark refresh until a check run's report from a real
-// graphics card proves the lock (RefreshLock) there. Changing this to true is
-// the user's decision, not a cleanup.
-constexpr bool kMotionStrobeReleased = false;
+// 1.98: whether black frames and CRT beam may strobe in a game at all. From 1.64 to 1.97 no
+// build could, after the flicker on the first real PC. Now the Experimental build may (EeK's
+// go, 2026-12-23), once its flicker warning is accepted, and then only while the proof stands
+// on that PC (core::StrobeGuard). The Stable build may not: that is EeK's decision, not a cleanup.
+constexpr bool MotionStrobeAllowed(bool experimentalBuild, bool warningAccepted, MotionMode mode) {
+    return experimentalBuild && warningAccepted && MotionStrobes(mode);
+}
+
+// 1.98: how far a game with black frames or CRT beam is, for the Motion tab, the overlay and the notices.
+enum class MotionStage {
+    NotAllowed,   // Only measuring: the warning isn't accepted.
+    Checking,     // The proof is running, the picture as bright as ever.
+    Starting,     // It stands; the picture dims and the strobing starts.
+    Strobing,
+    NoTiming,     // The display reports no timing, so nothing can be proven.
+    NoStandby,    // No steady picture can wait behind each one here (core::StandbyCheck, or the display holds each picture).
+    GaveUp,       // Three misses: no strobing until the game restarts.
+};
+struct MotionProof {
+    bool checkOnly = false, strobing = false, standby = false;
+    StrobeProof state = StrobeProof::Checking;
+    StrobeFault last = StrobeFault::None;
+    uint32_t failures = 0, clean = 0, needed = 0;   // Misses after the proof stood; seconds without a miss, and those it takes.
+};
+MotionStage MotionStageOf(const MotionProof& proof);
+constexpr bool MotionCantStrobe(MotionStage stage) { return stage == MotionStage::NoTiming || stage == MotionStage::NoStandby || stage == MotionStage::GaveUp; }
+// The notice before the strobing starts is over by the time it does: a notice window can cost the display a refresh.
+constexpr uint32_t kMotionStartNoticeSeconds = 10;
+constexpr bool MotionStartsSoon(MotionStage stage, const MotionProof& proof) {
+    return stage == MotionStage::Checking && proof.needed > proof.clean && proof.needed - proof.clean <= kMotionStartNoticeSeconds;
+}
+// The Motion tab's status before and between strobing; empty while it strobes. `anyRate`: moved-on
+// pictures, as in steady motion, meanwhile. `tally`: MotionLockTallyText.
+std::wstring MotionStageText(MotionStage stage, const MotionProof& proof, bool anyRate, const std::wstring& tally);
 
 // 1.80: G-SYNC must stay off while Flatline's motion clarity window is up. EeK's
 // reports: 1.76, an opaque flip-model window over the whole screen went to the
@@ -174,7 +204,7 @@ struct MotionOsdRow {
     std::wstring text;
     MotionOsdTone tone = MotionOsdTone::Waiting;
 };
-MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state);
+MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state, MotionStage stage = MotionStage::Strobing);
 
 // What the report says about motion clarity (Experimental build), always, with
 // any pacing and also without a game: the setting, this game's choice, the

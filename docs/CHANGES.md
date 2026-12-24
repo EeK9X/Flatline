@@ -5,6 +5,19 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 1.98
+### Stable
+none
+
+### Experimental
+- Black frames and CRT beam (Motion tab) work again, after a flicker warning you have to accept. Flatline checks your display first, while you play: the picture keeps its normal brightness, and the flashing starts by itself once 2 minutes have passed without a missed refresh. The status line and the overlay show how far it is
+- A missed refresh stops the flashing at once, and you may see one blink. Flatline then checks for 5 minutes, then 10. After the third miss it stays off until the game restarts
+- They flash 72 times a second on a 144 Hz display, which many people can see, and the picture is dimmer. Don't use them if you have photosensitive epilepsy or are sensitive to flicker. Alt+M turns them off. Steady motion has no flicker
+- They haven't been tried on a real display since the rebuild. Some displays won't pass the check
+- Long messages on the overlay are no longer cut after two lines in the Classic design, and they stay up long enough to read
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Includes everything in Stable 1.96
+
 ## 1.97
 ### Stable
 none

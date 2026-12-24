@@ -221,7 +221,7 @@ struct PacerBlock {
 
     // 1.64 (DLL 1.64 and later): the lock check (core::RefreshLock). On the first
     // real PC the display did not hold the presenter and it strobed anyway.
-    int32_t motionCheckOnly;      // 1: this DLL measures only and shows the game's picture unchanged (core::kMotionStrobeReleased).
+    int32_t motionCheckOnly;      // 1: it measures only and shows the game's picture unchanged (from 1.98: motionMayStrobe is 0).
     int32_t motionLocked;         // 1: one picture per refresh is proven right now.
     uint64_t motionFast;          // Pictures the display did not hold (core::RefreshLock).
     uint64_t motionStatPresents;  // Presents and the refreshes they took, by the display's own count
@@ -309,6 +309,12 @@ struct PacerBlock {
     // Black frames and CRT beam at any frame rate (1.97): the strobing keeps its own time, the game is never held for it,
     // and each picture shown is moved on to its refresh, as in steady motion. 0: the game is held to motionContentMilliHz.
     int32_t motionAnyRate;
+    // 1.98 (DLL 1.98 and later): written by the app. 1: black frames and CRT beam may strobe in this game once the proof stands
+    // (core::MotionStrobeAllowed: the Experimental build, its flicker warning accepted). 0, and with any other app: they only measure.
+    int32_t motionMayStrobe;
+    int32_t motionStrobing;       // Written by the DLL: 1 while it strobes.
+    uint32_t motionAppBeat;       // The app counts it up while it runs. Standing still (core::AppWatch): no strobing, as nothing could turn it off.
+    uint32_t motionReserved198;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -388,6 +394,7 @@ constexpr uint32_t kMotionOsdDll = 18500;
 // 1.89: from here on the DLL proves every refresh by the display's own numbers (core/strobe_guard.h, motionProof*).
 constexpr uint32_t kMotionProofDll = 18900;
 constexpr uint32_t kMotionSteadyDll = 19700;   // MotionMode::Steady.
+constexpr uint32_t kMotionStrobeDll = 19800;   // From here on the app decides if a game may strobe (motionMayStrobe).
 
 // Motion clarity modes. 1 to 3 show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar

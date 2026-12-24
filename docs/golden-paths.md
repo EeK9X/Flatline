@@ -86,7 +86,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Unit: experimental_tests, overlay_block_tests. UI: Experimental section (Experimental build).
 24. Motion clarity (Experimental) shows every strobed cycle whole and in order, one picture per refresh.
     Self-test: `--motion-selftest` (fails the build).
-    Strobing at any game frame rate (1.97, behind the same lock) keeps its own time and never holds the game.
+    Strobing at any game frame rate (1.97, behind the same check) keeps its own time and never holds the game.
     Unit: StrobingKeepsItsOwnTimeAtAnyFrameRate, StrobedPicturesAreMovedOnToo. Self-test: the any-rate runs.
 45. Steady motion (Experimental, off until picked for a game) shows a new picture on every refresh, moved on to where things
     are by then, whatever the game's frame rate. It never darkens or pulses, shows still pictures, cuts and a frame's own
@@ -104,10 +104,14 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 28. The overlay never costs motion clarity a refresh: it is raised only when something covers it, and drawn inside
     motion clarity's picture when it fits (1.84, 1.85). Unit: OsdIsRaisedOnlyWhenSomethingCoversIt,
     OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly, MotionTabTalliesTheLockWhileYouPlay.
-    Nothing strobes without the display's own proof, and one miss ends it with the next picture (1.89; strobing is
-    still off in every build). A frozen PC shows a steady picture,
-    and strobing starts gently.
-    Unit: strobe_guard_tests, ThisBuildCannotStrobeInAGame. Self-test: `--motion-selftest` (freeze and ease runs).
+    Nothing strobes without the display's own proof, and one miss ends it with the next picture (1.89). A frozen PC
+    shows a steady picture, and strobing starts gently.
+    Unit: strobe_guard_tests. Self-test: `--motion-selftest` (freeze and ease runs).
+46. Black frames and CRT beam can strobe in the Experimental build only, after their flicker warning is accepted. The game keeps
+    its own brightness until the display has passed the check; then the picture dims over two seconds and the strobing starts by
+    itself. It also stops when Flatline is gone (1.98). Unit: OnlyTheExperimentalBuildMayStrobeAndOnlyAfterTheWarning,
+    ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs, StrobingStopsWhenFlatlineIsGone. Self-test: `--motion-selftest` (game and
+    ease runs). UI: `--other-gpu`, Experimental build (Motion checks). The check passing: only on a real display.
 29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
     Flatline.exe and both limiter DLLs name their maker and version.

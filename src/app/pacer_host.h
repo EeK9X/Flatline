@@ -113,6 +113,7 @@ struct HostStatus {
     int32_t motionProofState = 0, motionProofLast = 0;
     uint32_t motionProofFailures = 0, motionProofs = 0, motionProofClean = 0, motionProofNeeded = 0;
     bool motionStandby = false;
+    bool motionStrobing = false;    // 1.98: it strobes right now.
     // 1.97, steady motion: pictures moved on, frames that were the one before again, frames shown as they were
     // (a cut), and the graphics card's time for each game frame and each refresh.
     uint64_t steadyAdvanced = 0, steadyRepeats = 0, steadyCuts = 0;
@@ -159,6 +160,7 @@ struct MotionRequest {
     bool compare = false;
     bool lcd = false;               // 1.34: the display is an LCD (image-retention guard).
     bool anyRate = false;           // 1.97: strobe at any frame rate (PacerBlock::motionAnyRate).
+    bool mayStrobe = false;         // 1.98: core::MotionStrobeAllowed (PacerBlock::motionMayStrobe).
     int crtScan = 0;                // 1.49: CRT beam's scan, core::CrtScan (0 rolling, 1 global refresh).
     bool operator==(const MotionRequest&) const = default;
 };
