@@ -1,6 +1,6 @@
 {
-  "version": "2.01.445",
-  "zip": "Flatline-2.01.445-portable.zip",
-  "sha256": "aaf28e1f32006b9090c71c5d93bc695112b8fac4f9490e3573b64b53a9277a12",
-  "notes": "- The HDR fix and SDR to HDR load into the game, which some online games ban. Flatline now says so the first time you turn one on in a game\n- With anti-cheat in the game, a message explains why they can't be used, and they stay off\n- Choosing Flatline's limiter in a game with anti-cheat no longer lets them in too. Each one asks first. If you had made that choice, they are off in that game now, and you can turn them back on\n- New users are told once, at the first start, that Flatline's limiter loads into games and is for single-player only. The driver cap is the other choice\n- Settings no longer shows a gray scroll bar when everything fits\n- The dashed line beside \"Target\" on the Overview has even dashes"
+  "version": "2.02.448",
+  "zip": "Flatline-2.02.448-portable.zip",
+  "sha256": "b5490324df6136815dea270e38cd5db7ad3a6f5b3fdafd14b710e4e03306cc01",
+  "notes": "- New on the Overlay tab: Real and generated FPS. It adds two rows, one for the frames the game draws and one for the frames that frame generation adds, with the multiplier (for example 46 and 92 · 3x)\n- It works with DLSS frame generation up to 6x, XeSS frame generation, FSR frame generation 4, AMD Fluid Motion Frames and Lossless Scaling. Flatline only reads what Windows reports, so nothing is loaded into the game\n- FSR 3 and NVIDIA Smooth Motion can be told apart only in games that also support NVIDIA Reflex. In others the rows show a dash\n- The choice is off by default, and gray in games with nothing that generates frames\n- Lossless Scaling's own window is no longer taken for a game\n- It passed Flatline's own tests with stand-in games. It hasn't been tried with real frame generation yet, so reports are welcome (Settings > About > Send feedback)"
 }
