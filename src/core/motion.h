@@ -249,7 +249,8 @@ struct MotionReport {
     bool standby = false;          // A steady picture waits behind each one, for a PC that stops for a moment.
     // 1.97, steady motion (`steady`: the mode is on).
     bool steady = false;
-    uint64_t steadyAdvanced = 0, steadyRepeats = 0, steadyCuts = 0;
+    uint64_t steadyAdvanced = 0, steadyRepeats = 0, steadyCuts = 0, steadyTorn = 0, steadyLate = 0;
+    uint64_t landMillis = 0;       // 2.00: how long landPictures were on the screen (DLL 2.00 and later; 0: not known).
     uint32_t steadyCompareMicros = 0, steadyShowMicros = 0;
     // 1.75: how Windows shows Flatline's window and the game's own (covered) swap
     // chain, by PresentMon's present mode ("Hardware Composed: Independent Flip");
@@ -264,6 +265,9 @@ std::wstring MotionReportText(const MotionReport& r);
 // 1.72: what the landing and period checks add up to: "If strobing had run: about 9
 // blinks in 432 s while Flatline's window was up (one every 48 s); ...".
 std::wstring MotionBlinkText(const MotionReport& r);
+// 2.00: the pictures a second the display really showed; the refresh rate as long as `millis` isn't known.
+// With G-SYNC or VRR they differ: the first real run said 144 where it was 79.
+double MotionPicturesPerSecond(uint64_t pictures, uint64_t millis, double refreshHz);
 // 1.77: what the present modes of Flatline's window and the game's own mean for G-SYNC (empty when unknown).
 std::wstring PresentModeVrrText(const std::wstring& ownModel, const std::wstring& gameModel);
 // 1.77: the delay motion clarity adds (game frame to screen) and when pictures go out.

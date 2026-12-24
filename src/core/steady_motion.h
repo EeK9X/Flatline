@@ -19,7 +19,9 @@
 
 namespace spikebuster::core {
 
-// A new frame with more of its picture torn than this (TornShare, core/advance_code.h) is shown as it is.
+// After a hitch (AdvanceClock::AfterHitch), a new frame with more of its picture torn than this
+// (TornShare, core/advance_code.h) is shown as it is. 2.00: only then. Pixel art comes apart as much in an
+// even pan (its layers move by whole pixels: 2, then 3, then 2), and 1.99 showed those frames unmoved.
 // Measured: up to 0.07 in camera flicks, 0.11 and more where a picture visibly came apart.
 constexpr float kTornMost = 0.1f;
 
@@ -43,6 +45,10 @@ public:
     // (0: as it is; below 0: back, when it came early). Once per refresh, in order.
     double For(double shows, double refresh);
 
+    // The newest frame taken came later than usual after the one before, or a frame or two ago one
+    // did: games often move by the time the frame before took, so the jump can come late.
+    bool AfterHitch() const { return m_sinceHitch < 3; }
+
     double interval = 0;     // From the frame before to the newest one; 0: they don't follow each other.
     double lag = 0;          // From a frame's own time to the refresh that shows it as it is.
 
@@ -53,6 +59,8 @@ private:
     bool m_stamped = false;
     double m_newest = 0;     // The own time of the newest frame taken.
     bool m_have = false;
+    double m_usual = 0;      // The interval of late.
+    int m_sinceHitch = 0;    // Frames taken since a long one.
     bool m_fresh = false;    // No refresh has shown the newest frame yet.
     double m_shown = 0;      // The refresh before; 0: none yet.
 };

@@ -293,6 +293,42 @@ private:
     int m_clean = 0, m_sinceLate = 0;
 };
 
+// 2.00, steady motion: PresentLead's timing, also where the display waits for pictures (G-SYNC or VRR,
+// which can be on for Flatline's window whatever the driver was told).
+//
+// The vblank signal says that the display is done with a picture. At a fixed rate the next one goes up
+// at that moment. With VRR it does too, when a picture is ready by then. When none is, the display
+// waits and shows the next one the moment it comes. PresentLead alone never recovers from that: the
+// signal comes, the thread waits for most of a refresh, the picture goes up at once and stays for a
+// whole refresh, and only then comes the next signal. The first real TV ran at 79 refreshes a second
+// that way instead of 144 (1.99: 5.15 ms of waiting + 0.57 ms of drawing + 6.94 ms on the screen),
+// each picture up later than the moment it was drawn for: camera pans stuttered.
+//
+// So two signals much more than a refresh apart mean that a picture came too late. The next one then
+// goes out at once, and the one after it by the clock, without waiting for a signal: it is ready before
+// the display is done, and all is as before. At a fixed rate this changes nothing on the screen: the
+// second one takes the place of the first. Only the signals count here, not how long drawing seems to
+// take: after a hiccup of the graphics card that is far off for a while.
+class SteadyPace {
+public:
+    void Reset() { *this = SteadyPace{}; }
+    // A picture was handed over.
+    void Handed(double at);
+    // True: as always. False: the next picture goes out at once, or by the clock.
+    bool BySignal() const { return m_next == Go::BySignal; }
+    // Now, at the signal or, without waiting for one, by the clock: when to hand the next picture over.
+    // `offset`: PresentLead's; `drawing`: what the graphics card needs for it.
+    double Next(double now, double period, double offset, double drawing);
+    // The next picture goes out at once: a display that waits shows it as soon as it is done.
+    bool AtOnce() const { return m_next == Go::AtOnce; }
+
+private:
+    enum class Go { BySignal, AtOnce, ByClock };
+    Go m_next = Go::BySignal;
+    double m_handed = 0;
+    double m_from = 0;   // The last signal, or when the picture that went out at once did (0: none yet).
+};
+
 // Whether the presenter may strobe now. `allowed`: core::MotionStrobeAllowed
 // (core/motion.h), as the app says it. `selfTest`: the build's own test game
 // (never a real game). `selfTestFree`: its runs that test the strobing itself

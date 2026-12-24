@@ -302,7 +302,7 @@ struct PacerBlock {
     // 1.97 (DLL 1.97 and later): steady motion (MotionMode::Steady; core/steady_motion.h).
     uint64_t steadyAdvanced;      // Pictures shown moved on to their own moment.
     uint64_t steadyRepeats;       // Game frames that repeated the one before,
-    uint64_t steadyCuts;          // and that didn't continue it (a cut, a flash) or not clearly (after a hitch): shown as they are.
+    uint64_t steadyCuts;          // and that didn't continue it (a cut, a flash) (before 2.00 also steadyTorn): shown as they are.
     uint32_t steadyCompareMicros; // What the graphics card needs for each game frame,
     uint32_t steadyShowMicros;    // and for each refresh, microseconds; 0: not measured yet.
     int32_t steadyAdvanceMilli;   // How far the last picture was moved on, 1/1000 game frame.
@@ -315,6 +315,11 @@ struct PacerBlock {
     int32_t motionStrobing;       // Written by the DLL: 1 while it strobes.
     uint32_t motionAppBeat;       // The app counts it up while it runs. Standing still (core::AppWatch): no strobing, as nothing could turn it off.
     uint32_t motionReserved198;
+
+    // 2.00 (DLL 2.00 and later).
+    uint64_t steadyTorn;          // Game frames whose motion wasn't clear after a hitch: shown as they are.
+    uint64_t steadyLate;          // Steady motion's pictures that came too late for their refresh (core::SteadyPace).
+    uint64_t motionLandMillis;    // How long motionLandPictures were on the screen.
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -395,6 +400,8 @@ constexpr uint32_t kMotionOsdDll = 18500;
 constexpr uint32_t kMotionProofDll = 18900;
 constexpr uint32_t kMotionSteadyDll = 19700;   // MotionMode::Steady.
 constexpr uint32_t kMotionStrobeDll = 19800;   // From here on the app decides if a game may strobe (motionMayStrobe).
+
+constexpr uint32_t kMotionPaceDll = 20000;     // SteadyPace: steadyTorn, steadyLate, motionLandMillis.
 
 // Motion clarity modes. 1 to 3 show each game frame for part of the time
 // and black (or a fading scan) for the rest, as a CRT or NVIDIA's G-SYNC Pulsar

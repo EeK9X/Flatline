@@ -112,6 +112,7 @@ bool g_failed = false;
 uint32_t g_failedSequence = 0;
 core::StrobeGuard g_guard;                  // 1.89: the proof nothing strobes without; presenter thread only, its failures count for the whole game.
 core::LandingCheck g_landing;               // 1.68: where each picture landed; presenter thread only, kept for the whole game (as the block's counters are).
+int64_t g_landingTicks = 0;                 // 2.00: how long its pictures were on the screen (with G-SYNC or VRR their number doesn't tell).
 
 // 1.63: why it is not showing, and which setup step failed, for the Motion tab
 // and the report. Neither is cleared when motion clarity stops.
@@ -237,6 +238,7 @@ private:
     void TakeCompared();
     void CompareUntil(int64_t deadline);
     double NextShown(int64_t now) const;
+    double DrawingTicks() const;
     bool SteadyFits();
     void TestFreeze();
     bool EnsureMeasure();
@@ -327,19 +329,25 @@ private:
     bool m_needLock = false;    // Self-test: strobe only with the proof, as a game would.
     bool m_testStandby = false, m_testFreeze = false, m_testBare = false, m_testEase = false;   // Self-test (kCaptureStandby ...).
     int64_t m_freezeAt = 0;
+    // Self-test (kCaptureWaits): when the display would be done with the last picture, and the signal before that.
+    bool m_testWaits = false;
+    double m_testDone = 0, m_testSignal = 0;
     int m_surplus = 0;          // Presents beyond one per refresh since the last look, by the display's own count.
     // 1.68: where each picture landed (measure only). The vblank before, and when each present was called, by its present count.
     uint64_t m_lastSyncCount = 0;
     int64_t m_lastSyncTime = 0;
     int m_landSettle = 0;       // 1.72: looks after the window went up that the landing check leaves out.
+    core::SteadyPace m_pace;    // 2.00: steady motion, where the display waits for pictures too.
     core::PresentLead m_lead;   // 1.77: how long before the vblank pictures go out.
     int m_unseen = 0;           // 1.97: pictures until the window may be seen (Show).
+    int64_t m_landedAt = 0;     // 2.00: the last look that counted for g_landing.
     bool m_latching = false;    // 1.77: the next picture goes out m_lead before the vblank.
     static constexpr int kLandSettle = 3;
     // arrival (1.77): a new game frame's hand-over, else 0; latched: presented m_lead before the vblank.
     // picture (1.89): the present count without the steady pictures in waiting; one of those has the number of the picture it waits behind.
     struct PresentCall { UINT count = 0; int64_t at = 0; double arrival = 0; bool latched = false; uint32_t picture = 0; bool standby = false; };
     PresentCall m_calls[64]{};
+    size_t m_lastCall = 0;      // Of the last picture that wasn't a steady one in waiting.
     double m_turn = 0;          // A picture's turn (plan, draw, present), smoothed.
     IDXGIOutput* m_output = nullptr;
     int64_t m_outputRetryAt = 0, m_lastOwnWait = 0;
@@ -396,6 +404,7 @@ bool Presenter::Init() {
     m_testFreeze = m_selfTest && (captureFlags & kCaptureFreeze);
     m_testBare = m_selfTest && (captureFlags & kCaptureBare);
     m_testEase = m_selfTest && (captureFlags & kCaptureEase);
+    m_testWaits = m_selfTest && (captureFlags & kCaptureWaits);
     m_checkOnly = CheckOnly();
     if (!g_guard.Ready()) g_guard.Reset(static_cast<double>(host.qpcFrequency));   // Once: turning motion clarity off and on doesn't clear its failures.
     // A timer of this thread's own (the limiter's belongs to the game's thread).
@@ -776,6 +785,7 @@ void Presenter::Replan() {
     m_ratio = ratio;
     m_planRefresh = refresh;
     m_clock.Reset(static_cast<double>(host.qpcFrequency) / refresh);
+    m_pace.Reset();
     m_haveStats = false;
     m_lastWake = 0;
     m_abl.Reset();
@@ -908,9 +918,11 @@ int Presenter::Missed(int64_t wake) {
                 if (presents > refreshes) m_surplus += presents - refreshes;
                 // 1.68. 1.72: not the first looks after the window went up (the picture
                 // before was shown before the window was hidden, or not at all).
+                const int64_t since = wake - std::exchange(m_landedAt, wake);
                 if (m_landSettle > 0) --m_landSettle;
                 else {
                     g_landing.Observe(presents, refreshes);
+                    if (since < HostInfo().qpcFrequency) g_landingTicks += since;
                     // 1.77: a late picture moves the next ones earlier (only pictures that went out by the lead count).
                     if (known && call.latched) m_lead.Landed(presents != refreshes, m_clock.period);
                 }
@@ -970,6 +982,11 @@ bool Presenter::WaitForRefresh(int64_t turnStart) {
     auto* b = host.block;
     const double period = m_clock.period > 0 ? m_clock.period : static_cast<double>(host.qpcFrequency) / (m_refreshHz > 0 ? m_refreshHz : 120.0);
     b->motionOwnWaits = b->motionOwnWaits + 1;
+    if (m_testWaits) {
+        SleepUntil(static_cast<int64_t>(m_testSignal));
+        m_lastOwnWait = Qpc();
+        return true;
+    }
     const int64_t before = Qpc();
     if (!m_output && m_swap && before >= m_outputRetryAt) {
         if (FAILED(m_swap->GetContainingOutput(&m_output))) m_output = nullptr;
@@ -1062,15 +1079,18 @@ void Presenter::CompareNewest(int64_t until) {
 void Presenter::TakeCompared() {
     const auto result = m_drawing.Finish();
     if (!result.done) return;
-    bool keep = false;
+    bool keep = false, afterHitch = false;
     {
         Lock lock;
         keep = g.clock.Take(m_comparedOwn, result.same);
+        afterHitch = g.clock.AfterHitch();
     }
     auto* b = HostInfo().block;
     if (result.same) b->steadyRepeats = b->steadyRepeats + 1;
-    else if ((result.follow < 0.5f || result.torn) && m_drawing.HasFrame()) b->steadyCuts = b->steadyCuts + 1;
-    m_drawing.Keep(keep);
+    else if (result.follow < 0.5f && m_drawing.HasFrame()) b->steadyCuts = b->steadyCuts + 1;
+    const bool torn = keep && result.torn && afterHitch;
+    if (torn) b->steadyTorn = b->steadyTorn + 1;
+    m_drawing.Keep(keep, torn);
     if (keep) m_newArrival = m_comparedArrival;
 }
 
@@ -1093,11 +1113,17 @@ void Presenter::CompareUntil(int64_t deadline) {
 // (a share of it): the newest frame still gets in, and there is time left to draw.
 constexpr double kLateDraw = 0.4;
 
+// What the graphics card needs for a moved-on picture, on top of the lead (core::PresentLead).
+double Presenter::DrawingTicks() const {
+    return m_advance ? std::min(m_drawing.showSeconds * static_cast<double>(HostInfo().qpcFrequency), 0.5 * m_lead.Offset(m_clock.period)) : 0.0;
+}
+
 // When the picture drawn now will be on the screen: a refresh by the display's own clock.
 double Presenter::NextShown(int64_t now) const {
     const double period = m_clock.period;
     const double at = static_cast<double>(now);
     if (period <= 0) return at;
+    if (m_pace.AtOnce()) return at + DrawingTicks();
     const double from = static_cast<double>(m_timed && m_lastSyncTime ? m_lastSyncTime : m_lastOwnWait ? m_lastOwnWait : now);
     // Drawn shortly before a refresh (m_latching) or in the first half of one (kLateDraw).
     const double passed = (at - from) / period;
@@ -1303,6 +1329,7 @@ void Presenter::WriteBlock(const core::RefreshPlan& plan) {
     b->motionLandRepeats = g_landing.repeats;
     b->motionLandSlips = g_landing.slips;
     b->motionLandLongest = g_landing.longest;
+    b->motionLandMillis = static_cast<uint64_t>(g_landingTicks * 1000 / HostInfo().qpcFrequency);
     b->motionPeriodSamples = g_landing.periodSamples;
     b->motionPeriodOff = g_landing.periodOff;
     b->motionPeriodMinNanos = nanos(g_landing.periodMin);
@@ -1494,7 +1521,19 @@ void Presenter::Run() {
         m_standbyOut = false;
         const int64_t done = Qpc();
         if (m_unseen > 0 && --m_unseen == 0) SetLayeredWindowAttributes(m_window, 0, 255, LWA_ALPHA);
-        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) m_calls[count % std::size(m_calls)] = {count, presentAt, arrival, m_latching, count - m_standbys, false};
+        if (UINT count = 0; SUCCEEDED(hr) && SUCCEEDED(m_swap->GetLastPresentCount(&count))) {
+            m_lastCall = count % std::size(m_calls);
+            m_calls[m_lastCall] = {count, presentAt, arrival, m_latching && m_pace.BySignal(), count - m_standbys, false};
+        }
+        if (Steady()) {
+            const double ready = static_cast<double>(presentAt) + DrawingTicks();
+            m_pace.Handed(static_cast<double>(presentAt));
+            if (m_testWaits) {   // Ready in time: up when the one before is done. Too late: up at once.
+                const bool inTime = ready <= m_testDone;
+                m_testSignal = inTime ? m_testDone : ready + m_clock.period;
+                m_testDone = inTime ? m_testDone + m_clock.period : m_testSignal;
+            }
+        }
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         TakeOsd();
@@ -1516,15 +1555,25 @@ void Presenter::Run() {
             // 1.77: by the vblank signal and the display's own times, the next picture
             // goes out m_lead before the next vblank, with the game's newest frame
             // (core::PresentLead). Its turn starts after that wait.
-            const bool byVblank = WaitForRefresh(turnStart);
-            m_latching = m_clock.period > 0 && ((byVblank && m_timed) || m_testStandby);
+            // 2.00: steady motion's picture after a late one goes by the clock, not by a signal (core::SteadyPace).
+            const bool byClock = !m_pace.BySignal();
+            const bool byVblank = byClock || WaitForRefresh(turnStart);
+            if (!byVblank) m_pace.Reset();
+            m_latching = m_clock.period > 0 && ((byVblank && m_timed) || m_testStandby || m_testWaits);
             if (m_latching) {
                 if (steadyBehind && !PresentStandby()) break;
                 if (m_testFreeze) TestFreeze();
                 const double offset = m_lead.Offset(m_clock.period);
-                // The graphics card's own time for the picture comes on top of the lead.
-                const double drawing = m_advance ? std::min(m_drawing.showSeconds * static_cast<double>(host.qpcFrequency), 0.5 * offset) : 0.0;
-                if (offset > 0 && m_advance) CompareUntil(m_lastOwnWait + static_cast<int64_t>(offset - drawing));
+                double due = static_cast<double>(m_lastOwnWait) + offset - DrawingTicks();
+                if (Steady()) {
+                    due = m_pace.Next(static_cast<double>(m_lastOwnWait), m_clock.period, offset, DrawingTicks());
+                    if (m_pace.AtOnce()) {
+                        b->steadyLate = b->steadyLate + 1;
+                        // Here and not in Missed: with G-SYNC or VRR a late picture still gets a refresh of its own.
+                        if (std::exchange(m_calls[m_lastCall].latched, false)) m_lead.Landed(true, m_clock.period);
+                    }
+                }
+                if (offset > 0 && m_advance) CompareUntil(static_cast<int64_t>(due));
                 else if (offset > 0) SleepUntil(m_lastOwnWait + static_cast<int64_t>(offset));
             }
             m_lock.Waited();

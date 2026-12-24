@@ -116,8 +116,8 @@ public:
     double smallHeight = 540;
     static constexpr float Curve = 2;   // The scenes are drawn as SDR.
 
-    // A new game frame: everything that runs once per frame.
-    void Frame(const Picture& frame) {
+    // A new game frame: everything that runs once per frame. `afterHitch`: AdvanceClock::AfterHitch.
+    void Frame(const Picture& frame, bool afterHitch = false) {
         m_before = std::move(m_now);
         m_now = frame;
         std::swap(m_grayBefore, m_grayNow);
@@ -146,12 +146,13 @@ public:
         m_flow.Size(cw, ch);
         Rows(ch, [&](int y) { for (int x = 0; x < cw; ++x) m_flow.px[static_cast<size_t>(y) * cw + x] = SettleCell(int2(x, y)); });
         m_torn = TornShare();
+        m_asIs = afterHitch && m_torn > spikebuster::core::kTornMost;
         m_still = Plane{m_now.width, m_now.height, std::vector<float>(m_now.px.size())};
         Rows(m_now.height, [&](int y) { for (int x = 0; x < m_now.width; ++x) m_still.px[static_cast<size_t>(y) * m_now.width + x] = StillPixel(int2(x, y)); });
     }
     // One refresh.
     Picture Show(float advance) {
-        if (m_torn > spikebuster::core::kTornMost) advance = 0;
+        if (m_asIs) advance = 0;
         for (auto& f : m_land) f.Size(m_flow.width, m_flow.height);
         Rows(m_flow.height, [&](int y) {
             for (int x = 0; x < m_flow.width; ++x) {
@@ -230,6 +231,7 @@ private:
     int CellsWide = 0, CellsHigh = 0;
     float m_follow = 1;
     float m_torn = 0;
+    bool m_asIs = false;
 };
 
 } // namespace advancecpu

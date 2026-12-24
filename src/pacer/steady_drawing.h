@@ -43,10 +43,11 @@ public:
         bool done = false;   // The compared frame can be used now: Keep(true or false) is next.
         bool same = false;   // It is the frame before again.
         float follow = 0;    // 1: it continues the frame before; 0: a cut.
-        bool torn = false;   // How it does is unclear: Show leaves it as it is (core::kTornMost).
+        bool torn = false;   // How it does is unclear (core::kTornMost).
     };
     Result Finish();
-    void Keep(bool keep);    // True: it is the newest frame from now on. False: as if it never came.
+    // `keep`: it is the newest frame from now on. False: as if it never came. `asIs`: Show doesn't move it on.
+    void Keep(bool keep, bool asIs = false);
     bool HasFrame() const { return m_frames > 0; }
 
     // The newest frame moved on by `advance` frame intervals; `split`: the left half as it is. Null: there is none.
@@ -133,7 +134,7 @@ private:
     Image m_exact;
     Image m_blocks[2], m_followShare, m_tornShare, m_landing[3], m_out;
     ID3D11Texture2D* m_answer = nullptr;   // m_followShare and m_tornShare side by side, for the processor.
-    bool m_asIs[2]{};                      // Result::torn.
+    bool m_asIs = false;                   // The newest frame isn't moved on.
     int m_frames = 0;
     bool m_comparing = false;
     bool m_alone = false;    // The frame being compared had none before it.

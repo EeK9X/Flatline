@@ -459,6 +459,28 @@ void PresentLead::Landed(bool late, double period) {
     lead = std::max(lead - kStepMs * m_ms, m_floor);
 }
 
+void SteadyPace::Handed(double at) {
+    m_handed = at;
+    if (m_next == Go::AtOnce) {
+        m_from = at;
+        m_next = Go::ByClock;
+    } else {
+        m_next = Go::BySignal;
+    }
+}
+
+double SteadyPace::Next(double now, double period, double offset, double drawing) {
+    // Both need the same time to be drawn, so it doesn't matter here.
+    if (m_next == Go::ByClock) return m_handed + offset;
+    // A picture that waited for a signal and went up at once makes it a refresh and `offset` to the next one;
+    // one that went out at once itself, a refresh and the time to draw it.
+    const bool late = m_from > 0 && now - m_from > period + 0.65 * offset;
+    m_from = now;
+    if (!late) return now + offset - drawing;
+    m_next = Go::AtOnce;
+    return now;
+}
+
 RefreshPlan DisplayPacedMotion::BeginRefresh(double wake, double refreshTicks, int missedBefore, uint64_t completedFence) {
     ++refreshes;
     if (refreshTicks > 0) m_refresh = refreshTicks;

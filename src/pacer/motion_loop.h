@@ -136,6 +136,7 @@ constexpr uint32_t kCaptureStandby = 16; // 1.89: this thread sets the pace and 
 constexpr uint32_t kCaptureFreeze = 32;  // 1.89: this thread stops for 400 ms now and then, as on a PC that freezes.
 constexpr uint32_t kCaptureEase = 128;   // 1.89: strobing starts gently, as in a game; the other runs strobe fully at once.
 constexpr uint32_t kCaptureBare = 64;    // 1.89: ... without the steady picture: shows that the test would see the difference.
+constexpr uint32_t kCaptureWaits = 256;  // 2.00: steady motion as on a display that waits for pictures (G-SYNC or VRR, core::SteadyPace): the build machine has none.
 bool CaptureConfig(wchar_t* folder, size_t size, int& count, uint32_t* flags = nullptr);
 // 1.64: it only measures here (1.98: the app hasn't said that it may strobe): the game's
 // picture is shown unchanged, the game isn't timed to the scan and its own

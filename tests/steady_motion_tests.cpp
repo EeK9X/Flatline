@@ -4,6 +4,7 @@
 #include "check.h"
 
 #include "advance_scenes.h"
+#include "refresh_sim.h"
 #include "core/refresh_pacing.h"
 #include "core/steady_motion.h"
 
@@ -324,7 +325,7 @@ TEST(SteadyMotionKeepsItsLightAfterAHitch) {
             double x = start * 4;
             for (int f = 0; f < 8; ++f) advance.Frame(scene.Draw(x += 4));
             CHECK(advance.TornNow() < kTornMost);
-            advance.Frame(scene.Draw(x += 4 + 4 * skipped));
+            advance.Frame(scene.Draw(x += 4 + 4 * skipped), true);
             for (float part : {0.4f, 0.8f, 1.25f}) worst = std::max(worst, std::fabs(light(advance.Show(part)) / light(scene.Draw(x)) - 1));
             for (int f = 0; f < 3; ++f) advance.Frame(scene.Draw(x += 4));
             CHECK(advance.TornNow() < kTornMost);   // Three frames later it moves on again.
@@ -333,10 +334,30 @@ TEST(SteadyMotionKeepsItsLightAfterAHitch) {
     CHECK(worst < 0.08);
 }
 
+TEST(SteadyMotionKeepsUpWithPansOverPixelArt) {
+    // 1.99 took up to 1 in 5 frames of such a pan for a torn picture and showed it as it was: a hitch each time.
+    double least = 1e9;
+    for (int fighters : {0, 4})
+        for (const auto& [side, up] : {float2(6, 0), float2(0, 6)}) {
+            const Brawler scene{fighters};
+            Advance advance;
+            const auto at = [&](double f) { return scene.Draw(static_cast<int>(f), 300 + static_cast<int>(std::floor(f * side)), static_cast<int>(std::floor(f * up))); };
+            for (int f = 0; f < 16; ++f) {
+                advance.Frame(at(f));
+                if (f < 3) continue;
+                const Picture truth = at(f + 0.5);
+                least = std::min(least, Closeness(advance.Show(0.5f), truth, Whole(truth)) - Closeness(advance.Show(0), truth, Whole(truth)));
+            }
+        }
+    printf("  pans over pixel art: at least %.1f dB closer to the true picture than without\n", least);
+    CHECK(least > 1);
+}
+
 TEST(SteadyMotionKeepsUpWithCameraFlicks) {
     // The camera turns faster, or back, from one frame to the next: that must not pass for a torn picture.
     const struct { float before, after; } flicks[]{{200, 900}, {900, 200}, {-400, 400}, {600, -300}, {120, 240}, {300, 1500}, {1200, -1200}};
     double least = 1e9;
+    float torn = 0;
     for (const auto& [before, after] : flicks) {
         Street scene;
         scene.speed = before;
@@ -346,13 +367,14 @@ TEST(SteadyMotionKeepsUpWithCameraFlicks) {
         double t = (1 + 6 / kFps) * static_cast<double>(before / after);   // From the same place.
         for (int f = 0; f < 3; ++f) {
             advance.Frame(scene.Draw(t += 1 / kFps));
-            CHECK(advance.TornNow() < kTornMost);
+            torn = std::max(torn, advance.TornNow());
             const Picture truth = scene.Draw(t + 0.5 / kFps);
             least = std::min(least, Closeness(advance.Show(0.5f), truth, Whole(truth)) - Closeness(advance.Show(0), truth, Whole(truth)));
         }
     }
-    printf("  camera flicks: at least %.1f dB closer to the true picture than without\n", least);
+    printf("  camera flicks: at least %.1f dB closer to the true picture than without, torn at most %.3f\n", least, torn);
     CHECK(least > 5);
+    CHECK(torn < kTornMost);
 }
 
 TEST(SteadyMotionIsEvenAtAnyFrameRate) {
@@ -387,6 +409,30 @@ TEST(SteadyMotionSeesRepeatedFrames) {
     int waited = 0;
     while (waited < 10 && !clock.Take(clock.Stamp(now + ++waited * 1000.0 / 60), true)) {}
     CHECK(waited <= 3);
+}
+
+TEST(SteadyMotionTellsAHitchByTheClock) {
+    // Any even pace is none, at any frame rate and with uneven hand-overs; a late frame is one, and the two after it.
+    for (double fps : {30.0, 60.0, 100.0, 144.0}) {
+        refsim::Rng rng(3);
+        AdvanceClock clock;
+        clock.Reset(1000);
+        double t = 1000;
+        const auto next = [&](double frames) { clock.Take(clock.Stamp((t += frames * 1000 / fps) + 0.15 * rng.Uniform() * 1000 / fps), false); return clock.AfterHitch(); };
+        for (int f = 0; f < 10; ++f) next(1);
+        int hitches = 0;
+        for (int f = 0; f < 500; ++f) hitches += next(1);
+        CHECK_EQ(hitches, 0);
+        CHECK(next(2.2));
+        CHECK(next(1) && next(1));
+        for (int f = 0; f < 3; ++f) next(1);
+        CHECK(!next(1));
+        // The game stands still for a while, then moves again and hitches.
+        for (int f = 0; f < 24; ++f) clock.Take(clock.Stamp(t += 1000 / fps), true);
+        for (int f = 0; f < 4; ++f) next(1);
+        CHECK(!clock.AfterHitch());
+        CHECK(next(2.2));
+    }
 }
 
 TEST(SteadyMotionEndsInAHitch) {

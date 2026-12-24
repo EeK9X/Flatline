@@ -306,9 +306,13 @@ std::wstring MotionProofText(const MotionReport& r) {
     return out + (r.standby ? L"; a steady picture waits behind each one" : L"; no steady picture in waiting");
 }
 
+double MotionPicturesPerSecond(uint64_t pictures, uint64_t millis, double refreshHz) {
+    return pictures && millis ? static_cast<double>(pictures) * 1000.0 / static_cast<double>(millis) : refreshHz;
+}
+
 std::wstring MotionBlinkText(const MotionReport& r) {
     const uint64_t blinks = r.landSlips + r.periodLong + r.periodShort;
-    const double seconds = r.refreshHz > 0 ? static_cast<double>(r.landPictures) / r.refreshHz : 0;
+    const double rate = MotionPicturesPerSecond(r.landPictures, r.landMillis, r.refreshHz), seconds = rate > 0 ? static_cast<double>(r.landPictures) / rate : 0;
     std::wstring out = L"If strobing had run: ";
     if (!r.landPictures) return out + L"nothing measured yet";
     out += blinks ? L"about " + std::to_wstring(blinks) + (blinks == 1 ? L" blink" : L" blinks") : std::wstring(L"no blinks");
@@ -357,7 +361,8 @@ std::wstring MotionReportText(const MotionReport& r) {
     if (r.steady && r.dllVersion >= kMotionSteadyDll) {
         const auto cost = SteadyCostText(r.steadyCompareMicros, r.steadyShowMicros);
         out += L"  Steady motion: " + std::to_wstring(r.steadyAdvanced) + L" pictures moved on to their refresh, " + std::to_wstring(r.steadyRepeats) +
-               L" game frames that were the one before again, " + std::to_wstring(r.steadyCuts) + L" shown as they were (a cut, a menu or a hitch)." + (cost.empty() ? L"" : L" " + cost) + L"\n";
+               L" game frames that were the one before again, " + std::to_wstring(r.steadyCuts) + (r.dllVersion < kMotionPaceDll ? std::wstring(L" shown as they were (a cut, a menu or a hitch).")
+                    : L" shown as they were (a cut or a flash) and " + std::to_wstring(r.steadyTorn) + L" after a hitch, " + std::to_wstring(r.steadyLate) + L" pictures too late for their refresh.") + (cost.empty() ? L"" : L" " + cost) + L"\n";
     }
     if (r.dllVersion >= kMotionLockDll) {
         // 1.64: the proof that nothing may strobe without.
@@ -373,12 +378,13 @@ std::wstring MotionReportText(const MotionReport& r) {
     }
     if (r.dllVersion >= kMotionLandingDll) {
         // 1.68: picture by picture, by the display's own count. Each slip would be a blink when strobing.
-        const double seconds = r.refreshHz > 0 ? static_cast<double>(r.landPictures) / r.refreshHz : 0;
+        const double rate = MotionPicturesPerSecond(r.landPictures, r.landMillis, r.refreshHz), seconds = rate > 0 ? static_cast<double>(r.landPictures) / rate : 0;
         out += L"  Landing, by the display's own count: " + std::to_wstring(r.landOnTime) + L" of " + std::to_wstring(r.landPictures) +
                L" pictures on the refresh right after the one before; " + std::to_wstring(r.landShared) + L" shared a refresh with another; " +
                std::to_wstring(r.landRepeats) + L" refreshes showed the picture before again; " + std::to_wstring(r.landSlips) +
                L" slips in about " + Number(std::round(seconds)) + L" s (each would be a blink when strobing); longest clean stretch " +
-               std::to_wstring(r.landLongest) + L" pictures" + (r.refreshHz > 0 ? L" (" + Number(static_cast<double>(r.landLongest) / r.refreshHz) + L" s)" : std::wstring()) + L"\n";
+               std::to_wstring(r.landLongest) + L" pictures" + (rate > 0 ? L" (" + Number(static_cast<double>(r.landLongest) / rate) + L" s)" : std::wstring()) +
+               (r.landMillis ? L"; " + Number(rate) + L" pictures a second" : std::wstring()) + L"\n";
         out += L"  Refresh period by the display's vblank times: ";
         if (r.periodSamples) {
             out += Ms(r.periodMinNanos / 1e6) + L" to " + Ms(r.periodMaxNanos / 1e6) + L" ms over " + std::to_wstring(r.periodSamples) + L" refreshes, " +

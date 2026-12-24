@@ -5,6 +5,17 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.00
+### Stable
+none
+
+### Experimental
+- Steady motion no longer stutters when the camera pans while G-SYNC or VRR is active. On the first TV it ran on, it showed about 80 uneven pictures a second instead of 144. In Flatline's simulation of that display it now keeps the full rate
+- Pixel art games with several background layers pan evenly now. Steady motion took some of their frames for a hitch and didn't move them on
+- The report shows how many pictures a second really reached the screen, how long they were up, and how many came too late
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Includes everything in Stable 1.96
+
 ## 1.99
 ### Stable
 none

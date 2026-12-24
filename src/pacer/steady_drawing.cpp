@@ -373,12 +373,12 @@ SteadyDrawing::Result SteadyDrawing::Finish() {
     m_ctx->Unmap(m_answer, 0);
     r.follow = answer[0];
     r.same = answer[1] == 0;
-    r.torn = m_asIs[1] = answer[2] > spikebuster::core::kTornMost;
+    r.torn = answer[2] > spikebuster::core::kTornMost;
     r.done = true;
     return r;
 }
 
-void SteadyDrawing::Keep(bool keep) {
+void SteadyDrawing::Keep(bool keep, bool asIs) {
     if (!m_comparing) return;
     m_comparing = false;
     if (!keep) return;
@@ -387,8 +387,8 @@ void SteadyDrawing::Keep(bool keep) {
     if (!m_alone) {
         std::swap(m_flow[0], m_flow[1]);
         std::swap(m_stay[0], m_stay[1]);
-        m_asIs[0] = m_asIs[1];
     }
+    m_asIs = asIs;
     m_frames = std::min(m_frames + 1, 2);
 }
 
@@ -397,7 +397,7 @@ ID3D11ShaderResourceView* SteadyDrawing::Show(float advance, bool split) {
     m_showWatch.Read(m_ctx, showSeconds);
     m_showWatch.Begin(m_ctx);
     SteadyConstants c = Constants();
-    c.advance = m_frames < 2 || m_asIs[0] ? 0.0f : advance;
+    c.advance = m_frames < 2 || m_asIs ? 0.0f : advance;
     if (split) c.split = static_cast<float>(m_width / 2);
     Set(m_constants, c);
     m_ctx->CSSetConstantBuffers(0, 1, &m_constants);
