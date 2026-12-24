@@ -825,12 +825,12 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
             Check(Contains(text, L"Black frames: flicker warning") && Contains(text, L"epilepsy") && Contains(text, L"starts by itself"), L"Motion: picking Black frames warns about flicker first");
             if (warning) { Shot(warning, L"motion-flicker-warning"); Press(warning, IDCANCEL); }
             Pause(500);
-            Check(SendMessageW(modes, CB_GETCURSEL, 0, 0) == 0 && !Contains(ReadFileText(ini2), L"motionStrobeWarned=1"), L"Motion: Cancel leaves the mode off and the warning not accepted");
+            Check(warning && !IsWindow(warning) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 0 && !Contains(ReadFileText(ini2), L"motionStrobeWarned=1"), L"Motion: Cancel leaves the mode off and the warning not accepted");
             pick(2);
             warning = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
             Check(warning != nullptr, L"Motion: the warning comes back until it is accepted");
-            if (warning) Press(warning, IDOK);
-            Check(waitFor([&] { return Contains(ReadFileText(ini2), L"motionStrobeWarned=1"); }, 5000) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 2, L"Motion: accepted, the mode is on and the answer is saved");
+            if (warning) { PostMessageW(warning, kPressMessage, 101, 0); Press(warning, IDOK); }   // 101: OLED.
+            Check(waitFor([&] { return Contains(ReadFileText(ini2), L"motionStrobeWarned=1") && Contains(ReadFileText(ini2), L"motionPanel=1"); }, 5000) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 2, L"Motion: accepted, the mode is on and the answer is saved");
             Shot(main, L"motion-black-frames");
             pick(3);
             Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500), L"Motion: it asks only once");
