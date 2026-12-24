@@ -11457,14 +11457,14 @@ void SetUpDisplayStrobe() {
     HMONITOR monitor = MotionMonitor();
     const auto device = spikebuster::display::DeviceOf(monitor);
     const auto save = [&](const core::DisplayStrobe& strobe) {
-        const bool loaded = MotionLoads(CurrentMotionMode());
+        // A game in front that has this mode, and needs Flatline in it only from now on: off first, then asked as when
+        // it is picked, so nothing loads while the question is open.
+        const bool ask = CurrentMotionMode() == core::MotionMode::Display && !MotionLoads(core::MotionMode::Display) &&
+                         core::DisplayStrobePresents(strobe.kind) != core::MotionMode::Off;
+        if (ask) SaveMotionRule([](core::GameRule& rule) { rule.motionMode = 0; });
         g_settings.displayStrobes = core::WithDisplayStrobe(g_settings.displayStrobes, model, strobe);
         SaveSettings();
-        // The game in front has this mode, and it needs Flatline in the game only now.
-        if (!loaded && MotionLoads(CurrentMotionMode())) {
-            const bool go = ConfirmLoad(L"Motion clarity");
-            SaveMotionRule([&](core::GameRule& rule) { if (go) rule.loadTold = true; else rule.motionMode = 0; });
-        }
+        if (ask) SetMotionMode(core::MotionMode::Display);
         SyncMotionFixedRefresh(true);
         ApplyMotion();
         SyncMotionControls();
@@ -12108,9 +12108,13 @@ void ImportReShadePresetFile() {
         std::wstring message;
         if (!result.changes) {
             message = L"Nothing imported from " + name + L". " + result.note;
+        } else if (const auto now = RuleFor(g_limiterExe); (result.hdrGame ? result.hdrFix && !now.hdrFix : result.sdrHdr && !now.sdrHdr) &&
+                   !ConfirmLoad(result.hdrGame ? L"The HDR fix" : L"SDR to HDR")) {
+            message = L"Nothing imported from " + name + L". It would turn on a feature that loads into the game.";
         } else {
-            if (result.hdrGame) SaveHdrFixRule([&](core::GameRule& r) { core::ApplyPresetImport(result, r); });
-            else SaveSdrHdrRule([&](core::GameRule& r) { core::ApplyPresetImport(result, r); });
+            const auto change = [&](core::GameRule& r) { core::ApplyPresetImport(result, r); r.loadTold = r.loadTold || r.LoadsFeatures(); };
+            if (result.hdrGame) SaveHdrFixRule(change);
+            else SaveSdrHdrRule(change);
             message = L"Imported " + std::wstring(core::PresetEffectName(result.effect)) + L" from " + name + L" for " + g_limiterExe + L":";
             for (const auto& line : result.applied) message += L"\n• " + line;
             if (!result.skipped.empty()) {
