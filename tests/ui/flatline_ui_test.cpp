@@ -758,7 +758,7 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
     for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &display, 0); ++i)
         if (display.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) { set(L"device", display.DeviceName); break; }
     fs::create_directories(folder / L"Profiles" / L"Apps", ec);
-    std::ofstream(folder / L"Profiles" / L"Apps" / L"standingame.ini", std::ios::binary | std::ios::trunc) << "exe=standingame.exe\nmode=manual\nfps=100\nmethod=driver\n";
+    std::ofstream(folder / L"Profiles" / L"Apps" / L"standingame.exe.ini", std::ios::binary | std::ios::trunc) << "exe=standingame.exe\nmode=manual\nfps=100\nmethod=driver\n";
     main = open(process);
     Check(main != nullptr, L"AMD: Flatline opens");
     if (!main) { Kill(process); return; }
@@ -797,7 +797,7 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
     StandIn game(folder / L"standingame.exe");
     Check(game.window != nullptr, L"AMD: the stand-in game runs");
     {   // 2.01: what loads into a game asks first. Here because this run has a game. Nothing to do with the card.
-        const fs::path rules = folder / L"Profiles" / L"Apps" / L"standingame.ini", antiCheat = folder / L"EasyAntiCheat";
+        const fs::path rules = folder / L"Profiles" / L"Apps" / L"standingame.exe.ini", antiCheat = folder / L"EasyAntiCheat";
         const auto on = [&](int id) { return SendMessageW(Control(main, id), BM_GETCHECK, 0, 0) == BST_CHECKED; };
         const auto asks = [&](int id) { ClickLater(main, id); return WaitWindow(Pid(process), L"Flatline.Dialog", 4000); };
         Click(main, kIdTabFirst + kHdrTab, 1000);
