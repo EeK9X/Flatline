@@ -79,9 +79,9 @@ Yes, but not with Flatline's own limiter. That one loads a DLL into the game, so
 | NVIDIA | The NVIDIA driver's own frame cap. Flatline sets it for you, and it applies the next time the game starts. |
 | AMD or Intel | The game's own limiter, or one in your graphics driver that you set yourself. Set **Settings > Limiter > Anti-cheat** to the game's limiter; Flatline then shows the number to enter in the game and checks that it holds. On AMD, the Experimental build can set the cap for you with Radeon Chill (**Cap with Radeon Chill** on the FreeSync tab). |
 
-The HDR fixes also run inside the game, so they're unavailable there too. Frame times and the overlay still work, because Flatline gets the timing from Windows and draws the overlay in a window of its own.
+Motion clarity and the HDR features also run inside the game, so they can't be turned on there. In other games, Flatline warns you about the ban risk the first time you turn one of them on. Frame times and the overlay still work, because Flatline gets the timing from Windows and draws the overlay in a window of its own.
 
-You can override the block for a single game. Don't do that online, because it can get you kicked or banned. Anti-cheat detection can also miss something, so for any online game, pick **Driver** or **Game** as the limiter method yourself.
+You can override the block for the limiter in a single game. Motion clarity and the HDR features then stay off until you turn them on and accept a warning for each. Don't do that online, because it can get you kicked or banned. Anti-cheat detection can also miss something, so for any online game, pick **Driver** or **Game** as the limiter method yourself.
 
 ### Smooth or Low latency?
 

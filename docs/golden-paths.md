@@ -11,7 +11,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 ## Always
 
 1. Unzipped into a new folder, Flatline asks once about a settings copy and writes nothing outside its folder
-   unless you choose a copy. UI: First start.
+   unless you choose a copy. It then says once that its limiter loads into games, with the driver cap as the other choice (2.01). UI: First start.
 2. The title bar and About show the same version as the zip name. UI: First start, About.
 3. Every tab opens, and every control fits inside the window, at the default size and at every text size.
    UI: Every tab, Text size; `--osd-preview` resize-check.txt and dialog-check.txt (100 to 525%).
@@ -48,6 +48,14 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 33. A registry setting that turns MPO off is named, whichever of the two it is, with where to remove it when frames
     are being copied; Flatline only reads it (1.87). Unit: MpoOffSettingFindsBothRegistrySettings,
     SummaryNamesTheMpoSettingOnlyWhenFramesAreCopied.
+
+48. Motion clarity, the HDR fix and SDR to HDR load into the game, so turning one on says so once for each game. With
+    anti-cheat a pop-up says why it can't be used and it stays off, and "Flatline anyway" covers the limiter only: each of them asks
+    on its own (2.01). Unit: FeaturesThatLoadIntoAGameAskFirst, AllowingTheLimiterDespiteAntiCheatTurnsTheOtherFeaturesOff,
+    RulesFromBeforeTheLoadQuestion. UI: `--other-gpu` run (Load question); `--osd-preview` dialog-load pictures.
+49. A page that fits shows no scroll bar, and nothing changes width when one appears (bug fixed in 2.01). UI: Every tab.
+50. The sample line beside "Target" has whole, even dashes at every scale (bug fixed in 2.01).
+    Unit: SampleLineHasWholeEvenDashesAtEveryScale.
 
 ## Updates
 

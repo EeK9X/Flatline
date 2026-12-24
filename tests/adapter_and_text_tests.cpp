@@ -1,4 +1,5 @@
 #include "check.h"
+#include "core/dashes.h"
 
 #include <cstdlib>
 
@@ -204,4 +205,17 @@ TEST(FlickerAppListHidesAndRestoresCommonApps) {
     // Hiding everything leaves an empty list; the limit holds.
     CHECK_EQ(FlickerAppList(common, L"", L"xboxpcapp.exe, msedge.exe, chrome.exe, discord.exe", {}, 24).size(), static_cast<size_t>(0));
     CHECK_EQ(FlickerAppList(common, L"a.exe, b.exe", L"", {}, 5).size(), static_cast<size_t>(5));
+}
+
+// The sample line beside "Target" under the graph: uneven dashes, the last one cut short, before 2.01.
+TEST(SampleLineHasWholeEvenDashesAtEveryScale) {
+    for (int percent = 70; percent <= 525; ++percent) {
+        const int dash = std::max(2, (4 * percent + 50) / 100), gap = std::max(2, (3 * percent + 50) / 100);
+        const auto bars = DashBars(100, 100 + DashedWidth(3, dash, gap), dash, gap);
+        CHECK_EQ(bars.size(), size_t{3});
+        for (size_t i = 0; i < bars.size(); ++i) {
+            CHECK_EQ(bars[i].second - bars[i].first, dash);
+            if (i) CHECK_EQ(bars[i].first - bars[i - 1].second, gap);
+        }
+    }
 }

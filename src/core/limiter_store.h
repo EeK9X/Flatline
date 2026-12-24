@@ -93,6 +93,12 @@ struct GameRule {
     // 1.90 (Experimental): the cap steps down in heavy scenes, to loadCapLow at the least (core/load_cap.h).
     bool loadCap = false;
     int loadCapLow = 90;
+    // 2.01: the user was told that motion clarity and the HDR features load into this game (core::LoadAskFor).
+    bool loadTold = false;
+
+    bool LoadsFeatures() const { return motionMode != 0 || hdrFix || sdrHdr; }
+    // "Flatline anyway" is for the limiter only: the features that load too start off and ask on their own.
+    void AllowLimiterDespiteAntiCheat() { antiCheatOverride = true; motionMode = 0; hdrFix = sdrHdr = false; }
 };
 
 // Per-app profile file (Profiles\Apps\<exe>.ini), one key per line:
@@ -104,6 +110,7 @@ struct GameRule {
 //   sdr-hdr=0|1  sdr-hdr-peak=0  sdr-hdr-limit=0|1  sdr-hdr-srgb=0|1 (1.43)
 //   join-at-start=0|1 (1.81)
 //   load-cap=0|1  load-cap-low=90 (1.90)
+//   load-told=0|1 (2.01)
 //   sdr-hdr-highlights=off|normal|bright-colors (1.51)
 std::wstring WriteAppProfile(const std::wstring& exe, const GameRule& rule);
 // False when the text names no exe.

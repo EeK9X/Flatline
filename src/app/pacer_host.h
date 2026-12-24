@@ -236,6 +236,9 @@ bool ShareOverlay(const core::OsdPicture& picture, const uint32_t* pixels);
 void SetSampleStatus(const HostStatus& status);
 #endif
 
+// The anti-cheat found in a game now (core::DetectAntiCheat), or empty. The check Attach() makes too.
+std::wstring FindAntiCheat(DWORD processId);
+
 // Full paths of the modules loaded in a process (64- and 32-bit). Empty on failure.
 std::vector<std::wstring> ModulePaths(DWORD processId);
 // Full paths of the game's DLLs; false when it can't be read (anti-cheat).

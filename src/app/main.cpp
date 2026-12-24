@@ -67,7 +67,9 @@
 #include "../core/reshade_preset.h"
 #include "../core/latency.h"
 #include "../core/limiter_store.h"
+#include "../core/anticheat.h"
 #include "../core/display_strobe.h"
+#include "../core/dashes.h"
 #include "../core/motion.h"
 #include "../core/moved_settings.h"
 #include "../core/osd.h"
@@ -995,7 +997,7 @@ void LoadSettings() {
         // 1.11: new games start capped, in-game method, smooth pacing (the user asked for it).
         g_settings.defaultEngine = 2;
         g_settings.capNewGames = true;
-        g_settings.liveConsent = true;
+        g_settings.liveConsent = file.is_open();   // 2.01: a new user hasn't seen the notice; wWinMain shows it.
     }
     if (!haveOpacityPct && legacyOpacity >= 0)
         g_settings.overlayOpacityPct = std::clamp(static_cast<int>(std::lround(legacyOpacity * 100.0 / 255.0 / 5.0)) * 5, 0, 100);
@@ -2616,6 +2618,16 @@ double GraphTargetMs() {
 // Frame times of the last `span` seconds, newest at the right, one value per pixel
 // column (the longest frame in it, so a spike is never averaged away). The range is
 // 0 to twice the target frame time; the dashed line is the target.
+void DashedLine(HDC dc, int left, int right, int y, int dash, int gap, int thickness, COLORREF color) {
+    HBRUSH brush = CreateSolidBrush(color);
+    const int top = y - thickness / 2;
+    for (const auto& [from, to] : core::DashBars(left, right, dash, gap)) {
+        const RECT bar{from, top, to, top + thickness};
+        FillRect(dc, &bar, brush);
+    }
+    DeleteObject(brush);
+}
+
 void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labelFont, const GraphStyle& style) {
     const int w = r.right - r.left, h = r.bottom - r.top;
     if (w <= 2 || h <= 4) return;
@@ -2628,15 +2640,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
 
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ oldFont = labelFont ? SelectObject(dc, labelFont) : nullptr;
-    {
-        LOGBRUSH brush{BS_SOLID, style.target, 0};
-        const DWORD dash[2] = {static_cast<DWORD>(std::max(2, px(4))), static_cast<DWORD>(std::max(2, px(3)))};
-        HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_USERSTYLE | PS_ENDCAP_FLAT, std::max(1, px(1)), &brush, 2, dash);
-        HGDIOBJ previous = SelectObject(dc, pen);
-        const int y = yOf(target);
-        MoveToEx(dc, r.left, y, nullptr); LineTo(dc, r.right, y);
-        SelectObject(dc, previous); DeleteObject(pen);
-    }
+    DashedLine(dc, r.left, r.right, yOf(target), std::max(2, px(4)), std::max(2, px(3)), std::max(1, px(1)), style.target);
     if (style.stutter != CLR_INVALID) {
         HPEN pen = CreatePen(PS_SOLID, std::max(1, px(1)), style.stutter);
         HGDIOBJ previous = SelectObject(dc, pen);
@@ -6898,7 +6902,6 @@ void LimiterStep() {
         g_limiterNeedsRestart = false;
         g_limiterOverSince = 0;
         if (!g_limiterExe.empty()) nv::RequestRead(g_limiterExe);
-        SyncMotionFixedRefresh(false);   // 1.83: sets it for a game that starts with motion clarity on; undoes it where that is off (Stable build).
     } else if (!targetPid && g_limiterPid && !IsProcessAlive(g_limiterPid)) {
         if (pc::AttachedProcess() == g_limiterPid) pc::Detach();   // Not a game that is starting now.
         g_limiterPid = 0;   // The game closed; a driver cap stays in the profile.
@@ -6930,6 +6933,14 @@ void LimiterStep() {
     ApplyMotion();
     SyncMotionDisplay();
     const auto live = pc::Status();
+    // 1.83: sets fixed refresh for a game that starts with motion clarity on; undoes it where that is off (Stable
+    // build). 2.01: only once the game was checked for anti-cheat, which keeps motion clarity out.
+    static DWORD synced = 0;
+    if (LimiterGameRunning() && synced != g_limiterPid &&
+        (!motionWanted || (live.processId == g_limiterPid && live.state != pc::HostState::Idle && live.state != pc::HostState::Checking))) {
+        synced = g_limiterPid;
+        SyncMotionFixedRefresh(false);
+    }
     // Tell the user once per game when anti-cheat is found.
     if (!live.antiCheat.empty() && live.processId == g_limiterPid && g_antiCheatAlerted.insert(core::LowerName(g_limiterExe)).second) {
         g_antiCheatNotice = acOverride ? L"Anti-cheat found · Flatline limiter on (override)"
@@ -7133,18 +7144,18 @@ void SetLimiterMode(core::LimiterMode mode) {
     RenderOverlay();
 }
 
-// One-time notice before the live limiter is used for the first time.
+// One-time notice before the live limiter is used for the first time: at the first start, since games use it by default.
 bool ConfirmLiveLimiter() {
     if (g_settings.liveConsent) return true;
-    TASKDIALOG_BUTTON buttons[]{{IDOK, L"Use Flatline's limiter"}, {IDCANCEL, L"Keep the driver cap"}};
+    TASKDIALOG_BUTTON buttons[]{{IDOK, L"Use Flatline's limiter"}, {IDCANCEL, OtherCard() ? L"Don't use it" : L"Use the driver cap"}};
     TASKDIALOGCONFIG config{sizeof(config)};
     config.hwndParent = g_settingsWindow;
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
     config.pszWindowTitle = L"Flatline";
     config.pszMainInstruction = L"Use Flatline's limiter for single-player games only";
-    config.pszContent = L"It runs inside the game, like RTSS, so changes apply at once.\n\n"
+    config.pszContent = L"It runs inside the game, like RTSS, so changes apply at once. New games use it unless you pick another method on the Overview.\n\n"
                         L"- In games with anti-cheat, Flatline uses the driver cap or the game's own limiter instead (Settings > Limiter) and tells you.\n"
-                        L"- Some online games forbid such tools, so use it offline.";
+                        L"- It can miss some anti-cheat, and some online games kick or ban players for such tools, so use it offline.";
     config.pButtons = buttons; config.cButtons = 2;
     config.nDefaultButton = IDOK;
     int pressed = IDCANCEL;
@@ -7235,7 +7246,7 @@ void ShowAntiCheatChoice() {
     config.pszMainInstruction = title.c_str();
     const std::wstring content = L"- Driver cap: " + DriverCapText() + L"\n"
                         L"- Game's limiter: Flatline sets no cap. You set it in the game's settings, and Flatline checks it holds.\n"
-                        L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned.";
+                        L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned. Motion clarity and the HDR tab's features stay off until you turn them on yourself.";
     config.pszContent = content.c_str();
     config.pButtons = buttons;
     config.cButtons = 3;
@@ -7244,13 +7255,14 @@ void ShowAntiCheatChoice() {
     if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, nullptr, nullptr))) return;
     if (pressed == kFlatline) {
         if (on) return;
-        rule.antiCheatOverride = true;
+        rule.AllowLimiterDespiteAntiCheat();
     } else if (pressed == kDriver || pressed == kGame) {
         rule.antiCheatOverride = false;
         rule.engine = pressed == kGame ? core::LimiterEngine::Game : core::LimiterEngine::Driver;
     } else return;
     g_gameRules.Set(g_limiterExe, rule);
     SaveGameRules();
+    SyncMotionFixedRefresh(false);   // Motion clarity doesn't run there now, whatever the choice was.
     pc::SetCap(0, static_cast<core::PacingPoint>(EffectivePacing()), true);
     pc::Detach();
     ResetLiveState();
@@ -7605,14 +7617,9 @@ void PaintFrameGraph(HWND window, HDC target) {
 
         auto dashed = [&](double ms, COLORREF color, const std::wstring& text) {
             if (ms <= 0 || ms > yMax) return;
-            // PS_DOT only works at 1 px, which nearly vanishes at 300%; use a geometric dash.
-            LOGBRUSH brush{BS_SOLID, color, 0};
-            HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_DASH | PS_ENDCAP_FLAT, std::max(1, Ui(1)), &brush, 0, nullptr);
-            HGDIOBJ previous = SelectObject(dc, pen);
             SetBkMode(dc, TRANSPARENT);
             const int y = yOf(ms);
-            MoveToEx(dc, left, y, nullptr); LineTo(dc, right, y);
-            SelectObject(dc, previous); DeleteObject(pen);
+            DashedLine(dc, left, right, y, std::max(2, Ui(4)), std::max(2, Ui(3)), std::max(1, Ui(1)), color);
             SetTextColor(dc, color);
             RECT label{left + Ui(4), y - lineH - Ui(1), right - Ui(4), y};
             DrawTextW(dc, text.c_str(), -1, &label, DT_RIGHT | DT_SINGLELINE | DT_NOPREFIX);
@@ -8038,15 +8045,10 @@ void PaintSparkline(HDC dc, const RECT& client) {
     SIZE textSize{}; GetTextExtentPoint32W(dc, target.c_str(), static_cast<int>(target.size()), &textSize);
     DrawTextW(dc, target.c_str(), -1, &caption, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     {
-        // Dashed swatch, as drawn on the plot.
-        const int swatchR = caption.right - textSize.cx - Ui(6), swatchL = swatchR - Ui(16);
-        const int y = (caption.top + caption.bottom) / 2;
-        LOGBRUSH brush{BS_SOLID, MutedColor(), 0};
-        const DWORD dash[2] = {static_cast<DWORD>(std::max(2, Ui(4))), static_cast<DWORD>(std::max(2, Ui(3)))};
-        HPEN pen = ExtCreatePen(PS_GEOMETRIC | PS_USERSTYLE | PS_ENDCAP_FLAT, std::max(1, Ui(1)), &brush, 2, dash);
-        HGDIOBJ previous = SelectObject(dc, pen);
-        MoveToEx(dc, swatchL, y, nullptr); LineTo(dc, swatchR, y);
-        SelectObject(dc, previous); DeleteObject(pen);
+        // Swatch: three whole dashes, as drawn on the plot.
+        const int dash = std::max(2, Ui(4)), gap = std::max(2, Ui(3));
+        const int swatchR = caption.right - textSize.cx - Ui(6);
+        DashedLine(dc, swatchR - core::DashedWidth(3, dash, gap), swatchR, (caption.top + caption.bottom) / 2, dash, gap, std::max(1, Ui(1)), MutedColor());
     }
     RECT graph{client.left + Ui(6), caption.bottom + Ui(4), client.right - Ui(6), client.bottom - Ui(4)};
     GraphStyle style;
@@ -10332,6 +10334,11 @@ std::wstring StrobeModel() {
 
 core::DisplayStrobe StrobeHere() { return core::DisplayStrobeFor(g_settings.displayStrobes, StrobeModel()); }
 
+// False for the one mode that needs nothing of Flatline's in the game: with G-SYNC Pulsar.
+bool MotionLoads(core::MotionMode mode) {
+    return (mode == core::MotionMode::Display ? core::DisplayStrobePresents(StrobeHere().kind) : mode) != core::MotionMode::Off;
+}
+
 // What Flatline's presenter runs in a game: with the display's own strobing a new picture for every flash, or nothing (Pulsar).
 core::MotionMode MotionRuns(const std::wstring& exe) {
     const auto mode = MotionModeFor(exe);
@@ -10497,6 +10504,60 @@ bool ConfirmMotionFlicker(core::MotionMode mode) {
 
 void SyncMotionControls();
 
+// 2.01: the anti-cheat in the limiter's game, also when nothing of Flatline's was meant to load there yet.
+// A game that isn't running is known by its name only.
+std::wstring AntiCheatHere() {
+    if (!LimiterGameRunning()) return core::DetectAntiCheat(g_limiterExe, {}, {});
+    const auto live = pc::Status();
+    return live.processId == g_limiterPid && !live.antiCheat.empty() ? live.antiCheat : pc::FindAntiCheat(g_limiterPid);
+}
+
+core::LoadAsk LoadAskHere(const std::wstring& antiCheat) {
+    const auto rule = RuleFor(g_limiterExe);
+    return core::LoadAskFor(!antiCheat.empty(), rule.antiCheatOverride, rule.loadTold);
+}
+
+// The texts of the question before `feature` loads into a game (also drawn by --osd-preview).
+void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wstring& exe, const std::wstring& antiCheat, bool running, std::wstring& heading, std::wstring& content) {
+    const std::wstring found = antiCheat.empty() ? std::wstring(L"anti-cheat") : antiCheat;
+    if (ask == core::LoadAsk::Refuse) {
+        heading = feature + L" can't be used in this game";
+        content = exe + L" uses " + found + L". " + feature + L" has to load into the game, and online that can get you kicked or banned. Flatline leaves it off.";
+    } else if (ask == core::LoadAsk::Risk) {
+        heading = feature + L" isn't safe with anti-cheat";
+        content = exe + L" uses " + found + L". You allowed Flatline's limiter there, but not this.\n\n" + feature +
+                  L" loads into the game and changes its picture. Online, that can get you kicked or banned. Only use it offline.";
+    } else {
+        heading = feature + L" loads into the game";
+        content = (running ? L"Flatline found no anti-cheat in " + exe + L", but it can miss one." : exe + L" isn't running, so Flatline couldn't check it for anti-cheat.") +
+                  L"\n\nSome online games kick or ban players for tools that load into them. Only use it for offline play.\n\nFlatline asks this once for each game.";
+    }
+}
+
+// Before a feature that loads into the limiter's game is turned on there. True when it may be: the caller then
+// saves loadTold with it.
+bool ConfirmLoad(const std::wstring& feature) {
+    const std::wstring exe = g_limiterExe, antiCheat = AntiCheatHere();
+    const auto ask = LoadAskHere(antiCheat);
+    if (ask == core::LoadAsk::None) return true;
+    std::wstring heading, content;
+    LoadAskTexts(ask, feature, exe, antiCheat, LimiterGameRunning(), heading, content);
+    const TASKDIALOG_BUTTON buttons[]{{IDOK, L"Turn it on"}, {IDCANCEL, L"Leave it off"}};
+    TASKDIALOGCONFIG config{sizeof(config)};
+    config.hwndParent = g_settingsWindow;
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
+    config.pszWindowTitle = L"Flatline";
+    config.pszMainIcon = TD_WARNING_ICON;
+    config.pszMainInstruction = heading.c_str();
+    config.pszContent = content.c_str();
+    if (ask == core::LoadAsk::Refuse) config.dwCommonButtons = TDCBF_OK_BUTTON;
+    else { config.pButtons = buttons; config.cButtons = 2; config.nDefaultButton = IDCANCEL; }
+    int pressed = IDCANCEL;
+    if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, nullptr, nullptr))) return false;
+    // Another game may have come to the front meanwhile: the answer was for this one.
+    return ask != core::LoadAsk::Refuse && pressed == IDOK && core::LowerName(exe) == core::LowerName(g_limiterExe);
+}
+
 void SaveMotionRule(const std::function<void(core::GameRule&)>& change) {
     if (!LimiterHasGame()) return;
     auto rule = RuleFor(g_limiterExe);
@@ -10534,7 +10595,8 @@ bool InList(const std::wstring& list, const std::wstring& exe) {
 void SyncMotionFixedRefresh(bool chosen) {
     if (!LimiterHasGame()) return;
     const auto exe = core::LowerName(g_limiterExe);
-    const bool want = MotionClarityAvailable() && MotionRuns(g_limiterExe) != core::MotionMode::Off;
+    const bool want = MotionClarityAvailable() && MotionRuns(g_limiterExe) != core::MotionMode::Off &&
+                      (RuleFor(g_limiterExe).antiCheatOverride || AntiCheatHere().empty());   // 2.01: nothing for a game it can't run in.
     switch (core::MotionFixedActionFor(want, chosen, FlickerChecked(exe), InList(g_settings.motionFixedApps, exe), InList(g_settings.motionFixedOff, exe))) {
     case core::MotionFixedAction::Set:
         if (!g_gsync.nvidia) return;
@@ -10563,8 +10625,11 @@ void MotionFixedRefreshOffAll() {
 
 void SetMotionMode(core::MotionMode mode) {
     if (!LimiterHasGame()) { SyncMotionControls(); return; }
-    if (core::MotionStrobes(mode) && !ConfirmMotionFlicker(mode)) { SyncMotionControls(); return; }
-    SaveMotionRule([&](core::GameRule& rule) { rule.motionMode = static_cast<int>(mode); });
+    const std::wstring exe = g_limiterExe;
+    const bool loads = MotionLoads(mode) && MotionRuns(exe) == core::MotionMode::Off;   // Not when it already runs there in another mode.
+    if ((loads && !ConfirmLoad(L"Motion clarity")) || (core::MotionStrobes(mode) && !ConfirmMotionFlicker(mode)) ||
+        core::LowerName(exe) != core::LowerName(g_limiterExe)) { SyncMotionControls(); return; }
+    SaveMotionRule([&](core::GameRule& rule) { rule.motionMode = static_cast<int>(mode); rule.loadTold = rule.loadTold || loads; });
     if (mode != core::MotionMode::Off) { g_settings.motionLastMode = static_cast<int>(mode); ScheduleSave(); }
     SyncMotionFixedRefresh(true);
     ApplyMotion();
@@ -10609,6 +10674,10 @@ void ToggleMotionInGame() {
         ShowToast(L"Motion clarity off", monitor);
     } else if (core::MotionStrobes(MotionLastMode()) && !g_settings.motionStrobeWarned) {
         ShowToast(L"Motion clarity: turn it on in Flatline's Motion tab first", monitor);
+        return;
+    } else if (const auto ask = MotionLoads(MotionLastMode()) ? LoadAskHere(AntiCheatHere()) : core::LoadAsk::None; ask != core::LoadAsk::None) {
+        // 2.01: no window over a running game; the Motion tab asks.
+        ShowToast(ask == core::LoadAsk::Refuse ? L"Motion clarity can't be used here: this game has anti-cheat" : L"Motion clarity: turn it on in Flatline's Motion tab first", monitor);
         return;
     } else {
         const auto mode = MotionLastMode();
@@ -11389,8 +11458,14 @@ void SetUpDisplayStrobe() {
     HMONITOR monitor = MotionMonitor();
     const auto device = spikebuster::display::DeviceOf(monitor);
     const auto save = [&](const core::DisplayStrobe& strobe) {
+        // A game in front that has this mode, and needs Flatline in it only from now on: off first, then asked as when
+        // it is picked, so nothing loads while the question is open.
+        const bool ask = CurrentMotionMode() == core::MotionMode::Display && !MotionLoads(core::MotionMode::Display) &&
+                         core::DisplayStrobePresents(strobe.kind) != core::MotionMode::Off;
+        if (ask) SaveMotionRule([](core::GameRule& rule) { rule.motionMode = 0; });
         g_settings.displayStrobes = core::WithDisplayStrobe(g_settings.displayStrobes, model, strobe);
         SaveSettings();
+        if (ask) SetMotionMode(core::MotionMode::Display);
         SyncMotionFixedRefresh(true);
         ApplyMotion();
         SyncMotionControls();
@@ -11854,6 +11929,14 @@ void SaveSdrHdrRule(const std::function<void(core::GameRule&)>& change) {
     SyncGameStartWatch();   // Games with SDR to HDR are joined as they start.
 }
 
+// The two switches on the HDR tab that load Flatline into the game: on only after ConfirmLoad.
+void ToggleHdrRule(bool core::GameRule::*on, const wchar_t* feature, void (*save)(const std::function<void(core::GameRule&)>&)) {
+    if (!LimiterHasGame()) return;
+    const bool turnOn = !(RuleFor(g_limiterExe).*on);
+    if (turnOn && !ConfirmLoad(feature)) return;
+    save([=](core::GameRule& rule) { rule.*on = turnOn; rule.loadTold = rule.loadTold || turnOn; });
+}
+
 std::wstring SdrHdrStatusText() {
     if (!LimiterHasGame()) return L"Start a game to make it HDR.";
     const auto rule = RuleFor(g_limiterExe);
@@ -12026,9 +12109,13 @@ void ImportReShadePresetFile() {
         std::wstring message;
         if (!result.changes) {
             message = L"Nothing imported from " + name + L". " + result.note;
+        } else if (const auto now = RuleFor(g_limiterExe); (result.hdrGame ? result.hdrFix && !now.hdrFix : result.sdrHdr && !now.sdrHdr) &&
+                   !ConfirmLoad(result.hdrGame ? L"The HDR fix" : L"SDR to HDR")) {
+            message = L"Nothing imported from " + name + L". It would turn on a feature that loads into the game.";
         } else {
-            if (result.hdrGame) SaveHdrFixRule([&](core::GameRule& r) { core::ApplyPresetImport(result, r); });
-            else SaveSdrHdrRule([&](core::GameRule& r) { core::ApplyPresetImport(result, r); });
+            const auto change = [&](core::GameRule& r) { core::ApplyPresetImport(result, r); r.loadTold = r.loadTold || r.LoadsFeatures(); };
+            if (result.hdrGame) SaveHdrFixRule(change);
+            else SaveSdrHdrRule(change);
             message = L"Imported " + std::wstring(core::PresetEffectName(result.effect)) + L" from " + name + L" for " + g_limiterExe + L":";
             for (const auto& line : result.applied) message += L"\n• " + line;
             if (!result.skipped.empty()) {
@@ -12263,19 +12350,22 @@ int LayoutScrollContent(int tab, int w) {
 }
 
 // Lays a scrolling page out, then sets its scroll bar. A second pass runs when
-// the scroll bar appeared or disappeared (the width changed) or the position was clamped.
+// the scroll bar appeared or disappeared or the position was clamped.
 void LayoutScrollPage(int tab) {
     HWND page = g_controls.pages[static_cast<size_t>(tab)];
     if (!page) return;
     auto& scroll = g_scroll[static_cast<size_t>(tab)];
     for (int pass = 0; pass < 3; ++pass) {
-        RECT before{}; GetClientRect(page, &before);
-        // The scroll bar always keeps its place (grayed out when not needed) and content
-        // stops 16 DIP short of it, so right-aligned text never touches it.
-        const int content = LayoutScrollContent(tab, std::max(Ui(40), static_cast<int>(before.right) - Ui(16)));
+        RECT before{}, whole{};
+        GetClientRect(page, &before);
+        GetWindowRect(page, &whole);
+        // The scroll bar hides when everything fits, but keeps its width, so nothing moves sideways when a
+        // section opens. Content stops 16 DIP short of it, so right-aligned text never touches it.
+        const int beside = static_cast<int>(whole.right - whole.left) - GetSystemMetricsForDpi(SM_CXVSCROLL, g_windowDpi);
+        const int content = LayoutScrollContent(tab, std::max(Ui(40), beside - Ui(16)));
         g_contentHeight[static_cast<size_t>(tab)] = content;
         const int clamped = std::clamp(scroll, 0, std::max(0, content - static_cast<int>(before.bottom)));
-        SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS | SIF_DISABLENOSCROLL};
+        SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
         info.nMin = 0;
         info.nMax = std::max(0, content - 1);
         info.nPage = static_cast<UINT>(std::max(0, static_cast<int>(before.bottom)));
@@ -16279,7 +16369,7 @@ int RunOsdPreview(const std::wstring& folder) {
             antiCheat.pszMainInstruction = L"Easy Anti-Cheat found in Game.exe";
             antiCheat.pszContent = L"- Driver cap: the NVIDIA driver holds the cap. Safe with anti-cheat.\n"
                                    L"- Game's limiter: Flatline sets no cap. You set it in the game's settings, and Flatline checks it holds.\n"
-                                   L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned.";
+                                   L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned. Motion clarity and the HDR tab's features stay off until you turn them on yourself.";
             antiCheat.pButtons = acButtons; antiCheat.cButtons = 3; antiCheat.nDefaultButton = 300;
             // Details behind a link (1.56: the link lost its last letter, "mysel"), as Check other apps and
             // Before and after show them.
@@ -16303,8 +16393,24 @@ int RunOsdPreview(const std::wstring& folder) {
             compare.pszExpandedInformation = L"Each side uses the newest 10 sessions of a minute or longer, and at least 3.";
             compare.pszCollapsedControlText = L"How this is measured";
             compare.pszExpandedControlText = L"Hide";
+            // 2.01: before a feature that loads into the game is turned on. Asked with the longest names.
+            std::array<TASKDIALOGCONFIG, 3> load{};
+            std::array<std::wstring, 3> loadHeadings, loadTexts;
+            const TASKDIALOG_BUTTON loadButtons[]{{IDOK, L"Turn it on"}, {IDCANCEL, L"Leave it off"}};
+            constexpr core::LoadAsk loadAsks[]{core::LoadAsk::FirstTime, core::LoadAsk::Risk, core::LoadAsk::Refuse};
+            for (size_t i = 0; i < load.size(); ++i) {
+                LoadAskTexts(loadAsks[i], L"Motion clarity", L"Game.exe", i ? L"Anti-Cheat Expert" : L"", true, loadHeadings[i], loadTexts[i]);
+                load[i].cbSize = sizeof(TASKDIALOGCONFIG);
+                load[i].pszWindowTitle = L"Flatline";
+                load[i].pszMainIcon = TD_WARNING_ICON;
+                load[i].pszMainInstruction = loadHeadings[i].c_str();
+                load[i].pszContent = loadTexts[i].c_str();
+                if (loadAsks[i] == core::LoadAsk::Refuse) load[i].dwCommonButtons = TDCBF_OK_BUTTON;
+                else { load[i].pButtons = loadButtons; load[i].cButtons = 2; load[i].nDefaultButton = IDCANCEL; }
+            }
             const struct { const TASKDIALOGCONFIG* config; const wchar_t* name; } dialogs[] = {{&update, L"dialog-update"}, {&uninstall, L"dialog-uninstall"}, {&builtIn, L"dialog-built-in-list"}, {&antiCheat, L"dialog-anti-cheat"},
-                                                                                              {&check, L"dialog-check-other-apps"}, {&compare, L"dialog-before-after"}};
+                                                                                              {&check, L"dialog-check-other-apps"}, {&compare, L"dialog-before-after"},
+                {&load[0], L"dialog-load-first"}, {&load[1], L"dialog-load-risk"}, {&load[2], L"dialog-load-refused"}};
             // Every text a dialog draws on one line must fit its place, at every text size the app has and with
             // the details open and closed (1.56). Results in dialog-check.txt; the CI step fails on a miss.
             std::wofstream checkLog(std::filesystem::path(folder) / L"dialog-check.txt");
@@ -16685,7 +16791,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdHdrWindowsSettings: if (click) OpenLink(L"ms-settings:display-hdr"); return true;
     case kIdHdrFind: if (click) FindHdrMods(); return true;
     case kIdPresetImport: if (click) ImportReShadePresetFile(); return true;
-    case kIdHdrFixOn: if (click) { SaveHdrFixRule([](core::GameRule& r) { r.hdrFix = !r.hdrFix; }); SyncHdrControls(); LayoutSettingsControls(window); } return true;
+    case kIdHdrFixOn: if (click) { ToggleHdrRule(&core::GameRule::hdrFix, L"The HDR fix", SaveHdrFixRule); SyncHdrControls(); LayoutSettingsControls(window); } return true;
     case kIdHdrFixBlack: if (click) { SaveHdrFixRule([](core::GameRule& r) { r.hdrBlackFloor = !r.hdrBlackFloor; }); SyncHdrControls(); } return true;
     case kIdHdrFixTonemap: if (click) { SaveHdrFixRule([](core::GameRule& r) { r.hdrTonemap = !r.hdrTonemap; }); SyncHdrControls(); LayoutSettingsControls(window); } return true;
     case kIdHdrFixCompare: if (click) { g_hdrFixCompare = !g_hdrFixCompare; InvalidateRect(control, nullptr, FALSE); ApplyHdrFix(); } return true;
@@ -16698,7 +16804,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             LayoutSettingsControls(window);
         }
         return true;
-    case kIdSdrHdrOn: if (click) { SaveSdrHdrRule([](core::GameRule& r) { r.sdrHdr = !r.sdrHdr; }); SyncHdrControls(); LayoutSettingsControls(window); } return true;
+    case kIdSdrHdrOn: if (click) { ToggleHdrRule(&core::GameRule::sdrHdr, L"SDR to HDR", SaveSdrHdrRule); SyncHdrControls(); LayoutSettingsControls(window); } return true;
     case kIdSdrHdrLimit: if (click) { SaveSdrHdrRule([](core::GameRule& r) { r.sdrHdrLimit = !r.sdrHdrLimit; }); SyncHdrControls(); } return true;
     case kIdSdrHdrSrgb: if (click) { SaveSdrHdrRule([](core::GameRule& r) { r.sdrHdrSrgb = !r.sdrHdrSrgb; }); SyncHdrControls(); } return true;
     case kIdSdrHdrHighlights:
@@ -17380,6 +17486,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         ReadGsync();   // Once; the G-SYNC tab reads again when opened.
         // 1.93: left over from a Flatline that didn't close properly. The Stable build does this in StartExperimentalFeatures.
         if (std::wstring error; kExperimentalBuild && g_firstCopy && !flatline::othergpu::RestoreAll(error)) g_flickerMessage = error;
+        if (g_settings.defaultEngine == static_cast<int>(core::LimiterEngine::Live) && !ConfirmLiveLimiter()) {
+            g_settings.defaultEngine = static_cast<int>(core::LimiterEngine::Driver);
+            SaveSettings();
+        }
     }
 
     WNDCLASSEXW settingsClass{sizeof(settingsClass)};
