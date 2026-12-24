@@ -238,6 +238,7 @@ private:
     void TakeCompared();
     void CompareUntil(int64_t deadline);
     double NextShown(int64_t now) const;
+    double DrawingTicks() const;
     bool SteadyFits();
     void TestFreeze();
     bool EnsureMeasure();
@@ -328,6 +329,9 @@ private:
     bool m_needLock = false;    // Self-test: strobe only with the proof, as a game would.
     bool m_testStandby = false, m_testFreeze = false, m_testBare = false, m_testEase = false;   // Self-test (kCaptureStandby ...).
     int64_t m_freezeAt = 0;
+    // Self-test (kCaptureWaits): when the display would be done with the last picture, and the signal before that.
+    bool m_testWaits = false;
+    double m_testDone = 0, m_testSignal = 0;
     int m_surplus = 0;          // Presents beyond one per refresh since the last look, by the display's own count.
     // 1.68: where each picture landed (measure only). The vblank before, and when each present was called, by its present count.
     uint64_t m_lastSyncCount = 0;
@@ -400,6 +404,7 @@ bool Presenter::Init() {
     m_testFreeze = m_selfTest && (captureFlags & kCaptureFreeze);
     m_testBare = m_selfTest && (captureFlags & kCaptureBare);
     m_testEase = m_selfTest && (captureFlags & kCaptureEase);
+    m_testWaits = m_selfTest && (captureFlags & kCaptureWaits);
     m_checkOnly = CheckOnly();
     if (!g_guard.Ready()) g_guard.Reset(static_cast<double>(host.qpcFrequency));   // Once: turning motion clarity off and on doesn't clear its failures.
     // A timer of this thread's own (the limiter's belongs to the game's thread).
@@ -977,6 +982,11 @@ bool Presenter::WaitForRefresh(int64_t turnStart) {
     auto* b = host.block;
     const double period = m_clock.period > 0 ? m_clock.period : static_cast<double>(host.qpcFrequency) / (m_refreshHz > 0 ? m_refreshHz : 120.0);
     b->motionOwnWaits = b->motionOwnWaits + 1;
+    if (m_testWaits) {
+        SleepUntil(static_cast<int64_t>(m_testSignal));
+        m_lastOwnWait = Qpc();
+        return true;
+    }
     const int64_t before = Qpc();
     if (!m_output && m_swap && before >= m_outputRetryAt) {
         if (FAILED(m_swap->GetContainingOutput(&m_output))) m_output = nullptr;
@@ -1103,12 +1113,17 @@ void Presenter::CompareUntil(int64_t deadline) {
 // (a share of it): the newest frame still gets in, and there is time left to draw.
 constexpr double kLateDraw = 0.4;
 
+// What the graphics card needs for a moved-on picture, on top of the lead (core::PresentLead).
+double Presenter::DrawingTicks() const {
+    return m_advance ? std::min(m_drawing.showSeconds * static_cast<double>(HostInfo().qpcFrequency), 0.5 * m_lead.Offset(m_clock.period)) : 0.0;
+}
+
 // When the picture drawn now will be on the screen: a refresh by the display's own clock.
 double Presenter::NextShown(int64_t now) const {
     const double period = m_clock.period;
     const double at = static_cast<double>(now);
     if (period <= 0) return at;
-    if (m_pace.AtOnce()) return at + m_drawing.showSeconds * static_cast<double>(HostInfo().qpcFrequency);
+    if (m_pace.AtOnce()) return at + DrawingTicks();
     const double from = static_cast<double>(m_timed && m_lastSyncTime ? m_lastSyncTime : m_lastOwnWait ? m_lastOwnWait : now);
     // Drawn shortly before a refresh (m_latching) or in the first half of one (kLateDraw).
     const double passed = (at - from) / period;
@@ -1510,7 +1525,15 @@ void Presenter::Run() {
             m_lastCall = count % std::size(m_calls);
             m_calls[m_lastCall] = {count, presentAt, arrival, m_latching && m_pace.BySignal(), count - m_standbys, false};
         }
-        if (Steady()) m_pace.Handed(static_cast<double>(presentAt) + m_drawing.showSeconds * static_cast<double>(host.qpcFrequency));
+        if (Steady()) {
+            const double ready = static_cast<double>(presentAt) + DrawingTicks();
+            m_pace.Handed(static_cast<double>(presentAt));
+            if (m_testWaits) {   // Ready in time: up when the one before is done. Too late: up at once.
+                const bool inTime = ready <= m_testDone;
+                m_testSignal = inTime ? m_testDone : ready + m_clock.period;
+                m_testDone = inTime ? m_testDone + m_clock.period : m_testSignal;
+            }
+        }
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         TakeOsd();
@@ -1536,23 +1559,21 @@ void Presenter::Run() {
             const bool byClock = !m_pace.BySignal();
             const bool byVblank = byClock || WaitForRefresh(turnStart);
             if (!byVblank) m_pace.Reset();
-            m_latching = m_clock.period > 0 && ((byVblank && m_timed) || m_testStandby);
+            m_latching = m_clock.period > 0 && ((byVblank && m_timed) || m_testStandby || m_testWaits);
             if (m_latching) {
                 if (steadyBehind && !PresentStandby()) break;
                 if (m_testFreeze) TestFreeze();
                 const double offset = m_lead.Offset(m_clock.period);
-                // The graphics card's own time for the picture comes on top of the lead.
-                const double drawing = m_advance ? std::min(m_drawing.showSeconds * static_cast<double>(host.qpcFrequency), 0.5 * offset) : 0.0;
-                double due = static_cast<double>(m_lastOwnWait) + offset;
+                double due = static_cast<double>(m_lastOwnWait) + offset - DrawingTicks();
                 if (Steady()) {
-                    due = m_pace.Next(static_cast<double>(m_lastOwnWait), m_clock.period, offset);
+                    due = m_pace.Next(static_cast<double>(m_lastOwnWait), m_clock.period, offset, DrawingTicks());
                     if (m_pace.AtOnce()) {
                         b->steadyLate = b->steadyLate + 1;
                         // Here and not in Missed: with G-SYNC or VRR a late picture still gets a refresh of its own.
                         if (std::exchange(m_calls[m_lastCall].latched, false)) m_lead.Landed(true, m_clock.period);
                     }
                 }
-                if (offset > 0 && m_advance) CompareUntil(static_cast<int64_t>(due - drawing));
+                if (offset > 0 && m_advance) CompareUntil(static_cast<int64_t>(due));
                 else if (offset > 0) SleepUntil(m_lastOwnWait + static_cast<int64_t>(offset));
             }
             m_lock.Waited();

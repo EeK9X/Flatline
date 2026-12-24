@@ -102,6 +102,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     time for it (1.97). A frame whose motion is unclear after a hitch is shown as the game drew it (1.99).
     It keeps the full rate where G-SYNC or VRR waits for pictures, also after a late one, and moves every frame of a pan
     over pixel art on (2.00). Unit: steady_pace_tests, SteadyMotionKeepsUpWithPansOverPixelArt, SteadyMotionTellsAHitchByTheClock.
+    Self-test: the `waits` runs.
     Unit: steady_motion_tests, SteadyMotionRunsAtTheDisplaysOwnRate. The shaders against the same math
     on the processor: steady_gpu_test (Windows). Self-test: `--motion-selftest` (mode 4 runs, from the pictures on the
     screen). UI: Experimental section (Motion checks). A real graphics card and game: reports from users.

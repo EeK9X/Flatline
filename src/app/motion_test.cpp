@@ -949,6 +949,7 @@ enum Variant {
     kEase = 14,        // 1.89: strobing starts gently, as in a game (the other runs strobe fully at once).
     kAnyRate = 15,     // 1.97: strobing a game that runs at a rate of its own.
     kGame = 16,        // 1.98: exactly as in a game: only measuring, then allowed to strobe while it runs. Nothing may go dark before the proof.
+    kWaits = 17,       // 2.00: steady motion on a display that waits for pictures (G-SYNC or VRR), as core::SteadyPace has to handle it.
 };
 
 // 1.89: what the screen itself shows at one point, from Windows' own picture of the desktop.
@@ -1406,6 +1407,18 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         const double contentFps = refreshHz / std::max(2, whole);
         if (steady) {
             need(gameFps >= (stalls ? 0.5 : 0.8) * refreshHz / kSteadyFrame, L"the game lost frame rate");
+            // 2.00: its first picture is always late. 1.99 then stayed at 1 picture every 1.6 refreshes or so.
+            if (variant == kWaits) {
+                // Without the pictures saved to disk: that alone takes most of a refresh.
+                int plain = 0;
+                double plainMs = 0;
+                for (size_t i = 0; i + 1 < lines.size(); ++i)
+                    if (lines[i].saved < 0 && lines[i + 1].saved < 0) { ++plain; plainMs += lines[i + 1].wakeMs - lines[i].wakeMs; }
+                const double plainRate = plainMs > 0 ? plain * 1000.0 / plainMs : 0;
+                out << L"\nplainPicturesPerSecond=" << plainRate << L" (" << plain << L")";
+                need(plain >= 100 && plainRate >= 0.85 * refreshHz, L"steady motion waits for a display that waits for it");
+                need(block->steadyLate > 0 && block->motionLeadMicros > 0, L"steady motion didn't go by the signal");
+            }
             // (Only 8-bit pictures are saved, so an HDR run has none to look at.)
             if (!hdr) CheckSteady(folder, lines, kSteadyMove, 1000.0 / refreshHz, w / 4, stalls, compare, false, out, need);
         } else if (anyRate) {
@@ -1987,12 +2000,13 @@ int RunSelfTest(const std::wstring& commandLine) {
                      // 1.97: steady motion.
                      {L"d3d11", 4, kPlain}, {L"d3d11", 4, kSplit}, {L"d3d11", 4, kHdr}, {L"d3d11", 4, kStalls}, {L"d3d11", 4, kCheck}, {L"d3d11", 4, kNoSync},
                      {L"d3d12", 4, kPlain}, {L"d3d12", 4, kHdr}, {L"d3d12", 4, kCheck}, {L"d3d9", 4, kPlain},
+                     {L"d3d11", 4, kWaits}, {L"d3d12", 4, kWaits},   // 2.00.
                      {L"d3d11", 1, kAnyRate}, {L"d3d11", 2, kAnyRate}, {L"d3d12", 1, kAnyRate},
                      // 1.89: a presenter that freezes while strobing.
                      {L"d3d11", 1, kFreeze}, {L"d3d11", 1, kFreezeNoSync}, {L"d3d11", 1, kFreezeBare}, {L"d3d11", 1, kEase},
                      {L"d3d11", 1, kGame}, {L"d3d12", 2, kGame},   // 1.98.
                      {L"vulkan", 1, kPlain}, {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
-    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game"};
+    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits"};
     // Optional second argument: only these APIs ("d3d11,d3d12").
     const std::wstring only = args.size() > 1 ? L"," + args[1] + L"," : std::wstring();
     std::wofstream summary(folder / L"results.txt");
@@ -2006,7 +2020,7 @@ int RunSelfTest(const std::wstring& commandLine) {
         // (Its steady picture in waiting is the freeze runs' business.)
         // The even gray runs save whole cycles for the light check, and keep strobing whatever the runner's timing.
         // A game has no such variable (kGame).
-        const std::wstring capture = (sub.wstring() + (run.mode == 4 ? run.variant == kCheck ? L"|60|check" : run.variant == kNoSync ? L"|60|nosync|lock" : L"|60"
+        const std::wstring capture = (sub.wstring() + (run.mode == 4 ? run.variant == kCheck ? L"|60|check" : run.variant == kNoSync ? L"|60|nosync|lock" : run.variant == kWaits ? L"|60|waits" : L"|60"
                                                                                : run.variant == kAnyRate ? L"|60|nohold|nosync" : run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
                                                                                : run.variant == kFreeze ? L"|12|nohold|standby|freeze" : run.variant == kFreezeNoSync ? L"|12|nohold|nosync|standby|freeze"
                                                                                : run.variant == kFreezeBare ? L"|12|nohold|standby|freeze|bare" : run.variant == kEase ? L"|12|nohold|ease"
