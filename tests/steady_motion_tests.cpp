@@ -335,7 +335,7 @@ TEST(SteadyMotionKeepsItsLightAfterAHitch) {
 
 TEST(SteadyMotionKeepsUpWithCameraFlicks) {
     // The camera turns faster, or back, from one frame to the next: that must not pass for a torn picture.
-    const std::pair<float, float> flicks[]{{200, 900}, {900, 200}, {-400, 400}, {600, -300}, {120, 240}, {300, 1500}, {1200, -1200}};
+    const struct { float before, after; } flicks[]{{200, 900}, {900, 200}, {-400, 400}, {600, -300}, {120, 240}, {300, 1500}, {1200, -1200}};
     double least = 1e9;
     for (const auto& [before, after] : flicks) {
         Street scene;
