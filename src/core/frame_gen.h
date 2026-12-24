@@ -84,14 +84,54 @@ public:
     void AddPresent(uint64_t qpc, uint64_t swapChain);
     void AddEvent(const FrameGenEvent& event);
     FrameGenRates Rates(uint32_t tools) const;
+    uint64_t NewestPresent() const { return m_newestPresent; }   // 0: none yet.
 
 private:
     void Trim(uint64_t newest);
 
     uint64_t m_frequency = 10'000'000;
     uint64_t m_newest = 0;
+    uint64_t m_newestPresent = 0;
     std::deque<FrameGenEvent> m_presents;   // `value` is the swap chain.
     std::deque<FrameGenEvent> m_events;
 };
+
+// One reading a second, for the Analyzer, the report, the session log and the frame CSV (2.03).
+struct FrameGenSample {
+    uint64_t qpc = 0;          // Newest present in the reading.
+    FrameGenRates rates;       // Unknown too where nothing that generates frames was found.
+    bool found = false;        // Something in the game could generate frames.
+};
+
+struct FrameGenSummary {
+    size_t samples = 0;
+    bool known = false;        // At least half of the readings could tell real frames apart.
+    bool found = false;        // Something that generates frames was there in one of them.
+    double generatingPct = 0;  // Share of the readings with frames being generated.
+    // Averages over the readings with generated frames, so a menu without them doesn't blur the
+    // multiplier; over the ones without when frame generation wasn't used.
+    double realFps = 0, shownFps = 0;
+    FrameGenRates Rates() const { return {known, realFps, shownFps}; }
+};
+
+// "43 / 129 \u00B7 4x", "Not used", "None found", or a dash when unknown or not measured yet.
+// "None found" isn't "Not used": FSR 3 built into a game's exe has no DLL to find.
+std::wstring FrameGenSummaryText(const FrameGenSummary& summary);
+
+class FrameGenHistory {
+public:
+    void Reset() { m_samples.clear(); }
+    // Skipped while no new frame came (a pause, a loading screen). `tools`: what the rates were worked out with.
+    void Add(uint64_t qpc, FrameGenRates rates, uint32_t tools);
+    FrameGenSummary Summary() const { return SummaryFrom(0); }
+    FrameGenSummary Recent(double seconds, uint64_t qpcFrequency) const;
+    const std::vector<FrameGenSample>& Samples() const { return m_samples; }
+
+private:
+    FrameGenSummary SummaryFrom(uint64_t qpc) const;
+    std::vector<FrameGenSample> m_samples;   // In time order.
+};
+// The reading that covers a frame at `qpc` (they look back one second); null when none does.
+const FrameGenSample* FrameGenSampleAt(const std::vector<FrameGenSample>& samples, uint64_t qpc, uint64_t qpcFrequency);
 
 } // namespace spikebuster::core
