@@ -11031,6 +11031,7 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.proofs = live.motionProofs; r.proofClean = live.motionProofClean; r.proofNeeded = live.motionProofNeeded; r.standby = live.motionStandby;
     r.steady = r.game && MotionRuns(g_limiterExe) == core::MotionMode::Steady;
     r.steadyAdvanced = live.steadyAdvanced; r.steadyRepeats = live.steadyRepeats; r.steadyCuts = live.steadyCuts;
+    r.steadyTorn = live.steadyTorn; r.steadyLate = live.steadyLate; r.landMillis = live.motionLandMillis;
     r.steadyCompareMicros = live.steadyCompareMicros; r.steadyShowMicros = live.steadyShowMicros;
     if (r.loaded && core::MotionPresenterShows(static_cast<core::MotionState>(r.state))) {
         const auto etw = spikebuster::ReadPresentationEtw();
@@ -11122,7 +11123,8 @@ std::wstring MotionStatusText() {
     case core::MotionState::Checking:
         // 1.98: a mode saved before the flicker warning was accepted.
         return core::MotionCheckStatusText(live.motionLocked, live.motionSubframes, live.motionFast, live.motionStatPresents, live.motionStatRefreshes,
-                                           core::MotionLockTallyText(live.motionLandPictures, live.motionLandSlips, live.motionLandLongest, live.motionRefreshHz));
+                                           core::MotionLockTallyText(live.motionLandPictures, live.motionLandSlips, live.motionLandLongest,
+                                                                     core::MotionPicturesPerSecond(live.motionLandPictures, live.motionLandMillis, live.motionRefreshHz)));
     case core::MotionState::Running: {
         if (!core::MotionStrobes(mode)) {
             std::wstring text = L"On · " + MotionApiName(live.motionApi) + (mode == core::MotionMode::Display ? L" · a new picture for every flash" : L" · a new picture on every refresh");
@@ -11136,7 +11138,8 @@ std::wstring MotionStatusText() {
         }
         if (const auto stage = core::MotionStageOf(MotionProofOf(live)); stage != core::MotionStage::Strobing)   // 1.98: the check comes first.
             return core::MotionStageText(stage, MotionProofOf(live), MotionAnyRate(g_limiterExe),
-                                         core::MotionLockTallyText(live.motionLandPictures, live.motionLandSlips, live.motionLandLongest, live.motionRefreshHz));
+                                         core::MotionLockTallyText(live.motionLandPictures, live.motionLandSlips, live.motionLandLongest,
+                                                                     core::MotionPicturesPerSecond(live.motionLandPictures, live.motionLandMillis, live.motionRefreshHz)));
         if (g_motionDriverCapped && g_motionCheckedPid == g_limiterPid)
             return L"Restart the game once.\n\nIt started with an NVIDIA driver cap below your refresh rate, which holds motion clarity back. Flatline has removed its cap for this game.";
         std::wstring text = L"On · " + MotionApiName(live.motionApi);

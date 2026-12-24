@@ -95,6 +95,14 @@ TEST(SteadyMotionIsInTheReportAndTheProfile) {
     CHECK(text.find(L"1200 pictures moved on to their refresh, 3 game frames that were the one before again, 2 shown as they were") != std::wstring::npos);
     CHECK(text.find(L"1.40 ms per game frame and 0.60 ms per refresh") != std::wstring::npos);
     CHECK(text.find(L"Lock check: not made, steady motion sets its own pace. Strobing in this game: none") != std::wstring::npos);
+    // 2.00: what a TV with G-SYNC really showed (1.99 counted 144 a second and 813 s), and hitches on their own.
+    r.dllVersion = kMotionPaceDll;
+    r.steadyTorn = 5; r.steadyLate = 7;
+    r.refreshHz = 144; r.landPictures = 117000; r.landLongest = 7900; r.landMillis = 1480000;
+    const auto paced = MotionReportText(r);
+    CHECK(paced.find(L"2 shown as they were (a cut or a flash) and 5 after a hitch, 7 pictures too late for their refresh.") != std::wstring::npos);
+    CHECK(paced.find(L"slips in about 1480 s") != std::wstring::npos);
+    CHECK(paced.find(L"7900 pictures (99.9 s); 79.1 pictures a second") != std::wstring::npos);
     r.steady = false;
     CHECK(MotionReportText(r).find(L"  Steady motion:") == std::wstring::npos);
     CHECK(SteadyCostText(0, 0).empty());

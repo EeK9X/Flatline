@@ -1198,6 +1198,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L" average " << block->motionAgeAvgMicros << L"\nleadMicros=" << block->motionLeadMicros << L"\nleadLates=" << block->motionLeadLates
         // 1.97: steady motion.
         << L"\nsteadyAdvanced=" << block->steadyAdvanced << L"\nsteadyRepeats=" << block->steadyRepeats << L"\nsteadyCuts=" << block->steadyCuts
+        << L"\nsteadyTorn=" << block->steadyTorn << L"\nsteadyLate=" << block->steadyLate << L"\nlandMillis=" << block->motionLandMillis
         << L"\nsteadyMicros=" << block->steadyCompareMicros << L" + " << block->steadyShowMicros << L"\nsteadyAdvance=" << block->steadyAdvanceMilli / 1000.0
         << L"\nosdShown=" << (osdShown ? 1 : 0) << L" (" << block->motionOsdShown << L" of " << osdFirst << L" to " << osdLatest << L")";
     const bool wholeOk = block->motionPeriodWhole <= block->motionPeriodLong;   // 1.75

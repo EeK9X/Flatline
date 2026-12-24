@@ -609,6 +609,11 @@ HostStatus Status() {
             copy.steadyCompareMicros = b->steadyCompareMicros;
             copy.steadyShowMicros = b->steadyShowMicros;
         }
+        if (b->dllVersion >= core::kMotionPaceDll) {
+            copy.steadyTorn = b->steadyTorn;
+            copy.steadyLate = b->steadyLate;
+            copy.motionLandMillis = b->motionLandMillis;
+        }
         if (b->dllVersion >= 13900) {
             copy.gpuCutState = static_cast<core::GpuCutState>(b->gpuCutState);
             copy.leadUs = b->leadUs;

@@ -45,7 +45,7 @@ Read for this, 2026-12-23: the crt-beam-simulator header and issue 4; Rejhon in 
 2. Blocks that disagree with their neighbors take the neighbor's answer when it fits as well. Things that stay put on the screen (a HUD) are told apart from what moves behind them.
 3. For each refresh the movement is carried on, and each pixel of the new picture looks up what lands there. Where something in front uncovers what is behind, the picture before fills in.
    In patterns that repeat (fences, tiles, blinds) many motions fit. The one from the frame before is kept unless another fits clearly better, and the shortest one wins at first. Where bars are only a few pixels wide on a 4K screen and close together, the wrong one can still win: they then jitter instead of gliding.
-4. Cuts, flashes and menus are shown as they are, and so is a frame that came apart (1.99): after a hitch the frames compared are far apart, a pattern that repeats fits many motions, and its cells each pick another one. `TornShare` counts cells that move apart from their neighbors: up to 7% in camera flicks, 11% or more in torn pictures, and the limit is 10%. A frame on its own refresh is shown bit for bit.
+4. Cuts, flashes and menus are shown as they are, and so is a frame that came apart (1.99): after a hitch the frames compared are far apart, a pattern that repeats fits many motions, and its cells each pick another one. `TornShare` counts cells that move apart from their neighbors: up to 7% in camera flicks, 11% or more in torn pictures, and the limit is 10%. Since 2.00 that only counts when the game's clock shows a hitch (`AdvanceClock::AfterHitch`): pixel art comes apart by up to 26% in an even pan, because its layers move by whole pixels, 2, then 3, then 2. A frame on its own refresh is shown bit for bit.
 
 It goes forward from the newest frame, never between two frames, so no frame waits for the one after it. Frame generation and TV motion smoothing do wait, which is why they add lag.
 
@@ -72,7 +72,12 @@ It goes forward from the newest frame, never between two frames, so no frame wai
 
 **Strobing at any frame rate** (behind the check in section 0). The same moved-on pictures let black frames and CRT beam keep their own steady time while the game runs at any rate. The game is not held any more, which was the lag of the fixed rates, and 60 fps on a 144 Hz display no longer needs a switch to 120 Hz. In the simulation a 60 fps game strobed 72 times a second comes to 48 dB or more of one that really draws 72, against 25 dB without. What strobing can't escape is its own flicker: at 72 times a second most people see it on a bright screen, and it takes about 90 or more to fade. That needs a 180 Hz display or faster.
 
-**Not checked yet**: a real graphics card and display (time per frame at 4K, how real games look), and games with frame generation.
+**The first real display (1.99, a 4K 144 Hz OLED TV, a 60 fps pixel art game).** No flicker, but camera pans stuttered. The graphics card had time to spare (0.57 ms per refresh). Two causes, both fixed in 2.00:
+
+- **G-SYNC still ran for Flatline's window**, although Fixed Refresh was set in the profile for the game's exe. Probably the driver knows Xbox app games by another name; that isn't proven, so Flatline's driver settings are unchanged. With VRR the vblank signal only says that the display is done, and with no picture ready it waits for one. Flatline waited 5.15 ms after each signal to show the newest frame, the picture then stayed for a whole refresh, and the next signal came 12 ms or more after the last: 79 uneven pictures a second instead of 144, each drawn for a moment it wasn't shown at. One late picture was enough to start it, and nothing ended it. `core::SteadyPace` now sees a late picture by the signal that follows it, sends the next one at once and the one after it by the clock, so that one is ready before the display is done. In the simulation (`tests/steady_pace_tests.cpp`) that keeps 143 pictures a second at 144 Hz where 1.99 falls to 86, and changes nothing at a fixed rate.
+- **1 in 15 game frames wasn't moved on.** `TornShare` took pans over pixel art for torn pictures (point 4 above). The report now counts those apart from cuts.
+
+**Not checked yet**: 2.00 on a real display, and games with frame generation.
 
 ## 0. Rebuilt in 1.60 (Experimental only, off by default)
 

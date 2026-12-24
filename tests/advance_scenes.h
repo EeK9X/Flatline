@@ -118,6 +118,57 @@ struct Bars {
     }
 };
 
+// A pixel art brawler: a skyline far behind, a brick wall, fighters who strike a new pose every few
+// frames. Drawn in big pixels, so everything moves by whole ones: 2, then 3, then 2.
+struct Brawler {
+    static constexpr int kPixel = 2, kWide = 320, kHigh = 180;
+    int fighters = 4;
+
+    static int Div(int a, int b) { return a >= 0 ? a / b : -((b - 1 - a) / b); }
+    static int Mod(int a, int b) { return a - Div(a, b) * b; }
+
+    static float3 Street(int x, int y, int left, int up) {
+        const int wx = x + left, wy = y + up;
+        if (wy >= 122) return Mod(wx + wy, 64) < 2 ? float3(0.25f, 0.25f, 0.28f) : float3(0.38f, 0.37f, 0.4f) * (Hash(Div(wx, 3), Div(wy, 2), 13) > 0.93f ? 0.7f : 1.0f);
+        const int along = Mod(wx, 150);
+        if (wy > 54 && along < 118) {
+            if (along > 74 && along < 110 && wy > 72 && wy < 90) return Hash(wx / 3, wy / 3, 11) > 0.5f ? float3(0.95f, 0.8f, 0.2f) : float3(0.7f, 0.1f, 0.15f);
+            if (along > 30 && along < 62 && wy > 68) return along % 15 == 1 ? float3(0.7f, 0.7f, 0.7f) : float3(0.15f, 0.2f, 0.3f);
+            const int row = Div(wy, 8), brick = wx + (row & 1 ? 8 : 0);
+            const float n = Hash(Div(brick, 16), row, 9) * 0.12f;
+            return Mod(wy, 8) == 0 || Mod(brick, 16) == 0 ? float3(0.25f, 0.15f, 0.12f) : float3(0.55f + n, 0.3f + n, 0.22f + n);
+        }
+        const int fx = x + Div(left, 4), fy = y + Div(up, 4), house = Div(fx, 38);
+        if (static_cast<float>(fy) < 21 + Hash(house, 0, 3) * 45) return {0.25f, 0.35f, 0.6f};
+        if (Mod(fx, 8) > 4 && Mod(fy, 10) > 5 && Hash(Div(fx, 8), Div(fy, 10), 4) > 0.5f) return {0.8f, 0.75f, 0.45f};
+        return {0.2f + 0.1f * Hash(house, 1, 3), 0.22f, 0.35f};
+    }
+
+    // The camera at `left`, `up`, in big pixels.
+    Picture Draw(int frame, int left, int up) const {
+        Picture art(kWide, kHigh);
+        for (int y = 0; y < kHigh; ++y)
+            for (int x = 0; x < kWide; ++x) art.At(x, y) = Street(x, y, left, up);
+        for (int k = 0; k < fighters; ++k) {
+            const int pose = (frame + 2 * k) / 5 % 4;
+            const float cx = kWide * (0.12f + 0.76f * (static_cast<float>(k) + 0.5f) / static_cast<float>(fighters)) + 10 * std::sin(0.05f * static_cast<float>(frame + 40 * k));
+            const float cy = kHigh * (0.62f + 0.22f * Hash(k, 1, 20));
+            for (int limb = 0; limb < 6; ++limb) {
+                const float lx = cx + (Hash(limb + k * 7, pose, 21) - 0.5f) * 34, ly = cy - 34 + static_cast<float>(limb) * 14 + (Hash(limb + k * 7, pose, 22) - 0.5f) * 10, wide = 6 + 5 * Hash(limb, k, 23);
+                for (int y = std::max(0, static_cast<int>(ly) - 9); y < std::min(kHigh, static_cast<int>(ly) + 10); ++y)
+                    for (int x = std::max(0, static_cast<int>(lx) - 11); x < std::min(kWide, static_cast<int>(lx) + 12); ++x) {
+                        const float dx = (static_cast<float>(x) - lx) / wide, dy = (static_cast<float>(y) - ly) / 9, d = dx * dx + dy * dy;
+                        if (d < 1) art.At(x, y) = float3(0.3f + 0.7f * Hash(limb, k, 24), 0.3f + 0.7f * Hash(limb, k, 25), 0.3f + 0.7f * Hash(limb, k, 26)) * (d > 0.7f ? 0.08f : dx + dy < 0 ? 0.95f : 0.65f);
+                    }
+            }
+        }
+        Picture out(kWide * kPixel, kHigh * kPixel);
+        for (int y = 0; y < out.height; ++y)
+            for (int x = 0; x < out.width; ++x) out.At(x, y) = art.At(x / kPixel, y / kPixel);
+        return out;
+    }
+};
+
 struct Box { int left, top, right, bottom; };
 inline Box Whole(const Picture& p) { return {0, 0, p.width, p.height}; }
 

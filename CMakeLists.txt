@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 1.99 LANGUAGES C CXX)
+project(Flatline VERSION 2.00 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -396,6 +396,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/game_filter_tests.cpp
         tests/motion_tests.cpp
         tests/refresh_sim_tests.cpp
+        tests/steady_pace_tests.cpp
         tests/display_strobe_tests.cpp
         tests/strobe_guard_tests.cpp
         tests/steady_motion_tests.cpp
