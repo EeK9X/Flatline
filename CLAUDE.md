@@ -16,6 +16,7 @@ Short form of EeK's app rules. Full rules: the `app-standards` skill (master: Ee
 - Update tokens (private repos only): remove them from code, history and builds before going public, never mention them anywhere, and remind EeK to delete them on GitHub once unused.
 - README has the "First run on Windows" section (not code-signed yet: SmartScreen "More info, then Run anyway"; Smart App Control blocks it, no exception), wording in APP_RULES.md.
 - Tests: new features and settings get tests; bug fixes get a test that fails without the fix. Never skip or weaken a test. `docs/golden-paths.md` lists what "works" means, one test per line; add a line with each feature or fix.
+- `docs/threat-model.md` says what the app protects, from whom, and what it deliberately doesn't defend against. Read it before changing updates, admin rights or file actions. If it's missing, add it with the next update (how: `bug-hunt` skill, "Threat model").
 - Private repos: no GitHub Actions; Claude runs all tests (Wine for Windows UI) and builds in its session. Public repos: full CI on GitHub (free). If a private app can't be tested or built in Claude's session, stop, tell EeK exactly why in plain words, and offer options before using GitHub.
 
 ## Budget (tokens and Actions minutes)

@@ -20,7 +20,7 @@ report "no forced ClearType fonts" "$(files 'src/**' | xargs -r grep -nE '\bCLEA
 # Every license file a build ships is on both uninstall lists, or "Delete everything" leaves the folder behind (1.90).
 missing=""
 for name in $(grep -oE 'package/[A-Za-z0-9-]+-LICENSE\.(txt|md)' .github/workflows/build.yml | sed 's|package/||' | sort -u); do
-  for list in src/app/main.cpp tools/remove-apps/Remove-Flatline-and-Phosphor.cmd; do
+  for list in src/core/own_files.h tools/remove-apps/Remove-Flatline-and-Phosphor.cmd; do
     grep -qF "$name" "$list" || missing="$missing$list doesn't remove $name"$'\n'
   done
 done

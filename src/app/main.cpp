@@ -60,6 +60,7 @@
 #include "../core/gsync.h"
 #include "../core/hdr.h"
 #include "../core/text_size.h"
+#include "../core/own_files.h"
 #include "../core/safe_paths.h"
 #include "../core/test_switches.h"
 #include "../core/feedback.h"
@@ -14806,29 +14807,13 @@ void RememberWindowPlacement(HWND window) {
 //   Max Frame Rate it sets in NVIDIA driver profiles (recorded in driver-backup.ini).
 // Uninstall removes all of it, asking about the profiles, the reports and the caps.
 
-bool HasProfiles(const std::filesystem::path& folder) {
-    std::error_code ec;
-    if (std::filesystem::exists(folder / L"Flatline.ini", ec)) return true;
-    // is_empty() reports false with an error for a missing folder: check that Apps exists first,
-    // or a fresh folder looks like one with settings and the first-start question never shows.
-    const auto apps = folder / L"Apps";
-    return std::filesystem::is_directory(apps, ec) && !std::filesystem::is_empty(apps, ec);
-}
+bool HasProfiles(const std::filesystem::path& folder) { return !core::SettingsFiles(folder).empty(); }
 
-// The file pairs are short: a recursive copy that overwrites, reporting success.
-bool CopyFolder(const std::filesystem::path& from, const std::filesystem::path& to) {
-    std::error_code ec;
-    std::filesystem::create_directories(to, ec);
-    if (ec) return false;
-    std::filesystem::copy(from, to, std::filesystem::copy_options::recursive | std::filesystem::copy_options::overwrite_existing, ec);
-    return !ec;
-}
-
-// Removes %APPDATA%\Flatline\Profiles and, when nothing else is left, %APPDATA%\Flatline.
+// Removes Flatline's files in %APPDATA%\Flatline\Profiles and, when nothing else is left, %APPDATA%\Flatline.
 void RemoveUserProfiles() {
     std::error_code ec;
-    std::filesystem::remove_all(UserProfilesFolder(), ec);
-    if (std::filesystem::is_empty(UserProfilesFolder().parent_path(), ec)) std::filesystem::remove(UserProfilesFolder().parent_path(), ec);
+    core::RemoveFiles(UserProfilesFolder(), core::SettingsFiles(UserProfilesFolder()));
+    std::filesystem::remove(UserProfilesFolder().parent_path(), ec);   // Only when empty.
 }
 
 // --- Portable copy: Flatline-portable.ini next to the exe ---------------------
@@ -14854,10 +14839,25 @@ bool WritePortableConfig(const std::map<std::wstring, std::wstring>& values) {
     return static_cast<bool>(file);
 }
 
-std::filesystem::path DefaultCopyFolder() { return RoamingAppData() / L"Flatline Settings"; }
+std::filesystem::path DefaultCopyFolder() { return RoamingAppData() / core::kSettingsCopyName; }
 
 std::filesystem::path g_settingsCopy;
 bool g_settingsCopyRead = false;
+
+// Up to 2.03 the copy sat loose in the folder the user picked: it moves into a folder of its own there. Where that
+// can't be done now (a drive that isn't connected), the next start tries again.
+std::filesystem::path MovedSettingsCopy(const std::filesystem::path& saved) {
+    const auto copy = core::SettingsCopyIn(saved);
+    if (copy == saved) return saved;
+    std::error_code ec;
+    if (!std::filesystem::is_directory(saved, ec)) return copy;
+    // An earlier try may have left part of the copy there, or another PC its own: only what's missing is added.
+    if (!core::AddMissingSettings(saved, copy)) return copy;
+    auto config = ReadPortableConfig();
+    config[L"copy"] = copy.wstring();
+    if (WritePortableConfig(config)) core::RemoveFiles(saved, core::SettingsFiles(saved));
+    return copy;
+}
 
 // The settings copy outside the folder (portable only); empty when there is none.
 std::filesystem::path SettingsCopyFolder() {
@@ -14867,16 +14867,16 @@ std::filesystem::path SettingsCopyFolder() {
         const auto config = ReadPortableConfig();
         const auto it = config.find(L"copy");
         if (it != config.end() && Lower(it->second) == L"roaming") g_settingsCopy = DefaultCopyFolder();
-        else if (it != config.end() && !it->second.empty() && Lower(it->second) != L"none") g_settingsCopy = it->second;
+        else if (it != config.end() && !it->second.empty() && Lower(it->second) != L"none") g_settingsCopy = MovedSettingsCopy(it->second);
     }
     return g_settingsCopy;
 }
 
-// Mirrors Flatline.ini and the per-game profiles (not logs or caches) to the copy.
+// Mirrors Flatline.ini and the per-game profiles (nothing else in the folder) to the copy.
 void MirrorSettings() {
     const auto copy = SettingsCopyFolder();
     if (copy.empty() || copy == ProfilesFolder()) return;
-    CopyFolder(ProfilesFolder(), copy);
+    core::CopySettings(ProfilesFolder(), copy);
 }
 
 bool SetSettingsCopy(const std::filesystem::path& folder) {
@@ -14930,7 +14930,7 @@ bool OfferRestore(const std::filesystem::path& from, HWND parent) {
     config.pButtons = buttons; config.cButtons = 2; config.nDefaultButton = IDYES;
     int pressed = IDNO;
     if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, nullptr, nullptr)) || pressed != IDYES) return false;
-    return CopyFolder(from, ProfilesFolder());
+    return core::CopySettings(from, ProfilesFolder());
 }
 
 // Start of a portable copy: move 1.16's AppData profiles into the folder, and on the
@@ -14943,13 +14943,13 @@ void ChoosePortableStorage() {
     const auto profiles = config.find(L"profiles");
     if (profiles != config.end() && Lower(profiles->second) == L"user") {
         // 1.16 kept them in %APPDATA%\Flatline\Profiles: they move here, with a copy in AppData so nothing is lost.
-        if (HasProfiles(FolderProfilesFolder()) || CopyFolder(UserProfilesFolder(), FolderProfilesFolder())) {
+        if (HasProfiles(FolderProfilesFolder()) || core::CopySettings(UserProfilesFolder(), FolderProfilesFolder())) {
             config[L"profiles"] = L"folder";
             config[L"copy"] = L"roaming";
             if (WritePortableConfig(config)) {
                 g_profilesFolder.clear();
                 g_settingsCopyRead = false;
-                CopyFolder(FolderProfilesFolder(), DefaultCopyFolder());
+                core::CopySettings(FolderProfilesFolder(), DefaultCopyFolder());
                 if (!InstalledFlatlineExists()) RemoveUserProfiles();
             }
         }
@@ -14986,7 +14986,11 @@ void ChoosePortableStorage() {
     if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&dialog, &pressed, &radio, nullptr)) || pressed != IDOK) radio = kNone;
     std::filesystem::path copy;
     if (radio == kRoaming) copy = DefaultCopyFolder();
-    else if (radio == kFolder) copy = PickFolder(L"Where should Flatline keep a copy of your settings?");
+    else if (radio == kFolder) {
+        copy = core::SettingsCopyIn(PickFolder(L"Where should Flatline keep a copy of your settings?"));
+        // An older copy there would be written over: offer it first.
+        if (!copy.empty() && HasProfiles(copy) && !HasProfiles(ProfilesFolder())) OfferRestore(copy, nullptr);
+    }
     SetSettingsCopy(copy);
 }
 
@@ -14996,7 +15000,12 @@ void ChangeSettingsCopy(int choice) {
     if (choice == 1) copy = DefaultCopyFolder();
     else if (choice == 2) {
         copy = PickFolder(L"Where should Flatline keep a copy of your settings?");
-        if (copy.empty()) { SendMessageW(g_controls.settingsCopy, CB_SETCURSEL, static_cast<WPARAM>(SettingsCopyChoice()), 0); return; }
+        const auto keepChoice = [] { SendMessageW(g_controls.settingsCopy, CB_SETCURSEL, static_cast<WPARAM>(SettingsCopyChoice()), 0); };
+        if (copy.empty()) { keepChoice(); return; }
+        copy = core::SettingsCopyIn(copy);
+        if (copy != SettingsCopyFolder() && HasProfiles(copy) &&
+            spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"That folder already has a copy of Flatline settings. Replace it with the settings you use now?\n\n"
+                L"To use the older ones instead, choose Cancel, then Restore from a folder.", kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) { keepChoice(); return; }
     }
     SaveSettings();
     SaveGameRules();
@@ -15029,8 +15038,9 @@ bool CleanRestoredSettings(bool& leftOut) {
 // Settings > General > Restore from a folder: copies Flatline.ini and the per-game
 // profiles from a kept copy, then starts Flatline again so everything is read fresh.
 void RestoreSettingsFromFolder() {
-    const auto folder = PickFolder(L"Pick the folder with your Flatline settings (Flatline.ini)");
+    auto folder = PickFolder(L"Pick the folder with your Flatline settings (Flatline.ini)");
     if (folder.empty()) return;
+    if (HasProfiles(core::SettingsCopyIn(folder))) folder = core::SettingsCopyIn(folder);   // The folder picked for the settings copy.
     if (!HasProfiles(folder)) {
         spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"There are no Flatline settings in that folder. Pick the folder that holds Flatline.ini.", kAppName, MB_OK | MB_ICONINFORMATION);
         return;
@@ -15039,7 +15049,7 @@ void RestoreSettingsFromFolder() {
                     kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) return;
     g_settingsFrozen = true;   // Nothing here may write over the restored files.
     bool leftOut = false;
-    if (!CopyFolder(folder, ProfilesFolder()) || !CleanRestoredSettings(leftOut)) {
+    if (!core::CopySettings(folder, ProfilesFolder()) || !CleanRestoredSettings(leftOut)) {
         g_settingsFrozen = false;
         SaveSettings();   // The settings in use go back over a half-restored file.
         spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"The settings couldn't be copied.", kAppName, MB_OK | MB_ICONWARNING);
@@ -15086,26 +15096,15 @@ std::filesystem::path PickFolder(const wchar_t* title) {
 
 std::wstring Quoted(const std::filesystem::path& path) { return L"\"" + path.wstring() + L"\""; }
 
-// The files a portable folder comes with, and the one Flatline adds beside them.
-constexpr const wchar_t* kPortableFiles[] = {L"Flatline.exe", L"FlatlinePacer.dll", L"FlatlinePacer32.dll", L"PresentMon.exe", L"Flatline-LICENSE.txt",
-                                    L"CapFrameX-LICENSE.txt", L"MinHook-LICENSE.txt", L"PresentMon-LICENSE.txt", L"Vulkan-Headers-LICENSE.md",
-                                    L"CRT-Beam-Simulator-LICENSE.txt", L"Lottes-RBF-LICENSE.txt", L"PumboAutoHDR-LICENSE.md", kPortableConfig};
-
 // Portable: Flatline's own files can't be deleted while Flatline.exe runs, so a hidden
-// cmd removes them a few seconds after exit. Only files Flatline ships or creates are
-// named: the folder itself goes only when nothing else is left in it. removeReports: they were copied elsewhere.
-void ScheduleFolderRemoval(bool removeProfiles, bool removeReports = false, int waitSeconds = 3) {
-    const auto folder = ExeFolder();
+// cmd removes the program files and Data's a few seconds after exit. Only files Flatline ships or creates are
+// named (core/own_files.h): each folder goes only when nothing else is left in it.
+void ScheduleFolderRemoval(int waitSeconds = 3) {
     std::array<wchar_t, MAX_PATH> system{};
     GetSystemDirectoryW(system.data(), static_cast<UINT>(system.size()));
     // Full paths, and System32 as the current folder: cmd looks there first for a program without one.
-    std::wstring command = L"/d /c " + std::wstring(system.data()) + L"\\ping.exe -n " + std::to_wstring(waitSeconds + 1) + L" 127.0.0.1 >nul";
-    for (const wchar_t* file : kPortableFiles)
-        command += L" & del /f /q " + Quoted(folder / file) + L" " + Quoted(folder / (std::wstring(file) + L".old*")) + L" 2>nul";   // .old, .old1..: left by updates.
-    command += L" & rd /s /q " + Quoted(folder / L"Data") + L" 2>nul";
-    if (removeProfiles) command += L" & rd /s /q " + Quoted(FolderProfilesFolder()) + L" 2>nul";
-    command += (removeReports ? L" & rd /s /q " : L" & rd ") + Quoted(folder / L"Reports") + L" 2>nul & rd " + Quoted(folder) + L" 2>nul";
-    std::wstring line = Quoted(std::filesystem::path(system.data()) / L"cmd.exe") + L" " + command;
+    std::wstring line = Quoted(std::filesystem::path(system.data()) / L"cmd.exe") + L" /d /c " + std::wstring(system.data()) + L"\\ping.exe -n " +
+        std::to_wstring(waitSeconds + 1) + L" 127.0.0.1 >nul & " + core::RemovalCommands(ExeFolder(), system.data());
     // CREATE_NO_WINDOW only: DETACHED_PROCESS cancels it, and ping then opens a visible console.
     STARTUPINFOW startup{sizeof(startup)};
     startup.dwFlags = STARTF_USESHOWWINDOW;
@@ -15129,24 +15128,6 @@ std::filesystem::path ProgramFilesFlatline() {
     return folder.empty() ? folder : folder / L"Flatline Portable";
 }
 
-// Copies the files in `from`, never links or junctions: one could lead back to a folder any program can write to.
-// Copies (not moves), so the new files get the permissions of the new folder.
-bool CopyPlainFiles(const std::filesystem::path& from, const std::filesystem::path& to) {
-    std::error_code ec;
-    const auto source = std::filesystem::symlink_status(from, ec).type();
-    if (source == std::filesystem::file_type::not_found) return true;
-    if (source != std::filesystem::file_type::directory) return false;
-    if (std::filesystem::create_directories(to, ec); ec) return false;
-    for (std::filesystem::directory_iterator it(from, ec), end; !ec && it != end; it.increment(ec)) {
-        const auto name = it->path().filename();
-        std::error_code failed;
-        const auto type = it->symlink_status(failed).type();
-        if (type == std::filesystem::file_type::directory) { if (!CopyPlainFiles(it->path(), to / name)) return false; }
-        else if (type != std::filesystem::file_type::regular || !std::filesystem::copy_file(it->path(), to / name, failed) || failed) return false;
-    }
-    return !ec;
-}
-
 // Copies this portable folder to Program Files, starts that copy with Start with Windows on, then removes
 // Flatline's files here and closes. On any problem the new folder goes and this copy stays as it is.
 bool MoveToProgramFiles(std::wstring& problem) {
@@ -15160,7 +15141,12 @@ bool MoveToProgramFiles(std::wstring& problem) {
         problem = L"There is already a Flatline folder there:\n" + target.wstring() + L"\n\nIf you don't need it, uninstall that copy or delete the folder, then try again.";
         return false;
     }
+    std::vector<fs::path> files;   // Relative to the folder: only Flatline's own go along.
+    for (const wchar_t* file : core::kProgramFiles) if (fs::exists(folder / file, ec)) files.emplace_back(file);
+    const size_t programFiles = files.size();
     // A reports folder picked inside this one's folders moves along; anywhere else it stays where it is.
+    for (const auto& report : ReportFiles())
+        if (core::PathInside(folder.wstring(), report.wstring()) && report.parent_path() != DataFolder() / L"Diagnostics") files.push_back(report.lexically_relative(folder));
     const std::wstring reportsBefore = g_settings.reportFolder;
     for (const wchar_t* sub : {L"Profiles", L"Data", L"Reports"}) {
         const std::wstring from = (folder / sub).wstring();
@@ -15171,11 +15157,15 @@ bool MoveToProgramFiles(std::wstring& problem) {
     SaveGameRules();
     g_settingsFrozen = true;   // The new copy has them from here on.
     bool ok = (fs::create_directories(target, ec), !ec) && fs::exists(folder / L"Flatline.exe", ec) && fs::exists(folder / L"FlatlinePacer.dll", ec);
-    for (const wchar_t* file : kPortableFiles)
-        if (ok && fs::exists(folder / file, ec)) ok = fs::copy_file(folder / file, target / file, ec) && !ec;
-    fs::remove_all(folder / L"Data" / L"update", ec);   // Leftovers of an earlier update.
-    for (const wchar_t* sub : {L"Profiles", L"Data", L"Reports"})
-        ok = ok && CopyPlainFiles(folder / sub, target / sub);
+    core::ClearUpdateFolder(DataFolder());   // Leftovers of an earlier update.
+    // Links are refused: one could lead back to a folder any program can write to. Copies (not moves), so the new files
+    // get the permissions of the new folder.
+    for (const wchar_t* sub : {L"Profiles", L"Data"}) {
+        const auto type = fs::symlink_status(folder / sub, ec).type();
+        if (type != fs::file_type::directory && type != fs::file_type::not_found) ok = false;
+        for (const auto& file : sub[0] == L'P' ? core::SettingsFiles(folder / sub) : core::DataFiles(folder / sub)) files.push_back(fs::path(sub) / file);
+    }
+    ok = ok && core::CopyFiles(folder, target, files, true);
     if (ok) {
         // It waits for this copy to close (--restart). Still running after a moment: Windows accepted it. CreateProcess,
         // so a mark left by the download doesn't make Windows ask about the same exe again.
@@ -15195,7 +15185,11 @@ bool MoveToProgramFiles(std::wstring& problem) {
         problem = L"Flatline couldn't copy itself to Program Files. Nothing was changed.";
         return false;
     }
-    ScheduleFolderRemoval(true, true, 10);
+    // Settings and reports go now; the program files and Data once this copy has closed.
+    files.erase(files.begin(), files.begin() + static_cast<std::ptrdiff_t>(programFiles));
+    std::erase_if(files, [](const fs::path& file) { return *file.begin() == L"Data"; });
+    core::RemoveFiles(folder, files);
+    ScheduleFolderRemoval(10);
     DestroyWindow(g_settingsWindow);
     return true;
 }
@@ -15307,7 +15301,7 @@ int RunUninstall(bool fromSetup, bool silent) {
         choice = pressed;
         if (choice == kKeep && pickFolder) {
             const auto picked = PickFolder(L"Where should Flatline keep your settings?");
-            if (!picked.empty()) keepAt = picked / L"Flatline Settings";
+            if (!picked.empty()) keepAt = core::SettingsCopyIn(picked);
         }
         // Per-game caps are visible in the NVIDIA app: ask before removing them.
         if (!capped.empty()) {
@@ -15374,7 +15368,7 @@ int RunUninstall(bool fromSetup, bool silent) {
     std::filesystem::path keptAt;
     bool folderProfilesSafe = true;   // False when keeping failed: the portable Profiles folder then stays.
     if (choice == kKeep && haveProfiles) {
-        if (keepAt == profiles || CopyFolder(profiles, keepAt)) {
+        if (keepAt == profiles || core::CopySettings(profiles, keepAt)) {
             keptAt = keepAt;
             if (capsLeft) std::filesystem::copy_file(DriverBackupPath(), keptAt / L"driver-backup.ini", std::filesystem::copy_options::overwrite_existing, ec);
         } else {
@@ -15388,20 +15382,15 @@ int RunUninstall(bool fromSetup, bool silent) {
         // The settings copy: only Flatline's own files, then the folder if it is empty.
         for (const auto& copy : {settingsCopy, DefaultCopyFolder()}) {
             if (copy.empty() || !HasProfiles(copy)) continue;
-            std::filesystem::remove(copy / L"Flatline.ini", ec);
-            std::filesystem::remove(copy / L"driver-backup.ini", ec);
-            for (const auto& entry : std::filesystem::directory_iterator(copy / L"Apps", ec))
-                if (Lower(entry.path().extension().wstring()) == L".ini") std::filesystem::remove(entry.path(), ec);
-            std::filesystem::remove(copy / L"Apps", ec);
-            std::filesystem::remove(copy, ec);   // Only when empty.
+            core::RemoveFiles(copy, core::SettingsFiles(copy));
         }
         // Reports: only Flatline's own files; the folder goes when it is empty.
         for (const auto& file : reports) std::filesystem::remove(file, ec);
         if (g_settings.reportFolder.empty() && std::filesystem::is_empty(ReportFolder(), ec)) std::filesystem::remove(ReportFolder(), ec);
     }
-    // Logs, backups, Verify captures (portable: the whole Data folder, after the last dialog).
+    // Logs, backups, Verify captures (portable: after the last dialog).
     if (!portable) {
-        std::filesystem::remove_all(LocalAppData() / L"Flatline", ec);
+        core::RemoveData(LocalAppData() / L"Flatline");
         std::filesystem::remove_all(LocalAppData() / L"SpikeBuster", ec);   // Before the rename.
     }
 
@@ -15440,7 +15429,10 @@ int RunUninstall(bool fromSetup, bool silent) {
         done.pszContent = summary.c_str();
         spikebuster::dialogs::ThemedTaskDialog(&done, nullptr, nullptr, nullptr);
     }
-    if (portable) ScheduleFolderRemoval(folderProfilesSafe);
+    if (portable) {
+        if (folderProfilesSafe) core::RemoveFiles(FolderProfilesFolder(), core::SettingsFiles(FolderProfilesFolder()));
+        ScheduleFolderRemoval();
+    }
     if (SUCCEEDED(com)) CoUninitialize();
     return 0;
 }
