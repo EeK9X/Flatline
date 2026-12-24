@@ -293,6 +293,20 @@ int Shot(HWND hwnd, const std::wstring& name) {
     return n ? static_cast<int>(sum / n / 100) : -1;
 }
 
+// How many light lines 1 to 40 pixels wide cross a window's row at `percent` of its height (0 when one is wider).
+int LightLines(HWND hwnd, int percent) {
+    int w = 0, h = 0;
+    const auto pixels = Capture(hwnd, w, h);
+    if (pixels.empty()) return 0;
+    int lines = 0, run = 0;
+    for (int x = 0; x <= w; ++x) {
+        const bool light = x < w && ((pixels[static_cast<size_t>(h * percent / 100) * w + x] >> 8) & 255) > 150;
+        if (light) { if (++run > 40) return 0; }
+        else { lines += run > 0; run = 0; }
+    }
+    return lines;
+}
+
 // --- Process ---------------------------------------------------------------------------------------------------
 
 HANDLE Start(const fs::path& exe, const std::wstring& args) {
@@ -819,15 +833,18 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
                 SendMessageW(modes, CB_SETCURSEL, index, 0);
                 PostMessageW(GetParent(modes), WM_COMMAND, MAKEWPARAM(kIdMotionMode, CBN_SELCHANGE), reinterpret_cast<LPARAM>(modes));
             };
-            pick(2);
-            HWND warning = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+            // Flatline's own refresh of the tab can put the list back between the two messages of `pick`: then pick again.
+            const auto pickAndAsk = [&](int index) {
+                HWND asked = nullptr;
+                for (int tries = 0; tries < 3 && !asked; ++tries) { pick(index); asked = WaitWindow(Pid(process), L"Flatline.Dialog", 3000); }
+                return asked;
+            };
+            HWND warning = pickAndAsk(2);
             const auto text = warning ? DialogText(warning) : std::wstring();
             Check(Contains(text, L"Black frames: flicker warning") && Contains(text, L"epilepsy") && Contains(text, L"starts by itself"), L"Motion: picking Black frames warns about flicker first");
             if (warning) { Shot(warning, L"motion-flicker-warning"); Press(warning, IDCANCEL); }
-            Pause(500);
-            Check(warning && !IsWindow(warning) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 0 && !Contains(ReadFileText(ini2), L"motionStrobeWarned=1"), L"Motion: Cancel leaves the mode off and the warning not accepted");
-            pick(2);
-            warning = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+            Check(warning && waitFor([&] { return !IsWindow(warning) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 0; }, 5000) && !Contains(ReadFileText(ini2), L"motionStrobeWarned=1"), L"Motion: Cancel leaves the mode off and the warning not accepted");
+            warning = pickAndAsk(2);
             Check(warning != nullptr, L"Motion: the warning comes back until it is accepted");
             if (warning) { PostMessageW(warning, kPressMessage, 101, 0); Press(warning, IDOK); }   // 101: OLED.
             Check(waitFor([&] { return Contains(ReadFileText(ini2), L"motionStrobeWarned=1") && Contains(ReadFileText(ini2), L"motionPanel=1"); }, 5000) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 2, L"Motion: accepted, the mode is on and the answer is saved");
@@ -857,7 +874,12 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
                 HWND test = WaitWindow(0, L"Flatline.MotionTest", 15000);
                 if (!test) return false;
                 Pause(1500);
-                if (shots) Shot(test, L"motion-strobe-test");
+                if (shots) {
+                    Shot(test, L"motion-strobe-test");
+                    const int upper = LightLines(test, 39), lower = LightLines(test, 75);
+                    std::printf("strobe test: %d lines in the upper row, %d in the lower\n", upper, lower);
+                    Check(upper >= 3 && lower >= 3, L"Motion: the display test shows thin lines in both rows");
+                }
                 PostMessageW(test, WM_KEYDOWN, VK_ESCAPE, 0);
                 HWND question = dialog();
                 if (!question) return false;
