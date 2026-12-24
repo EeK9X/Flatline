@@ -302,7 +302,7 @@ struct PacerBlock {
     // 1.97 (DLL 1.97 and later): steady motion (MotionMode::Steady; core/steady_motion.h).
     uint64_t steadyAdvanced;      // Pictures shown moved on to their own moment.
     uint64_t steadyRepeats;       // Game frames that repeated the one before,
-    uint64_t steadyCuts;          // and that didn't continue it (a cut, a flash): shown as they are.
+    uint64_t steadyCuts;          // and that didn't continue it (a cut, a flash) or not clearly (after a hitch): shown as they are.
     uint32_t steadyCompareMicros; // What the graphics card needs for each game frame,
     uint32_t steadyShowMicros;    // and for each refresh, microseconds; 0: not measured yet.
     int32_t steadyAdvanceMilli;   // How far the last picture was moved on, 1/1000 game frame.
@@ -405,6 +405,7 @@ enum class MotionMode : int32_t {
     CrtBeam = 2,      // CRT beam simulation (Blur Busters / Timothy Lottes, MIT): a rolling scan with phosphor fade.
     Pulsar = 3,       // Black frames with G-SYNC: one refresh lit, then black until the next game frame (variable rate).
     Steady = 4,       // 1.97: a new picture on every refresh, moved on from the game's newest frame (core/steady_motion.h). Nothing is darkened.
+    Display = 5,      // 1.99: with the display's own strobing (core/display_strobe.h). The app's word only: the DLL is told Steady or Off.
 };
 
 enum class MotionState : int32_t {

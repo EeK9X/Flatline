@@ -74,7 +74,7 @@ std::vector<MotionRate> MotionRates(MotionMode mode, double refreshHz, bool disp
 
 // The mode shows dark refreshes, so it flickers and dims the picture: everything about
 // strobing concerns it. Steady motion darkens nothing.
-constexpr bool MotionStrobes(MotionMode mode) { return mode != MotionMode::Off && mode != MotionMode::Steady; }
+constexpr bool MotionStrobes(MotionMode mode) { return mode != MotionMode::Off && mode != MotionMode::Steady && mode != MotionMode::Display; }
 
 // The rate to use for a saved choice (`contentFps` 0 = the first offered), or
 // the nearest one offered. `displayHz` 120 picks the 120 Hz entry when offered.

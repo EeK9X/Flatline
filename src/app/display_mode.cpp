@@ -1,5 +1,7 @@
 #include "display_mode.h"
 
+#include <algorithm>
+
 namespace spikebuster::display {
 
 std::wstring DeviceOf(HMONITOR monitor) {
@@ -43,6 +45,24 @@ int CurrentRefresh(const std::wstring& device) {
 bool HasRefresh(const std::wstring& device, int hz) {
     DEVMODEW mode{};
     return Find(device, hz, mode);
+}
+
+int TopRefresh(const std::wstring& device) {
+    DEVMODEW now{};
+    if (!Current(device, now)) return 0;
+    DWORD top = now.dmDisplayFrequency;
+    for (DWORD i = 0;; ++i) {
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (!EnumDisplaySettingsW(device.c_str(), i, &mode)) break;
+        if (mode.dmPelsWidth == now.dmPelsWidth && mode.dmPelsHeight == now.dmPelsHeight) top = std::max(top, mode.dmDisplayFrequency);
+    }
+    return top > 1 ? static_cast<int>(top) : 0;
+}
+
+std::wstring ModelId(const std::wstring& device) {
+    DISPLAY_DEVICEW monitor{sizeof(monitor)};
+    return !device.empty() && EnumDisplayDevicesW(device.c_str(), 0, &monitor, 0) ? monitor.DeviceID : L"";
 }
 
 bool SwitchRefresh(const std::wstring& device, int hz, std::wstring& error) {

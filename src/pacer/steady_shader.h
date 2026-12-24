@@ -7,6 +7,7 @@
 //   RefineCS         makes that exact on the full picture
 //   ChangedCS, GatherCS, FollowCS   does the frame continue the one before, and is it the same one again?
 //   SettleCS         the motion that is used
+//   TornCS           how much of the picture it tears apart
 //   StillCS          pixels that stay put (score, map, crosshair)
 //   LandCS           per refresh: which motions arrive at each cell
 //   ShowPS           per refresh: the picture
@@ -89,6 +90,14 @@ float Follow() { return FollowTexture.Load(int3(0, 0, 0)).x; }
 )hlsl";
 
 // Each entry point is compiled with the block of math it needs only.
+constexpr const char kSteadyTornCode[] = R"hlsl(
+RWTexture2D<float2> TornOut : register(u0);
+[numthreads(1, 1, 1)]
+void TornCS(uint3 id : SV_DispatchThreadID) {
+    TornOut[int2(0, 0)] = float2(TornShare(), 0.0f);
+}
+)hlsl";
+
 constexpr const char kSteadyGrayCode[] = R"hlsl(
 RWTexture2D<float2> GrayOut : register(u0);
 [numthreads(8, 8, 1)]

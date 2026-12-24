@@ -2,6 +2,8 @@
 // same source the graphics card gets, with the few names of HLSL it uses.
 #pragma once
 
+#include "core/steady_motion.h"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -143,11 +145,13 @@ public:
         m_follow = FollowShare();
         m_flow.Size(cw, ch);
         Rows(ch, [&](int y) { for (int x = 0; x < cw; ++x) m_flow.px[static_cast<size_t>(y) * cw + x] = SettleCell(int2(x, y)); });
+        m_torn = TornShare();
         m_still = Plane{m_now.width, m_now.height, std::vector<float>(m_now.px.size())};
         Rows(m_now.height, [&](int y) { for (int x = 0; x < m_now.width; ++x) m_still.px[static_cast<size_t>(y) * m_now.width + x] = StillPixel(int2(x, y)); });
     }
     // One refresh.
     Picture Show(float advance) {
+        if (m_torn > spikebuster::core::kTornMost) advance = 0;
         for (auto& f : m_land) f.Size(m_flow.width, m_flow.height);
         Rows(m_flow.height, [&](int y) {
             for (int x = 0; x < m_flow.width; ++x) {
@@ -163,6 +167,7 @@ public:
     const Field& FlowField() const { return m_flow; }
     const Field& LandField(int i) const { return m_land[i]; }
     float FollowNow() const { return m_follow; }
+    float TornNow() const { return m_torn; }
     const Plane& StillPlane() const { return m_still; }
 
 private:
@@ -224,6 +229,7 @@ private:
     Plane m_still, m_wasStill;
     int CellsWide = 0, CellsHigh = 0;
     float m_follow = 1;
+    float m_torn = 0;
 };
 
 } // namespace advancecpu

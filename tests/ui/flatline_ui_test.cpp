@@ -49,7 +49,7 @@ constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
 constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
-constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1759;   // 1.84: per game, first.
+constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1759, kIdMotionStrobeLine = 1760, kIdMotionStrobeSetup = 1761;   // 1.84: per game, first.
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
@@ -291,6 +291,20 @@ int Shot(HWND hwnd, const std::wstring& name) {
             ++n;
         }
     return n ? static_cast<int>(sum / n / 100) : -1;
+}
+
+// How many light lines 1 to 40 pixels wide cross a window's row at `percent` of its height (0 when one is wider).
+int LightLines(HWND hwnd, int percent) {
+    int w = 0, h = 0;
+    const auto pixels = Capture(hwnd, w, h);
+    if (pixels.empty()) return 0;
+    int lines = 0, run = 0;
+    for (int x = 0; x <= w; ++x) {
+        const bool light = x < w && ((pixels[static_cast<size_t>(h * percent / 100) * w + x] >> 8) & 255) > 150;
+        if (light) { if (++run > 40) return 0; }
+        else { lines += run > 0; run = 0; }
+    }
+    return lines;
 }
 
 // --- Process ---------------------------------------------------------------------------------------------------
@@ -819,15 +833,18 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
                 SendMessageW(modes, CB_SETCURSEL, index, 0);
                 PostMessageW(GetParent(modes), WM_COMMAND, MAKEWPARAM(kIdMotionMode, CBN_SELCHANGE), reinterpret_cast<LPARAM>(modes));
             };
-            pick(2);
-            HWND warning = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+            // Flatline's own refresh of the tab can put the list back between the two messages of `pick`: then pick again.
+            const auto pickAndAsk = [&](int index) {
+                HWND asked = nullptr;
+                for (int tries = 0; tries < 3 && !asked; ++tries) { pick(index); asked = WaitWindow(Pid(process), L"Flatline.Dialog", 3000); }
+                return asked;
+            };
+            HWND warning = pickAndAsk(2);
             const auto text = warning ? DialogText(warning) : std::wstring();
             Check(Contains(text, L"Black frames: flicker warning") && Contains(text, L"epilepsy") && Contains(text, L"starts by itself"), L"Motion: picking Black frames warns about flicker first");
             if (warning) { Shot(warning, L"motion-flicker-warning"); Press(warning, IDCANCEL); }
-            Pause(500);
-            Check(warning && !IsWindow(warning) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 0 && !Contains(ReadFileText(ini2), L"motionStrobeWarned=1"), L"Motion: Cancel leaves the mode off and the warning not accepted");
-            pick(2);
-            warning = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+            Check(warning && waitFor([&] { return !IsWindow(warning) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 0; }, 5000) && !Contains(ReadFileText(ini2), L"motionStrobeWarned=1"), L"Motion: Cancel leaves the mode off and the warning not accepted");
+            warning = pickAndAsk(2);
             Check(warning != nullptr, L"Motion: the warning comes back until it is accepted");
             if (warning) { PostMessageW(warning, kPressMessage, 101, 0); Press(warning, IDOK); }   // 101: OLED.
             Check(waitFor([&] { return Contains(ReadFileText(ini2), L"motionStrobeWarned=1") && Contains(ReadFileText(ini2), L"motionPanel=1"); }, 5000) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 2, L"Motion: accepted, the mode is on and the answer is saved");
@@ -836,6 +853,55 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
             Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500), L"Motion: it asks only once");
             pick(0);
             Pause(500);
+            // 1.99: a display that flashes by itself. The runner's doesn't, but the test takes the user's word for what they saw.
+            const auto dialog = [&] { return WaitWindow(Pid(process), L"Flatline.Dialog", 8000); };
+            const auto choose = [&](HWND window, int radio) { if (window) SendMessageW(window, kPressMessage, static_cast<WPARAM>(radio), 0); };
+            const auto setUp = [&](int kind, int seen, bool shots) {
+                ClickLater(main, kIdMotionStrobeSetup);
+                HWND first = dialog();
+                if (!first) return false;
+                choose(first, 100 + kind);
+                if (shots) Shot(first, L"motion-strobe-kind");
+                Press(first, IDOK);
+                HWND steps = dialog();
+                if (!steps) return false;
+                if (shots) {
+                    const auto how = DialogText(steps);
+                    Check(Contains(how, L"Turn G-SYNC, FreeSync or Adaptive Sync off") && Contains(how, L"epilepsy"), L"Motion: display strobing says what to turn on, and warns about flicker");
+                    Shot(steps, L"motion-strobe-steps");
+                }
+                Press(steps, IDOK);
+                HWND test = WaitWindow(0, L"Flatline.MotionTest", 15000);
+                if (!test) return false;
+                Pause(1500);
+                if (shots) {
+                    Shot(test, L"motion-strobe-test");
+                    const int upper = LightLines(test, 39), lower = LightLines(test, 75);
+                    std::printf("strobe test: %d lines in the upper row, %d in the lower\n", upper, lower);
+                    Check(upper >= 3 && lower >= 3, L"Motion: the display test shows thin lines in both rows");
+                }
+                PostMessageW(test, WM_KEYDOWN, VK_ESCAPE, 0);
+                HWND question = dialog();
+                if (!question) return false;
+                choose(question, 100 + seen);
+                if (shots) Shot(question, L"motion-strobe-question");
+                Press(question, IDOK);
+                return true;
+            };
+            Check(SendMessageW(modes, CB_GETCOUNT, 0, 0) == 4, L"Motion: no mode for the display's strobing until it is set up");
+            Check(setUp(1, 0, true), L"Motion: display strobing is set up in four steps");
+            Check(waitFor([&] { return Contains(ReadFileText(ini2), L":1:") && SendMessageW(modes, CB_GETCOUNT, 0, 0) == 5; }, 5000), L"Motion: seen flashing, the display is saved and its mode is in the list");
+            Check(Contains(Text(Control(main, kIdMotionStrobeLine)), L"flashing backlight, tested at"), L"Motion: the tab says what this display was set up as");
+            pick(4);
+            Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 4, L"Motion: the display's own strobing can be picked for a game");
+            Shot(main, L"motion-display-strobing");
+            Check(setUp(2, 1, false), L"Motion: display strobing can be tested again");
+            HWND told = dialog();
+            Check(told && Contains(DialogText(told), L"wasn't flashing"), L"Motion: one blurred line means that nothing is set up");
+            if (told) Press(told, IDOK);
+            Check(Contains(Text(Control(main, kIdMotionStatus)), L"isn't set up"), L"Motion: a game that has the mode says that its display isn't set up");
+            pick(0);
+            Check(waitFor([&] { return SendMessageW(modes, CB_GETCOUNT, 0, 0) == 4; }, 5000), L"Motion: then the mode leaves the list");
             Click(main, kIdExpMotion, 800);
             Click(main, kIdTabFirst + kGsyncTab, 1000);
         }

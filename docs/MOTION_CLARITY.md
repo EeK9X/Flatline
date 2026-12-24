@@ -2,6 +2,26 @@
 
 What the Motion tab does, why it is built this way, and where it stops. Written for the Samsung S90F (QD-OLED, 4K 144 Hz, G-SYNC compatible) on an RTX 4090, but it applies to any display of 110 Hz or more.
 
+## With the display's own strobing (1.99, Experimental)
+
+Some displays shorten each picture's time by themselves. Flatline can't do it as well: a backlight flashes for about a millisecond, software can't go below one refresh. `src/core/display_strobe.h`.
+
+| The display | What it needs | What Flatline does |
+| --- | --- | --- |
+| A backlight that flashes once per refresh (ULMB, ULMB 2, ELMB, DyAc, PureXP) | a fixed refresh rate, VRR off, a new picture for every flash | steady motion: each refresh gets a picture moved on to it, whatever the game's frame rate |
+| G-SYNC Pulsar | G-SYNC on, 90 fps or more (75 at the lowest setting) | nothing in the picture; it says when the game leaves the range |
+| Black frames in a TV or an OLED monitor | as the backlight, often 60 Hz only | the same as for the backlight, and it says when steady motion alone is the better choice |
+
+- **One picture per flash** is the rule everything here follows (Mark Rejhon: frame rate = refresh rate = strobe rate). A picture flashed twice is seen twice, side by side. In the simulation a 60 fps game on a backlight that flashes 120 times a second comes to 55 dB or more of one that really draws 120, against 25 to 28 dB as it is (`EveryFlashOfAStrobingDisplayShowsAPictureOfItsOwn`).
+- **No dark frames of Flatline's own on top.** The CRT beam simulator's authors say to turn a display's strobing off for it. Black frames over a 120 Hz strobe can make a 60 Hz one, which Rejhon suggests for emulators, but it flickers more and is darker, and steady motion fills the flashes instead.
+- **Black frames against steady motion.** Reviews measured half the brightness, so a picture is lit for about half of each flash: 8.3 ms at 60 Hz, 4.2 ms at 120 Hz, 2.1 ms at 240 Hz. OLED monitors offer them at up to half their highest rate. One full refresh at the highest rate is as short, with all of the light and no flicker. On the Samsung S90F (60 Hz only, 144 Hz without): 8.3 ms against 6.9 ms.
+- **Nothing tells a PC that a display flashes.** NVAPI has a "supports ULMB" bit and no "is on", Pulsar has no public setting, the DDC/CI codes differ from model to model (and one BenQ owner got a double image out of writing them). So Flatline writes nothing to the display. The user picks the kind, turns it on in the display's menu, and the test picture proves it: the lower row moves on every second refresh, so a flashing display shows each line twice and any other smears it into one wide line (`TheTestPictureTellsAFlashingDisplayFromOneThatDoesNot`).
+- Not proven: any real flashing display, and how the small errors of moved-on pictures look when they are flashed.
+
+Read for this, 2026-12-23: the crt-beam-simulator header and issue 4; Rejhon in ShaderBeam discussions 2 and 20, ShaderGlass PR 193, BFI-Presenter issue 67 and RetroArch issue 10754 (GitHub); the libretro forum's BFI thread; NVIDIA's Pulsar and ULMB 2 pages, Pulsar firmware notes (support answer 5803) and NVAPI headers; ASUS support answers 1056460 and 1045888; TFTCentral's reviews of the PG27AQDP, PG27AQWP-W, XG27AQDMG Gen 2 and XG27AQNGV; ChooseTV's S90F reviews; Samsung's 2025 TV guide, which covers the S90F. blurbusters.com and its forums refuse automatic readers, so Rejhon's articles there were only seen as search results.
+
+## 1.98
+
 **1.98: Black frames and CRT beam may strobe again, in the Experimental build only** (EeK's go, 2026-12-23).
 
 - `core::MotionStrobeAllowed`: the Experimental build, and its flicker warning accepted. Both builds ship the same FlatlinePacer.dll, so Flatline.exe tells it (`PacerBlock::motionMayStrobe`, 0 by default). Stable never sets it, and Stable strobing needs a go of its own.
@@ -25,7 +45,7 @@ What the Motion tab does, why it is built this way, and where it stops. Written 
 2. Blocks that disagree with their neighbors take the neighbor's answer when it fits as well. Things that stay put on the screen (a HUD) are told apart from what moves behind them.
 3. For each refresh the movement is carried on, and each pixel of the new picture looks up what lands there. Where something in front uncovers what is behind, the picture before fills in.
    In patterns that repeat (fences, tiles, blinds) many motions fit. The one from the frame before is kept unless another fits clearly better, and the shortest one wins at first. Where bars are only a few pixels wide on a 4K screen and close together, the wrong one can still win: they then jitter instead of gliding.
-4. Cuts, flashes and menus are shown as they are. A frame on its own refresh is shown bit for bit.
+4. Cuts, flashes and menus are shown as they are, and so is a frame that came apart (1.99): after a hitch the frames compared are far apart, a pattern that repeats fits many motions, and its cells each pick another one. `TornShare` counts cells that move apart from their neighbors: up to 7% in camera flicks, 11% or more in torn pictures, and the limit is 10%. A frame on its own refresh is shown bit for bit.
 
 It goes forward from the newest frame, never between two frames, so no frame waits for the one after it. Frame generation and TV motion smoothing do wait, which is why they add lag.
 

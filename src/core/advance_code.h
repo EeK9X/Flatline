@@ -16,6 +16,7 @@
 //   RefineCell   makes that exact on the full picture, where the small copy is smaller.
 //   SettleCell   replaces vectors that matched nothing (a part of the picture that
 //                was hidden before) by their neighbors', and averages equal ones.
+//   TornShare    per new frame: how much of the picture still comes apart.
 //   StillPixel   per new frame: pixels that stay put while the picture around them
 //                moves (score, map, crosshair, subtitles). They are never moved.
 //   LandCell     per refresh: which motions arrive at each cell by then (up to
@@ -235,6 +236,29 @@ float4 SettleCell(int2 cell) {
     }
     float2 v = (weight > 0.0f ? sumV / weight : middle) * Follow();
     return float4(v.x, v.y, trust, own.w);
+}
+)
+
+// Needs: Flow(int2) (SettleCell's result), CellsWide, CellsHigh.
+// The share of the picture where cells side by side move apart. Edges of things that move make up a few
+// percent of a picture. After a hitch the frames compared are far apart, and a pattern that
+// repeats fits many motions: its cells each pick another one. Above kTornMost (core/steady_motion.h)
+// the frame is shown as it is. Its motion is kept, as the start for the next one.
+FL_CODE(kAdvanceTornCode,
+
+float TornShare() {
+    float torn = 0.0f;
+    FL_LOOP for (int i = 0; i < 24 * 14; ++i) {
+        int2 cell = int2((2 * (i % 24) + 1) * CellsWide / 48, (2 * (i / 24) + 1) * CellsHigh / 28);
+        float4 f = Flow(cell);
+        float mates = 0.0f;
+        FL_LOOP for (int k = 0; k < 9; ++k) {
+            float4 b = Flow(cell + int2(k % 3 - 1, k / 3 - 1));
+            if (abs(b.x - f.x) + abs(b.y - f.y) < 1.0f + 0.04f * (abs(f.x) + abs(f.y))) mates += 1.0f;
+        }
+        if (mates < 5.5f) torn += 1.0f;   // Itself among them.
+    }
+    return torn / 336.0f;
 }
 )
 

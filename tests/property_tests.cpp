@@ -77,7 +77,7 @@ bool SameRule(const GameRule& a, const GameRule& b) {
 bool InRange(const GameRule& r) {
     return static_cast<int>(r.mode) >= 0 && static_cast<int>(r.mode) <= 2 && r.manualFps >= 0 && r.manualFps <= 1000 &&
            static_cast<int>(r.engine) >= 0 && static_cast<int>(r.engine) <= 3 && r.pacing >= -1 && r.pacing <= 1 &&
-           r.motionMode >= 0 && r.motionMode <= 4 && r.motionFps >= 0 && r.motionFps <= 1000 &&
+           r.motionMode >= 0 && r.motionMode <= 5 && r.motionFps >= 0 && r.motionFps <= 1000 &&
            (r.motionHz == 0 || r.motionHz == 120) && r.hdrPeakNits >= 0 && r.hdrPeakNits <= 10000 &&
            r.hdrBrightness >= 50 && r.hdrBrightness <= 200 && r.hdrGamePeakNits >= -1 && r.hdrGamePeakNits <= 10000 &&
            r.sdrHdrPeakNits >= 0 && r.sdrHdrPeakNits <= 10000 && r.sdrHdrHighlights >= 0 && r.sdrHdrHighlights <= 2 &&

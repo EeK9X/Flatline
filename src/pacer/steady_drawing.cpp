@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "pacer/shader_compiler.h"
+#include "core/steady_motion.h"
 #include "pacer/steady_shader.h"
 
 namespace flatline::motion {
@@ -32,6 +33,7 @@ constexpr Code kCode[]{
     {kAdvanceRefineCode, kSteadyRefineCode, "RefineCS", "cs_5_0"},
     {kAdvanceSettleCode, kSteadyFollowCode, "FollowCS", "cs_5_0"},
     {kAdvanceSettleCode, kSteadySettleCode, "SettleCS", "cs_5_0"},
+    {kAdvanceTornCode, kSteadyTornCode, "TornCS", "cs_5_0"},
     {kAdvanceStillCode, kSteadyStillCode, "StillCS", "cs_5_0"},
     {kAdvanceLandCode, kSteadyLandCode, "LandCS", "cs_5_0"},
     {kAdvanceShowCode, kSteadyShowCode, "ShowVS", "vs_5_0"},
@@ -140,7 +142,7 @@ void SteadyDrawing::Stop() {
     m_compareWatch.Release();
     m_showWatch.Release();
     SafeRelease(m_gray); SafeRelease(m_half); SafeRelease(m_match); SafeRelease(m_follow); SafeRelease(m_changed); SafeRelease(m_gather);
-    SafeRelease(m_refine); SafeRelease(m_settle); SafeRelease(m_still); SafeRelease(m_land); SafeRelease(m_vs); SafeRelease(m_show);
+    SafeRelease(m_refine); SafeRelease(m_settle); SafeRelease(m_torn); SafeRelease(m_still); SafeRelease(m_land); SafeRelease(m_vs); SafeRelease(m_show);
     SafeRelease(m_constants); SafeRelease(m_showConstants); SafeRelease(m_smooth);
     SafeRelease(m_ctx); SafeRelease(m_dev);
     m_made = m_failed = false;
@@ -148,7 +150,7 @@ void SteadyDrawing::Stop() {
 
 bool SteadyDrawing::MakeShaders() {
     HRESULT hr = S_OK;
-    ID3D11ComputeShader** const compute[]{&m_gray, &m_half, &m_match, &m_changed, &m_gather, &m_refine, &m_follow, &m_settle, &m_still, &m_land};
+    ID3D11ComputeShader** const compute[]{&m_gray, &m_half, &m_match, &m_changed, &m_gather, &m_refine, &m_follow, &m_settle, &m_torn, &m_still, &m_land};
     static_assert(std::size(compute) + 2 == std::size(kCode));
     for (size_t i = 0; i < std::size(compute) && SUCCEEDED(hr); ++i) hr = m_dev->CreateComputeShader(g_code[i]->GetBufferPointer(), g_code[i]->GetBufferSize(), nullptr, compute[i]);
     ID3DBlob* const vertex = g_code[std::size(compute)];
@@ -215,7 +217,7 @@ void SteadyDrawing::ReleaseImages() {
     m_exact.Release();
     for (auto& i : m_landing) i.Release();
     for (auto& i : m_blocks) i.Release();
-    m_followShare.Release(); m_out.Release();
+    m_followShare.Release(); m_tornShare.Release(); m_out.Release();
     SafeRelease(m_answer);
     m_width = m_height = 0;
     Forget();
@@ -252,9 +254,10 @@ bool SteadyDrawing::Fit(UINT width, UINT height, DXGI_FORMAT format, int encodin
     for (auto& i : m_landing) ok = ok && Make(i, m_cellsWide, m_cellsHigh, kFour, kWrite);
     ok = ok && Make(m_blocks[0], Groups(m_grayWidth), Groups(m_grayHeight), DXGI_FORMAT_R8_UNORM, kWrite) &&
          Make(m_blocks[1], Groups(Groups(m_grayWidth)), Groups(Groups(m_grayHeight)), DXGI_FORMAT_R8_UNORM, kWrite) &&
-         Make(m_followShare, 1, 1, DXGI_FORMAT_R32G32_FLOAT, kWrite) && Make(m_out, width, height, format, D3D11_BIND_RENDER_TARGET);
+         Make(m_followShare, 1, 1, DXGI_FORMAT_R32G32_FLOAT, kWrite) && Make(m_tornShare, 1, 1, DXGI_FORMAT_R32G32_FLOAT, kWrite) &&
+         Make(m_out, width, height, format, D3D11_BIND_RENDER_TARGET);
     D3D11_TEXTURE2D_DESC d{};
-    d.Width = d.Height = d.MipLevels = d.ArraySize = 1;
+    d.Width = 2; d.Height = d.MipLevels = d.ArraySize = 1;
     d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_STAGING; d.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
     HRESULT hr = S_OK;
     d.Format = DXGI_FORMAT_R32G32_FLOAT;
@@ -345,8 +348,10 @@ void SteadyDrawing::Compare(ID3D11Texture2D* frame) {
         view(10, m_followShare.view);
         Run(m_settle, m_cellsWide, m_cellsHigh, &m_flow[1].write, 1);
         view(6, m_flow[1].view);
+        Run(m_torn, 1, 1, &m_tornShare.write, 1);
         Run(m_still, m_width, m_height, &m_stay[1].write, 1);
-        m_ctx->CopyResource(m_answer, m_followShare.texture);
+        m_ctx->CopySubresourceRegion(m_answer, 0, 0, 0, 0, m_followShare.texture, 0, nullptr);
+        m_ctx->CopySubresourceRegion(m_answer, 0, 1, 0, 0, m_tornShare.texture, 0, nullptr);
     }
     ID3D11ShaderResourceView* none[16]{};
     m_ctx->CSSetShaderResources(0, 16, none);
@@ -363,11 +368,12 @@ SteadyDrawing::Result SteadyDrawing::Finish() {
     const HRESULT hr = m_ctx->Map(m_answer, 0, D3D11_MAP_READ, D3D11_MAP_FLAG_DO_NOT_WAIT, &mapped);
     if (hr == DXGI_ERROR_WAS_STILL_DRAWING) return r;
     if (FAILED(hr)) { Broken(hr); return r; }
-    float answer[2]{};
+    float answer[3]{};
     memcpy(answer, mapped.pData, sizeof(answer));
     m_ctx->Unmap(m_answer, 0);
     r.follow = answer[0];
     r.same = answer[1] == 0;
+    r.torn = m_asIs[1] = answer[2] > spikebuster::core::kTornMost;
     r.done = true;
     return r;
 }
@@ -381,6 +387,7 @@ void SteadyDrawing::Keep(bool keep) {
     if (!m_alone) {
         std::swap(m_flow[0], m_flow[1]);
         std::swap(m_stay[0], m_stay[1]);
+        m_asIs[0] = m_asIs[1];
     }
     m_frames = std::min(m_frames + 1, 2);
 }
@@ -390,7 +397,7 @@ ID3D11ShaderResourceView* SteadyDrawing::Show(float advance, bool split) {
     m_showWatch.Read(m_ctx, showSeconds);
     m_showWatch.Begin(m_ctx);
     SteadyConstants c = Constants();
-    c.advance = m_frames < 2 ? 0.0f : advance;
+    c.advance = m_frames < 2 || m_asIs[0] ? 0.0f : advance;
     if (split) c.split = static_cast<float>(m_width / 2);
     Set(m_constants, c);
     m_ctx->CSSetConstantBuffers(0, 1, &m_constants);

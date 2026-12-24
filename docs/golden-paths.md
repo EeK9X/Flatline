@@ -91,7 +91,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 45. Steady motion (Experimental, off until picked for a game) shows a new picture on every refresh, moved on to where things
     are by then, whatever the game's frame rate. It never darkens or pulses, shows still pictures, cuts and a frame's own
     refresh exactly as the game drew them, holds no frame back, and stops with a message when the graphics card has no
-    time for it (1.97). Unit: steady_motion_tests, SteadyMotionRunsAtTheDisplaysOwnRate. The shaders against the same math
+    time for it (1.97). A frame whose motion is unclear after a hitch is shown as the game drew it (1.99).
+    Unit: steady_motion_tests, SteadyMotionRunsAtTheDisplaysOwnRate. The shaders against the same math
     on the processor: steady_gpu_test (Windows). Self-test: `--motion-selftest` (mode 4 runs, from the pictures on the
     screen). UI: Experimental section (Motion checks). A real graphics card and game: reports from users.
 25. Motion clarity on for a game sets fixed refresh in its NVIDIA profile, and off takes it out (1.80).
@@ -112,6 +113,11 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     itself. It also stops when Flatline is gone (1.98). Unit: OnlyTheExperimentalBuildMayStrobeAndOnlyAfterTheWarning,
     ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs, StrobingStopsWhenFlatlineIsGone. Self-test: `--motion-selftest` (game and
     ease runs). UI: `--other-gpu`, Experimental build (Motion checks). The check passing: only on a real display.
+47. A display that strobes by itself (Experimental): its mode is in the list only after the test picture showed that it
+    flashes, saved for that display model. The game then gets a picture of its own for every flash, never a dark one; with
+    G-SYNC Pulsar it is left alone and the tab says when it is out of Pulsar's range (1.99). Unit: display_strobe_tests,
+    EveryFlashOfAStrobingDisplayShowsAPictureOfItsOwn. UI: OtherGpuRun, Experimental part. A real flashing display:
+    reports from users.
 29. A release exe asks for administrator rights, holds no build paths and no screenshot mode.
     CI: Check embedded manifest, Check builds for build paths, Check release builds have no screenshot mode.
     Flatline.exe and both limiter DLLs name their maker and version.

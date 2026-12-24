@@ -15,6 +15,10 @@ namespace flatline::motiontest {
 // speed, Esc closes.
 int RunTest(HINSTANCE instance, const std::wstring& commandLine, bool experimentalBuild);
 
+// --strobe-test <x> <y> (1.99): the test picture for a display's own strobing (core::StrobeTestFor),
+// full screen on the display at that point, until a key or a click.
+int RunStrobeTest(HINSTANCE instance, const std::wstring& commandLine);
+
 // --motion-selftest <folder> [api,api]: runs every API (or only those named) (software rendering where there
 // is one: WARP, Mesa) in every mode in child processes, captures refreshes as
 // BMP files and writes results.txt. Returns 0 when every run presented its
