@@ -399,7 +399,7 @@ PresentMon sees every refresh the DLL presents. The DLL writes the start time of
 
 ## 5. Where it can't work
 
-- **Games with anti-cheat**: the DLL can't load (the same rule as Flatline's limiter). The Motion tab says so.
+- **Games with anti-cheat**: the DLL can't load (the same rule as Flatline's limiter). Picking a mode there shows why and leaves it off, Alt+M says so, and fixed refresh isn't set. If the user allowed Flatline's limiter anyway, motion clarity asks on its own (`ConfirmLoad`, 2.01).
 - **DirectDraw, DirectX 8 and older without a wrapper, software-drawn games**: not supported. Use d3d8to9 or dgVoodoo2 (DirectX 11 output). The tab says when no supported API draws the game.
 - **Vulkan games started before Flatline**: the swap chain is already made; restart the game with Flatline running. Vulkan games that present from a queue without graphics or compute, or with a swap chain format Flatline can't copy, are not supported (rare).
 - **HDR in DirectX 9 and OpenGL**: not supported (these APIs have no standard HDR output; Windows' Auto HDR works on top). Floating-point OpenGL windows are left alone.

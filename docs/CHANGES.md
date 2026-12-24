@@ -11,11 +11,26 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - It works with DLSS frame generation up to 6x, XeSS frame generation, FSR frame generation 4, AMD Fluid Motion Frames and Lossless Scaling. Flatline only reads what Windows reports, so nothing is loaded into the game
 - FSR 3 and NVIDIA Smooth Motion can be told apart only in games that also support NVIDIA Reflex. In others the rows show a dash
 - The choice is off by default, and gray in games with nothing that generates frames
+- Lossless Scaling's own window is no longer taken for a game
 - It passed Flatline's own tests with stand-in games. It hasn't been tried with real frame generation yet, so reports are welcome (Settings > About > Send feedback)
 
 ### Experimental
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
 - Includes everything in Stable 2.02
+
+## 2.01
+### Stable
+- The HDR fix and SDR to HDR load into the game, which some online games ban. Flatline now says so the first time you turn one on in a game
+- With anti-cheat in the game, a message explains why they can't be used, and they stay off
+- Choosing Flatline's limiter in a game with anti-cheat no longer lets them in too. Each one asks first. If you had made that choice, they are off in that game now, and you can turn them back on
+- New users are told once, at the first start, that Flatline's limiter loads into games and is for single-player only. The driver cap is the other choice
+- Settings no longer shows a gray scroll bar when everything fits
+- The dashed line beside "Target" on the Overview has even dashes
+
+### Experimental
+- Motion clarity asks and warns the same way. In a game with anti-cheat, Flatline no longer turns G-SYNC off for it, since motion clarity can't run there
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Includes everything in Stable 2.01
 
 ## 2.00
 ### Stable

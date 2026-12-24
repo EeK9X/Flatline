@@ -178,6 +178,46 @@ TEST(GameRulesKeepTheEngine) {
     CHECK(loaded.Get(L"ff7.exe").engine == LimiterEngine::Default);
 }
 
+TEST(FeaturesThatLoadIntoAGameAskFirst) {
+    CHECK(LoadAskFor(false, false, false) == LoadAsk::FirstTime);
+    CHECK(LoadAskFor(false, false, true) == LoadAsk::None);
+    CHECK(LoadAskFor(true, false, false) == LoadAsk::Refuse);
+    CHECK(LoadAskFor(true, false, true) == LoadAsk::Refuse);    // Told before anti-cheat was found.
+    CHECK(LoadAskFor(true, true, true) == LoadAsk::Risk);       // "Flatline anyway" is for the limiter only.
+    CHECK(LoadAskFor(false, true, true) == LoadAsk::Risk);      // Not found right now (the game is closed), but it was.
+}
+
+TEST(AllowingTheLimiterDespiteAntiCheatTurnsTheOtherFeaturesOff) {
+    GameRule rule{LimiterMode::Manual, 90, LimiterEngine::Live};
+    rule.motionMode = 4;
+    rule.hdrFix = rule.sdrHdr = true;
+    rule.AllowLimiterDespiteAntiCheat();
+    CHECK(rule.antiCheatOverride && !rule.LoadsFeatures());
+    CHECK_EQ(rule.manualFps, 90);
+}
+
+// Saved before 2.01 (no load-told): a game with the anti-cheat override was never asked about the
+// features, so they are off; elsewhere what was on stays on, without a notice.
+TEST(RulesFromBeforeTheLoadQuestion) {
+    std::wstringstream old(L"ac.exe|1|90|0|2|1|-1|4|0|0|1|1|1|0|100|1|0|1|0|0|0|0|0|90\n"
+                           L"plain.exe|1|90|0|2|0|-1|4|0|0|1|1|1|0|100|0|0|1|0|0|0|0|0|90\n"
+                           L"none.exe|1|90|0|2|0|-1|0|0|0|0|1|1|0|100|0|0|1|0|0|0|0|0|90\n");
+    GameRules rules;
+    rules.Read(old);
+    CHECK(rules.Get(L"ac.exe").antiCheatOverride && !rules.Get(L"ac.exe").LoadsFeatures());
+    CHECK_EQ(rules.Get(L"plain.exe").motionMode, 4);
+    CHECK(rules.Get(L"plain.exe").hdrFix && rules.Get(L"plain.exe").loadTold);
+    CHECK(!rules.Get(L"none.exe").loadTold);
+    std::wstring exe;
+    GameRule rule;
+    CHECK(ReadAppProfile(L"exe=ac.exe\nanticheat-override=1\nmotion=steady-motion\nsdr-hdr=1\n", exe, rule));
+    CHECK(rule.antiCheatOverride && !rule.LoadsFeatures());
+    CHECK(ReadAppProfile(L"exe=plain.exe\nhdr-fix=1\n", exe, rule));
+    CHECK(rule.hdrFix && rule.loadTold);
+    CHECK(ReadAppProfile(L"exe=ac.exe\nanticheat-override=1\nmotion=steady-motion\nload-told=1\n", exe, rule));
+    CHECK_EQ(rule.motionMode, 4);   // Asked since, and turned on.
+}
+
 TEST(UpscalerIsFoundFromModules) {
     const auto dlss = DetectUpscaler({L"C:\\Games\\X\\nvngx_dlss.dll", L"nvngx_dlssg.dll", L"d3d12.dll"});
     CHECK_EQ(dlss.name, std::wstring(L"DLSS"));

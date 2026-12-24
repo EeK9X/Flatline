@@ -40,6 +40,7 @@ constexpr UINT kPressMessage = WM_APP + 0x3A1;
 constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3;
 constexpr int kIdTabFirst = 1001, kIdPageFirst = 1011, kTabCount = 7;
 constexpr int kSettingsTab = 6;
+constexpr int kHdrTab = 5, kIdHdrFixOn = 1982, kIdSdrHdrOn = 2102;   // 1.42, 1.43
 constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
@@ -538,7 +539,8 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
     std::mt19937 rng(seed);
     const auto pick = [&](int n) { return n > 0 ? std::uniform_int_distribution<int>(0, n - 1)(rng) : 0; };
     HANDLE process = Start(exe, L"");
-    if (HWND first = WaitWindow(Pid(process), L"Flatline.Dialog", 30000)) { Press(first, 100); Press(first, IDOK); }
+    for (int i = 0; i < 2; ++i)   // The settings copy, then the limiter's notice.
+        if (HWND first = WaitWindow(Pid(process), L"Flatline.Dialog", 30000)) { Press(first, 100); Press(first, IDOK); }
     HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
     Check(main != nullptr, L"random-click: the main window opens");
     if (!main) { Kill(process); return g_failed; }
@@ -757,7 +759,7 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
     for (DWORD i = 0; EnumDisplayDevicesW(nullptr, i, &display, 0); ++i)
         if (display.StateFlags & DISPLAY_DEVICE_PRIMARY_DEVICE) { set(L"device", display.DeviceName); break; }
     fs::create_directories(folder / L"Profiles" / L"Apps", ec);
-    std::ofstream(folder / L"Profiles" / L"Apps" / L"standingame.ini", std::ios::binary | std::ios::trunc) << "exe=standingame.exe\nmode=manual\nfps=100\nmethod=driver\n";
+    std::ofstream(folder / L"Profiles" / L"Apps" / L"standingame.exe.ini", std::ios::binary | std::ios::trunc) << "exe=standingame.exe\nmode=manual\nfps=100\nmethod=driver\n";
     main = open(process);
     Check(main != nullptr, L"AMD: Flatline opens");
     if (!main) { Kill(process); return; }
@@ -795,6 +797,36 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
 
     StandIn game(folder / L"standingame.exe");
     Check(game.window != nullptr, L"AMD: the stand-in game runs");
+    {   // 2.01: what loads into a game asks first. Here because this run has a game. Nothing to do with the card.
+        const fs::path rules = folder / L"Profiles" / L"Apps" / L"standingame.exe.ini", antiCheat = folder / L"EasyAntiCheat";
+        const auto on = [&](int id) { return SendMessageW(Control(main, id), BM_GETCHECK, 0, 0) == BST_CHECKED; };
+        const auto asks = [&](int id) { ClickLater(main, id); return WaitWindow(Pid(process), L"Flatline.Dialog", 4000); };
+        Click(main, kIdTabFirst + kHdrTab, 1000);
+        Check(waitFor([&] { return IsWindowEnabled(Control(main, kIdSdrHdrOn)) != 0; }, 15000), L"Load question: the HDR tab knows the game");
+        fs::create_directories(antiCheat, ec);
+        HWND asked = asks(kIdSdrHdrOn);
+        auto text = asked ? DialogText(asked) : std::wstring();
+        Check(Contains(text, L"SDR to HDR can't be used in this game") && Contains(text, L"Easy Anti-Cheat"), L"Load question: with anti-cheat, a pop-up says why it can't be used");
+        if (asked) { Shot(asked, L"load-refused"); Press(asked, IDOK); }
+        Pause(500);
+        Check(!on(kIdSdrHdrOn) && !Contains(ReadFileText(rules), L"sdr-hdr=1"), L"Load question: with anti-cheat, the switch stays off");
+        fs::remove_all(antiCheat, ec);
+        asked = asks(kIdHdrFixOn);
+        text = asked ? DialogText(asked) : std::wstring();
+        Check(Contains(text, L"loads into the game") && Contains(text, L"offline"), L"Load question: the first feature in a game says that it loads into it");
+        if (asked) { Shot(asked, L"load-first"); Press(asked, IDCANCEL); }
+        Pause(500);
+        Check(!on(kIdHdrFixOn) && !Contains(ReadFileText(rules), L"load-told=1"), L"Load question: Leave it off changes nothing");
+        asked = asks(kIdHdrFixOn);
+        if (asked) Press(asked, IDOK);
+        Check(asked && waitFor([&] { return on(kIdHdrFixOn) && Contains(ReadFileText(rules), L"load-told=1"); }, 5000), L"Load question: Turn it on turns it on, and the answer is saved");
+        Click(main, kIdHdrFixOn, 800);
+        ClickLater(main, kIdHdrFixOn);
+        Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && on(kIdHdrFixOn), L"Load question: once for each game");
+        Click(main, kIdHdrFixOn, 800);
+        Check(!on(kIdHdrFixOn), L"Load question: turning a feature off never asks");
+        Click(main, kIdTabFirst + kGsyncTab, 1000);
+    }
     if (!experimental) {
         Pause(8000);
         Check(chillIs(0, 60, 120) && get(L"freesync") == 4 && !fs::exists(note), L"AMD, Stable: nothing in the driver changes");
@@ -1036,12 +1068,17 @@ int wmain(int argc, wchar_t** argv) {
         Press(dialog, 100);   // No copy (also the default)
         Press(dialog, IDOK);  // Continue
     }
+    // 2.01: Flatline's limiter loads into games by default, so a new user is told before anything else.
+    HWND notice = WaitWindow(Pid(process), L"Flatline.Dialog", 10000);
+    Check(notice && Contains(DialogText(notice), L"Use Flatline's limiter for single-player games only"), L"first start says that the limiter is for single-player games");
+    if (notice) { Shot(notice, L"01-first-start-limiter"); Press(notice, IDOK); }
     HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
     Check(main != nullptr, L"the main window opens");
     if (!main) { Kill(process); return g_failed; }
     Pause(2000);
     const std::wstring portable = ReadFileText(app / L"Flatline-portable.ini");
     Check(Contains(portable, L"copy=none"), L"the answer is saved in the folder (copy=none)");
+    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"liveConsent=1"), L"the limiter's notice is saved as seen");
     Check(copyExisted || !fs::exists(copyFolder), L"no settings copy is made outside the folder");
 
     const std::wstring title = Text(main);
@@ -1130,6 +1167,21 @@ int wmain(int argc, wchar_t** argv) {
                 Shot(main, L"02-tab-4-motion-off-dark");
                 // Its switch is tried further down, after Before and after is checked with nothing changed yet.
             }
+        }
+        if (tab == kSettingsTab) {
+            // 2.01: with every section closed all of it fits, and no grayed-out scroll bar is left. Its place is
+            // kept, so the headers stay as wide when a section opens.
+            const auto bar = [&] { return (GetWindowLongPtrW(page, GWL_STYLE) & WS_VSCROLL) != 0; };
+            const auto headerWidth = [&] { RECT r{}; GetWindowRect(Control(main, kIdSectionFirst), &r); return r.right - r.left; };
+            const auto width = headerWidth();
+            Check(!bar(), L"Settings: no scroll bar while everything fits");
+            Click(main, kIdSectionFirst + kShortcutsSection, 600);
+            Click(main, kIdSectionFirst + kAboutSection, 600);
+            Check(bar(), L"Settings: the scroll bar shows when it is needed");
+            Check(headerWidth() == width, L"Settings: nothing changes width when the scroll bar shows");
+            Click(main, kIdSectionFirst + kAboutSection, 600);
+            Click(main, kIdSectionFirst + kShortcutsSection, 600);
+            Check(!bar(), L"Settings: the scroll bar hides again");
         }
         const int brightness = Shot(main, L"02-tab-" + std::to_wstring(tab) + L"-" + kTabNames[tab] + L"-dark");
         if (tab == 0) darkBrightness = brightness;

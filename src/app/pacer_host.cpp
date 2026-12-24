@@ -102,6 +102,10 @@ std::vector<std::wstring> NearbyEntries(const std::filesystem::path& exePath) {
     return names;
 }
 
+std::wstring AntiCheatIn(DWORD processId, const std::wstring& exePath) {
+    return core::DetectAntiCheat(exePath, LoadedModules(processId), NearbyEntries(exePath));
+}
+
 bool OpenBlock(DWORD processId, HANDLE& mapping, core::PacerBlock*& block) {
     mapping = OpenFileMappingW(FILE_MAP_ALL_ACCESS, FALSE, BlockName(processId).c_str());
     if (!mapping) return false;
@@ -266,7 +270,7 @@ void Worker(uint64_t generation, DWORD processId, bool allowAntiCheat, bool earl
     }
 
     if (early && !WaitForLoader(processId, wow64)) { Finish(generation, HostState::Failed, L"The game didn't finish starting.", {}, nullptr, nullptr); return; }
-    const std::wstring antiCheat = core::DetectAntiCheat(exePath, LoadedModules(processId), NearbyEntries(exePath));
+    const std::wstring antiCheat = AntiCheatIn(processId, exePath);
     if (!antiCheat.empty() && !allowAntiCheat) {
         Finish(generation, HostState::Blocked, L"This game uses " + antiCheat + L", so Flatline's limiter stays out of it.", antiCheat, nullptr, nullptr);
         return;
@@ -322,6 +326,14 @@ void CloseLocked(bool keepCap = false) {
 }
 
 } // namespace
+
+std::wstring FindAntiCheat(DWORD processId) {
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
+    if (!process) return {};
+    const std::wstring exePath = ProcessPath(process);
+    CloseHandle(process);
+    return AntiCheatIn(processId, exePath);
+}
 
 bool DllAvailable() {
     std::error_code ec;
