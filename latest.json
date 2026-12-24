@@ -1,6 +1,6 @@
 {
-  "version": "2.02.448",
-  "zip": "Flatline-2.02.448-portable.zip",
-  "sha256": "b5490324df6136815dea270e38cd5db7ad3a6f5b3fdafd14b710e4e03306cc01",
-  "notes": "- New on the Overlay tab: Real and generated FPS. It adds two rows, one for the frames the game draws and one for the frames that frame generation adds, with the multiplier (for example 46 and 92 · 3x)\n- It works with DLSS frame generation up to 6x, XeSS frame generation, FSR frame generation 4, AMD Fluid Motion Frames and Lossless Scaling. Flatline only reads what Windows reports, so nothing is loaded into the game\n- FSR 3 and NVIDIA Smooth Motion can be told apart only in games that also support NVIDIA Reflex. In others the rows show a dash\n- The choice is off by default, and gray in games with nothing that generates frames\n- Lossless Scaling's own window is no longer taken for a game\n- It passed Flatline's own tests with stand-in games. It hasn't been tried with real frame generation yet, so reports are welcome (Settings > About > Send feedback)"
+  "version": "2.03.453",
+  "zip": "Flatline-2.03.453-portable.zip",
+  "sha256": "88e32c9aeeaaa790d4afe8c8c7f00076b6a384289571218614a22a9dec8ec8b2",
+  "notes": "- The Analyzer shows real and generated FPS too, for the last 10 seconds and for the whole session, for example 46 / 92 · 3x. \"Not used\" means no frames were generated, \"None found\" that Flatline found nothing in the game that could, and a dash that it can't tell\n- The report and the session log have the same numbers, with how much of the time frames were generated\n- Export CSV has two new columns, RealFps and GeneratedFps. They are what Flatline measured in that second, they don't mark single frames as real or generated\n- All of it works without the overlay"
 }
