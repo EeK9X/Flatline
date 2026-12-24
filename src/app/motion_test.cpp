@@ -955,6 +955,7 @@ enum Variant {
 struct ScreenWatch {
     struct Sample { int64_t at; int level; };
     std::vector<Sample> samples;
+    std::wstring changes;   // Each change of the level: when, and whose window is at the point then.
     std::atomic<bool> stop{false};
     std::thread thread;
     void Start(POINT p) {
@@ -964,7 +965,18 @@ struct ScreenWatch {
                 const COLORREF c = GetPixel(screen, p.x, p.y);
                 LARGE_INTEGER now{};
                 QueryPerformanceCounter(&now);
-                if (c != CLR_INVALID) samples.push_back({now.QuadPart, GetGValue(c)});
+                if (c != CLR_INVALID) {
+                    if ((samples.empty() || std::abs(samples.back().level - GetGValue(c)) > 2) && changes.size() < 1500) {
+                        wchar_t cls[64]{};
+                        DWORD process = 0;
+                        if (HWND there = WindowFromPoint(p)) { GetClassNameW(there, cls, 64); GetWindowThreadProcessId(there, &process); }
+                        LARGE_INTEGER second{};
+                        QueryPerformanceFrequency(&second);
+                        const auto since = samples.empty() ? 0 : (now.QuadPart - samples.front().at) * 1000 / second.QuadPart;
+                        changes += L" " + std::to_wstring(GetGValue(c)) + L" at " + std::to_wstring(since) + L" ms (" + cls + (process == GetCurrentProcessId() ? L"" : L", another program") + L"),";
+                    }
+                    samples.push_back({now.QuadPart, GetGValue(c)});
+                }
                 Sleep(3);
             }
             ReleaseDC(nullptr, screen);
@@ -1343,7 +1355,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             for (const auto& s : watch.samples) levels.push_back(s.level);
             std::sort(levels.begin(), levels.end());
             const int usual = levels.empty() ? 0 : levels[levels.size() / 2];
-            out << L"\nscreenSamples=" << levels.size() << L"\nscreenLevel=" << usual << L" (" << (levels.empty() ? 0 : levels.front()) << L" to " << (levels.empty() ? 0 : levels.back()) << L")";
+            out << L"\nscreenSamples=" << levels.size() << L"\nscreenLevel=" << usual << L" (" << (levels.empty() ? 0 : levels.front()) << L" to " << (levels.empty() ? 0 : levels.back()) << L")" << L"\nscreenChanges=" << watch.changes;
             need(levels.size() > 100, L"the screen was hardly looked at");
             need(!levels.empty() && levels.front() >= usual - 2 && levels.back() <= usual + 2, L"a still part of the picture changed on the screen (this is what flickers)");
         }
