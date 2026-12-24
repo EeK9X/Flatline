@@ -1,7 +1,7 @@
 {
-  "version": "2.00.433",
-  "zip": "Flatline-2.00.433-experimental-portable.zip",
-  "sha256": "bcb8e7742beed9db22685e3bc3d0abdd9558bb513fe4adb707c5b1db38abb3ac",
+  "version": "2.01.445",
+  "zip": "Flatline-2.01.445-experimental-portable.zip",
+  "sha256": "932953600c00de467017c6fb129339f15550525078a8de4230befa32548b0be2",
   "channel": "experimental",
-  "notes": "- Steady motion no longer stutters when the camera pans while G-SYNC or VRR is active. On the first TV it ran on, it showed about 80 uneven pictures a second instead of 144. In Flatline's simulation of that display it now keeps the full rate\n- Pixel art games with several background layers pan evenly now. Steady motion took some of their frames for a hitch and didn't move them on\n- The report shows how many pictures a second really reached the screen, how long they were up, and how many came too late\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Includes everything in Stable 1.96"
+  "notes": "- Motion clarity asks and warns the same way. In a game with anti-cheat, Flatline no longer turns G-SYNC off for it, since motion clarity can't run there\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)\n- Includes everything in Stable 2.01"
 }
