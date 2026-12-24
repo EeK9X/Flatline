@@ -49,6 +49,14 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     are being copied; Flatline only reads it (1.87). Unit: MpoOffSettingFindsBothRegistrySettings,
     SummaryNamesTheMpoSettingOnlyWhenFramesAreCopied.
 
+48. Motion clarity, the HDR fix and SDR to HDR load into the game, so turning one on says so once for each game. With
+    anti-cheat a pop-up says why it can't be used and it stays off, and "Flatline anyway" covers the limiter only: each of them asks
+    on its own (2.01). Unit: FeaturesThatLoadIntoAGameAskFirst, AllowingTheLimiterDespiteAntiCheatTurnsTheOtherFeaturesOff,
+    RulesFromBeforeTheLoadQuestion. UI: `--other-gpu` run (Load question); `--osd-preview` dialog-load pictures.
+49. A page that fits shows no scroll bar, and nothing changes width when one appears (bug fixed in 2.01). UI: Every tab.
+50. The sample line beside "Target" has whole, even dashes at every scale (bug fixed in 2.01).
+    Unit: SampleLineHasWholeEvenDashesAtEveryScale.
+
 ## Updates
 
 18. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of

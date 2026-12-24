@@ -44,6 +44,7 @@ GameRule RandomRule() {
     r.manualFps = Pick(0, 1000);
     r.engine = static_cast<LimiterEngine>(Pick(0, 3));
     r.antiCheatOverride = Pick(0, 1) != 0;
+    r.loadTold = Pick(0, 1) != 0;
     r.pacing = Pick(-1, 1);
     r.motionMode = Pick(0, 4);
     r.motionFps = Pick(0, 1000);
@@ -71,7 +72,7 @@ bool SameRule(const GameRule& a, const GameRule& b) {
            a.hdrBlackFloor == b.hdrBlackFloor && a.hdrTonemap == b.hdrTonemap && a.hdrPeakNits == b.hdrPeakNits &&
            a.hdrBrightness == b.hdrBrightness && a.hdrGamePeakNits == b.hdrGamePeakNits && a.sdrHdr == b.sdrHdr &&
            a.sdrHdrPeakNits == b.sdrHdrPeakNits && a.sdrHdrLimit == b.sdrHdrLimit && a.sdrHdrSrgb == b.sdrHdrSrgb &&
-           a.sdrHdrHighlights == b.sdrHdrHighlights && a.loadCap == b.loadCap && a.loadCapLow == b.loadCapLow;
+           a.sdrHdrHighlights == b.sdrHdrHighlights && a.loadCap == b.loadCap && a.loadCapLow == b.loadCapLow && a.loadTold == b.loadTold;
 }
 
 bool InRange(const GameRule& r) {

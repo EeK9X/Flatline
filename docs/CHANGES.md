@@ -5,6 +5,19 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.01
+### Stable
+- The HDR fix and SDR to HDR load into the game, which some online games ban. Flatline now says so the first time you turn one on in a game
+- With anti-cheat in the game, a message explains why they can't be used, and they stay off
+- Choosing Flatline's limiter in a game with anti-cheat no longer lets them in too. Each one asks first. If you had made that choice, they are off in that game now, and you can turn them back on
+- Settings no longer shows a gray scroll bar when everything fits
+- The dashed line beside "Target" on the Overview has even dashes
+
+### Experimental
+- Motion clarity asks and warns the same way. In a game with anti-cheat, Flatline no longer turns G-SYNC off for it, since motion clarity can't run there
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Includes everything in Stable 2.01
+
 ## 2.00
 ### Stable
 none
