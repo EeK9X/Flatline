@@ -10412,7 +10412,8 @@ bool ConfirmMotionFlicker(core::MotionMode mode) {
     if (g_settings.motionStrobeWarned && g_settings.motionPanel != kMotionPanelUnknown) return true;
     const bool warn = !g_settings.motionStrobeWarned;
     TASKDIALOG_BUTTON buttons[]{{IDOK, warn ? L"Turn it on" : L"Continue"}, {IDCANCEL, L"Cancel"}};
-    TASKDIALOG_BUTTON radios[]{{kMotionPanelOled, L"OLED, plasma or CRT"}, {kMotionPanelLcd, L"LCD (IPS, VA, TN or mini-LED)"}};
+    constexpr int kOled = 100 + kMotionPanelOled, kLcd = 100 + kMotionPanelLcd;   // Not 1 and 2: those are the buttons (IDOK, IDCANCEL).
+    TASKDIALOG_BUTTON radios[]{{kOled, L"OLED, plasma or CRT"}, {kLcd, L"LCD (IPS, VA, TN or mini-LED)"}};
     const std::wstring keys = Trim(g_settings.motionHotkey);
     static std::wstring content;
     content.clear();
@@ -10440,12 +10441,12 @@ bool ConfirmMotionFlicker(core::MotionMode mode) {
     config.pButtons = buttons; config.cButtons = 2;
     config.nDefaultButton = warn ? IDCANCEL : IDOK;
     config.pRadioButtons = radios; config.cRadioButtons = 2;
-    config.nDefaultRadioButton = g_settings.motionPanel != kMotionPanelUnknown ? g_settings.motionPanel : kMotionPanelLcd;
+    config.nDefaultRadioButton = g_settings.motionPanel == kMotionPanelOled ? kOled : kLcd;
     int pressed = IDCANCEL;
     int radio = config.nDefaultRadioButton;
     if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, &radio, nullptr)) || pressed != IDOK) return false;
     g_settings.motionStrobeWarned = true;
-    g_settings.motionPanel = radio == kMotionPanelOled ? kMotionPanelOled : kMotionPanelLcd;
+    g_settings.motionPanel = radio == kOled ? kMotionPanelOled : kMotionPanelLcd;
     SaveSettings();
     return true;
 }
