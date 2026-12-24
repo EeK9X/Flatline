@@ -328,6 +328,9 @@ private:
     bool m_needLock = false;    // Self-test: strobe only with the proof, as a game would.
     bool m_testStandby = false, m_testFreeze = false, m_testBare = false, m_testEase = false;   // Self-test (kCaptureStandby ...).
     int64_t m_freezeAt = 0;
+    // Self-test (kCaptureWaits): when the display would be done with the last picture, and the signal before that.
+    bool m_testWaits = false;
+    double m_testDone = 0, m_testSignal = 0;
     int m_surplus = 0;          // Presents beyond one per refresh since the last look, by the display's own count.
     // 1.68: where each picture landed (measure only). The vblank before, and when each present was called, by its present count.
     uint64_t m_lastSyncCount = 0;
@@ -400,6 +403,7 @@ bool Presenter::Init() {
     m_testFreeze = m_selfTest && (captureFlags & kCaptureFreeze);
     m_testBare = m_selfTest && (captureFlags & kCaptureBare);
     m_testEase = m_selfTest && (captureFlags & kCaptureEase);
+    m_testWaits = m_selfTest && (captureFlags & kCaptureWaits);
     m_checkOnly = CheckOnly();
     if (!g_guard.Ready()) g_guard.Reset(static_cast<double>(host.qpcFrequency));   // Once: turning motion clarity off and on doesn't clear its failures.
     // A timer of this thread's own (the limiter's belongs to the game's thread).
@@ -977,6 +981,11 @@ bool Presenter::WaitForRefresh(int64_t turnStart) {
     auto* b = host.block;
     const double period = m_clock.period > 0 ? m_clock.period : static_cast<double>(host.qpcFrequency) / (m_refreshHz > 0 ? m_refreshHz : 120.0);
     b->motionOwnWaits = b->motionOwnWaits + 1;
+    if (m_testWaits) {
+        SleepUntil(static_cast<int64_t>(m_testSignal));
+        m_lastOwnWait = Qpc();
+        return true;
+    }
     const int64_t before = Qpc();
     if (!m_output && m_swap && before >= m_outputRetryAt) {
         if (FAILED(m_swap->GetContainingOutput(&m_output))) m_output = nullptr;
@@ -1510,7 +1519,15 @@ void Presenter::Run() {
             m_lastCall = count % std::size(m_calls);
             m_calls[m_lastCall] = {count, presentAt, arrival, m_latching && m_pace.BySignal(), count - m_standbys, false};
         }
-        if (Steady()) m_pace.Handed(static_cast<double>(presentAt) + m_drawing.showSeconds * static_cast<double>(host.qpcFrequency));
+        if (Steady()) {
+            const double ready = static_cast<double>(presentAt) + m_drawing.showSeconds * static_cast<double>(host.qpcFrequency);
+            m_pace.Handed(ready);
+            if (m_testWaits) {   // Ready in time: up when the one before is done. Too late: up at once.
+                const bool inTime = ready <= m_testDone;
+                m_testSignal = inTime ? m_testDone : ready + m_clock.period;
+                m_testDone = inTime ? m_testDone + m_clock.period : m_testSignal;
+            }
+        }
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         TakeOsd();
@@ -1536,7 +1553,7 @@ void Presenter::Run() {
             const bool byClock = !m_pace.BySignal();
             const bool byVblank = byClock || WaitForRefresh(turnStart);
             if (!byVblank) m_pace.Reset();
-            m_latching = m_clock.period > 0 && ((byVblank && m_timed) || m_testStandby);
+            m_latching = m_clock.period > 0 && ((byVblank && m_timed) || m_testStandby || m_testWaits);
             if (m_latching) {
                 if (steadyBehind && !PresentStandby()) break;
                 if (m_testFreeze) TestFreeze();
