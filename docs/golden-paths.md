@@ -60,6 +60,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     a dash instead of a guess when a game gives no way to tell, and is gray in games with nothing that generates frames
     (2.02). Unit: frame_gen_tests. Through a real trace session with a stand-in game: frame_gen_etw_test (Windows).
     UI: Every tab (Overlay checks); `--osd-preview` real-fps pictures. Real frame generation: reports from users.
+    The Analyzer, the report, the session log and Export CSV have the numbers too, with the overlay on or off (2.03).
+    Unit: SessionAveragesCountOnlyTheTimeFramesWereGenerated, RealAndGeneratedFpsReachTheTableTheReportAndTheLog,
+    FrameCsvGivesTheReadingOfTheFramesSecond, APauseAddsNoReadings. `--osd-preview` Analyzer pictures.
 
 ## Updates
 

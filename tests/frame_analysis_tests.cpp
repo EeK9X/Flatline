@@ -221,8 +221,8 @@ TEST(StatsRowsForTable) {
     CHECK_EQ(rows.size(), kFrameStatsRowCount);
     CHECK_EQ(rows[0].value, std::wstring(L"500 in 4.0 s"));
     CHECK_EQ(rows[2].value, std::wstring(L"125.0 fps"));
-    CHECK_EQ(rows[9].value, std::wstring(L"0 / 0"));
-    CHECK_EQ(rows[11].value, std::wstring(L"LOW (0/100)"));
+    CHECK_EQ(rows[10].value, std::wstring(L"0 / 0"));
+    CHECK_EQ(rows[12].value, std::wstring(L"LOW (0/100)"));
     for (const auto& row : rows) CHECK(row.value.size() <= 22);
 }
 
@@ -242,7 +242,7 @@ TEST(FramesCsvHasPresentMonStyleColumns) {
     std::string header, first, second, third;
     std::getline(lines, header); std::getline(lines, first); std::getline(lines, second); std::getline(lines, third);
     CHECK(header.rfind("Application,ProcessID,SwapChainAddress,TimeInQPC,TimeInSeconds,MsBetweenPresents,MsBetweenDisplayChange,MsUntilDisplayed,Dropped", 0) == 0);
-    CHECK_EQ(first, std::string("\"game, deluxe.exe\",42,0x1A2B3C,101000,0.000000,10.0000,10.0000,5.0000,0,0,0,0,0,0,0,0,0,0"));
+    CHECK_EQ(first, std::string("\"game, deluxe.exe\",42,0x1A2B3C,101000,0.000000,10.0000,10.0000,5.0000,0,0,0,0,0,0,0,0,0,0,NA,NA"));
     CHECK(second.rfind("\"game, deluxe.exe\",42,0x1A2B3C,201000,0.010000,", 0) == 0);
     CHECK(third.find(",NA,NA,1,") != std::string::npos);
 }
@@ -258,7 +258,7 @@ TEST(SessionLogRowMatchesHeader) {
     auto commas = [](const std::string& text) { size_t n = 0; for (char c : text) n += c == ','; return n; };
     CHECK_EQ(commas(row), commas(header));
     CHECK(row.rfind("2026-11-05 21:14:03,ff7remake_.exe,1234,2.4,300,0,125.00,", 0) == 0);
-    CHECK(row.find(",LOW,0,0,0,0.0\n") != std::string::npos);
+    CHECK(row.find(",LOW,0,0,0,0.0,NA,NA,NA\n") != std::string::npos);
 }
 
 namespace {
@@ -375,8 +375,8 @@ TEST(PausesAreLeftOutOfTheStatistics) {
     CHECK(Near(s.flatnessPct, 100));
     CHECK(FrameStatsReport(s, L"Session").find(L"Pauses 1 (6.0 s)") != std::wstring::npos);
     const auto rows = FrameStatsRows(s);
-    CHECK(rows[9].label == std::wstring(L"Uneven pacing / pauses"));
-    CHECK(rows[9].value == std::wstring(L"0 / 1 (6.0 s)"));
+    CHECK(rows[10].label == std::wstring(L"Uneven pacing / pauses"));
+    CHECK(rows[10].value == std::wstring(L"0 / 1 (6.0 s)"));
     // A gap just under the cutoff is still a (huge) spike.
     FrameAnalyzer other;
     other.SetQpcFrequency(kFrequency);

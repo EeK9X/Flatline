@@ -10,6 +10,8 @@
 // No Windows headers: this file builds and is unit tested on any platform.
 #pragma once
 
+#include "frame_gen.h"
+
 #include <cstddef>
 #include <cstdint>
 #include <iosfwd>
@@ -216,20 +218,22 @@ private:
 std::wstring FrameSummaryLine(const FrameStats& stats);
 
 // Multi-line text for the Analyzer page.
-std::wstring FrameStatsReport(const FrameStats& stats, const wchar_t* title);
+// `gen` adds a line on frame generation once it has readings (2.03).
+std::wstring FrameStatsReport(const FrameStats& stats, const wchar_t* title, const FrameGenSummary& gen = {});
 
 // The same statistics as label/value rows for the Analyzer table. Always
 // kFrameStatsRowCount rows in the same order; values are "—" when unknown.
-constexpr size_t kFrameStatsRowCount = 12;
+constexpr size_t kFrameStatsRowCount = 13;
 struct FrameStatsRow {
     const wchar_t* label;
     std::wstring value;
 };
-std::vector<FrameStatsRow> FrameStatsRows(const FrameStats& stats);
+std::vector<FrameStatsRow> FrameStatsRows(const FrameStats& stats, const FrameGenSummary& gen = {});
 
 // Per-frame CSV export. Column names follow PresentMon where the value is the same.
+// RealFps and GeneratedFps are the readings of the second the frame is in, not a label for the frame.
 void WriteFramesCsv(std::ostream& out, const std::vector<FrameRecord>& frames, uint64_t qpcFrequency,
-    const std::string& application, uint32_t processId);
+    const std::string& application, uint32_t processId, const std::vector<FrameGenSample>& gen = {});
 
 // Session log: one CSV row per session, appended to sessions.csv.
 struct SessionInfo {
@@ -239,7 +243,7 @@ struct SessionInfo {
     bool truncated = false;
 };
 std::string SessionLogHeader();
-std::string SessionLogRow(const SessionInfo& session, const FrameStats& stats);
+std::string SessionLogRow(const SessionInfo& session, const FrameStats& stats, const FrameGenSummary& gen = {});
 
 // Reads a PresentMon 2.x console CSV written with --qpc_time. Needs the columns
 // SwapChainAddress, TimeInQPC or CPUStartQPC, MsBetweenPresents, MsBetweenDisplayChange

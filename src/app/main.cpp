@@ -630,8 +630,9 @@ std::wstring g_limiterStatusTip;
 core::FrameAnalyzer g_analyzer;
 core::FrameStats g_liveStats;          // Last 10 s: 1% low, flatness, flicker.
 core::FrameStats g_fastStats;          // Last 0.5 s: FPS and frame time, like RTSS.
-core::FrameGenMeter g_frameGenMeter;   // 2.02: real and generated frames, fed only while the overlay shows them.
-core::FrameGenRates g_frameGen;        // Last second.
+core::FrameGenMeter g_frameGenMeter;   // 2.02: real and generated frames.
+core::FrameGenRates g_frameGen;        // Last second, for the overlay.
+core::FrameGenHistory g_frameGenHistory;   // 2.03: this session, one reading a second.
 DWORD g_sessionPid{};
 std::wstring g_sessionProcess;
 std::string g_sessionStarted;
@@ -2670,9 +2671,6 @@ double GraphTargetMs() {
     return core::GraphTopMs(GraphCapFps(), median) / 2.0;
 }
 
-// Frame times of the last `span` seconds, newest at the right, one value per pixel
-// column (the longest frame in it, so a spike is never averaged away). The range is
-// 0 to twice the target frame time; the dashed line is the target.
 void DashedLine(HDC dc, int left, int right, int y, int dash, int gap, int thickness, COLORREF color) {
     HBRUSH brush = CreateSolidBrush(color);
     const int top = y - thickness / 2;
@@ -2683,6 +2681,9 @@ void DashedLine(HDC dc, int left, int right, int y, int dash, int gap, int thick
     DeleteObject(brush);
 }
 
+// Frame times of the last `span` seconds, newest at the right, one value per pixel
+// column (the longest frame in it, so a spike is never averaged away). The range is
+// 0 to twice the target frame time; the dashed line is the target.
 void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labelFont, const GraphStyle& style) {
     const int w = r.right - r.left, h = r.bottom - r.top;
     if (w <= 2 || h <= 4) return;
@@ -5460,7 +5461,7 @@ void AppendSessionLog(const core::FrameStats& stats) {
     if (!file) return;
     if (needsHeader) file << core::SessionLogHeader();
     core::SessionInfo info{g_sessionStarted, Utf8(g_sessionProcess), g_sessionPid, g_analyzer.Truncated()};
-    file << core::SessionLogRow(info, stats);
+    file << core::SessionLogRow(info, stats, g_frameGenHistory.Summary());
 }
 
 // ---------------------------------------------------------------------------
@@ -5624,6 +5625,7 @@ void EndSession() {
     g_traceLoss = {};
     g_frameGenMeter.Reset();
     g_frameGen = {};
+    g_frameGenHistory.Reset();
     ResetLatencySession();
 }
 
@@ -5821,7 +5823,7 @@ void ExportFramesCsv() {
     if (!GetSaveFileNameW(&dialog)) return;
     std::ofstream file(std::filesystem::path(path.data()), std::ios::binary | std::ios::trunc);
     if (!file) { spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"The file could not be created.", kAppName, MB_OK | MB_ICONERROR); return; }
-    core::WriteFramesCsv(file, g_analyzer.Frames(), g_analyzer.QpcFrequency(), Utf8(g_sessionProcess), g_sessionPid);
+    core::WriteFramesCsv(file, g_analyzer.Frames(), g_analyzer.QpcFrequency(), Utf8(g_sessionProcess), g_sessionPid, g_frameGenHistory.Samples());
     file.close();
     g_analyzerMessage = L"Exported " + std::to_wstring(g_analyzer.Frames().size()) + L" frames to " + std::wstring(path.data());
     UpdateAnalyzerPage(false);
@@ -5969,22 +5971,19 @@ void AddMeasuredFrames(DWORD processId, std::vector<core::FrameRecord> frames) {
         core::DropOverlayPresents(frames, live.motionOverlayChain);
         core::MarkCoveredFrames(frames);   // 1.72: the game's frames weren't shown themselves.
     }
-    const bool tellApart = core::OsdShows(g_settings.overlayItems, OsdItem::RealFps);
     for (const auto& frame : frames) {
         g_analyzer.Add(frame);
-        if (tellApart) g_frameGenMeter.AddPresent(frame.presentQpc, frame.swapChain);
+        g_frameGenMeter.AddPresent(frame.presentQpc, frame.swapChain);
     }
     g_analyzer.SetLowRateHz(motion ? 0.0 : core::AnalyzerConfig{}.lowRateHz);
 }
 
-// 2.02: Lossless Scaling's presents are watched only while the overlay shows real and generated FPS.
+// 2.02: what tells the game's own frames from generated ones, and Lossless Scaling's presents while it runs.
 void WatchFrameGen(const spikebuster::EtwFrameBatch& batch) {
     DWORD lossless = 0;
-    if (core::OsdShows(g_settings.overlayItems, OsdItem::RealFps)) {
-        for (const auto& [pid, tool] : g_overlays.processes) if (tool == core::OverlayId::LosslessScaling) lossless = pid;
-        g_frameGenMeter.SetQpcFrequency(batch.qpcFrequency);
-        for (const auto& event : batch.frameGen) g_frameGenMeter.AddEvent(event);
-    }
+    for (const auto& [pid, tool] : g_overlays.processes) if (tool == core::OverlayId::LosslessScaling) lossless = pid;
+    g_frameGenMeter.SetQpcFrequency(batch.qpcFrequency);
+    for (const auto& event : batch.frameGen) g_frameGenMeter.AddEvent(event);
     spikebuster::SetPresentationEtwCompanion(lossless);
 }
 
@@ -6015,6 +6014,8 @@ void AnalyzerTick() {
         g_frameGen = core::OsdShows(g_settings.overlayItems, OsdItem::RealFps) ? g_frameGenMeter.Rates(FrameGenTools()) : core::FrameGenRates{};
     }
     if (slow || g_analyzerTicks % 5 == 0) g_liveStats = g_analyzer.RecentStats(kLiveWindowSeconds);
+    // Not before the game's DLLs were looked at: until then nothing says whether frames can be told apart.
+    if (second && g_overlays.pid == g_sessionPid) g_frameGenHistory.Add(g_frameGenMeter.NewestPresent(), g_frameGenMeter.Rates(FrameGenTools()));
     if (second) { LimiterTick(); HdrTick(); PowerGuardTick(); SampleCpuUse(); ReadGameRam(); }
     CheckVerification();
     if (g_verifyReportPending && !g_gameForeground) ShowPendingVerificationReport();
@@ -7775,8 +7776,8 @@ void PaintStatsTable(HWND window, HDC target) {
     SetBkMode(dc, TRANSPARENT);
     HFONT oldFont = g_uiFont ? static_cast<HFONT>(SelectObject(dc, g_uiFont)) : nullptr;
 
-    const auto live = core::FrameStatsRows(g_liveStats);
-    const auto session = core::FrameStatsRows(g_sessionStats);
+    const auto live = core::FrameStatsRows(g_liveStats, g_frameGenHistory.Recent(kLiveWindowSeconds, g_analyzer.QpcFrequency()));
+    const auto session = core::FrameStatsRows(g_sessionStats, g_frameGenHistory.Summary());
     int labelW = 0;
     for (const auto& row : live) {
         SIZE size{}; GetTextExtentPoint32W(dc, row.label, static_cast<int>(wcslen(row.label)), &size);
@@ -14452,8 +14453,8 @@ std::wstring DiagnosticsReport() {
                 << (g_amdCapError.empty() ? L"" : L", " + g_amdCapError) << (g_flickerMessage.empty() ? L"" : L"; " + g_flickerMessage) << L"\n";
         }
     }
-    out << core::FrameStatsReport(g_liveStats, L"LAST 10 SECONDS") << L"\n\n";
-    out << core::FrameStatsReport(g_analyzer.Stats(), L"WHOLE SESSION") << L"\n";
+    out << core::FrameStatsReport(g_liveStats, L"LAST 10 SECONDS", g_frameGenHistory.Recent(kLiveWindowSeconds, g_analyzer.QpcFrequency())) << L"\n\n";
+    out << core::FrameStatsReport(g_analyzer.Stats(), L"WHOLE SESSION", g_frameGenHistory.Summary()) << L"\n";
     out << L"\n== Latency ==\n" << LatencyReport();
 
     {
@@ -15662,6 +15663,8 @@ void FillPreviewData() {
     g_fastStats = g_liveStats;
     g_fastStats.presentIntervals = 69; g_fastStats.avgFps = 138; g_fastStats.avgFrameTimeMs = 7.2;
     g_frameGen.known = true; g_frameGen.realFps = 46; g_frameGen.shownFps = 138;   // 3x.
+    g_frameGenHistory.Reset();
+    for (uint64_t second = 1; second <= 10; ++second) g_frameGenHistory.Add(second * 10'000'000, g_frameGen);
     g_analyzer.SetQpcFrequency(10'000'000);
     uint64_t qpc = 1'000'000'000;
     for (int i = 0; i < 1500; ++i) {

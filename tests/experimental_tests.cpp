@@ -130,7 +130,7 @@ TEST(SessionLogKeepsOlderRowsWhenColumnsAreAdded) {
         CHECK(SessionLogNeedsHeader(in, SessionLogHeader()));
     }
     text += SessionLogHeader();
-    text += "2026-12-08 20:00:00,game.exe,100,120.0,1000,0,100.00,80.00,1,1,1,1,1,1,4,0,0,0,0,0,LOW,0,6,1,5.0\n";
+    text += "2026-12-08 20:00:00,game.exe,100,120.0,1000,0,100.00,80.00,1,1,1,1,1,1,4,0,0,0,0,0,LOW,0,6,1,5.0,43.0,129.0,82.0\n";
     {
         std::istringstream in(text);
         CHECK(!SessionLogNeedsHeader(in, SessionLogHeader()));

@@ -397,13 +397,18 @@ std::wstring FrameSummaryLine(const FrameStats& s) {
     return line;
 }
 
-std::wstring FrameStatsReport(const FrameStats& s, const wchar_t* title) {
+std::wstring FrameStatsReport(const FrameStats& s, const wchar_t* title, const FrameGenSummary& gen) {
     // Short lines (about 36 characters) so two columns fit side by side in a compact window.
     std::wstring out = title ? title : L"";
     if (s.frames == 0) return out + L"\nNo frames yet.";
     out += L"\nFrames: " + Grouped(s.frames) + L" in " + Fixed(s.seconds, 1) + L" s";
     if (s.dropped) out += L" (" + Grouped(s.dropped) + L" dropped)";
     out += L"\nAverage: " + Fixed(s.avgFps, 1) + L" fps (" + Fixed(s.avgFrameTimeMs, 2) + L" ms)";
+    if (gen.samples) {
+        out += L"\nReal / generated FPS: ";
+        if (!gen.known) out += L"can't be told apart in this game";
+        else out += FrameGenSummaryText(gen) + (gen.generatingPct > 0 ? L" (" + Fixed(gen.generatingPct, 0) + L"% of the time)" : std::wstring());
+    }
     out += L"\n1% / 0.1% low: " + Fixed(s.low1Fps, 1) + L" / " + Fixed(s.low01Fps, 1) + L" fps";
     out += L"\nFrame time p99: " + Fixed(s.p99FrameTimeMs, 2) + L" ms (max " + Fixed(s.maxFrameTimeMs, 1) + L")";
     if (s.displayIntervals > 0) {
@@ -424,7 +429,7 @@ std::wstring FrameStatsReport(const FrameStats& s, const wchar_t* title) {
     return out;
 }
 
-std::vector<FrameStatsRow> FrameStatsRows(const FrameStats& s) {
+std::vector<FrameStatsRow> FrameStatsRows(const FrameStats& s, const FrameGenSummary& gen) {
     const bool any = s.frames > 0, display = any && s.displayIntervals > 0;
     const std::wstring none = L"\u2014";
     std::vector<FrameStatsRow> rows;
@@ -432,6 +437,7 @@ std::vector<FrameStatsRow> FrameStatsRows(const FrameStats& s) {
     rows.push_back({L"Frames", any ? Grouped(s.frames) + L" in " + Fixed(s.seconds, 1) + L" s" : none});
     rows.push_back({L"Dropped", any ? Grouped(s.dropped) : none});
     rows.push_back({L"Average", any ? Fixed(s.avgFps, 1) + L" fps" : none});
+    rows.push_back({L"Real / generated FPS", any ? FrameGenSummaryText(gen) : none});
     rows.push_back({L"1% / 0.1% low", any ? Fixed(s.low1Fps, 1) + L" / " + Fixed(s.low01Fps, 1) : none});
     rows.push_back({L"Frame time p99 / max", any ? Fixed(s.p99FrameTimeMs, 2) + L" / " + Fixed(s.maxFrameTimeMs, 1) + L" ms" : none});
     rows.push_back({L"Display rate", display ? Fixed(s.avgDisplayFps, 1) + L" Hz" : none});
@@ -445,9 +451,9 @@ std::vector<FrameStatsRow> FrameStatsRows(const FrameStats& s) {
 }
 
 void WriteFramesCsv(std::ostream& out, const std::vector<FrameRecord>& frames, uint64_t qpcFrequency,
-    const std::string& application, uint32_t processId) {
+    const std::string& application, uint32_t processId, const std::vector<FrameGenSample>& gen) {
     out << "Application,ProcessID,SwapChainAddress,TimeInQPC,TimeInSeconds,MsBetweenPresents,MsBetweenDisplayChange,"
-           "MsUntilDisplayed,Dropped,Rated,Flat,Spike,RateSwing,LFC,LFCCrossing,BelowLowRate,Pause,UnevenStart\n";
+           "MsUntilDisplayed,Dropped,Rated,Flat,Spike,RateSwing,LFC,LFCCrossing,BelowLowRate,Pause,UnevenStart,RealFps,GeneratedFps\n";
     uint64_t first = UINT64_MAX;
     for (const auto& f : frames) first = std::min(first, f.presentQpc);
     const std::string app = CsvField(application);
@@ -464,17 +470,20 @@ void WriteFramesCsv(std::ostream& out, const std::vector<FrameRecord>& frames, u
             << ((f.flags & kFrameSpike) ? 1 : 0) << ',' << ((f.flags & kFrameSwing) ? 1 : 0) << ','
             << ((f.flags & kFrameLfc) ? 1 : 0) << ',' << ((f.flags & kFrameLfcEntry) ? 1 : 0) << ','
             << ((f.flags & kFrameLowRate) ? 1 : 0) << ',' << ((f.flags & kFramePause) ? 1 : 0) << ','
-            << ((f.flags & kFrameUnevenEntry) ? 1 : 0) << '\n';
+            << ((f.flags & kFrameUnevenEntry) ? 1 : 0) << ',';
+        const auto* reading = FrameGenSampleAt(gen, f.presentQpc, qpcFrequency);
+        if (reading && reading->rates.known) out << FixedA(reading->rates.realFps, 1) << ',' << FixedA(reading->rates.GeneratedFps(), 1) << '\n';
+        else out << "NA,NA\n";
     }
 }
 
 std::string SessionLogHeader() {
     return "Started,Application,ProcessID,Seconds,Frames,NotDisplayed,AvgFps,Low1PctFps,Low01PctFps,P99FrameTimeMs,"
            "MaxFrameTimeMs,AvgDisplayHz,DisplayJitterMs,FlatnessPct,Spikes,RateSwings,LfcCrossings,LfcTimePct,"
-           "Below80HzTimePct,FlickerScore,FlickerRisk,Truncated,UnevenPacing,Pauses,PauseSeconds\n";
+           "Below80HzTimePct,FlickerScore,FlickerRisk,Truncated,UnevenPacing,Pauses,PauseSeconds,RealFps,GeneratedFps,FrameGenTimePct\n";
 }
 
-std::string SessionLogRow(const SessionInfo& session, const FrameStats& s) {
+std::string SessionLogRow(const SessionInfo& session, const FrameStats& s, const FrameGenSummary& gen) {
     std::string risk;
     for (const wchar_t* p = FlickerRiskName(s.flickerRisk); *p; ++p) risk += static_cast<char>(*p);
     std::ostringstream out;
@@ -486,7 +495,9 @@ std::string SessionLogRow(const SessionInfo& session, const FrameStats& s) {
         << FixedA(s.flatnessPct, 2) << ',' << s.spikes << ',' << s.swings << ',' << s.lfcCrossings << ','
         << FixedA(s.lfcTimePct, 2) << ',' << FixedA(s.lowRateTimePct, 2) << ','
         << s.flickerScore << ',' << risk << ',' << (session.truncated ? 1 : 0) << ','
-        << s.unevenEpisodes << ',' << s.pauses << ',' << FixedA(s.pauseSeconds, 1) << '\n';
+        << s.unevenEpisodes << ',' << s.pauses << ',' << FixedA(s.pauseSeconds, 1) << ',';
+    if (gen.known) out << FixedA(gen.realFps, 1) << ',' << FixedA(gen.Rates().GeneratedFps(), 1) << ',' << FixedA(gen.generatingPct, 1) << '\n';
+    else out << "NA,NA,NA\n";
     return out.str();
 }
 

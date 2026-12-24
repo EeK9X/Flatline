@@ -5,6 +5,17 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.03
+### Stable
+- The Analyzer shows real and generated FPS too, for the last 10 seconds and for the whole session, for example 46 / 92 · 3x. "Not used" means no frames were generated, a dash means the game gives no way to tell
+- The report and the session log have the same numbers, with how much of the time frames were generated
+- Export CSV has two new columns, RealFps and GeneratedFps. They are what Flatline measured in that second, they don't mark single frames as real or generated
+- All of it works without the overlay
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Includes everything in Stable 2.03
+
 ## 2.02
 ### Stable
 - New on the Overlay tab: Real and generated FPS. It adds two rows, one for the frames the game draws and one for the frames that frame generation adds, with the multiplier (for example 46 and 92 · 3x)

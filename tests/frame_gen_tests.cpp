@@ -1,9 +1,11 @@
 #include "check.h"
+#include "../src/core/frame_analysis.h"
 #include "../src/core/frame_gen.h"
 #include "../src/core/osd.h"
 #include "../src/core/overlays.h"
 
 #include <cmath>
+#include <sstream>
 
 using namespace spikebuster::core;
 
@@ -263,4 +265,85 @@ TEST(RealAndGeneratedFpsIsAnOptionOfItsOwn) {
     CHECK(OsdGroupItems(OsdGroup::Frames, false)[1] == OsdItem::RealFps);
     const OsdMask chosen = kOsdPresetStandard | OsdBit(OsdItem::RealFps);
     CHECK_EQ(MigrateOsdMask(chosen, kOsdMaskVersion), chosen);
+}
+
+// The Analyzer, the report, the session log and the frame CSV (2.03).
+
+namespace {
+constexpr FrameGenRates kOff{true, 60, 60}, kFour{true, 43, 172}, kUnknown{};
+FrameGenHistory History(std::initializer_list<FrameGenRates> seconds) {
+    FrameGenHistory history;
+    uint64_t qpc = kSecond;
+    for (const auto& rates : seconds) history.Add(qpc += kSecond, rates);
+    return history;
+}
+// Two frames, at 1.5 and 9 seconds, and the session they are in.
+std::vector<FrameRecord> TwoFrames() {
+    FrameRecord a, b;
+    a.presentQpc = kSecond * 3 / 2; b.presentQpc = kSecond * 9;
+    a.swapChain = b.swapChain = kGame;
+    return {a, b};
+}
+} // namespace
+
+TEST(SessionAveragesCountOnlyTheTimeFramesWereGenerated) {
+    // A minute in a menu without generated frames must not turn 4x into 2x.
+    const auto summary = History({kOff, kOff, kFour, kFour}).Summary();
+    CHECK(summary.known);
+    CHECK_NEAR(summary.generatingPct, 50.0, 0.01);
+    CHECK_NEAR(summary.realFps, 43.0, 0.01);
+    CHECK_EQ(FrameGenSummaryText(summary), std::wstring(L"43 / 129 \u00B7 4x"));
+    CHECK_EQ(FrameGenSummaryText(History({kOff, kOff}).Summary()), std::wstring(L"Not used"));
+}
+
+TEST(TheLastTenSecondsLeaveOlderReadingsOut) {
+    FrameGenHistory history;
+    for (uint64_t i = 1; i <= 30; ++i) history.Add(i * kSecond, i <= 20 ? kOff : kFour);
+    CHECK_EQ(history.Recent(10, kSecond).samples, size_t(10));
+    CHECK_NEAR(history.Recent(10, kSecond).generatingPct, 100.0, 0.01);
+    CHECK_NEAR(history.Summary().generatingPct, 100.0 / 3, 0.01);
+}
+
+TEST(MostlyUnknownReadingsStayUnknown) {
+    CHECK(!History({kOff, kUnknown, kUnknown}).Summary().known);
+    CHECK_EQ(FrameGenSummaryText(History({kUnknown}).Summary()), std::wstring(L"\u2014"));
+    CHECK_EQ(FrameGenSummaryText({}), std::wstring(L"\u2014"));
+    CHECK(History({kUnknown, kFour, kFour}).Summary().known);   // The first second has too few frames.
+}
+
+TEST(APauseAddsNoReadings) {
+    FrameGenMeter meter;
+    FrameGenHistory history;
+    Presents(meter, 60);
+    for (int i = 0; i < 5; ++i) history.Add(meter.NewestPresent(), meter.Rates(0));
+    CHECK_EQ(history.Samples().size(), size_t(1));
+    meter.Reset();
+    CHECK_EQ(meter.NewestPresent(), uint64_t(0));
+}
+
+TEST(RealAndGeneratedFpsReachTheTableTheReportAndTheLog) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kSecond);
+    for (const auto& frame : TwoFrames()) analyzer.Add(frame);
+    const auto stats = analyzer.Stats();
+    const auto summary = History({kOff, kFour}).Summary();
+    const auto rows = FrameStatsRows(stats, summary);
+    CHECK(rows[3].label == std::wstring(L"Real / generated FPS"));
+    CHECK_EQ(rows[3].value, std::wstring(L"43 / 129 \u00B7 4x"));
+    CHECK(FrameStatsReport(stats, L"S", summary).find(L"\nReal / generated FPS: 43 / 129 \u00B7 4x (50% of the time)\n") != std::wstring::npos);
+    CHECK(FrameStatsReport(stats, L"S", History({kUnknown}).Summary()).find(L"can't be told apart in this game") != std::wstring::npos);
+    CHECK(FrameStatsReport(stats, L"S").find(L"generated") == std::wstring::npos);
+    const auto row = SessionLogRow({}, stats, summary);
+    CHECK(row.size() > 17 && row.substr(row.size() - 17) == ",43.0,129.0,50.0\n");
+}
+
+TEST(FrameCsvGivesTheReadingOfTheFramesSecond) {
+    std::ostringstream out;
+    WriteFramesCsv(out, TwoFrames(), kSecond, "Game.exe", 1, History({kFour}).Samples());   // One reading, at 2 seconds.
+    std::istringstream lines(out.str());
+    std::string header, first, second;
+    std::getline(lines, header); std::getline(lines, first); std::getline(lines, second);
+    CHECK(header.find(",RealFps,GeneratedFps") != std::string::npos);
+    CHECK(first.find(",43.0,129.0") != std::string::npos);
+    CHECK(second.find(",NA,NA") != std::string::npos);   // Long after it: no reading for that second.
 }

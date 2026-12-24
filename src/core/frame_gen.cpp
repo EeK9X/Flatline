@@ -73,7 +73,7 @@ std::wstring GeneratedFpsText(const FrameGenRates& rates) {
 }
 
 void FrameGenMeter::Reset() {
-    m_newest = 0;
+    m_newest = m_newestPresent = 0;
     m_presents.clear();
     m_events.clear();
 }
@@ -87,6 +87,7 @@ void FrameGenMeter::Trim(uint64_t newest) {
 
 void FrameGenMeter::AddPresent(uint64_t qpc, uint64_t swapChain) {
     m_presents.push_back({qpc, swapChain, FrameGenEventKind::OtherPresent});
+    m_newestPresent = std::max(m_newestPresent, qpc);
     Trim(qpc);
 }
 
@@ -177,6 +178,54 @@ FrameGenRates FrameGenMeter::Rates(uint32_t tools) const {
         if (shown >= presented * kMinRatio && other.back() + stale >= end) rates.shownFps = shown;
     }
     return rates;
+}
+
+std::wstring FrameGenSummaryText(const FrameGenSummary& summary) {
+    if (!summary.known) return L"\u2014";
+    if (summary.generatingPct <= 0) return L"Not used";
+    return std::to_wstring(std::llround(summary.realFps)) + L" / " + GeneratedFpsText(summary.Rates());
+}
+
+void FrameGenHistory::Add(uint64_t qpc, const FrameGenRates& rates) {
+    if (!qpc || (!m_samples.empty() && qpc <= m_samples.back().qpc)) return;
+    m_samples.push_back({qpc, rates});
+}
+
+FrameGenSummary FrameGenHistory::Recent(double seconds, uint64_t qpcFrequency) const {
+    if (m_samples.empty()) return {};
+    const auto back = static_cast<uint64_t>(seconds * static_cast<double>(qpcFrequency));
+    return SummaryFrom(m_samples.back().qpc > back ? m_samples.back().qpc - back + 1 : 0);
+}
+
+FrameGenSummary FrameGenHistory::SummaryFrom(uint64_t qpc) const {
+    FrameGenSummary s;
+    size_t known = 0, generating = 0;
+    FrameGenRates all, generated;   // Sums.
+    for (auto it = m_samples.rbegin(); it != m_samples.rend() && it->qpc >= qpc; ++it) {
+        ++s.samples;
+        if (!it->rates.known) continue;
+        ++known;
+        all.realFps += it->rates.realFps;
+        all.shownFps += it->rates.shownFps;
+        if (!it->rates.Generating()) continue;
+        ++generating;
+        generated.realFps += it->rates.realFps;
+        generated.shownFps += it->rates.shownFps;
+    }
+    s.known = known > 0 && known * 2 >= s.samples;
+    if (!s.known) return s;
+    s.generatingPct = 100.0 * static_cast<double>(generating) / static_cast<double>(known);
+    const auto& sums = generating ? generated : all;
+    const auto count = static_cast<double>(generating ? generating : known);
+    s.realFps = sums.realFps / count;
+    s.shownFps = sums.shownFps / count;
+    return s;
+}
+
+const FrameGenSample* FrameGenSampleAt(const std::vector<FrameGenSample>& samples, uint64_t qpc, uint64_t qpcFrequency) {
+    const auto it = std::lower_bound(samples.begin(), samples.end(), qpc, [](const FrameGenSample& s, uint64_t at) { return s.qpc < at; });
+    // Half a second of slack: the readings come from a timer, not on the exact second.
+    return it != samples.end() && it->qpc - qpc <= qpcFrequency + qpcFrequency / 2 ? &*it : nullptr;
 }
 
 } // namespace spikebuster::core
