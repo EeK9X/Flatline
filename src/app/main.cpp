@@ -996,7 +996,7 @@ void LoadSettings() {
         // 1.11: new games start capped, in-game method, smooth pacing (the user asked for it).
         g_settings.defaultEngine = 2;
         g_settings.capNewGames = true;
-        g_settings.liveConsent = true;
+        g_settings.liveConsent = file.is_open();   // 2.01: a new user hasn't seen the notice; wWinMain shows it.
     }
     if (!haveOpacityPct && legacyOpacity >= 0)
         g_settings.overlayOpacityPct = std::clamp(static_cast<int>(std::lround(legacyOpacity * 100.0 / 255.0 / 5.0)) * 5, 0, 100);
@@ -7143,18 +7143,18 @@ void SetLimiterMode(core::LimiterMode mode) {
     RenderOverlay();
 }
 
-// One-time notice before the live limiter is used for the first time.
+// One-time notice before the live limiter is used for the first time: at the first start, since games use it by default.
 bool ConfirmLiveLimiter() {
     if (g_settings.liveConsent) return true;
-    TASKDIALOG_BUTTON buttons[]{{IDOK, L"Use Flatline's limiter"}, {IDCANCEL, L"Keep the driver cap"}};
+    TASKDIALOG_BUTTON buttons[]{{IDOK, L"Use Flatline's limiter"}, {IDCANCEL, OtherCard() ? L"Don't use it" : L"Use the driver cap"}};
     TASKDIALOGCONFIG config{sizeof(config)};
     config.hwndParent = g_settingsWindow;
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
     config.pszWindowTitle = L"Flatline";
     config.pszMainInstruction = L"Use Flatline's limiter for single-player games only";
-    config.pszContent = L"It runs inside the game, like RTSS, so changes apply at once.\n\n"
+    config.pszContent = L"It runs inside the game, like RTSS, so changes apply at once. New games use it unless you pick another method on the Overview.\n\n"
                         L"- In games with anti-cheat, Flatline uses the driver cap or the game's own limiter instead (Settings > Limiter) and tells you.\n"
-                        L"- Some online games forbid such tools, so use it offline.";
+                        L"- It can miss some anti-cheat, and some online games kick or ban players for such tools, so use it offline.";
     config.pButtons = buttons; config.cButtons = 2;
     config.nDefaultButton = IDOK;
     int pressed = IDCANCEL;
@@ -17485,6 +17485,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         ReadGsync();   // Once; the G-SYNC tab reads again when opened.
         // 1.93: left over from a Flatline that didn't close properly. The Stable build does this in StartExperimentalFeatures.
         if (std::wstring error; kExperimentalBuild && g_firstCopy && !flatline::othergpu::RestoreAll(error)) g_flickerMessage = error;
+        if (g_settings.defaultEngine == static_cast<int>(core::LimiterEngine::Live) && !ConfirmLiveLimiter()) {
+            g_settings.defaultEngine = static_cast<int>(core::LimiterEngine::Driver);
+            SaveSettings();
+        }
     }
 
     WNDCLASSEXW settingsClass{sizeof(settingsClass)};

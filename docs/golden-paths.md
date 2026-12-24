@@ -11,7 +11,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 ## Always
 
 1. Unzipped into a new folder, Flatline asks once about a settings copy and writes nothing outside its folder
-   unless you choose a copy. UI: First start.
+   unless you choose a copy. It then says once that its limiter loads into games, with the driver cap as the other choice (2.01). UI: First start.
 2. The title bar and About show the same version as the zip name. UI: First start, About.
 3. Every tab opens, and every control fits inside the window, at the default size and at every text size.
    UI: Every tab, Text size; `--osd-preview` resize-check.txt and dialog-check.txt (100 to 525%).

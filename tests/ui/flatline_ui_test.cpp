@@ -538,7 +538,8 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
     std::mt19937 rng(seed);
     const auto pick = [&](int n) { return n > 0 ? std::uniform_int_distribution<int>(0, n - 1)(rng) : 0; };
     HANDLE process = Start(exe, L"");
-    if (HWND first = WaitWindow(Pid(process), L"Flatline.Dialog", 30000)) { Press(first, 100); Press(first, IDOK); }
+    for (int i = 0; i < 2; ++i)   // The settings copy, then the limiter's notice.
+        if (HWND first = WaitWindow(Pid(process), L"Flatline.Dialog", 30000)) { Press(first, 100); Press(first, IDOK); }
     HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
     Check(main != nullptr, L"random-click: the main window opens");
     if (!main) { Kill(process); return g_failed; }
@@ -1066,12 +1067,17 @@ int wmain(int argc, wchar_t** argv) {
         Press(dialog, 100);   // No copy (also the default)
         Press(dialog, IDOK);  // Continue
     }
+    // 2.01: Flatline's limiter loads into games by default, so a new user is told before anything else.
+    HWND notice = WaitWindow(Pid(process), L"Flatline.Dialog", 10000);
+    Check(notice && Contains(DialogText(notice), L"Use Flatline's limiter for single-player games only"), L"first start says that the limiter is for single-player games");
+    if (notice) { Shot(notice, L"01-first-start-limiter"); Press(notice, IDOK); }
     HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
     Check(main != nullptr, L"the main window opens");
     if (!main) { Kill(process); return g_failed; }
     Pause(2000);
     const std::wstring portable = ReadFileText(app / L"Flatline-portable.ini");
     Check(Contains(portable, L"copy=none"), L"the answer is saved in the folder (copy=none)");
+    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"liveConsent=1"), L"the limiter's notice is saved as seen");
     Check(copyExisted || !fs::exists(copyFolder), L"no settings copy is made outside the folder");
 
     const std::wstring title = Text(main);

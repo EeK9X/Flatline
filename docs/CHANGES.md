@@ -10,6 +10,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - The HDR fix and SDR to HDR load into the game, which some online games ban. Flatline now says so the first time you turn one on in a game
 - With anti-cheat in the game, a message explains why they can't be used, and they stay off
 - Choosing Flatline's limiter in a game with anti-cheat no longer lets them in too. Each one asks first. If you had made that choice, they are off in that game now, and you can turn them back on
+- New users are told once, at the first start, that Flatline's limiter loads into games and is for single-player only. The driver cap is the other choice
 - Settings no longer shows a gray scroll bar when everything fits
 - The dashed line beside "Target" on the Overview has even dashes
 
