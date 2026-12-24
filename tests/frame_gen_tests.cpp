@@ -130,6 +130,18 @@ TEST(NamedFrameTypesTellRealFromGenerated) {
     CHECK(!off.Rates(kFrameGenFsr).Generating());
 }
 
+TEST(OnlyTheGeneratedPresentsMayBeNamed) {
+    FrameGenMeter meter;
+    Stream(120, 2, 0, [&](uint64_t qpc, int i) {
+        meter.AddEvent({qpc - 100, i % 2 ? 50 : kFrameTypeUnspecified, FrameGenEventKind::TypedPresent});
+        meter.AddPresent(qpc, kGame);
+    });
+    const auto rates = meter.Rates(kFrameGenXess);
+    CHECK(rates.known);
+    CHECK_NEAR(rates.realFps, 60.0, 0.5);
+    CHECK_NEAR(rates.shownFps, 120.0, 0.5);
+}
+
 TEST(FrameGenerationTurnedOffMidGameIsNoticed) {
     FrameGenMeter meter;
     TypedPresents(meter, 120, 2, 50, 2);
@@ -147,6 +159,14 @@ TEST(FluidMotionFramesAddToThePresents) {
     const auto rates = meter.Rates(kFrameGenAmdDriver);
     CHECK_NEAR(rates.realFps, 72.0, 0.5);
     CHECK_NEAR(rates.shownFps, 144.0, 1.0);
+}
+
+TEST(FramesTheDriverReportsAgainCountOnce) {
+    // The driver may also report the presents of XeSS or FSR; they are in the presents already.
+    FrameGenMeter meter;
+    TypedPresents(meter, 120, 2, 101);
+    Stream(60, 2, 0, [&](uint64_t qpc, int) { meter.AddEvent({qpc, 101, FrameGenEventKind::DriverFrame}); });
+    CHECK_NEAR(meter.Rates(kFrameGenFsr | kFrameGenAmdDriver).shownFps, 120.0, 0.5);
 }
 
 TEST(LosslessScalingIsMeasuredFromItsOwnWindow) {

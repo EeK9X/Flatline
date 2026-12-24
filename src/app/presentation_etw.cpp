@@ -253,7 +253,7 @@ bool StartSessionLocked() {
     // arrive as events, so nothing has to re-read the game's modules on a timer.
     g_consumer->mTrackImageLoads = true;
     if (g_targetPid) g_consumer->AddTrackedProcessForFiltering(g_targetPid);
-    if (g_companionPid) g_consumer->AddTrackedProcessForFiltering(g_companionPid);
+    if (g_companionPid && g_companionPid != g_targetPid) g_consumer->AddTrackedProcessForFiltering(g_companionPid);
     g_session = std::make_unique<PMTraceSession>();
     g_session->mPMConsumer = g_consumer.get();
     ULONG status = g_session->Start(nullptr, kSessionName);
@@ -314,14 +314,19 @@ void StopPresentationEtw() {
     g_targetPid = 0;
 }
 
+// The target and the companion share PresentMon's one list of processes, so what the other still needs stays on it.
+void ReplaceTrackedLocked(DWORD& tracked, DWORD processId, DWORD other) {
+    if (g_consumer && tracked && tracked != other) g_consumer->RemoveTrackedProcessForFiltering(tracked);
+    tracked = processId;
+    if (g_consumer && tracked && tracked != other) g_consumer->AddTrackedProcessForFiltering(tracked);
+}
+
 void SetPresentationEtwTarget(DWORD processId) {
     bool stop = false;
     {
         std::lock_guard lock(g_mutex);
         if (processId == g_targetPid) return;
-        if (g_consumer && g_targetPid) g_consumer->RemoveTrackedProcessForFiltering(g_targetPid);
-        g_targetPid = processId;
-        if (g_consumer && g_targetPid) g_consumer->AddTrackedProcessForFiltering(g_targetPid);
+        ReplaceTrackedLocked(g_targetPid, processId, g_companionPid);
         const auto state = g_latest.state;
         const auto error = g_latest.errorCode;
         g_latest = {};
@@ -360,9 +365,7 @@ void SetPresentationEtwOwnChain(uint64_t swapChain) {
 void SetPresentationEtwCompanion(DWORD processId) {
     std::lock_guard lock(g_mutex);
     if (processId == g_companionPid) return;
-    if (g_consumer && g_companionPid) g_consumer->RemoveTrackedProcessForFiltering(g_companionPid);
-    g_companionPid = processId;
-    if (g_consumer && g_companionPid) g_consumer->AddTrackedProcessForFiltering(g_companionPid);
+    ReplaceTrackedLocked(g_companionPid, processId, g_targetPid);
 }
 
 // ETW hands events to the consumer when a buffer fills or once a second. Asking

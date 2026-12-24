@@ -19,7 +19,7 @@ Phase 1 (Analyzer) is in place. Flatline measures every frame of the foreground 
   - *XeSS frame generation, and FSR frame generation 4 in DirectX 12*: the library names the type of each frame.
   - *AMD Fluid Motion Frames*: the driver reports each frame it adds.
   - *Lossless Scaling*: the game's frames are the real ones, and Lossless Scaling's window shows both.
-  - *FSR 3 and NVIDIA Smooth Motion*: they leave no trace of their own, so without the Reflex markers the rows show a dash.
+  - *FSR 3 and NVIDIA Smooth Motion*: they leave no trace of their own, so without the Reflex markers the rows show a dash. A game with FSR 3 built into its own exe has no DLL to find either: its choice stays gray, or on an AMD card and next to Lossless Scaling all its frames count as real.
 
   The rows turn gray while no frames are generated. The FPS row is unchanged: it counts the frames the game presents, so with Lossless Scaling or Fluid Motion Frames it stays at the real rate.
 - **With the display's own strobing (1.99, Motion tab, Experimental)**: for displays that flash by themselves. **Set up display strobing…** asks which kind this display has (a flashing backlight, G-SYNC Pulsar, or black frames of a TV or an OLED monitor), says what to turn on and off, and opens a test picture. Seen flashing, the display model and its refresh rate are saved (`displayStrobes` in `Flatline.ini`), and **With the display's strobing** joins the mode list. With a backlight or black frames it runs steady motion, so every flash shows a picture of its own. With Pulsar it leaves the picture and G-SYNC alone, and says when the game is below 90 fps or at the display's top rate. Flatline never writes to the display. How and why: docs/MOTION_CLARITY.md.

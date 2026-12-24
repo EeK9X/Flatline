@@ -133,27 +133,30 @@ FrameGenRates FrameGenMeter::Rates(uint32_t tools) const {
     for (const auto kind : {FrameGenEventKind::MarkerPresent, FrameGenEventKind::MarkerRender, FrameGenEventKind::MarkerSimulation})
         if (marked = RateOf(numbered(kind), frequency); marked > 0) break;
 
-    std::vector<uint64_t> typedReal, driverFrames;
-    uint64_t lastGenerated = 0;
+    std::vector<uint64_t> typedReal, typedGenerated, driverFrames;
     for (const auto& e : m_events) {
         if (!inside(e.qpc)) continue;
         if (e.kind == FrameGenEventKind::TypedPresent) {
-            if (IsGeneratedFrameType(e.value)) lastGenerated = std::max(lastGenerated, e.qpc);
+            if (IsGeneratedFrameType(e.value)) typedGenerated.push_back(e.qpc);
             else if (e.value == kFrameTypeOriginal) typedReal.push_back(e.qpc);
-        } else if (e.kind == FrameGenEventKind::DriverFrame && IsGeneratedFrameType(e.value)) {
+        } else if (e.kind == FrameGenEventKind::DriverFrame && e.value == kFrameTypeFluidMotion) {
             driverFrames.push_back(e.qpc);
         }
     }
-    std::sort(typedReal.begin(), typedReal.end());
-    std::sort(driverFrames.begin(), driverFrames.end());
-    const bool typesNamed = typedReal.size() >= kMinFrames && typedReal.back() + stale >= end;
+    for (auto* times : {&typedReal, &typedGenerated, &driverFrames}) std::sort(times->begin(), times->end());
+    auto current = [&](const std::vector<uint64_t>& times) { return times.size() >= kMinFrames && times.back() + stale >= end; };
 
     // Inside the game: how many of its presents it drew.
     const uint32_t inGame = tools & (kFrameGenDlss | kFrameGenFsr | kFrameGenXess | kFrameGenSmoothMotion);
     const double needed = inGame ? kMinRatio : (tools & kFrameGenUnreadable) ? kMinRatioUnreadable : 0;
-    if (typesNamed) {
+    if (current(typedGenerated)) {
+        // The rest are the game's, whether the library names those too or only the generated ones.
+        const double real = current(typedReal) ? RateOf(typedReal, frequency) : presented - RateOf(typedGenerated, frequency);
+        rates.known = real > 0;
+        rates.realFps = std::min(presented, real);
+    } else if (current(typedReal)) {
         rates.known = true;
-        rates.realFps = lastGenerated && lastGenerated + stale >= end ? std::min(presented, RateOf(typedReal, frequency)) : presented;
+        rates.realFps = presented;
     } else if (marked > 0 && needed > 0 && presented >= marked * needed) {
         rates.known = presented <= marked * kMaxRatio;
         rates.realFps = marked;
@@ -166,7 +169,7 @@ FrameGenRates FrameGenMeter::Rates(uint32_t tools) const {
 
     // On top of the game: the driver's frames, or the other program's window in its place.
     rates.shownFps = presented;
-    if (!driverFrames.empty() && driverFrames.back() + stale >= end) rates.shownFps += RateOf(driverFrames, frequency);
+    if (current(driverFrames)) rates.shownFps += RateOf(driverFrames, frequency);
     if (tools & kFrameGenLossless) {
         const auto other = busiest(m_events, FrameGenEventKind::OtherPresent);
         const double shown = RateOf(other, frequency);

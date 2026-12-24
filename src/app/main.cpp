@@ -1393,6 +1393,7 @@ struct OverlayWatch {
     std::vector<DWORD> rtssLoaders;               // RTSSHooksLoader, closed with RTSS.
     std::set<core::OverlayId> modules;
     unsigned modulesVersion = 0;
+    uint32_t frameGenTools = 0;   // core::FrameGenTool bits of those DLLs (2.02).
     bool modulesReadable = true;
     std::set<core::OverlayId> windows;
     bool composed = false;
@@ -1569,6 +1570,7 @@ void ClassifyGameModules() {
     bool phosphor = false;
     g_overlays.modulesReadable = modules.readable;
     g_overlays.modulesVersion = modules.version;
+    g_overlays.frameGenTools = modules.readable ? core::FrameGenToolsFromModules(modules.paths) : core::kFrameGenUnreadable;
     for (const auto& path : modules.paths) {
         const auto lower = core::LowerName(path);
         const auto slash = lower.find_last_of(L"\\/");
@@ -1702,16 +1704,7 @@ void ReflexChanged() {
 // What could generate frames in the watched game; 0 without a game too.
 uint32_t FrameGenTools() {
     if (!g_overlays.pid) return 0;
-    static DWORD pid = 0;
-    static unsigned version = 0;
-    static uint32_t fromModules = 0;
-    const auto& modules = GameModules(g_overlays.pid);
-    if (pid != g_overlays.pid || version != modules.version) {
-        pid = g_overlays.pid;
-        version = modules.version;
-        fromModules = modules.readable ? core::FrameGenToolsFromModules(modules.paths) : core::kFrameGenUnreadable;
-    }
-    uint32_t tools = fromModules;
+    uint32_t tools = g_overlays.frameGenTools;
     if (OverlayRunning(core::OverlayId::LosslessScaling)) tools |= core::kFrameGenLossless;
     if (g_otherGpu.vendor == core::OtherVendor::Amd) tools |= core::kFrameGenAmdDriver;
     return tools;
@@ -1897,6 +1890,7 @@ void RefreshOverlaysNow() {
     ClassifyGameModules();
     g_overlays.windows = OverlayWindowsOverGame(g_overlays.window);
     RecomputeOverlays(false);
+    SyncFrameGenChoice();
 }
 
 // Asks the driver what it did with DLSS in the game: when its DLLs change, then

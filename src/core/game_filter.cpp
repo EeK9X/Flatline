@@ -68,7 +68,7 @@ const std::vector<BlockCategory>& BuiltInBlocklist() {
         {L"Overlays, capture and system tools", {
             L"msiafterburner.exe", L"rtss.exe", L"nvidia app.exe", L"nvidia overlay.exe", L"nvcplui.exe", L"nvidia broadcast.exe",
             L"radeonsoftware.exe", L"obs64.exe", L"obs32.exe", L"streamlabs obs.exe", L"sharex.exe", L"capframex.exe",
-            L"presentmon.exe", L"lossless scaling.exe", L"skif.exe", L"phosphor.exe", L"flatline.exe", L"hwinfo64.exe", L"wallpaper32.exe",
+            L"presentmon.exe", L"losslessscaling.exe", L"skif.exe", L"phosphor.exe", L"flatline.exe", L"hwinfo64.exe", L"wallpaper32.exe",
             L"wallpaper64.exe", L"lively.exe", L"rainmeter.exe", L"powertoys.exe", L"displayfusion.exe", L"signalrgb.exe",
             L"icue.exe", L"lghub.exe", L"steelseriesgg.exe", L"anydesk.exe", L"teamviewer.exe", L"parsecd.exe", L"everything.exe",
             L"oledtextfix.exe", L"puretype.exe", L"puretypeui.exe", L"mactray.exe", L"macloader.exe", L"macloader64.exe", L"macwiz.exe"}},

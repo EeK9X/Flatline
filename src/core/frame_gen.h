@@ -44,6 +44,8 @@ struct FrameGenEvent {
 // Intel PresentMon's numbers for a frame's type. Every other number is a kind of generated frame
 // (50 XeSS, 100 Fluid Motion Frames, 101 FSR, 150 DLSS), so ones added later count as well.
 constexpr uint64_t kFrameTypeUnspecified = 0, kFrameTypeOriginal = 1, kFrameTypeRepeated = 2;
+// The only type the driver adds after the present. It may report others too, but those are presents already.
+constexpr uint64_t kFrameTypeFluidMotion = 100;
 constexpr bool IsGeneratedFrameType(uint64_t type) { return type > kFrameTypeRepeated; }
 
 // What could generate frames in this game.
