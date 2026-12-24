@@ -17,6 +17,7 @@ using namespace advancescene;
 using advancecpu::Advance;
 using spikebuster::core::AdvanceClock;
 using spikebuster::core::DisplayPacedMotion;
+using spikebuster::core::kTornMost;
 
 namespace {
 
@@ -305,6 +306,53 @@ TEST(SteadyMotionLosesNoThinBars) {
                static_cast<double>(advance.scale), 100 * worst);
         CHECK(worst < 0.2);
     }
+}
+
+TEST(SteadyMotionKeepsItsLightAfterAHitch) {
+    // Then the frames compared are several of the game's apart, and bars that repeat fit many motions: the
+    // picture came apart and its light jumped by up to 14% for a refresh or two.
+    const Bars scene{192, 128, 6, 48};
+    const auto light = [](const Picture& p) {
+        double sum = 0;
+        for (const float3& c : p.px) sum += std::pow(c.y, 2.2);
+        return sum;
+    };
+    double worst = 0;
+    for (int skipped = 1; skipped <= 8; ++skipped)
+        for (int start = 0; start < 12; start += 3) {
+            Advance advance;
+            double x = start * 4;
+            for (int f = 0; f < 8; ++f) advance.Frame(scene.Draw(x += 4));
+            CHECK(advance.TornNow() < kTornMost);
+            advance.Frame(scene.Draw(x += 4 + 4 * skipped));
+            for (float part : {0.4f, 0.8f, 1.25f}) worst = std::max(worst, std::fabs(light(advance.Show(part)) / light(scene.Draw(x)) - 1));
+            for (int f = 0; f < 3; ++f) advance.Frame(scene.Draw(x += 4));
+            CHECK(advance.TornNow() < kTornMost);   // Three frames later it moves on again.
+        }
+    printf("  bars after a hitch of 1 to 8 frames: the picture's light is off by at most %.1f%%\n", 100 * worst);
+    CHECK(worst < 0.08);
+}
+
+TEST(SteadyMotionKeepsUpWithCameraFlicks) {
+    // The camera turns faster, or back, from one frame to the next: that must not pass for a torn picture.
+    const std::pair<float, float> flicks[]{{200, 900}, {900, 200}, {-400, 400}, {600, -300}, {120, 240}, {300, 1500}, {1200, -1200}};
+    double least = 1e9;
+    for (const auto& [before, after] : flicks) {
+        Street scene;
+        scene.speed = before;
+        Advance advance;
+        Play(advance, scene, 6);
+        scene.speed = after;
+        double t = (1 + 6 / kFps) * static_cast<double>(before / after);   // From the same place.
+        for (int f = 0; f < 3; ++f) {
+            advance.Frame(scene.Draw(t += 1 / kFps));
+            CHECK(advance.TornNow() < kTornMost);
+            const Picture truth = scene.Draw(t + 0.5 / kFps);
+            least = std::min(least, Closeness(advance.Show(0.5f), truth, Whole(truth)) - Closeness(advance.Show(0), truth, Whole(truth)));
+        }
+    }
+    printf("  camera flicks: at least %.1f dB closer to the true picture than without\n", least);
+    CHECK(least > 5);
 }
 
 TEST(SteadyMotionIsEvenAtAnyFrameRate) {

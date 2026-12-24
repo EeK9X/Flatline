@@ -357,7 +357,7 @@ std::wstring MotionReportText(const MotionReport& r) {
     if (r.steady && r.dllVersion >= kMotionSteadyDll) {
         const auto cost = SteadyCostText(r.steadyCompareMicros, r.steadyShowMicros);
         out += L"  Steady motion: " + std::to_wstring(r.steadyAdvanced) + L" pictures moved on to their refresh, " + std::to_wstring(r.steadyRepeats) +
-               L" game frames that were the one before again, " + std::to_wstring(r.steadyCuts) + L" shown as they were (a cut or a menu)." + (cost.empty() ? L"" : L" " + cost) + L"\n";
+               L" game frames that were the one before again, " + std::to_wstring(r.steadyCuts) + L" shown as they were (a cut, a menu or a hitch)." + (cost.empty() ? L"" : L" " + cost) + L"\n";
     }
     if (r.dllVersion >= kMotionLockDll) {
         // 1.64: the proof that nothing may strobe without.

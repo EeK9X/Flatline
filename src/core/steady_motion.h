@@ -19,6 +19,10 @@
 
 namespace spikebuster::core {
 
+// A new frame with more of its picture torn than this (TornShare, core/advance_code.h) is shown as it is.
+// Measured: up to 0.07 in camera flicks, 0.11 and more where a picture visibly came apart.
+constexpr float kTornMost = 0.1f;
+
 class AdvanceClock {
 public:
     // Motion goes on for this many frame intervals after the newest frame at most (a

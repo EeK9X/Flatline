@@ -45,7 +45,7 @@ Read for this, 2026-12-23: the crt-beam-simulator header and issue 4; Rejhon in 
 2. Blocks that disagree with their neighbors take the neighbor's answer when it fits as well. Things that stay put on the screen (a HUD) are told apart from what moves behind them.
 3. For each refresh the movement is carried on, and each pixel of the new picture looks up what lands there. Where something in front uncovers what is behind, the picture before fills in.
    In patterns that repeat (fences, tiles, blinds) many motions fit. The one from the frame before is kept unless another fits clearly better, and the shortest one wins at first. Where bars are only a few pixels wide on a 4K screen and close together, the wrong one can still win: they then jitter instead of gliding.
-4. Cuts, flashes and menus are shown as they are. A frame on its own refresh is shown bit for bit.
+4. Cuts, flashes and menus are shown as they are, and so is a frame that came apart (1.99): after a hitch the frames compared are far apart, a pattern that repeats fits many motions, and its cells each pick another one. `TornShare` counts cells that move apart from their neighbors: up to 7% in camera flicks, 11% or more in torn pictures, and the limit is 10%. A frame on its own refresh is shown bit for bit.
 
 It goes forward from the newest frame, never between two frames, so no frame waits for the one after it. Frame generation and TV motion smoothing do wait, which is why they add lag.
 

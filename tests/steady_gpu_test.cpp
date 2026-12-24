@@ -130,6 +130,31 @@ int main(int argc, char** argv) {
         drawing.Keep(true);
         Check(Same(Download(device, context, drawing.Show(0.6f)), now, Whole(now)), "and shown as it is");
     }
+    {
+        const Bars bars{192, 128, 6, 48};
+        drawing.smallHeight = 540;
+        Check(drawing.Fit(192, 128, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 0), "images of another size are made");
+        double x = 0;
+        Result r;
+        for (int f = 0; f < 8; ++f) {
+            r = play(bars.Draw(x += 4));
+            drawing.Keep(true);
+        }
+        Check(!r.torn, "bars that move evenly are moved on");
+        now = bars.Draw(x += 16);
+        for (float3& c : now.px) c = float3(std::round(c.x * 255) / 255, std::round(c.y * 255) / 255, std::round(c.z * 255) / 255);   // 8 bits a color.
+        r = play(now);
+        Check(r.torn, "a picture torn by a hitch is seen");
+        drawing.Keep(true);
+        Check(Same(Download(device, context, drawing.Show(0.6f)), now, Whole(now)), "and shown as it is");
+        for (int f = 0; f < 3; ++f) {
+            r = play(bars.Draw(x += 4));
+            drawing.Keep(true);
+        }
+        Check(!r.torn, "and it goes on from there");
+        drawing.smallHeight = hardware ? 540 : 90;
+        Check(drawing.Fit(static_cast<UINT>(scene.width), static_cast<UINT>(scene.height), DXGI_FORMAT_R8G8B8A8_UNORM, 0, 0), "and back");
+    }
     if (hardware) {
         std::vector<ID3D11Texture2D*> frames;
         for (int f = 0; f < 8; ++f) frames.push_back(Upload(device, scene.Draw(1 + f / 60.0)));

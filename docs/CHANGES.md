@@ -14,7 +14,8 @@ none
 - With a flashing backlight, the mode gives every flash a picture of its own, so a game that draws fewer frames than the display flashes no longer shows double edges. It works as Steady motion does, for DirectX 11 and 12 games in borderless or windowed mode
 - With G-SYNC Pulsar, Flatline leaves the picture and G-SYNC alone. The Motion tab and the overlay tell you when the game drops below 90 fps, where Pulsar turns itself off
 - On a TV or an OLED monitor, the setup says when Steady motion at the full refresh rate is likely the better choice. A 144 Hz TV with black frames at 60 Hz smears more than that, at half the brightness and with flicker
-- It passed Flatline's own tests, but it hasn't been tried on a real flashing display yet. Reports are welcome (Settings > About > Send feedback)
+- Steady motion no longer tears patterns that repeat, such as fences or bars, right after a hitch. It shows that frame as the game drew it
+- The new mode passed Flatline's own tests, but it hasn't been tried on a real flashing display yet. Reports are welcome (Settings > About > Send feedback)
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
 - Includes everything in Stable 1.96
 

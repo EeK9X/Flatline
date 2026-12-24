@@ -43,6 +43,7 @@ public:
         bool done = false;   // The compared frame can be used now: Keep(true or false) is next.
         bool same = false;   // It is the frame before again.
         float follow = 0;    // 1: it continues the frame before; 0: a cut.
+        bool torn = false;   // How it does is unclear: Show leaves it as it is (core::kTornMost).
     };
     Result Finish();
     void Keep(bool keep);    // True: it is the newest frame from now on. False: as if it never came.
@@ -106,6 +107,7 @@ private:
     ID3D11ComputeShader* m_gather = nullptr;
     ID3D11ComputeShader* m_refine = nullptr;
     ID3D11ComputeShader* m_settle = nullptr;
+    ID3D11ComputeShader* m_torn = nullptr;
     ID3D11ComputeShader* m_still = nullptr;
     ID3D11ComputeShader* m_land = nullptr;
     ID3D11VertexShader* m_vs = nullptr;
@@ -129,8 +131,9 @@ private:
     Image m_stay[2];
     Image m_raw[kLevels];
     Image m_exact;
-    Image m_blocks[2], m_followShare, m_landing[3], m_out;
-    ID3D11Texture2D* m_answer = nullptr;   // m_followShare, for the processor.
+    Image m_blocks[2], m_followShare, m_tornShare, m_landing[3], m_out;
+    ID3D11Texture2D* m_answer = nullptr;   // m_followShare and m_tornShare side by side, for the processor.
+    bool m_asIs[2]{};                      // Result::torn.
     int m_frames = 0;
     bool m_comparing = false;
     bool m_alone = false;    // The frame being compared had none before it.

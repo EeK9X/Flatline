@@ -1069,7 +1069,7 @@ void Presenter::TakeCompared() {
     }
     auto* b = HostInfo().block;
     if (result.same) b->steadyRepeats = b->steadyRepeats + 1;
-    else if (result.follow < 0.5f && m_drawing.HasFrame()) b->steadyCuts = b->steadyCuts + 1;
+    else if ((result.follow < 0.5f || result.torn) && m_drawing.HasFrame()) b->steadyCuts = b->steadyCuts + 1;
     m_drawing.Keep(keep);
     if (keep) m_newArrival = m_comparedArrival;
 }

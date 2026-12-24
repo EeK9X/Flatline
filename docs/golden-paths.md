@@ -91,7 +91,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 45. Steady motion (Experimental, off until picked for a game) shows a new picture on every refresh, moved on to where things
     are by then, whatever the game's frame rate. It never darkens or pulses, shows still pictures, cuts and a frame's own
     refresh exactly as the game drew them, holds no frame back, and stops with a message when the graphics card has no
-    time for it (1.97). Unit: steady_motion_tests, SteadyMotionRunsAtTheDisplaysOwnRate. The shaders against the same math
+    time for it (1.97). A frame whose motion is unclear after a hitch is shown as the game drew it (1.99).
+    Unit: steady_motion_tests, SteadyMotionRunsAtTheDisplaysOwnRate. The shaders against the same math
     on the processor: steady_gpu_test (Windows). Self-test: `--motion-selftest` (mode 4 runs, from the pictures on the
     screen). UI: Experimental section (Motion checks). A real graphics card and game: reports from users.
 25. Motion clarity on for a game sets fixed refresh in its NVIDIA profile, and off takes it out (1.80).
