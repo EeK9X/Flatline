@@ -51,6 +51,7 @@ constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
 constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1759, kIdMotionStrobeLine = 1760, kIdMotionStrobeSetup = 1761;   // 1.84: per game, first.
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
+constexpr int kIdOsdItemRealFps = 1240 + 35;                 // main.cpp kIdItemFirst + OsdItem::RealFps (2.02)
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
@@ -1110,6 +1111,10 @@ int wmain(int argc, wchar_t** argv) {
                 Check(item && IsWindowVisible(item) && Text(item) == L"Motion clarity", L"Overlay: the Experimental build offers a Motion clarity item");
             else
                 Check(!item || !IsWindowVisible(item), L"Overlay: Stable has no Motion clarity item");
+            // 2.02: real and generated FPS. Grayed out only in a game with nothing that generates frames.
+            HWND realFps = Control(main, kIdOsdItemRealFps);
+            Check(realFps && IsWindowVisible(realFps) && Text(realFps) == L"Real and generated FPS", L"Overlay: offers Real and generated FPS");
+            Check(realFps && IsWindowEnabled(realFps) && SendMessageW(realFps, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"Overlay: Real and generated FPS is off by default, and can be turned on");
         }
         if (tab == kMotionTab) {
             // 1.60: motion clarity is an Experimental feature with its own switch, off by default.

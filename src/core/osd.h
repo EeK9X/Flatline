@@ -29,6 +29,9 @@ enum class OsdItem : int {
     Api, GameRam,
     // 1.63: the game's motion clarity mode, its frame rate and whether it shows. Only there while a mode is picked for the game.
     Motion,
+    // 2.02: the frames the game drew itself and the ones frame generation added, as two rows.
+    // Only there in games where something can generate frames (core/frame_gen.h).
+    RealFps,
     Count
 };
 

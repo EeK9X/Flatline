@@ -53,6 +53,7 @@
 #include "overlay_block.h"
 #include "background_apps.h"
 #include "../core/frame_analysis.h"
+#include "../core/frame_gen.h"
 #include "../core/game_filter.h"
 #include "../core/game_join.h"
 #include "../core/ingame_keys.h"
@@ -627,6 +628,8 @@ std::wstring g_limiterStatusTip;
 core::FrameAnalyzer g_analyzer;
 core::FrameStats g_liveStats;          // Last 10 s: 1% low, flatness, flicker.
 core::FrameStats g_fastStats;          // Last 0.5 s: FPS and frame time, like RTSS.
+core::FrameGenMeter g_frameGenMeter;   // 2.02: real and generated frames, fed only while the overlay shows them.
+core::FrameGenRates g_frameGen;        // Last second.
 DWORD g_sessionPid{};
 std::wstring g_sessionProcess;
 std::string g_sessionStarted;
@@ -1656,7 +1659,10 @@ std::wstring ReflexStatusText() {
 }
 
 constexpr int kIdLatencyShowPc = kIdLatencyShowFirst + 1 + static_cast<int>(core::LatencyMetric::Pc);
-bool IsSoftDisabled(int id) { return id == kIdLatencyShowPc && ReflexMissing(); }
+bool FrameGenMissing();
+bool IsSoftDisabled(int id) {
+    return (id == kIdLatencyShowPc && ReflexMissing()) || (id == kIdItemFirst + static_cast<int>(OsdItem::RealFps) && FrameGenMissing());
+}
 
 // The PC latency choice's tooltip: what it is, then what Flatline knows about this game.
 std::wstring PcLatencyTip() {
@@ -1686,6 +1692,53 @@ void ReflexChanged() {
     }
     if (g_controls.latencyTable) InvalidateRect(g_controls.latencyTable, nullptr, FALSE);
     RenderOverlay();
+}
+
+// ---------------------------------------------------------------------------
+// Real and generated FPS (2.02, see core/frame_gen.h). The Overlay tab's choice is
+// grayed out in a game where nothing can generate frames, and the overlay leaves its rows out.
+// ---------------------------------------------------------------------------
+
+// What could generate frames in the watched game; 0 without a game too.
+uint32_t FrameGenTools() {
+    if (!g_overlays.pid) return 0;
+    static DWORD pid = 0;
+    static unsigned version = 0;
+    static uint32_t fromModules = 0;
+    const auto& modules = GameModules(g_overlays.pid);
+    if (pid != g_overlays.pid || version != modules.version) {
+        pid = g_overlays.pid;
+        version = modules.version;
+        fromModules = modules.readable ? core::FrameGenToolsFromModules(modules.paths) : core::kFrameGenUnreadable;
+    }
+    uint32_t tools = fromModules;
+    if (OverlayRunning(core::OverlayId::LosslessScaling)) tools |= core::kFrameGenLossless;
+    if (g_otherGpu.vendor == core::OtherVendor::Amd) tools |= core::kFrameGenAmdDriver;
+    return tools;
+}
+bool FrameGenMissing() { return g_overlays.pid && !FrameGenTools(); }
+
+std::wstring FrameGenTip() {
+    if (FrameGenMissing()) return L"Nothing that generates frames was found in this game, so there's nothing to tell apart.";
+    return L"Two rows: the frames the game draws, and the ones added by DLSS, FSR, XeSS, Fluid Motion Frames, Smooth Motion or Lossless Scaling.\n"
+           L"A dash means this game gives no way to tell them apart. That can happen with FSR 3 and Smooth Motion.";
+}
+
+// The choice and its tooltip follow the game.
+void SyncFrameGenChoice() {
+    static int shown = -1;
+    const int missing = FrameGenMissing() ? 1 : 0;
+    HWND box = g_controls.items[static_cast<size_t>(OsdItem::RealFps)];
+    if (missing == shown || !box || !g_tooltip) return;
+    shown = missing;
+    static std::wstring tip;
+    tip = FrameGenTip();
+    TOOLINFOW info{sizeof(info)};
+    info.hwnd = GetParent(box);
+    info.uId = reinterpret_cast<UINT_PTR>(box);
+    info.lpszText = tip.data();
+    SendMessageW(g_tooltip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
+    InvalidateRect(box, nullptr, FALSE);
 }
 
 // Overlay apps' windows above the game in the Z order, covering part of it.
@@ -1755,6 +1808,7 @@ void ResetOverlayWatch() {
     g_overlays = {};
     WatchReflex(0, {});
     if (!g_conflictNames.empty()) RecomputeOverlays(false);
+    SyncFrameGenChoice();
 }
 
 void RecheckOverlayBlocks();   // 1.48 Experimental.
@@ -1830,7 +1884,7 @@ void UpdateOverlayWatch(HWND window, DWORD pid, const std::wstring& exe, const s
         g_overlays.windows = composed ? OverlayWindowsOverGame(window) : std::set<core::OverlayId>{};
         changed = true;
     }
-    if (changed) RecomputeOverlays(newGame);
+    if (changed) { RecomputeOverlays(newGame); SyncFrameGenChoice(); }
 }
 
 // The "Check other apps" button and the status line: look at everything again now.
@@ -2388,6 +2442,13 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
     // Short values only: the Analyzer has the details (presentation model, MPO, LFC count, spikes).
     const bool fast = frames && g_fastStats.presentIntervals > 0;
     add(block, OsdItem::Fps, fast ? FormatNumber(g_fastStats.avgFps, 0) : none);
+    if (core::OsdShows(mask, OsdItem::RealFps) && !FrameGenMissing()) {
+        // 2.02: gray while no frames are generated, "—" while the game gives no way to tell them apart.
+        const bool known = frames && g_frameGen.known;
+        const COLORREF color = known && g_frameGen.Generating() ? kOsdText : kOsdLabel;
+        add(block, OsdItem::RealFps, known ? FormatNumber(g_frameGen.realFps, 0) : none, color);
+        if (auto* row = add(block, OsdItem::RealFps, known ? core::GeneratedFpsText(g_frameGen) : none, color)) row->label = L"GENERATED";
+    }
     add(block, OsdItem::Low1, frames && st.low1Fps > 0 ? FormatNumber(st.low1Fps, 0) : none);
     add(block, OsdItem::FrameTime, fast ? FormatNumber(g_fastStats.avgFrameTimeMs, 1) + L" ms" : none);
     if (core::OsdShows(mask, OsdItem::Latency)) {
@@ -5563,6 +5624,8 @@ void EndSession() {
     g_sessionProcess.clear();
     g_sessionStarted.clear();
     g_traceLoss = {};
+    g_frameGenMeter.Reset();
+    g_frameGen = {};
     ResetLatencySession();
 }
 
@@ -5908,8 +5971,23 @@ void AddMeasuredFrames(DWORD processId, std::vector<core::FrameRecord> frames) {
         core::DropOverlayPresents(frames, live.motionOverlayChain);
         core::MarkCoveredFrames(frames);   // 1.72: the game's frames weren't shown themselves.
     }
-    for (const auto& frame : frames) g_analyzer.Add(frame);
+    const bool tellApart = core::OsdShows(g_settings.overlayItems, OsdItem::RealFps);
+    for (const auto& frame : frames) {
+        g_analyzer.Add(frame);
+        if (tellApart) g_frameGenMeter.AddPresent(frame.presentQpc, frame.swapChain);
+    }
     g_analyzer.SetLowRateHz(motion ? 0.0 : core::AnalyzerConfig{}.lowRateHz);
+}
+
+// 2.02: Lossless Scaling's presents are watched only while the overlay shows real and generated FPS.
+void WatchFrameGen(const spikebuster::EtwFrameBatch& batch) {
+    DWORD lossless = 0;
+    if (core::OsdShows(g_settings.overlayItems, OsdItem::RealFps)) {
+        for (const auto& [pid, tool] : g_overlays.processes) if (tool == core::OverlayId::LosslessScaling) lossless = pid;
+        g_frameGenMeter.SetQpcFrequency(batch.qpcFrequency);
+        for (const auto& event : batch.frameGen) g_frameGenMeter.AddEvent(event);
+    }
+    spikebuster::SetPresentationEtwCompanion(lossless);
 }
 
 void AnalyzerTick() {
@@ -5925,6 +6003,7 @@ void AnalyzerTick() {
     g_analyzer.SetLfcModel(g_snapshot.valid && g_snapshot.processId == g_sessionPid ? GsyncDisplayHz() : 0, GsyncFrameSplit());
     g_traceLoss.Add(batch.loss);
     AddMeasuredFrames(batch.processId, batch.frames);
+    WatchFrameGen(batch);
     NoteReflexMarkers(batch.processId, batch.reflexMarkers);
     ++g_analyzerTicks;
     const bool slow = g_analyzerIntervalMs >= 1000;   // Nothing to watch: one tick a second does everything.
@@ -5933,7 +6012,10 @@ void AnalyzerTick() {
     LatencyTick(batch.latency, batch.qpcFrequency, second);
     // FPS and frame time follow the last half second (5 updates a second); the
     // 10-second figures (1% low, flatness, flicker) twice a second.
-    if (values) g_fastStats = g_analyzer.RecentStats(kFastWindowSeconds);
+    if (values) {
+        g_fastStats = g_analyzer.RecentStats(kFastWindowSeconds);
+        g_frameGen = core::OsdShows(g_settings.overlayItems, OsdItem::RealFps) ? g_frameGenMeter.Rates(FrameGenTools()) : core::FrameGenRates{};
+    }
     if (slow || g_analyzerTicks % 5 == 0) g_liveStats = g_analyzer.RecentStats(kLiveWindowSeconds);
     if (second) { LimiterTick(); HdrTick(); PowerGuardTick(); SampleCpuUse(); ReadGameRam(); }
     CheckVerification();
@@ -13766,6 +13848,11 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.items[static_cast<size_t>(OsdItem::GpuPower)], L"Can cause stutter on some drivers.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::GpuVoltage)], L"Can cause stutter on some drivers.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuTemp)], L"Motherboard sensor. Often not the CPU core temperature.");
+    {
+        static std::wstring frameGenTip;
+        frameGenTip = FrameGenTip();
+        AddTooltip(c.items[static_cast<size_t>(OsdItem::RealFps)], frameGenTip.c_str());
+    }
     AddTooltip(c.items[static_cast<size_t>(OsdItem::Latency)], L"Latency rows: Automatic, or the readings you tick under Latency shows.");
     AddTooltip(c.overlayLatencyInput, L"Needed only for PC latency, input lag and click lag.\nRender lag and display wait (and Automatic's render lag) work without it.");
     AddTooltip(c.tileTheme, L"Original: Flatline's first look, slate gray with a blue graph (Classic only).\nMono: grays only, no color except amber and red warnings.");
@@ -15490,6 +15577,7 @@ void FillPreviewData() {
     g_liveStats.rated = 1379; g_liveStats.flatnessPct = 97; g_liveStats.displayIntervals = 1379; g_liveStats.flickerRisk = core::FlickerRisk::Low;
     g_fastStats = g_liveStats;
     g_fastStats.presentIntervals = 69; g_fastStats.avgFps = 138; g_fastStats.avgFrameTimeMs = 7.2;
+    g_frameGen.known = true; g_frameGen.realFps = 46; g_frameGen.shownFps = 138;   // 3x.
     g_analyzer.SetQpcFrequency(10'000'000);
     uint64_t qpc = 1'000'000'000;
     for (int i = 0; i < 1500; ++i) {
@@ -15665,6 +15753,9 @@ int RunOsdPreview(const std::wstring& folder) {
         {L"tiles-detailed-ice", 1, 3, 0, 70, core::kOsdPresetDetailed},
         {L"tiles-detailed-mono-no-background", 1, 4, 0, 0, core::kOsdPresetDetailed},
         {L"tiles-everything", 1, 0, 0, 70, core::kOsdAllItems},
+        {L"classic-standard-real-fps", 0, 0, 0, 70, core::kOsdPresetStandard | core::OsdBit(OsdItem::RealFps)},
+        {L"classic-detailed-two-columns-real-fps", 0, 0, 1, 70, core::kOsdPresetDetailed | core::OsdBit(OsdItem::RealFps)},
+        {L"tiles-standard-real-fps", 1, 0, 0, 70, core::kOsdPresetStandard | core::OsdBit(OsdItem::RealFps)},
         {L"classic-standard-motion-showing", 0, 0, 0, 70, core::kOsdPresetStandard, 0, false, false, 100, 0, 1},
         {L"classic-detailed-motion-not-showing", 0, 0, 0, 70, core::kOsdPresetDetailed, 0, false, false, 100, 0, 2},
         {L"tiles-standard-motion-cant-run", 1, 0, 0, 70, core::kOsdPresetStandard, 0, false, false, 100, 0, 3},
@@ -16471,6 +16562,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         return true;
     }
     if ((IsItemId(id) || IsGroupAllId(id) || IsPresetId(id)) && click) {
+        if (IsSoftDisabled(id)) return true;   // Nothing generates frames in this game: the tooltip says so.
         const core::OsdMask oldItems = g_settings.overlayItems;
         if (IsItemId(id)) {
             g_settings.overlayItems ^= core::OsdBit(static_cast<OsdItem>(id - kIdItemFirst));

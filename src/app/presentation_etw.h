@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "../core/frame_analysis.h"
+#include "../core/frame_gen.h"
 #include "../core/latency.h"
 #include "../core/trace_loss.h"
 
@@ -37,6 +38,9 @@ EtwPresentationValues ReadPresentationEtw();
 // Its presents would otherwise decide the game's presentation model (it presents
 // twice as often as a 60 fps game).
 void SetPresentationEtwOwnChain(uint64_t swapChain);
+// 2.02: a program that shows the target's frames with more in between (Lossless Scaling; 0: none).
+// Its presents come as EtwFrameBatch::frameGen events and stay out of everything else.
+void SetPresentationEtwCompanion(DWORD processId);
 
 // Per-frame metrics computed by PresentMon's own metrics calculator (the same
 // values PresentMon's console tool writes to CSV) for the target process since
@@ -46,6 +50,7 @@ struct EtwFrameBatch {
     uint64_t qpcFrequency{};
     std::vector<core::FrameRecord> frames;
     std::vector<core::LatencySample> latency;   // One per displayed frame (1.19).
+    std::vector<core::FrameGenEvent> frameGen;   // 2.02: what tells the game's own frames from generated ones.
     core::TraceLoss loss;         // 1.87: what Windows dropped, new since the last batch (asked once a second).
     bool reflexMarkers = false;   // 1.38: the target has sent NVIDIA Reflex markers (it has Reflex).
 };

@@ -1,5 +1,6 @@
 #include "overlays.h"
 
+#include "frame_gen.h"
 #include "hdr.h"
 
 #include <cmath>
@@ -260,6 +261,7 @@ bool IsWatchedModuleName(const std::wstring& fileLower) {
     return Starts(fileLower, L"nvngx_") || Starts(fileLower, L"libxess") || Starts(fileLower, L"amd_fidelityfx") ||
            Starts(fileLower, L"ffx_") || fileLower == L"vulkan-1.dll" || IsPhosphorModuleName(fileLower) ||
            Starts(fileLower, L"sl.") || fileLower == L"nvlowlatencyvk.dll" || fileLower == L"nvunityplugin.dll" ||   // Reflex (1.38).
+           IsFrameGenModuleName(fileLower) ||   // NVIDIA Smooth Motion; the rest match above (2.02).
            IsReshadeAddonName(fileLower) || HdrToolFromModule(fileLower).has_value();   // HDR mods (1.41).
 }
 

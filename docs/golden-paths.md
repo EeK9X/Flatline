@@ -49,6 +49,11 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     are being copied; Flatline only reads it (1.87). Unit: MpoOffSettingFindsBothRegistrySettings,
     SummaryNamesTheMpoSettingOnlyWhenFramesAreCopied.
 
+51. Real and generated FPS on the overlay (off by default) counts the game's own frames and the generated ones apart, shows
+    a dash instead of a guess when a game gives no way to tell, and is gray in games with nothing that generates frames
+    (2.02). Unit: frame_gen_tests. Through a real trace session with a stand-in game: frame_gen_etw_test (Windows).
+    UI: Every tab (Overlay checks); `--osd-preview` real-fps pictures. Real frame generation: reports from users.
+
 ## Updates
 
 18. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of

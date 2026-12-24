@@ -3223,8 +3223,50 @@ void PMTraceConsumer::SetAppTimingData(const EVENT_RECORD* pEventRecord) {
     }
 }
 
+// FLATLINE PATCH: AppFrameEvents (see mCountAppFrames).
+void PMTraceConsumer::AddAppFrameEvent(AppFrameEvent::Kind kind, uint64_t value, EVENT_HEADER const& hdr)
+{
+    // The driver raises FlipFrameType in whichever process is running, so only the others are filtered.
+    if (kind != AppFrameEvent::Kind::FlipFrameType && mFilteredProcessIds && !IsProcessTrackedForFiltering(hdr.ProcessId)) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(mAppFrameEventMutex);
+    if (mAppFrameEvents.size() < 65536) {   // Nobody dequeues: stop collecting.
+        mAppFrameEvents.push_back({ (uint64_t) hdr.TimeStamp.QuadPart, value, hdr.ProcessId, kind });
+    }
+}
+
+void PMTraceConsumer::CountFrameType(EVENT_RECORD* pEventRecord)
+{
+    // The versions of an event add fields after the frame type only.
+    auto const& hdr = pEventRecord->EventHeader;
+    switch (hdr.EventDescriptor.Id) {
+    case Intel_PresentMon::PresentFrameType_Info::Id:
+        if (pEventRecord->UserDataLength >= sizeof(Intel_PresentMon::PresentFrameType_Info_Props)) {
+            auto props = (Intel_PresentMon::PresentFrameType_Info_Props*) pEventRecord->UserData;
+            AddAppFrameEvent(AppFrameEvent::Kind::PresentFrameType, (uint64_t) props->FrameType, hdr);
+        }
+        break;
+    case Intel_PresentMon::FlipFrameType_Info::Id:
+        if (pEventRecord->UserDataLength >= sizeof(Intel_PresentMon::FlipFrameType_Info_Props)) {
+            auto props = (Intel_PresentMon::FlipFrameType_Info_Props*) pEventRecord->UserData;
+            AddAppFrameEvent(AppFrameEvent::Kind::FlipFrameType, (uint64_t) props->FrameType, hdr);
+        }
+        break;
+    }
+}
+
+void PMTraceConsumer::DequeueAppFrameEvents(std::vector<AppFrameEvent>& outEvents)
+{
+    outEvents.clear();
+    std::lock_guard<std::mutex> lock(mAppFrameEventMutex);
+    outEvents.swap(mAppFrameEvents);
+}
+
 void PMTraceConsumer::HandleIntelPresentMonEvent(EVENT_RECORD* pEventRecord)
 {
+    if (mCountAppFrames) CountFrameType(pEventRecord);   // FLATLINE PATCH
+
     if (mTrackFrameType) {
         switch (pEventRecord->EventHeader.EventDescriptor.Id) {
         case Intel_PresentMon::PresentFrameType_Info::Id: {
@@ -3382,6 +3424,13 @@ void PMTraceConsumer::HandlePclEvent(EVENT_RECORD* pEventRecord)
                      eventName.value() == L"ReflexStatsEvent") {
                 auto marker = (Nvidia_PCL::PCLMarker)mTraceLoggingDecoder.GetNumericPropertyValue<uint32_t>(L"Marker");
                 auto frameId = (uint32_t)mTraceLoggingDecoder.GetNumericPropertyValue<uint64_t>(L"FrameID");
+                // FLATLINE PATCH
+                if (mCountAppFrames) {
+                    auto const& hdr = pEventRecord->EventHeader;
+                    if (marker == Nvidia_PCL::PCLMarker::SimulationStart) AddAppFrameEvent(AppFrameEvent::Kind::PclSimulationStart, frameId, hdr);
+                    if (marker == Nvidia_PCL::PCLMarker::RenderSubmitStart) AddAppFrameEvent(AppFrameEvent::Kind::PclRenderSubmitStart, frameId, hdr);
+                    if (marker == Nvidia_PCL::PCLMarker::PresentStart) AddAppFrameEvent(AppFrameEvent::Kind::PclPresentStart, frameId, hdr);
+                }
                 switch (marker) {
                 case Nvidia_PCL::PCLMarker::SimulationStart: {
                     auto processId = pEventRecord->EventHeader.ProcessId;
