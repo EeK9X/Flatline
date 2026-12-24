@@ -454,7 +454,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         add_test(NAME steady_gpu_test COMMAND steady_gpu_test)
         if(MSVC)
             # Real and generated FPS through a real trace session. Needs administrator rights, as on CI.
-            add_executable(frame_gen_etw_test tests/frame_gen_etw_test.cpp src/app/presentation_etw.cpp)
+            add_executable(frame_gen_etw_test tests/frame_gen_etw_test.cpp src/app/presentation_etw.cpp src/app/presentmon_log.cpp)
             target_compile_definitions(frame_gen_etw_test PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 NOMINMAX)
             target_compile_options(frame_gen_etw_test PRIVATE /EHsc /utf-8 /permissive-)
             target_link_libraries(frame_gen_etw_test PRIVATE spikebuster_core presentmon_data d3d11 dxgi winmm)
