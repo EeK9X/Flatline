@@ -1409,7 +1409,14 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(gameFps >= (stalls ? 0.5 : 0.8) * refreshHz / kSteadyFrame, L"the game lost frame rate");
             // 2.00: its first picture is always late. 1.99 then stayed at 1 picture every 1.6 refreshes or so.
             if (variant == kWaits) {
-                need(picturesPerSecond >= 0.85 * refreshHz, L"steady motion waits for a display that waits for it");
+                // Without the pictures saved to disk: that alone takes most of a refresh.
+                int plain = 0;
+                double plainMs = 0;
+                for (size_t i = 0; i + 1 < lines.size(); ++i)
+                    if (lines[i].saved < 0 && lines[i + 1].saved < 0) { ++plain; plainMs += lines[i + 1].wakeMs - lines[i].wakeMs; }
+                const double plainRate = plainMs > 0 ? plain * 1000.0 / plainMs : 0;
+                out << L"\nplainPicturesPerSecond=" << plainRate << L" (" << plain << L")";
+                need(plain >= 100 && plainRate >= 0.85 * refreshHz, L"steady motion waits for a display that waits for it");
                 need(block->steadyLate > 0 && block->motionLeadMicros > 0, L"steady motion didn't go by the signal");
             }
             // (Only 8-bit pictures are saved, so an HDR run has none to look at.)

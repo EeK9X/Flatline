@@ -238,6 +238,7 @@ private:
     void TakeCompared();
     void CompareUntil(int64_t deadline);
     double NextShown(int64_t now) const;
+    double DrawingTicks() const;
     bool SteadyFits();
     void TestFreeze();
     bool EnsureMeasure();
@@ -1112,12 +1113,17 @@ void Presenter::CompareUntil(int64_t deadline) {
 // (a share of it): the newest frame still gets in, and there is time left to draw.
 constexpr double kLateDraw = 0.4;
 
+// What the graphics card needs for a moved-on picture, on top of the lead (core::PresentLead).
+double Presenter::DrawingTicks() const {
+    return m_advance ? std::min(m_drawing.showSeconds * static_cast<double>(HostInfo().qpcFrequency), 0.5 * m_lead.Offset(m_clock.period)) : 0.0;
+}
+
 // When the picture drawn now will be on the screen: a refresh by the display's own clock.
 double Presenter::NextShown(int64_t now) const {
     const double period = m_clock.period;
     const double at = static_cast<double>(now);
     if (period <= 0) return at;
-    if (m_pace.AtOnce()) return at + m_drawing.showSeconds * static_cast<double>(HostInfo().qpcFrequency);
+    if (m_pace.AtOnce()) return at + DrawingTicks();
     const double from = static_cast<double>(m_timed && m_lastSyncTime ? m_lastSyncTime : m_lastOwnWait ? m_lastOwnWait : now);
     // Drawn shortly before a refresh (m_latching) or in the first half of one (kLateDraw).
     const double passed = (at - from) / period;
@@ -1520,8 +1526,8 @@ void Presenter::Run() {
             m_calls[m_lastCall] = {count, presentAt, arrival, m_latching && m_pace.BySignal(), count - m_standbys, false};
         }
         if (Steady()) {
-            const double ready = static_cast<double>(presentAt) + m_drawing.showSeconds * static_cast<double>(host.qpcFrequency);
-            m_pace.Handed(ready);
+            const double ready = static_cast<double>(presentAt) + DrawingTicks();
+            m_pace.Handed(static_cast<double>(presentAt));
             if (m_testWaits) {   // Ready in time: up when the one before is done. Too late: up at once.
                 const bool inTime = ready <= m_testDone;
                 m_testSignal = inTime ? m_testDone : ready + m_clock.period;
@@ -1558,18 +1564,16 @@ void Presenter::Run() {
                 if (steadyBehind && !PresentStandby()) break;
                 if (m_testFreeze) TestFreeze();
                 const double offset = m_lead.Offset(m_clock.period);
-                // The graphics card's own time for the picture comes on top of the lead.
-                const double drawing = m_advance ? std::min(m_drawing.showSeconds * static_cast<double>(host.qpcFrequency), 0.5 * offset) : 0.0;
-                double due = static_cast<double>(m_lastOwnWait) + offset;
+                double due = static_cast<double>(m_lastOwnWait) + offset - DrawingTicks();
                 if (Steady()) {
-                    due = m_pace.Next(static_cast<double>(m_lastOwnWait), m_clock.period, offset);
+                    due = m_pace.Next(static_cast<double>(m_lastOwnWait), m_clock.period, offset, DrawingTicks());
                     if (m_pace.AtOnce()) {
                         b->steadyLate = b->steadyLate + 1;
                         // Here and not in Missed: with G-SYNC or VRR a late picture still gets a refresh of its own.
                         if (std::exchange(m_calls[m_lastCall].latched, false)) m_lead.Landed(true, m_clock.period);
                     }
                 }
-                if (offset > 0 && m_advance) CompareUntil(static_cast<int64_t>(due - drawing));
+                if (offset > 0 && m_advance) CompareUntil(static_cast<int64_t>(due));
                 else if (offset > 0) SleepUntil(m_lastOwnWait + static_cast<int64_t>(offset));
             }
             m_lock.Waited();
