@@ -67,6 +67,7 @@
 #include "../core/reshade_preset.h"
 #include "../core/latency.h"
 #include "../core/limiter_store.h"
+#include "../core/anticheat.h"
 #include "../core/display_strobe.h"
 #include "../core/dashes.h"
 #include "../core/motion.h"
