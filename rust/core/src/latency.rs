@@ -21,7 +21,7 @@ pub enum Metric {
     Present,
 }
 
-const METRICS: usize = Metric::ALL.len();
+pub const METRICS: usize = Metric::ALL.len();
 
 impl Metric {
     pub const ALL: [Metric; 5] = [Metric::Pc, Metric::Input, Metric::Click, Metric::Render, Metric::Present];

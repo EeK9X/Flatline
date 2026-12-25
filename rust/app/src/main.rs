@@ -11,6 +11,7 @@ mod overlay_tab;
 mod settings_tab;
 mod shared;
 mod sites;
+mod trace;
 mod win;
 
 use app::Flatline;

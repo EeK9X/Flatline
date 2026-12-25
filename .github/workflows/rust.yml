@@ -1,0 +1,87 @@
+name: Rust version
+
+# Builds and tests the Rust version on real Windows, on the `rust` branch only. It publishes nothing and may only read.
+on:
+  push:
+    branches: [rust]
+    paths: ['rust/**', '.github/workflows/rust.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust
+  cancel-in-progress: true
+
+jobs:
+  # The parts that stay C++: the frame trace and the in-game limiter.
+  native:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache/restore@v4
+        id: built
+        with:
+          path: native
+          key: native-${{ hashFiles('rust/native/**', 'src/core/**', 'src/pacer/**', 'src/app/presentation_etw.*', 'CMakeLists.txt') }}
+      - name: Build
+        if: steps.built.outputs.cache-hit != 'true'
+        run: |
+          cmake -S rust/native -B b64 -A x64
+          cmake --build b64 --config Release --parallel
+          cmake -S rust/native -B b32 -A Win32
+          cmake --build b32 --config Release --parallel
+          mkdir native
+          cp b64/Release/FlatlineTrace.dll, b64/Release/FlatlineRustPacer.dll, b64/Release/play_game.exe, b32/Release/FlatlineRustPacer32.dll native
+          ls native
+      - uses: actions/cache/save@v4
+        if: steps.built.outputs.cache-hit != 'true'
+        with:
+          path: native
+          key: ${{ steps.built.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native
+          path: native
+          retention-days: 14
+
+  app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        working-directory: rust
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq --no-install-recommends gcc-mingw-w64-x86-64-win32 binutils-mingw-w64-x86-64
+          sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-win32
+          rustup show
+          rustup target add x86_64-pc-windows-gnu
+          mkdir -p out
+          cargo build --release --locked -p flatline
+          cp target/x86_64-pc-windows-gnu/release/Flatline-Rust.exe out
+          cargo test --locked -p flatline --no-run --message-format=json | jq -r 'select(.executable and .profile.test) | .executable' | while read -r exe; do cp "$exe" out; done
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: app
+          path: rust/out
+          retention-days: 14
+
+  windows:
+    needs: [native, app]
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: test
+          merge-multiple: true
+      - name: Tests
+        working-directory: test
+        run: |
+          ls
+          foreach ($exe in ls Flatline_Rust-*.exe) { & $exe --include-ignored --test-threads=1; if ($LASTEXITCODE -ne 0) { exit 1 } }

@@ -1,0 +1,107 @@
+# The two parts that stay C++ in the first Rust version, built from the same sources as the current version:
+#   FlatlineTrace.dll          Intel PresentMon (MIT) and the few lines around it, behind plain C functions
+#   FlatlineRustPacer(32).dll  the in-game limiter
+# The sources are copied into the build folder and given names of their own there, so this version and the current one
+# never meet. Nothing outside the build folder is changed.
+cmake_minimum_required(VERSION 3.24)
+project(FlatlineNative LANGUAGES C CXX)
+get_filename_component(REPO ${CMAKE_CURRENT_SOURCE_DIR}/../.. ABSOLUTE)
+set(SRC ${CMAKE_BINARY_DIR}/src)
+file(COPY ${REPO}/src/core ${REPO}/src/app ${REPO}/src/pacer DESTINATION ${SRC})
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+set(PRESENTMON_ROOT ${REPO}/third_party/PresentMon)
+set(MINHOOK_ROOT ${REPO}/third_party/minhook)
+
+file(READ ${REPO}/CMakeLists.txt MAIN)
+string(REGEX MATCH "project\\(Flatline VERSION ([0-9]+)\\.([0-9]+)" _ "${MAIN}")
+set(PROJECT_VERSION_MAJOR ${CMAKE_MATCH_1})
+set(PROJECT_VERSION_MINOR ${CMAKE_MATCH_2})
+set(SPIKEBUSTER_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.0")
+# Which files belong to each part comes from the current version's own list.
+function(sources_between start end out)
+    string(FIND "${MAIN}" "${start}" a)
+    string(SUBSTRING "${MAIN}" ${a} -1 rest)
+    string(FIND "${rest}" "${end}" b)
+    string(SUBSTRING "${rest}" 0 ${b} part)
+    string(REGEX MATCHALL "[^ \r\n]+\\.(cpp|c)" files "${part}")
+    set(${out} "${files}" PARENT_SCOPE)
+endfunction()
+
+# Replaces a text that must be there exactly once.
+function(rename file from to)
+    file(READ ${SRC}/${file} text)
+    string(FIND "${text}" "${from}" first)
+    string(FIND "${text}" "${from}" last REVERSE)
+    if(first EQUAL -1 OR NOT first EQUAL last)
+        message(FATAL_ERROR "${file}: expected once: ${from}")
+    endif()
+    string(REPLACE "${from}" "${to}" text "${text}")
+    file(WRITE ${SRC}/${file} "${text}")
+endfunction()
+
+if(CMAKE_SIZEOF_VOID_P EQUAL 4)
+    set(BITS 32)
+else()
+    set(BITS 64)
+endif()
+
+# ---- the in-game limiter ----
+rename(core/pacer_protocol.h "L\"Local\\\\FlatlinePacer.\"" "L\"Local\\\\FlatlineRustPacer.\"")
+rename(core/pacer_protocol.h "L\"Local\\\\FlatlinePacerWake.\"" "L\"Local\\\\FlatlineRustPacerWake.\"")
+rename(core/osd_share.h "L\"Local\\\\FlatlineOsd.\"" "L\"Local\\\\FlatlineRustOsd.\"")
+rename(pacer/pacer_dll.cpp "        CreateBlock();" "        CreateBlock();\n        StartGuard(g_block);")
+rename(pacer/pacer_dll.cpp "#include \"pacer/dxgi_join.h\"" "#include \"pacer/dxgi_join.h\"\n#include \"guard.h\"")
+sources_between("add_library(FlatlinePacer SHARED" "set(FLATLINE_PACER_FILE" PACER)
+list(FILTER PACER EXCLUDE REGEX "MINHOOK")
+list(TRANSFORM PACER REPLACE "^src/" "${SRC}/")
+set(HOOK ${MINHOOK_ROOT}/src/buffer.c ${MINHOOK_ROOT}/src/hook.c ${MINHOOK_ROOT}/src/trampoline.c ${MINHOOK_ROOT}/src/hde/hde${BITS}.c)
+if(BITS EQUAL 32)
+    set(NAME FlatlineRustPacer32)
+else()
+    set(NAME FlatlineRustPacer)
+endif()
+add_library(pacer SHARED ${PACER} ${HOOK} guard.cpp ${SRC}/pacer/pacer.rc)
+set(FLATLINE_PACER_FILE ${NAME}.dll)
+configure_file(${SRC}/pacer/pacer_version.h.in ${CMAKE_BINARY_DIR}/generated/pacer_version.h @ONLY)
+set_target_properties(pacer PROPERTIES OUTPUT_NAME ${NAME})
+target_include_directories(pacer PRIVATE ${SRC} ${CMAKE_CURRENT_SOURCE_DIR} ${CMAKE_BINARY_DIR}/generated ${MINHOOK_ROOT}/include
+    ${REPO}/third_party/vulkan/include ${REPO}/third_party/nvapi)
+target_compile_definitions(pacer PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00
+    FLATLINE_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} FLATLINE_VERSION_MINOR=${PROJECT_VERSION_MINOR})
+target_compile_options(pacer PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W3 /EHsc /utf-8 /permissive->)
+set_source_files_properties(${HOOK} ${SRC}/pacer/nv_sleep.cpp PROPERTIES COMPILE_OPTIONS "/W0")
+target_link_libraries(pacer PRIVATE user32 uuid)
+set(TARGETS pacer)
+
+# ---- frame times, from Windows' event trace ----
+if(BITS EQUAL 64)
+    target_link_libraries(pacer PRIVATE ${REPO}/third_party/nvapi/amd64/nvapi64.lib)
+    rename(app/presentation_etw.cpp "L\"SpikeBuster.Presentation.v1\"" "L\"FlatlineRust.Presentation.v1\"")
+    sources_between("set(PRESENTMON_SOURCES" "add_library(presentmon_data" PRESENTMON)
+    string(REPLACE "\${PRESENTMON_ROOT}" "${PRESENTMON_ROOT}" PRESENTMON "${PRESENTMON}")
+    add_library(trace SHARED ${PRESENTMON} ${SRC}/app/presentation_etw.cpp ${SRC}/app/presentmon_log.cpp ${SRC}/core/trace_loss.cpp trace_api.cpp)
+    set_target_properties(trace PROPERTIES OUTPUT_NAME FlatlineTrace)
+    target_compile_features(trace PRIVATE cxx_std_23)
+    target_include_directories(trace PRIVATE ${SRC} ${PRESENTMON_ROOT} ${REPO}/third_party/cereal/include ${REPO}/third_party/concurrentqueue/include)
+    target_compile_definitions(trace PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 PRESENTMON_ENABLE_DEBUG_TRACE=0)
+    target_compile_options(trace PRIVATE /W0 /EHsc /utf-8 /permissive- /bigobj)
+    target_link_libraries(trace PRIVATE tdh advapi32 ole32)
+    list(APPEND TARGETS trace)
+    # Plays a game for the trace test: `play_game x` presents 120 times a second for a minute. Not shipped.
+    add_executable(play_game ${REPO}/tests/frame_gen_etw_test.cpp ${SRC}/core/frame_gen.cpp ${SRC}/core/upscaler.cpp ${SRC}/core/text.cpp
+        ${PRESENTMON} ${SRC}/app/presentation_etw.cpp ${SRC}/app/presentmon_log.cpp ${SRC}/core/trace_loss.cpp)
+    target_compile_features(play_game PRIVATE cxx_std_23)
+    target_include_directories(play_game PRIVATE ${SRC} ${PRESENTMON_ROOT} ${REPO}/third_party/cereal/include ${REPO}/third_party/concurrentqueue/include)
+    target_compile_definitions(play_game PRIVATE UNICODE _UNICODE WIN32_LEAN_AND_MEAN NOMINMAX _WIN32_WINNT=0x0A00 PRESENTMON_ENABLE_DEBUG_TRACE=0)
+    target_compile_options(play_game PRIVATE /W0 /EHsc /utf-8 /permissive- /bigobj)
+    target_link_libraries(play_game PRIVATE d3d11 dxgi winmm tdh advapi32 ole32)
+endif()
+
+# Builds must not name the build machine. Windows' own DLLs come from System32 only.
+file(TO_NATIVE_PATH "${REPO}/" REPO_NATIVE)
+file(TO_NATIVE_PATH "${CMAKE_BINARY_DIR}/" BUILD_NATIVE)
+foreach(t ${TARGETS})
+    target_compile_options(${t} PRIVATE "/d1trimfile:${BUILD_NATIVE}" "/d1trimfile:${REPO_NATIVE}" /O1 /Gw)
+    target_link_options(${t} PRIVATE /DEPENDENTLOADFLAG:0x800 /OPT:REF /OPT:ICF /INCREMENTAL:NO /PDBALTPATH:%_PDB%)
+endforeach()
