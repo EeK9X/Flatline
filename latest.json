@@ -1,6 +1,6 @@
 {
-  "version": "2.03.453",
-  "zip": "Flatline-2.03.453-portable.zip",
-  "sha256": "88e32c9aeeaaa790d4afe8c8c7f00076b6a384289571218614a22a9dec8ec8b2",
-  "notes": "- The Analyzer shows real and generated FPS too, for the last 10 seconds and for the whole session, for example 46 / 92 · 3x. \"Not used\" means no frames were generated, \"None found\" that Flatline found nothing in the game that could, and a dash that it can't tell\n- The report and the session log have the same numbers, with how much of the time frames were generated\n- Export CSV has two new columns, RealFps and GeneratedFps. They are what Flatline measured in that second, they don't mark single frames as real or generated\n- All of it works without the overlay"
+  "version": "2.04.457",
+  "zip": "Flatline-2.04.457-portable.zip",
+  "sha256": "65da401ef12b4cc1cb31405781f3b9928cb80680fc60f3f0f373b8df964d8d5d",
+  "notes": "- Flatline now copies and deletes only its own files, also when its folder or the folder of the settings copy holds other files\n- The settings copy has its own folder, Flatline Settings, inside the folder you pick. An existing copy moves there by itself\n- Pick a folder that already has a settings copy, and Flatline asks before it replaces anything"
 }
