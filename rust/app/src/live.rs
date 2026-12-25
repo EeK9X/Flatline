@@ -43,6 +43,8 @@ pub struct Live {
     pub hdr_compare: bool,
     /// The AMD or Intel card, on a PC without an NVIDIA one.
     pub other_gpu: Option<Gpu>,
+    /// What the NVIDIA driver has for G-SYNC; None: no NVIDIA card.
+    pub gsync: Option<crate::vrr::Values>,
     /// A short message, such as what a shortcut did. The overlay shows it even with nothing else on.
     pub notice: String,
     /// The display the notice belongs to; 0: the game's.
@@ -62,9 +64,13 @@ pub struct Live {
 
     /// The normal Flatline runs too: this one leaves the games' caps to it.
     pub normal_runs: bool,
+    /// Counts the answers to "Check other apps".
+    pub checks: u32,
     /// Counts the reports asked for with the shortcut or the button. The rest of this is complete then.
     pub reports: u32,
-    /// Flatline's own use of the processor, for the report.
+    /// Only for a report: when the session started, its latencies, and Flatline's own use of the processor.
+    pub started: String,
+    pub latency_report: String,
     pub cpu_use: String,
     /// The last app in front that was no game, and why, for the report.
     pub skipped: String,
@@ -108,4 +114,6 @@ pub struct Around {
     /// False when anti-cheat blocks looking inside the game.
     pub modules_readable: bool,
     pub phosphor: bool,
+    /// A game runs, and nothing in or around it generates frames.
+    pub no_frame_gen: bool,
 }

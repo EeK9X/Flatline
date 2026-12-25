@@ -6,7 +6,7 @@ use crate::win::{self, Mode};
 use appkit::sys::{exe_path, ticks};
 use flatline_core::games::{self, Verdict};
 use flatline_core::overlays;
-use flatline_core::presentation::{self, Grade, Info};
+use flatline_core::presentation::{self, graphics_api, Grade, Info};
 use flatline_core::rules::Rules;
 use flatline_core::settings::Settings;
 use flatline_core::text::{self, file_name, lower, split_list};
@@ -87,6 +87,8 @@ pub struct Game {
     /// "K", "Default", "—"
     pub preset: String,
     pub runtime: String,
+    /// "DX12", from the game's DLLs; empty: not known.
+    pub api: String,
     pub model: String,
     pub mpo: Option<bool>,
     pub mpo_off: Option<&'static str>,
@@ -260,6 +262,8 @@ impl Upscaling {
 #[derive(Default)]
 pub struct Detector {
     pub modules: Modules,
+    /// The graphics API, and the DLLs (their version) and runtime it came from.
+    api: (u32, String, String),
     lists: (String, String),
     blocked: Vec<String>,
     allowed: Vec<String>,
@@ -384,6 +388,11 @@ impl Detector {
             true => WindowMode::Borderless,
         };
         let client = (client.right - client.left, client.bottom - client.top);
+        let version = self.modules.of(app.pid).version;
+        if (self.api.0, &self.api.1) != (version, &path.runtime) {
+            let name = graphics_api(&self.modules.paths, &path.runtime, 0, win::windows_folder());
+            self.api = (version, path.runtime.clone(), name);
+        }
         let mut g = Game {
             pid: app.pid,
             exe: file_name(&app.path).to_owned(),
@@ -408,6 +417,7 @@ impl Detector {
                 && !(near(client.0, area.right - area.left) && near(client.1, area.bottom - area.top)),
             present: path.size,
             runtime: path.runtime,
+            api: self.api.2.clone(),
             model: path.model,
             mpo: path.mpo,
             // Changes only with a restart of Windows' desktop or of the PC.

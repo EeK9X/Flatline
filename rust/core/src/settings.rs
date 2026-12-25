@@ -150,7 +150,7 @@ pub struct Settings {
     pub driver_pacing: bool,
     /// Apps that got the one-time "New game" hint.
     pub hinted_games: String,
-    /// Empty: Documents\Flatline.
+    /// Empty: Reports in Flatline's own folder.
     pub report_folder: String,
     pub report_action: ReportAction,
     /// The export dialog's default button.

@@ -164,7 +164,8 @@ pub struct Session {
     data: PathBuf,
     pub pid: u32,
     pub exe: String,
-    started: String,
+    /// When, as text.
+    pub started: String,
     pub analyzer: Analyzer,
     frequency: u64,
     /// Over the last half second, and the last ten seconds.
@@ -201,6 +202,19 @@ impl Session {
             verified: Verified::default(),
             message: String::new(),
         }
+    }
+
+    /// Every frame, to a file the user picked.
+    pub fn export(&mut self, path: &Path) {
+        let written = std::fs::File::create(path).and_then(|file| {
+            let mut out = std::io::BufWriter::new(file);
+            frames::write_csv(&mut out, &self.analyzer, &self.exe, self.pid, &self.history)?;
+            out.flush()
+        });
+        self.message = match written {
+            Ok(()) => format!("Exported {} frames to {}", self.analyzer.frames().len(), path.display()),
+            Err(e) => format!("The file couldn't be written: {e}"),
+        };
     }
 
     /// Logs the session that ends, and starts one for `pid` (0: none).

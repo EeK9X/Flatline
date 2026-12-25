@@ -1,7 +1,12 @@
 //! The window: tabs, tray icon, and saving the settings.
 
+use crate::analyzer_tab::Analyzer;
 use crate::engine::{self, Ask};
+use crate::gsync_tab::Gsync;
+use crate::hdr_tab::Hdr;
 use crate::import::Imported;
+use crate::overview_tab::CapEdit;
+use crate::report::{Reports, Said, TIMER_SAID};
 use crate::shared::{self, Config, Shared};
 use crate::{autostart, settings_tab};
 use appkit::geom::rect;
@@ -11,10 +16,9 @@ use appkit::theme::Mode;
 use appkit::ui::{Id, Kind, Ui};
 use appkit::update::{self, State, Updater};
 use appkit::window::{App, Event, Host, Item, Raw};
-use appkit::{dialog, sys};
+use appkit::dialog;
 use flatline_core::file;
 use flatline_core::settings::ThemeMode;
-use std::path::PathBuf;
 use std::sync::Arc;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
@@ -64,6 +68,15 @@ pub struct Flatline {
     pub lists: [String; 2],
     /// Where the groups on the Overlay tab start.
     pub group_tops: [f32; 6],
+    pub cap_edit: CapEdit,
+    /// "Check other apps" was pressed: how many answers there had been.
+    pub check_asked: Option<u32>,
+    pub reports: Reports,
+    /// What became of the last report, for the Overview.
+    pub said: Said,
+    pub analyzer: Analyzer,
+    pub gsync: Gsync,
+    pub hdr: Hdr,
     /// Uninstalled: nothing may be written any more.
     gone: bool,
 }
@@ -84,6 +97,13 @@ impl Flatline {
             save_problem: None,
             lists: Default::default(),
             group_tops: [0.0; 6],
+            cap_edit: CapEdit::default(),
+            check_asked: None,
+            reports: Reports::default(),
+            said: Said::default(),
+            analyzer: Analyzer::default(),
+            gsync: Gsync::default(),
+            hdr: Hdr::default(),
             gone: false,
             home: s.home,
             store: s.store,
@@ -126,7 +146,7 @@ impl Flatline {
         self.change(|c| (c.set, c.rules) = (imported.set, imported.rules));
         ui.apply_look(look.0, look.1);
         if left_out {
-            let text = "The report folder in them is on another computer, so reports go to Documents\\Flatline. You can change that under Reports.";
+            let text = "The report folder in them is on another computer, so reports go to Reports in Flatline's own folder. You can change that under Reports.";
             dialog::info(self.host.main_window(), "Flatline", "Settings imported", text);
         }
     }
@@ -144,21 +164,6 @@ impl Flatline {
         unsafe { _ = MessageBeep(MB_ICONWARNING) }
     }
 
-    pub fn report_folder(&self) -> PathBuf {
-        let folder = &self.shared.config().set.report_folder;
-        if folder.is_empty() {
-            sys::documents().unwrap_or_else(|| self.home.data.clone()).join("Flatline")
-        } else {
-            folder.into()
-        }
-    }
-
-    pub fn delete_reports(&self, _owner: Option<HWND>) {}
-
-    pub fn driver_cap_text(&self) -> String {
-        "the NVIDIA driver holds the cap. Safe with anti-cheat.".into()
-    }
-
     pub fn remove_caps(&self, owner: Option<HWND>, games: usize) {
         let games = if games == 1 { "1 game".to_owned() } else { format!("{games} games") };
         let text = format!(
@@ -170,11 +175,20 @@ impl Flatline {
     }
 
     pub fn frame_gen_tip(&self) -> &'static str {
+        if self.shared.live().others.no_frame_gen {
+            return "Nothing that generates frames was found in this game, so there's nothing to tell apart.";
+        }
         "Two rows: the frames the game draws, and the ones added by DLSS, FSR, XeSS, Fluid Motion Frames, Smooth Motion or Lossless Scaling.\nA dash means this game gives no way to tell them apart. That can happen with FSR 3 and Smooth Motion."
     }
 
     pub fn pc_latency_tip(&self) -> String {
-        flatline_core::latency::Metric::Pc.tip().into()
+        let (others, tip) = (&self.shared.live().others, flatline_core::latency::Metric::Pc.tip());
+        match others.reflex.supported() {
+            Some(true) => format!("{tip}\nNVIDIA Reflex found in this game."),
+            Some(false) => "NVIDIA Reflex wasn't found in this game, so there's no PC latency to show.".into(),
+            None if others.pid != 0 => format!("{tip}\nChecking this game for NVIDIA Reflex…"),
+            None => tip.into(),
+        }
     }
 
     fn open_for_test(&mut self) {
@@ -225,7 +239,7 @@ impl Flatline {
             MENU_OPEN => self.host.show(),
             MENU_OVERLAY => self.change(|c| c.set.overlay_shown ^= true),
             MENU_PAUSE => self.shared.ask(Ask::Pause(!self.shared.live().paused)),
-            MENU_REPORT => self.shared.ask(Ask::Report),
+            MENU_REPORT => self.export_report(None),
             MENU_NOT_A_GAME => self.shared.ask(Ask::NotAGame),
             MENU_UPDATE => self.updater.check_and_notify(),
             CMD_EXIT => self.host.exit(),
@@ -252,6 +266,7 @@ impl App for Flatline {
         let Raw::Key { vk, ctrl, shift, alt, .. } = raw else { return false };
         match self.tab {
             Tab::Overlay if alt && !ctrl && !shift => self.move_group(ui.focus(), vk),
+            Tab::Overview => self.cap_key(vk),
             Tab::Settings => self.shortcut_key(ui, vk, (ctrl, shift, alt)),
             _ => false,
         }
@@ -275,7 +290,10 @@ impl App for Flatline {
         match self.tab {
             Tab::Overlay => self.overlay_tab(ui, page),
             Tab::Settings => self.settings_tab(ui, page),
-            _ => {}
+            Tab::Overview => self.overview_tab(ui, page),
+            Tab::Analyzer => self.analyzer_tab(ui, page),
+            Tab::Gsync => self.gsync_tab(ui, page),
+            Tab::Hdr => self.hdr_tab(ui, page),
         }
     }
 
@@ -289,7 +307,12 @@ impl App for Flatline {
                 host.timer(TIMER_SAVE, SAVE_DELAY_MS, 0);
                 host.repaint();
             }
-            Event::Posted(shared::NEWS, _) => host.repaint(),
+            Event::Posted(shared::NEWS, _) => {
+                host.repaint();
+                self.show_check();
+                self.show_verified();
+                self.report_ready();
+            }
             Event::Posted(update::CHANGED, _) => {
                 if self.updater.changed(host) {
                     self.save_now();
@@ -297,6 +320,10 @@ impl App for Flatline {
                 }
             }
             Event::Timer(TIMER_SAVE) => self.save_now(),
+            Event::Timer(TIMER_SAID) => {
+                host.timer(TIMER_SAID, 0, 0);
+                host.repaint();
+            }
             // Ctrl+Page Up and Ctrl+Page Down go through the tabs, as in a browser.
             Event::Key { vk, ctrl: true, .. } if vk == VK_NEXT.0 || vk == VK_PRIOR.0 => {
                 let step = if vk == VK_NEXT.0 { 1 } else { TABS.len() - 1 };

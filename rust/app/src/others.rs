@@ -17,6 +17,7 @@ use flatline_core::text::{file_name, lower};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use windows::Win32::Foundation::HWND;
+use windows::Win32::System::Threading::{PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, TerminateProcess};
 
 const RTSS_LOADERS: [&str; 2] = ["rtsshooksloader64.exe", "rtsshooksloader.exe"];
 /// Several DLLs load together: read the list once they have settled.
@@ -330,6 +331,17 @@ pub struct Seen<'a> {
     pub model: &'a str,
     /// The trace runs, so events tell about programs.
     pub traced: bool,
+}
+
+/// Ends a frame limiter the user said may go. Closing its window would only hide it next to the clock.
+pub fn quit(pid: u32) -> bool {
+    let Some(process) = win::open_process(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION) else {
+        return !win::is_running(pid);
+    };
+    // The number could be another program's by now.
+    let still = win::process_path(pid).is_some_and(|p| overlays::from_process(&lower(file_name(&p))).is_some());
+    // SAFETY: the handle is open and may do this.
+    still && unsafe { TerminateProcess(process.0, 0) }.is_ok()
 }
 
 /// Asks a program's windows to close, like Alt+F4.

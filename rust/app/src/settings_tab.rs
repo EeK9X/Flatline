@@ -114,28 +114,8 @@ impl Flatline {
 
     /// A section's header; true while the section is open.
     fn section(&mut self, ui: &mut Ui, f: &mut Form, i: usize) -> bool {
-        let r = f.row(36.0);
-        let id = SECTION + i as Id;
-        if ui.click(id, r) {
-            self.sections[i] ^= true;
-        }
-        let (p, open) = (ui.colors(), self.sections[i]);
-        ui.c.fill_round(r, 8.0, if ui.hovered(id) { p.surface3 } else { p.surface });
-        let (x, y) = (r.x + 18.0, r.y + 18.0);
-        let points = if open {
-            [(x - 4.0, y - 2.0), (x, y + 2.0), (x + 4.0, y - 2.0)]
-        } else {
-            [(x - 2.0, y - 4.0), (x + 2.0, y), (x - 2.0, y + 4.0)]
-        };
-        ui.c.line(points[0], points[1], p.text2, 1.5);
-        ui.c.line(points[1], points[2], p.text2, 1.5);
-        ui.text(SECTIONS[i], rect(r.x + 36.0, r.y, r.w - 48.0, r.h), Font::Bold, p.text, LEFT);
-        if i == ABOUT && self.updater.news().is_some() {
-            let x = r.x + 36.0 + ui.c.text_width(SECTIONS[i], Font::Bold) + 14.0;
-            ui.c.fill_circle(x, y, 4.0, p.accent);
-        }
-        ui.ring(id, r, 8.0);
-        open
+        let news = i == ABOUT && self.updater.news().is_some();
+        f.section(ui, SECTION + i as Id, SECTIONS[i], &mut self.sections[i], news)
     }
 
     fn general(&mut self, ui: &mut Ui, f: &mut Form, set: &mut Settings) {
@@ -413,7 +393,7 @@ impl Flatline {
         }
         ui.tip(&format!(
             "What games with anti-cheat use (Flatline's own limiter can't load into them):\n\u{2022} Driver cap: {}\n\u{2022} Game's own limiter: Flatline sets no cap and shows the target to set in the game.",
-            self.driver_cap_text()
+            crate::limiter::driver_cap_text(self.shared.live().limiter.other_card.is_some())
         ));
         f.note(ui, "Driver caps stay in each game's NVIDIA profile after Flatline closes, until you pick Off for the game or remove them here.");
         let live = self.shared.live();

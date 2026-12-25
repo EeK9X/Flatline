@@ -58,14 +58,16 @@ pub enum Ask {
     Verify,
     /// Start the session over.
     Reset,
+    /// Write every frame measured so far to this CSV file.
+    ExportFrames(PathBuf),
     /// Look at everything around the game again.
     CheckOthers,
-    /// Close a conflicting program: its number.
-    CloseOther(u32),
     /// Put the game on "Never treat as games", or take it off again.
     NotAGame,
     /// Show the left half of the game without the HDR fixes.
     HdrCompare(bool),
+    /// Say this on the overlay.
+    Say(String),
     /// Fill `Live` for a report and count `Live::reports` up.
     Report,
 }
@@ -162,6 +164,11 @@ impl Running {
 }
 
 pub fn start(shared: Arc<Shared>, data: PathBuf) -> Running {
+    #[cfg(feature = "demo")]
+    if std::env::var("FLATLINE_TEST_OPEN").is_ok() {
+        shared.publish(crate::demo::live());
+        return Running { shared, thread: None };
+    }
     let theirs = shared.clone();
     // The window must exist before anything is posted to it.
     let (ready, wait) = std::sync::mpsc::channel();
@@ -573,10 +580,10 @@ impl Engine {
             reflex: o.reflex,
             modules_readable: o.modules_readable(),
             phosphor: o.has_phosphor(),
+            no_frame_gen: o.pid() != 0 && o.frame_gen_tools(self.amd) == 0,
         };
         let count = o.findings.iter().filter(|f| f.kind == flatline_core::overlays::Kind::Conflict).count();
-        self.limiter.view.conflicts =
-            Conflicts { count, short: o.conflicts_short.clone(), names: o.conflicts.clone() };
+        self.limiter.view.conflicts = Conflicts { count, short: o.conflicts_short.clone(), names: o.conflicts.clone() };
     }
 
     /// Once for an app that may not be a game: how to say so. Never for games from a store or with a game engine.
@@ -659,8 +666,8 @@ impl Engine {
         if self.live.paused {
             return false;
         }
-        let covered = self.live.in_front
-            && self.live.game.as_ref().is_some_and(|g| self.shared.window_monitor() == g.monitor);
+        let covered =
+            self.live.in_front && self.live.game.as_ref().is_some_and(|g| self.shared.window_monitor() == g.monitor);
         self.live.in_front && self.config.set.overlay_shown
             || self.session.verifying()
             || self.preview().is_some()
@@ -856,9 +863,8 @@ impl Engine {
         // SAFETY: writes one number.
         unsafe { _ = QueryPerformanceFrequency(&mut frequency) };
         let overlay = (now.overlay - then.overlay) as f64 * 1e7 / (frequency.max(1) as f64);
-        let share = |used: f64| {
-            format!("{:.2}% ({:.1}% of one thread)", used / wall / cores * 100.0, used / wall * 100.0)
-        };
+        let share =
+            |used: f64| format!("{:.2}% ({:.1}% of one thread)", used / wall / cores * 100.0, used / wall * 100.0);
         let process = now.process.saturating_sub(then.process) as f64;
         let engine = now.engine.saturating_sub(then.engine) as f64;
         let trace = now.trace.saturating_sub(then.trace) as f64;
@@ -887,9 +893,7 @@ impl Engine {
         }
         let c = self.config.clone();
         let hdr = self.shared.tab() == Some(crate::app::Tab::Hdr);
-        if self.display_stale
-            && (hdr || self.limiter.view.running() && self.limiter.view.rule(&c).loads_features())
-        {
+        if self.display_stale && (hdr || self.limiter.view.running() && self.limiter.view.rule(&c).loads_features()) {
             self.read_display();
         }
         let two = self.session.analyzer.recent_stats(2.0);
@@ -953,6 +957,7 @@ impl Engine {
     fn read_card(&mut self) {
         let nvidia = vrr::read();
         let split = nvidia.as_ref().and_then(|v| v.tweaks[gsync::FRAME_DOUBLING]);
+        self.live.gsync.clone_from(&nvidia);
         self.frame_split = split.unwrap_or(gsync::TWEAKS[gsync::FRAME_DOUBLING].driver_default);
         if nvidia.is_none() {
             self.live.other_gpu = other_gpu::read();
@@ -1183,6 +1188,8 @@ impl Engine {
 
     fn report(&mut self) {
         self.live.cpu_use = self.cpu_report();
+        self.live.started.clone_from(&self.session.started);
+        self.live.latency_report = self.session.latency_report(self.config.set.latency_input);
         self.measured(true);
         self.live.measured.whole = self.session.analyzer.stats();
         self.live.measured.generated = self.session.generated();
@@ -1229,15 +1236,11 @@ impl Engine {
                 }
             }
             Ask::Reset => self.session.reset(self.config.set.vrr_min_hz),
+            Ask::ExportFrames(path) => self.session.export(&path),
             Ask::CheckOthers => {
                 self.others.refresh(&mut self.detector.modules);
                 self.surroundings();
-            }
-            Ask::CloseOther(pid) => {
-                // Only one Flatline itself offered.
-                if self.others.closable.iter().any(|(_, p)| *p == pid) {
-                    close_windows(pid);
-                }
+                self.live.checks += 1;
             }
             Ask::NotAGame => {
                 let (path, monitor) = match &self.live.game {
@@ -1250,6 +1253,7 @@ impl Engine {
                 self.limiter.hdr_compare = on;
                 self.limit();
             }
+            Ask::Say(text) => return self.say_for(text, 3000, 0),
             Ask::Report => return self.report(),
         }
         self.measured(true);
@@ -1261,4 +1265,3 @@ impl Engine {
 fn bits(p: Parts) -> u32 {
     [(p.sr, dlss::SR), (p.rr, dlss::RR), (p.fg, dlss::FG)].into_iter().filter(|x| x.0).map(|x| x.1).sum()
 }
-

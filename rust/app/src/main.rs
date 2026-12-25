@@ -2,25 +2,36 @@
 // The tests write to the console; PowerShell also waits only for console programs.
 #![cfg_attr(not(test), windows_subsystem = "windows")]
 
+mod analyzer_tab;
 mod app;
 mod autostart;
+#[cfg(any(test, feature = "demo"))]
+mod demo;
 mod drs;
 mod engine;
 mod form;
 mod game;
 mod gamestart;
+mod gsync_tab;
 mod hdr_display;
+mod hdr_mods;
+mod hdr_tab;
 mod hotkey;
 mod import;
-mod overlay_tab;
-mod other_gpu;
 mod limiter;
 mod live;
+mod other_gpu;
 mod others;
 mod overlay;
+mod overlay_draw;
+mod overlay_layout;
+mod overlay_rows;
+mod overlay_tab;
+mod overview_tab;
 mod pacer;
 mod power;
 mod probe;
+mod report;
 mod sensors;
 mod session;
 mod settings_tab;
