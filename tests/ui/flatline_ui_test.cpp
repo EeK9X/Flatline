@@ -1893,6 +1893,57 @@ int wmain(int argc, wchar_t** argv) {
         fs::remove_all(saved, ec);
     }
 
+    // --- Uninstall in a folder with other files (2.04) ------------------------------------------------------------
+    // Flatline unzipped into a folder already in use, with the settings copy in one too: only Flatline's files go. The copy
+    // is as 2.03 left it, loose in the picked folder, so its move into a folder of its own is covered as well.
+    for (const int choice : {200, 201}) {
+        const std::wstring how = choice == 200 ? L"keep my settings" : L"delete everything";
+        const fs::path used = app.parent_path() / L"flatline-uitest-used", busy = used / L"Downloads", picked = used / L"Documents";
+        fs::remove_all(used, ec);
+        fs::create_directories(busy / L"Profiles", ec);
+        for (const wchar_t* name : {L"Flatline.exe", L"FlatlinePacer.dll", L"Profiles/Flatline.ini"}) fs::copy_file(app / name, busy / name, ec);
+        const auto put = [](const fs::path& file, const char* text) {
+            fs::create_directories(file.parent_path());
+            std::ofstream(file, std::ios::binary | std::ios::trunc) << text;
+        };
+        const std::vector<fs::path> others = {busy / L"notes.txt.old", busy / L"Data" / L"thesis.docx", busy / L"Data" / L"Verify" / L"scan.csv", busy / L"Profiles" / L"essay.txt",
+            busy / L"Profiles" / L"Apps" / L"other.ini", busy / L"Reports" / L"tax.pdf", picked / L"essay.txt", picked / L"Apps" / L"other.ini"};
+        for (const auto& file : others) put(file, "mine");
+        put(picked / L"Flatline.ini", "shortcutDefaults=1\n");
+        put(busy / L"Data" / L"sessions.csv", "x");
+        put(busy / L"Flatline.exe.old", "x");
+        put(busy / L"Flatline-portable.ini", ("profiles=folder\ncopy=" + picked.string() + "\n").c_str());
+        HANDLE proc = Start(busy / L"Flatline.exe", L"");
+        HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        Check(win != nullptr, L"used folder: Flatline starts");
+        Pause(3000);
+        Check(fs::exists(busy / L"notes.txt.old") && !fs::exists(busy / L"Flatline.exe.old"), L"used folder: a start clears only Flatline's own .old files");
+        Kill(proc);
+        CloseHandle(proc);
+        proc = Start(busy / L"Flatline.exe", L"--uninstall");
+        for (int i = 0; i < 4 && WaitForSingleObject(proc, 0) == WAIT_TIMEOUT; ++i) {
+            HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 15000);
+            if (!asked) break;
+            Press(asked, i == 0 ? choice : IDOK);
+            Pause(500);
+        }
+        Check(WaitExit(proc, 20000), how + L": the uninstaller finishes in a used folder");
+        Kill(proc);
+        CloseHandle(proc);
+        for (int waited = 0; waited < 20000 && fs::exists(busy / L"Flatline.exe"); waited += 500) Sleep(500);
+        Pause(2000);
+        std::wstring lost, left;
+        for (const auto& file : others) if (ReadFileText(file) != L"mine") lost += L" " + file.lexically_relative(used).wstring();
+        Check(lost.empty(), how + L": the other files in the folder are untouched" + lost);
+        for (const auto& entry : fs::recursive_directory_iterator(used, ec)) {
+            const bool copy = choice == 200 && entry.path().wstring().find(L"Flatline Settings") != std::wstring::npos;
+            if (entry.is_regular_file(ec) && !copy && std::find(others.begin(), others.end(), entry.path()) == others.end()) left += L" " + entry.path().lexically_relative(used).wstring();
+        }
+        Check(left.empty(), how + L": nothing of Flatline's is left there" + left);
+        Check(fs::exists(picked / L"Flatline Settings" / L"Flatline.ini") == (choice == 200), how + L": the settings copy is in its own folder, or gone");
+        fs::remove_all(used, ec);
+    }
+
     // --- Uninstall: Cancel -----------------------------------------------------------------------------------
     // 1.88: a present method change made up here (no NVIDIA card on the test machine) is on the list of what is put back.
     std::ofstream(app / L"Data" / L"present-method-backup.ini", std::ios::binary | std::ios::trunc) << "global|Base Profile|0|0|0|0\n";

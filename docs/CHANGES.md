@@ -5,6 +5,16 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.04
+### Stable
+- Flatline now copies and deletes only its own files, also when its folder or the folder of the settings copy holds other files
+- The settings copy has its own folder, Flatline Settings, inside the folder you pick. An existing copy moves there by itself
+- Pick a folder that already has a settings copy, and Flatline asks before it replaces anything
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental)
+- Includes everything in Stable 2.04
+
 ## 2.03
 ### Stable
 - The Analyzer shows real and generated FPS too, for the last 10 seconds and for the whole session, for example 46 / 92 · 3x. "Not used" means no frames were generated, "None found" that Flatline found nothing in the game that could, and a dash that it can't tell

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 2.03 LANGUAGES C CXX)
+project(Flatline VERSION 2.04 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -73,6 +73,7 @@ add_library(spikebuster_core STATIC
     src/core/trace_loss.cpp
     src/core/update.cpp
     src/core/test_switches.cpp
+    src/core/own_files.cpp
     src/core/safe_paths.cpp
     src/core/feedback.cpp
     src/core/upscaler.cpp
@@ -382,6 +383,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/update_tests.cpp
         tests/moved_settings_tests.cpp
         tests/test_switches_tests.cpp
+        tests/own_files_tests.cpp
         tests/safe_paths_tests.cpp
         tests/feedback_tests.cpp
         tests/limiter_tests.cpp

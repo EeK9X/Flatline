@@ -195,4 +195,6 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 30. Uninstall asks first; Cancel removes nothing. UI: Uninstall: Cancel.
 31. "Delete everything" removes the settings, the Data folder and Flatline.exe, leaves nothing outside the
     folder, and shows no console window (bug fixed in 1.74). UI: Uninstall and delete everything.
+    Files that aren't Flatline's survive a start, the settings copy and both uninstall choices, wherever Flatline was
+    unzipped (2.04). UI: Uninstall in a folder with other files. Unit: `tests/own_files_tests.cpp`.
     Every license file in the zip is on the uninstall lists (1.90). Lint: uninstall removes every license file.
