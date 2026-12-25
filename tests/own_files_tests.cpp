@@ -24,7 +24,9 @@ std::string Read(const fs::path& file) {
 
 std::string GameProfile(const std::wstring& exe) {
     const auto text = WriteAppProfile(exe, GameRule{});
-    return {text.begin(), text.end()};
+    std::string plain;
+    for (const wchar_t c : text) plain += static_cast<char>(c);   // The names in these tests are plain ASCII.
+    return plain;
 }
 
 // A folder of its own for one test, gone afterwards.
