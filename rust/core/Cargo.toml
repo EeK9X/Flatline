@@ -1,0 +1,14 @@
+# Flatline's rules and formats: everything that needs no Windows call, so tests run it alone, on any system.
+[package]
+name = "flatline-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+test = false
+doctest = false
+
+[lints]
+workspace = true

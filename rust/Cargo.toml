@@ -1,0 +1,21 @@
+[workspace]
+resolver = "3"
+members = ["core"]
+
+[workspace.package]
+version = "2.3.0-rust.1"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+trim-paths = "all"
