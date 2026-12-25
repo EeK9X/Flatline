@@ -17,6 +17,7 @@
 
 #include "../core/limiter_store.h"
 #include "../core/motion.h"
+#include "../core/settings_file.h"
 #include "../core/upscaler.h"
 
 namespace spikebuster::nvidia {
@@ -114,15 +115,7 @@ bool SaveBackup(const core::DriverBackup& backup, const std::filesystem::path& p
     }
     std::wostringstream text;
     backup.Write(text);
-    const auto temp = path.wstring() + L".tmp";
-    {
-        std::ofstream file(std::filesystem::path(temp), std::ios::binary | std::ios::trunc);
-        if (!file) return false;
-        const auto bytes = ToUtf8(text.str());
-        file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-        if (!file) return false;
-    }
-    return MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+    return core::WriteWholeFile(path, ToUtf8(text.str()));
 }
 
 // ---------------------------------------------------------------------------
@@ -784,6 +777,16 @@ std::vector<std::wstring> FixedRefreshApps() {
     for (const auto& [key, entry] : LoadBackup(FixedBackupPath()).All())
         if (key.size() < suffix || key.compare(key.size() - suffix, std::wstring::npos, kRequestSuffix) != 0) apps.push_back(key);
     return apps;
+}
+
+bool RestoreFixedRefreshNow(const std::vector<std::wstring>& exes, std::wstring& error) {
+    bool ok = true;
+    for (const auto& exe : exes) {
+        const auto result = FixedRefreshNow(exe, false, false);
+        // Without an NVIDIA driver (the card was swapped) there is nothing to put back.
+        if (!result.ok && Driver().available) { ok = false; error = result.message; }
+    }
+    return ok;
 }
 
 int RestoreFixedRefreshNow(std::wstring& error) {

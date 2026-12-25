@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 2.04 LANGUAGES C CXX)
+project(Flatline VERSION 2.05 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -74,6 +74,7 @@ add_library(spikebuster_core STATIC
     src/core/update.cpp
     src/core/test_switches.cpp
     src/core/own_files.cpp
+    src/core/settings_file.cpp
     src/core/safe_paths.cpp
     src/core/feedback.cpp
     src/core/upscaler.cpp
@@ -384,6 +385,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/moved_settings_tests.cpp
         tests/test_switches_tests.cpp
         tests/own_files_tests.cpp
+        tests/settings_file_tests.cpp
         tests/safe_paths_tests.cpp
         tests/feedback_tests.cpp
         tests/limiter_tests.cpp
@@ -454,6 +456,16 @@ if(SPIKEBUSTER_BUILD_TESTS)
         endif()
         target_link_libraries(steady_gpu_test PRIVATE spikebuster_core d3d11 dxguid)
         add_test(NAME steady_gpu_test COMMAND steady_gpu_test)
+        # Which games keep their cap, through the block Flatline shares with a game.
+        add_executable(pacer_host_test tests/pacer_host_test.cpp src/app/pacer_host.cpp)
+        target_include_directories(pacer_host_test PRIVATE src)
+        target_compile_features(pacer_host_test PRIVATE cxx_std_20)
+        target_compile_definitions(pacer_host_test PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 NOMINMAX)
+        if(MSVC)
+            target_compile_options(pacer_host_test PRIVATE /W4 /WX /EHsc /utf-8 /permissive-)
+        endif()
+        target_link_libraries(pacer_host_test PRIVATE spikebuster_core)
+        add_test(NAME pacer_host_test COMMAND pacer_host_test)
         if(MSVC)
             # Real and generated FPS through a real trace session. Needs administrator rights, as on CI.
             add_executable(frame_gen_etw_test tests/frame_gen_etw_test.cpp src/app/presentation_etw.cpp src/app/presentmon_log.cpp)

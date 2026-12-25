@@ -41,6 +41,7 @@ constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3
 constexpr int kIdTabFirst = 1001, kIdPageFirst = 1011, kTabCount = 7;
 constexpr int kSettingsTab = 6;
 constexpr int kHdrTab = 5, kIdHdrFixOn = 1982, kIdSdrHdrOn = 2102;   // 1.42, 1.43
+constexpr int kIdExclusions = 1415, kIdAllow = 1673;   // Never and Always treat as games
 constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
@@ -1777,6 +1778,78 @@ int wmain(int argc, wchar_t** argv) {
             if (_wcsicmp(module.parent_path().c_str(), app.c_str()) == 0 && _wcsicmp(module.filename().c_str(), L"Flatline.exe") != 0)
                 own += L" " + module.filename().wstring();
         Check(!loaded.empty() && own.empty(), L"and uses Windows' own ones (from its folder:" + own + L")");
+    }
+
+    // --- Settings that come back after a restart (2.05) -----------------------------------------------------------
+    {
+        const fs::path base = app.parent_path() / L"flatline-uitest-settings", folder = base / L"app", copy = base / L"Documents" / L"Flatline Settings";
+        const fs::path ini = folder / L"Profiles" / L"Flatline.ini", program = folder / L"Flatline.exe";
+        fs::remove_all(base, ec);
+        fs::create_directories(folder / L"Profiles", ec);
+        fs::create_directories(folder / L"Data", ec);
+        fs::create_directories(copy.parent_path(), ec);
+        for (const wchar_t* name : {L"Flatline.exe", L"FlatlinePacer.dll", L"Profiles/Flatline.ini"}) fs::copy_file(app / name, folder / name, ec);
+        std::ofstream(folder / L"Flatline-portable.ini", std::ios::binary) << "profiles=folder\ncopy=" << copy.string() << "\n";
+        const auto field = [](HWND win, int id) {   // GetWindowText doesn't read another program's text fields.
+            wchar_t text[1000]{};
+            if (HWND edit = Control(win, id)) SendMessageW(edit, WM_GETTEXT, std::size(text), reinterpret_cast<LPARAM>(text));
+            return std::wstring(text);
+        };
+        {
+            // Motion clarity set fixed refresh for this game in the Experimental build, and the Stable build starts next.
+            std::ofstream(ini, std::ios::binary | std::ios::app) << "exp.motion.on=1\nmotionFixedApps=screamer.exe\n";
+            std::ofstream(folder / L"Data" / L"fixed-refresh-backup.ini", std::ios::binary) << "screamer.exe|Screamer|0|0|0|0\nscreamer.exe:request|Screamer|0|0|0|0\n";
+        }
+        HANDLE proc = Start(program, L"");
+        HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        if (!Contains(version, L"Experimental")) {
+            HWND undone = WaitWindow(Pid(proc), L"Flatline.Dialog", 10000);
+            Check(undone && Contains(DialogText(undone), L"Experimental features were turned off"), L"back to Stable: motion clarity is turned off, and Flatline says so");
+            if (undone) Press(undone, IDOK);
+            Pause(500);
+            const auto saved = ReadFileText(ini);
+            Check(!Contains(saved, L"screamer.exe") && !Contains(saved, L"exp.motion.on=1"), L"back to Stable: no game is left on motion clarity's fixed refresh");
+        }
+        fs::remove(folder / L"Data" / L"fixed-refresh-backup.ini", ec);
+        SendMessageW(Control(win, kIdExclusions), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"first.exe\r\nForzaHorizon6.exe\r\n\x0438\x0433\x0440\x0430.exe"));
+        SendMessageW(Control(win, kIdAllow), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"one.exe\r\ntwo.exe"));
+        close(proc, win);
+        CloseHandle(proc);
+        Check(Contains(ReadFileText(copy / L"Flatline.ini"), L"exclusions=first.exe, ForzaHorizon6.exe, "), L"the lists reach the settings copy whole");
+        // A power cut can leave the file empty: it comes back from the copy, which stays as it was.
+        std::ofstream(ini, std::ios::binary | std::ios::trunc).close();
+        proc = Start(program, L"");
+        HWND back = WaitWindow(Pid(proc), L"Flatline.Dialog", 30000);
+        Check(back && Contains(DialogText(back), L"your settings came back from the copy"), L"an empty settings file comes back from the copy, and Flatline says so");
+        if (back) Press(back, IDOK);
+        win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        Check(field(win, kIdExclusions) == L"first.exe, ForzaHorizon6.exe, \x0438\x0433\x0440\x0430.exe", L"Never treat as games keeps every line after a restart");
+        Check(field(win, kIdAllow) == L"one.exe, two.exe", L"Always treat as games keeps every line after a restart");
+        close(proc, win);
+        CloseHandle(proc);
+        // Start fresh, then keep a copy where the earlier settings are: they are set aside, not written over.
+        if (!fs::exists(copyFolder)) {
+            fs::create_directories(copyFolder, ec);
+            std::ofstream(copyFolder / L"Flatline.ini", std::ios::binary) << "exclusions=earlier.exe\n";
+            fs::remove_all(folder / L"Profiles", ec);
+            fs::remove(folder / L"Flatline-portable.ini", ec);
+            proc = Start(program, L"");
+            HWND offer = WaitWindow(Pid(proc), L"Flatline.Dialog", 30000);
+            Check(offer && Contains(DialogText(offer), L"Start fresh leaves them there"), L"earlier settings are offered first");
+            if (offer) Press(offer, IDNO);
+            Pause(1000);
+            if (HWND where = WaitWindow(Pid(proc), L"Flatline.Dialog", 10000)) { Press(where, 101); Press(where, IDOK); }
+            Pause(1000);
+            if (HWND limiter = WaitWindow(Pid(proc), L"Flatline.Dialog", 10000)) Press(limiter, IDOK);
+            win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+            Click(win, kIdCloseToTray, 600);
+            close(proc, win);
+            CloseHandle(proc);
+            Check(Contains(ReadFileText(copyFolder / L"Earlier settings" / L"Flatline.ini"), L"exclusions=earlier.exe"), L"Start fresh, then keep a copy: the earlier settings are still there");
+            Check(Contains(ReadFileText(copyFolder / L"Flatline.ini"), L"corner=") && !Contains(ReadFileText(copyFolder / L"Flatline.ini"), L"earlier.exe"), L"and the copy has the new ones");
+            fs::remove_all(copyFolder, ec);
+        }
+        fs::remove_all(base, ec);
     }
 
     // --- Start with Windows, and the move to Program Files (1.94) --------------------------------------------------

@@ -993,6 +993,10 @@ TEST(MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile) {
     CHECK(MotionFixedActionFor(true, false, true, false, false) == MotionFixedAction::None);   // Already set (also by the user).
     CHECK(MotionFixedActionFor(false, false, true, true, false) == MotionFixedAction::Clear);  // Off: Flatline's own setting goes.
     CHECK(MotionFixedActionFor(false, false, true, false, false) == MotionFixedAction::None);  // Off: the user's own stays.
+    // 2.05: back to Stable, every game it set goes, whether it runs or not. chrome.exe was checked by the user.
+    CHECK(MotionFixedToUndo(L"screamer.exe, Game.exe, gone.exe", {L"chrome.exe", L"game.exe", L"screamer.exe"}) ==
+          (std::vector<std::wstring>{L"screamer.exe", L"game.exe"}));
+    CHECK(MotionFixedToUndo(L"", {L"chrome.exe"}).empty());
     CHECK(MotionFixedRefreshText(false, false, false, -1) == L"Fixed refresh: not set (needs an NVIDIA graphics card and driver)");
     CHECK(MotionFixedRefreshText(true, false, false, 0).find(L"not set in this game's NVIDIA profile, so G-SYNC can set the refresh") != std::wstring::npos);
     CHECK(MotionFixedRefreshText(true, true, true, 0) ==

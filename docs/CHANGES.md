@@ -5,6 +5,20 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.05
+### Stable
+- Fixed: "Never treat as games" and "Always treat as games" kept only their first line after a restart. If you had more than one app there, check that your list is complete
+- Fixed: an empty settings file or a full disk could wipe your settings and their copy. Settings are now replaced only once the new file is complete, and an empty file comes back from the copy
+- Fixed: choosing Start fresh and then keeping a copy wrote over the earlier settings. They now move to a folder named Earlier settings inside the copy
+- Fixed: folder and app names with letters such as Cyrillic or Japanese weren't saved, nor were the settings after them
+- Fixed: a game you had switched away from kept its frame cap after Flatline closed. Caps set in the NVIDIA driver still stay, as before
+- Fixed: after going back to Stable, G-SYNC stayed off in games that had used motion clarity. Restart the game to get it back
+
+### Experimental
+- Going back to Stable now also turns motion clarity off
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.05
+
 ## 2.04
 ### Stable
 - Flatline now copies and deletes only its own files, also when its folder or the folder of the settings copy holds other files

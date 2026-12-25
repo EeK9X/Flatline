@@ -86,6 +86,53 @@ TEST(MovingAnOlderCopyKeepsTheNewerFiles) {
     CHECK(fs::exists(t.at / "Flatline Settings" / "Apps" / "game.exe.ini"));
 }
 
+TEST(AnEmptySettingsFileComesBackFromTheCopy) {   // 2.05
+    Folder t("recover");
+    const auto profiles = t.at / "Profiles", copy = t.at / "Copy";
+    const auto game = fs::path("Apps") / "game.exe.ini", other = fs::path("Apps") / "other.exe.ini";
+    Put(copy / "Flatline.ini", "corner=1\n");
+    Put(copy / game, GameProfile(L"game.exe"));
+    Put(copy / other, GameProfile(L"other.exe"));
+    for (const std::string& damaged : {std::string(), std::string(400, '\0')}) {
+        Put(profiles / "Flatline.ini", damaged);
+        CHECK(!CopySettings(profiles, copy));   // An empty file never replaces the copy.
+        CHECK(Read(copy / "Flatline.ini") == "corner=1\n");
+        CHECK(RecoverSettings(profiles, copy));
+        CHECK(Read(profiles / "Flatline.ini") == "corner=1\n" && fs::exists(profiles / game));
+    }
+    // Good settings stay, and only a damaged game profile comes back: a missing one may have been deleted.
+    Put(profiles / "Flatline.ini", "corner=2\n");
+    Put(profiles / game, "");
+    fs::remove(profiles / other);
+    CHECK(!RecoverSettings(profiles, copy));
+    CHECK(Read(profiles / "Flatline.ini") == "corner=2\n");
+    CHECK(Read(profiles / game) == GameProfile(L"game.exe") && !fs::exists(profiles / other));
+    // Nothing usable in the copy, or no copy.
+    fs::remove(profiles / "Flatline.ini");
+    Put(copy / "Flatline.ini", "");
+    CHECK(!RecoverSettings(profiles, copy) && !RecoverSettings(profiles, {}));
+    CHECK(!fs::exists(profiles / "Flatline.ini"));
+}
+
+TEST(EarlierSettingsAreSetAsideNotWrittenOver) {   // 2.05: Start fresh, then Keep a copy.
+    Folder t("aside");
+    const auto game = fs::path("Apps") / "game.exe.ini";
+    for (const char* text : {"first", "second"}) {
+        Put(t.at / "Flatline.ini", text);
+        Put(t.at / game, GameProfile(L"game.exe"));
+        CHECK(SetAsideSettings(t.at));
+        CHECK(SettingsFiles(t.at).empty());
+    }
+    CHECK(Read(t.at / "Earlier settings" / "Flatline.ini") == "first" && fs::exists(t.at / "Earlier settings" / game));
+    CHECK(Read(t.at / "Earlier settings 2" / "Flatline.ini") == "second");
+    // Delete everything takes them along, and nothing else.
+    Put(t.at / "Flatline.ini", "third");
+    Put(t.at / "Earlier settings" / "essay.txt");
+    RemoveSettingsCopy(t.at);
+    CHECK(!fs::exists(t.at / "Flatline.ini") && !fs::exists(t.at / "Earlier settings" / "Flatline.ini") && !fs::exists(t.at / "Earlier settings 2"));
+    CHECK(fs::exists(t.at / "Earlier settings" / "essay.txt"));
+}
+
 TEST(SettingsCopyGoesInAFolderOfItsOwn) {
     CHECK(SettingsCopyIn(fs::path(L"Docs")) == fs::path(L"Docs") / L"Flatline Settings");
     CHECK(SettingsCopyIn(fs::path(L"Docs") / L"flatline settings") == fs::path(L"Docs") / L"flatline settings");

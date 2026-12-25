@@ -1,5 +1,7 @@
 #include "core/own_files.h"
 
+#include "core/settings_file.h"
+
 #include <algorithm>
 #include <fstream>
 
@@ -7,6 +9,8 @@ namespace spikebuster::core {
 namespace {
 
 namespace fs = std::filesystem;
+
+constexpr wchar_t kEarlierSettings[] = L"Earlier settings";
 
 std::wstring LowerText(std::wstring_view text) {
     std::wstring out(text);
@@ -67,7 +71,7 @@ bool IsOldProgramFile(std::wstring_view name) {
 std::vector<fs::path> SettingsFiles(const fs::path& folder) {
     std::vector<fs::path> files;
     std::error_code ec;
-    for (const wchar_t* name : {L"Flatline.ini", L"Flatline.ini.tmp", L"driver-backup.ini"})
+    for (const wchar_t* name : {L"Flatline.ini", L"Flatline.ini.tmp", L"driver-backup.ini", L"driver-backup.ini.tmp"})
         if (fs::is_regular_file(folder / name, ec)) files.emplace_back(name);
     ForFilesIn(folder / L"Apps", [&](const fs::path& file) {
         const auto name = LowerText(file.filename().wstring());
@@ -102,18 +106,66 @@ bool CopyFiles(const fs::path& from, const fs::path& to, const std::vector<fs::p
         std::error_code ec;
         if (plainOnly && (!ReachedWithoutLinks(from, file) || fs::symlink_status(from / file, ec).type() != fs::file_type::regular)) { ok = false; continue; }
         fs::create_directories((to / file).parent_path(), ec);
-        if (!fs::copy_file(from / file, to / file, fs::copy_options::overwrite_existing, ec) || ec) ok = false;
+        fs::path temp = to / file;
+        temp += L".tmp";
+        bool copied = fs::copy_file(from / file, temp, fs::copy_options::overwrite_existing, ec) && !ec;
+        if (copied) {
+            fs::rename(temp, to / file, ec);
+            copied = !ec;
+        }
+        if (!copied) { ok = false; fs::remove(temp, ec); }
     }
     return ok;
 }
 
-bool CopySettings(const fs::path& from, const fs::path& to) { return CopyFiles(from, to, SettingsFiles(from)); }
+bool CopySettings(const fs::path& from, const fs::path& to) {
+    std::error_code ec;
+    if (fs::exists(from / L"Flatline.ini", ec) && !HasContent(from / L"Flatline.ini")) return false;
+    auto files = SettingsFiles(from);
+    std::erase_if(files, [](const fs::path& file) { return LowerText(file.extension().wstring()) == L".tmp"; });
+    return CopyFiles(from, to, files);
+}
 
 bool AddMissingSettings(const fs::path& from, const fs::path& to) {
     auto files = SettingsFiles(from);
     std::error_code ec;
-    std::erase_if(files, [&](const fs::path& file) { return fs::exists(to / file, ec); });
+    std::erase_if(files, [&](const fs::path& file) { return HasContent(to / file) || (fs::exists(to / file, ec) && !HasContent(from / file)); });
     return CopyFiles(from, to, files);
+}
+
+bool RecoverSettings(const fs::path& profiles, const fs::path& copy) {
+    if (copy.empty()) return false;
+    std::error_code ec;
+    const bool lost = !HasContent(profiles / L"Flatline.ini");
+    std::vector<fs::path> files;
+    if (lost && HasContent(copy / L"Flatline.ini")) files.emplace_back(L"Flatline.ini");
+    for (const auto& file : SettingsFiles(copy))
+        if (file.has_parent_path() && LowerText(file.extension().wstring()) == L".ini" && !HasContent(profiles / file) && (lost || fs::exists(profiles / file, ec)))
+            files.push_back(file);
+    CopyFiles(copy, profiles, files);
+    return lost && HasContent(profiles / L"Flatline.ini");
+}
+
+bool SetAsideSettings(const fs::path& copy) {
+    const auto files = SettingsFiles(copy);
+    std::error_code ec;
+    fs::path aside = copy / kEarlierSettings;
+    for (int n = 2; fs::exists(aside, ec); ++n) aside = copy / (std::wstring(kEarlierSettings) + L" " + std::to_wstring(n));
+    for (const auto& file : files) {
+        fs::create_directories((aside / file).parent_path(), ec);
+        fs::rename(copy / file, aside / file, ec);
+        if (ec) return false;
+    }
+    return true;
+}
+
+void RemoveSettingsCopy(const fs::path& copy) {
+    std::vector<fs::path> earlier;
+    std::error_code ec;
+    for (fs::directory_iterator it(copy, ec), end; !ec && it != end; it.increment(ec))
+        if (it->path().filename().wstring().starts_with(kEarlierSettings) && RealFolder(it->path())) earlier.push_back(it->path());
+    for (const auto& folder : earlier) if (const auto files = SettingsFiles(folder); !files.empty()) RemoveFiles(folder, files);
+    if (const auto files = SettingsFiles(copy); !files.empty() || !earlier.empty()) RemoveFiles(copy, files);
 }
 
 void RemoveFiles(const fs::path& folder, const std::vector<fs::path>& files) {
