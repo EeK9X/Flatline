@@ -6,7 +6,7 @@ Flatline 1.18 and later. "Portable" is the zip (the default download); "installe
 |---|---|---|---|
 | Program files (`Flatline.exe`, `FlatlinePacer*.dll`, `PresentMon.exe`, licenses) | the unzipped folder | `C:\Program Files\Flatline` | yes |
 | Settings and per-game profiles (`Flatline.ini`, `Apps\*.ini`) | `Profiles` in the folder | `%APPDATA%\Flatline\Profiles` | asks: keep my settings or delete everything |
-| Settings copy (opt-in, chosen on first start or in Settings > General) | `%APPDATA%\Flatline Settings` or a folder you pick, updated on every save (settings and profiles only, never logs) | — | keep: stays (and is refreshed); delete everything: Flatline's files in it are deleted |
+| Settings copy (opt-in, chosen on first start or in Settings > General) | `%APPDATA%\Flatline Settings`, or `Flatline Settings` in a folder you pick, updated on every save (settings and profiles only, never logs) | — | keep: stays (and is refreshed); delete everything: Flatline's files in it are deleted |
 | Update download and settings backup (only while updating) | `Data\update`, `Data\settings.pre-update` | `%LOCALAPPDATA%\Flatline\…` | yes |
 | Portable settings (`Flatline-portable.ini`: where the settings copy is) | the folder | — | yes |
 | Session log, driver backup, Verify captures | `Data` in the folder | `%LOCALAPPDATA%\Flatline` | yes (the driver backup is kept with the profiles when the caps are kept) |
@@ -19,6 +19,8 @@ Flatline 1.18 and later. "Portable" is the zip (the default download); "installe
 | Shortcuts (opt-in) | — | Start menu, desktop | yes (setup) |
 | Uninstall entry | — | Windows Apps list | yes (setup) |
 | Older versions' data | — | `%LOCALAPPDATA%\SpikeBuster` (copied once on first start) | yes |
+
+Flatline deletes only the files in this table, by name (`src/core/own_files.h`; a per-game profile is recognized by its first lines). A folder goes only when nothing else is in it, except `Data\update\new` and `Data\settings.pre-update`, which only Flatline fills. A new file in `Data` has to be added to that list, or Uninstall leaves it behind.
 
 Nothing else is written: no registry keys (only the setup's own uninstall entry and the G-SYNC driver values you choose), no services, no drivers. Flatline's own limiter (Method: Flatline) runs inside the game while Flatline runs and leaves no files.
 

@@ -1,5 +1,6 @@
 #include "updater.h"
 
+#include "../core/own_files.h"
 #include "../core/safe_paths.h"
 #include "../core/test_switches.h"
 
@@ -152,14 +153,6 @@ bool RunHidden(std::wstring commandLine, const std::filesystem::path& folder, DW
 
 std::filesystem::path OldName(const std::filesystem::path& file) { return file.wstring() + L".old"; }
 
-// True for "<name>.old" and "<name>.old1".."<name>.old9": copies an update set aside.
-bool IsOldCopy(const std::wstring& file) {
-    const auto dot = file.rfind(L".old");
-    if (dot == std::wstring::npos || dot == 0) return false;
-    const std::wstring tail = file.substr(dot + 4);
-    return tail.empty() || (tail.size() == 1 && tail[0] >= L'1' && tail[0] <= L'9');
-}
-
 // A free name to set the current file aside. A copy from an earlier update that is
 // still loaded somewhere can't be deleted, so the next free number is used instead.
 std::filesystem::path FreeOldName(const std::filesystem::path& target) {
@@ -308,7 +301,7 @@ bool Install(const core::UpdateInfo& info, const std::filesystem::path& appFolde
     if (info.sha256.empty()) { error = L"This update has no published SHA-256 to check the download against, so it was not installed. Try again later."; return false; }
     std::error_code ec;
     const auto staging = StagingFolder();
-    std::filesystem::remove_all(staging, ec);
+    core::ClearUpdateFolder(g_data);
     std::filesystem::create_directories(staging / L"new", ec);
     if (ec) { error = L"Flatline couldn't create its update folder."; return false; }
     // 1. Download.
@@ -341,8 +334,7 @@ bool Install(const core::UpdateInfo& info, const std::filesystem::path& appFolde
     if (std::filesystem::exists(profiles, ec)) {
         const auto backup = g_data / L"settings.pre-update";
         std::filesystem::remove_all(backup, ec);
-        std::filesystem::copy(profiles, backup, std::filesystem::copy_options::recursive, ec);
-        if (ec) { error = L"Flatline couldn't back up your settings, so the update was not installed."; return false; }
+        if (!core::CopySettings(profiles, backup)) { error = L"Flatline couldn't back up your settings, so the update was not installed."; return false; }
     }
     // 5. Swap: rename each current file to *.old (works while it runs), move the new one in.
     std::wofstream list(SwappedList(), std::ios::trunc);
@@ -389,21 +381,21 @@ void RollBack(const std::filesystem::path& appFolder) {
         }
     }
     list.close();
-    std::filesystem::remove_all(StagingFolder(), ec);
+    core::ClearUpdateFolder(g_data);
 }
 
 bool CleanUpAfterUpdate(const std::filesystem::path& appFolder) {
     std::error_code ec;
     const bool updated = std::filesystem::exists(SwappedList(), ec);
-    // Every set-aside copy goes, not only this update's: one still loaded in a
+    // Every set-aside program file goes, not only this update's: one still loaded in a
     // program stays until a later start.
     bool left = false;
     for (const auto& entry : std::filesystem::directory_iterator(appFolder, ec)) {
         std::error_code fileEc;
-        if (!entry.is_regular_file(fileEc) || !IsOldCopy(entry.path().filename().wstring())) continue;
+        if (!entry.is_regular_file(fileEc) || !core::IsOldProgramFile(entry.path().filename().wstring())) continue;
         if (!std::filesystem::remove(entry.path(), fileEc)) left = true;
     }
-    if (updated && !left) std::filesystem::remove_all(StagingFolder(), ec);
+    if (updated && !left) core::ClearUpdateFolder(g_data);
     return updated;
 }
 
