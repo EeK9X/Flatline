@@ -4,10 +4,10 @@ Paused on 2026-12-25. Unfinished: nothing to download yet. The normal version on
 
 ## Works
 
-- **core/**: settings, game rules, game detection, frame statistics, latency, real and generated FPS, overlay items, other overlays, presentation path, G-SYNC and HDR rules, ReShade import. No Windows calls, no `unsafe`, no packages. Checked against the C++ code with the same seeded questions (`compare/`), plus its own tests.
+- **core/**: settings, game rules, game detection, frame statistics, latency, real and generated FPS, overlay items, other overlays, presentation path, G-SYNC and HDR rules, ReShade import. No Windows calls, no `unsafe`, no packages. Its own tests pass. Compared with the C++ code (`compare/`, last run 2026-12-25): measuring gives the same answers to all 71,804 questions; settings, rules and detection differ in 2 of 172,836, the number of the Settings tab, because the Motion tab is left out. `compare.rs` still has to be told about that, so it fails for now.
 - **app/**: the window, the whole Overlay tab and the whole Settings tab, shortcuts, tray icon, "Start with Windows", import of the normal version's settings, update row, uninstall. Runs under Wine.
 - **native/**: the two parts that stay C++ in the first version, built from the sources in `src/` with names of their own: `FlatlineTrace.dll` (frame times, PresentMon) and `FlatlineRustPacer.dll` / `FlatlineRustPacer32.dll` (the in-game limiter). `guard.cpp` gives a game back its own frame rate and picture when the app is gone.
-- `.github/workflows/rust.yml` builds everything and runs the tests on real Windows, on pushes to `rust` only. It publishes nothing.
+- `.github/workflows/rust.yml` builds everything and runs the tests on real Windows, on pushes to `rust` only. It publishes nothing. No run has passed yet: the first one found build errors, fixed since; look at the newest run first.
 
 ## Written, not used yet
 
@@ -25,6 +25,7 @@ Paused on 2026-12-25. Unfinished: nothing to download yet. The normal version on
 
 ## Build and test
 
+- The comparison does nothing unless `FLATLINE_OLD` and `FLATLINE_OLD_MEASURE` name the programs that `compare/build.sh <folder>` makes.
 - `cargo build -p flatline` and `cargo test -p flatline` in `rust/` (MinGW and Wine).
 - `cargo test -p flatline-core --target x86_64-unknown-linux-gnu`.
 - The trace test needs real Windows: it runs in the workflow.
