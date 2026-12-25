@@ -81,6 +81,8 @@ bool WriteWholeFile(const fs::path& path, const std::string& bytes) {
 
 bool HasContent(const fs::path& file) {
     std::ifstream in(file, std::ios::binary);
+    std::error_code ec;
+    if (!in.is_open()) return fs::exists(file, ec);
     for (char c; in.get(c);) {
         if (c == '\0') return false;
         if (c != ' ' && c != '\t' && c != '\r' && c != '\n') return true;

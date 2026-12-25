@@ -50,7 +50,7 @@ bool AddMissingSettings(const std::filesystem::path& from, const std::filesystem
 // usable Flatline.ini, the game profiles that are missing come back too. True when Flatline.ini did.
 bool RecoverSettings(const std::filesystem::path& profiles, const std::filesystem::path& copy);
 // The settings in a copy folder move into a new "Earlier settings" folder in there, so other settings can be copied to it.
-// False when that failed: then nothing may be copied to it.
+// False when that failed: they are all still where they were, and nothing may be copied to it.
 bool SetAsideSettings(const std::filesystem::path& copy);
 // Deletes the settings in a copy folder, the ones set aside too.
 void RemoveSettingsCopy(const std::filesystem::path& copy);

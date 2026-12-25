@@ -12,7 +12,8 @@ namespace spikebuster::core {
 // that fails (a full disk): the old file is then still there, whole.
 bool WriteWholeFile(const std::filesystem::path& path, const std::string& bytes);
 
-// False for a file that is missing, empty or full of zeros, which is what a power cut can leave behind.
+// False for a file that is missing, empty or full of zeros, which is what a power cut can leave behind. A file that can't be
+// opened now (another program holds it) counts as having some.
 bool HasContent(const std::filesystem::path& file);
 
 // Text to bytes (UTF-8) and back. Up to 2.04 Flatline.ini had one byte per letter, and a letter that doesn't fit in one ended

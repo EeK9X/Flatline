@@ -1808,7 +1808,9 @@ int wmain(int argc, wchar_t** argv) {
             if (undone) Press(undone, IDOK);
             Pause(500);
             const auto saved = ReadFileText(ini);
-            Check(!Contains(saved, L"screamer.exe") && !Contains(saved, L"exp.motion.on=1"), L"back to Stable: no game is left on motion clarity's fixed refresh");
+            Check(!Contains(saved, L"exp.motion.on=1"), L"back to Stable: motion clarity stays off");
+            // No NVIDIA card here to undo the change on, so the game stays noted for a start that has one.
+            Check(Contains(saved, L"motionFixedApps=screamer.exe"), L"back to Stable: a game whose G-SYNC couldn't be put back is still noted");
         }
         fs::remove(folder / L"Data" / L"fixed-refresh-backup.ini", ec);
         SendMessageW(Control(win, kIdExclusions), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"first.exe\r\nForzaHorizon6.exe\r\n\x0438\x0433\x0440\x0430.exe"));

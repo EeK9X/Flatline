@@ -151,10 +151,17 @@ bool SetAsideSettings(const fs::path& copy) {
     std::error_code ec;
     fs::path aside = copy / kEarlierSettings;
     for (int n = 2; fs::exists(aside, ec); ++n) aside = copy / (std::wstring(kEarlierSettings) + L" " + std::to_wstring(n));
-    for (const auto& file : files) {
-        fs::create_directories((aside / file).parent_path(), ec);
-        fs::rename(copy / file, aside / file, ec);
-        if (ec) return false;
+    for (size_t i = 0; i < files.size(); ++i) {
+        const bool own = ReachedWithoutLinks(copy, files[i]);
+        if (own) {
+            fs::create_directories((aside / files[i]).parent_path(), ec);
+            fs::rename(copy / files[i], aside / files[i], ec);
+        }
+        if (own && !ec) continue;
+        while (i-- > 0) fs::rename(aside / files[i], copy / files[i], ec);   // All or nothing.
+        fs::remove(aside / L"Apps", ec);
+        fs::remove(aside, ec);
+        return false;
     }
     return true;
 }

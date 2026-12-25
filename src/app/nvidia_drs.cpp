@@ -783,8 +783,7 @@ bool RestoreFixedRefreshNow(const std::vector<std::wstring>& exes, std::wstring&
     bool ok = true;
     for (const auto& exe : exes) {
         const auto result = FixedRefreshNow(exe, false, false);
-        // Without an NVIDIA driver (the card was swapped) there is nothing to put back.
-        if (!result.ok && Driver().available) { ok = false; error = result.message; }
+        if (!result.ok) { ok = false; error = result.message; }
     }
     return ok;
 }

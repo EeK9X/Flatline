@@ -133,6 +133,19 @@ TEST(EarlierSettingsAreSetAsideNotWrittenOver) {   // 2.05: Start fresh, then Ke
     CHECK(fs::exists(t.at / "Earlier settings" / "essay.txt"));
 }
 
+TEST(SettingAsideMovesEverythingOrNothing) {   // 2.05
+    Folder t("aside-link");
+    const auto game = fs::path("Apps") / "game.exe.ini", copy = t.at / "Copy";
+    Put(copy / "Flatline.ini");
+    Put(t.at / "elsewhere" / "game.exe.ini", GameProfile(L"game.exe"));
+    std::error_code ec;
+    fs::create_directory_symlink(t.at / "elsewhere", copy / "Apps", ec);
+    if (ec) return;   // Windows without developer mode can't make links.
+    CHECK(!SetAsideSettings(copy));
+    CHECK(Read(copy / "Flatline.ini") == "mine" && fs::exists(t.at / "elsewhere" / "game.exe.ini"));
+    CHECK(!fs::exists(copy / "Earlier settings"));
+}
+
 TEST(SettingsCopyGoesInAFolderOfItsOwn) {
     CHECK(SettingsCopyIn(fs::path(L"Docs")) == fs::path(L"Docs") / L"Flatline Settings");
     CHECK(SettingsCopyIn(fs::path(L"Docs") / L"flatline settings") == fs::path(L"Docs") / L"flatline settings");
