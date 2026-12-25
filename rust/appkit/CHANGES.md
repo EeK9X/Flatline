@@ -1,5 +1,28 @@
 # Changes
 
+## 0.4.1
+
+From an independent review of the file handling; all fixes, nothing breaks:
+
+- `--uninstall` in a folder whose Data belongs to another program leaves that Data folder alone.
+- Data next to an exe named in `import_from` belongs to that app.
+- Uninstall without a settings file here keeps the settings copy and says where it is. A damaged settings file never takes the place of a good copy.
+- Uninstall stops when the running copy can't be closed, for example because it shows a question.
+- A settings file that was locked while the app started is not replaced by defaults: it is kept as "settings (previous)". Loading waits up to a second for it.
+- Uninstall and keep: files that belong to the settings and differ from those in the copy are both kept; read-only ones no longer stop it.
+- Files another program holds for a moment are tried again (sharing violations too).
+- An update keeps the name of a renamed exe.
+- New: `sys::front_is_elevated`, for apps that send keys.
+
+## 0.4.0
+
+- Fixed: a text box that `set_focus` or `Host::focus` asked for before it was drawn for the first time now gets the keyboard.
+- Fixed: `Store::save` looks at the file once more, so a file that became too large, locked or something else in the meantime is never written over. New: `Store::trouble`, true while the file is there but can't be used; tell the user when it lasts.
+- Start with Windows: the choice made in Windows Settings or Task Manager is only read, never changed. The switch then offers to open the right page of Windows Settings.
+- Uninstall hides the app's window as soon as the choice is made.
+- `THIRD-PARTY.txt`: the license texts for Microsoft's packages, Rust and MinGW-w64. Put it in your zip and add `("THIRD-PARTY.txt", "Third-party software in this app")` to `shipped`.
+- `Chord::release` tells whether Windows took the keys (it doesn't while the lock screen shows).
+
 ## 0.3.0
 
 - Fixed: "Uninstall and keep my settings" went on when a "+" file couldn't be copied (unreadable, or over 4 MB). Now nothing is removed then, and files of any size are copied.

@@ -116,6 +116,8 @@ struct Place {
     info: &'static AppInfo,
     dir: PathBuf,
     data: PathBuf,
+    /// Name of the running exe, which the user may have changed.
+    exe: String,
 }
 
 impl Place {
@@ -138,7 +140,7 @@ pub struct Updater {
 impl Updater {
     /// Also starts the daily check, when it is on and due.
     pub fn new(host: &Host, home: &Home) -> Updater {
-        let at = Place { info: home.info, dir: home.dir.clone(), data: home.data.clone() };
+        let at = Place { info: home.info, dir: home.dir.clone(), data: home.data.clone(), exe: home.exe_name() };
         let notes = Notes::read(&at.data);
         let up = Updater {
             at,
@@ -278,9 +280,9 @@ impl Updater {
             return;
         }
         let (work, exe) = (self.at.work(), self.at.info.exe());
-        let swap = Swap::new(&self.at.dir, &work, &exe);
+        let swap = Swap::new(&self.at.dir, &work, &exe, &self.at.exe);
         let done = swap.run(|name| may_replace(self.at.info, &self.at.dir, name)).and_then(|()| {
-            let exe = self.at.dir.join(self.at.info.exe());
+            let exe = self.at.dir.join(&self.at.exe);
             sys::start(&exe, "/updated", &[], false, Some(&self.at.dir)).map(|_| ()).inspect_err(|_| swap.undo())
         });
         match done {
@@ -302,7 +304,8 @@ impl Updater {
 }
 
 /// Finishes or undoes what an update left behind. Called at every start, before the settings are read.
-pub(crate) fn clean_up(info: &AppInfo, dir: &Path, data: &Path) {
+/// `exe`: name of the running exe.
+pub(crate) fn clean_up(info: &AppInfo, dir: &Path, data: &Path, exe: &str) {
     let work = data.join(FOLDER);
     if fs::symlink_metadata(&work).is_err() || fsx::is_link(&work) {
         return;
@@ -311,7 +314,7 @@ pub(crate) fn clean_up(info: &AppInfo, dir: &Path, data: &Path) {
     if let Some(old) = fs::read_to_string(work.join(SWAPPING)).ok().filter(|t| t.starts_with("old"))
         && !work.join(&old).join(info.exe()).is_file()
     {
-        Swap { dir, work: &work, exe: &info.exe(), old }.undo();
+        Swap { dir, work: &work, exe: &info.exe(), here: exe, old }.undo();
     }
     fsx::remove_work_folder(&work);
 }
@@ -414,7 +417,10 @@ fn download(at: &Place, o: &Offer, shared: &Shared, sender: &Sender) -> Result<S
             sender.send(CHANGED, 0);
         }
     })
-    .map_err(in_words)?;
+    .map_err(|e| match e {
+        NetError::Status(404) => "A newer version has just replaced this one. Check again in 5 minutes.".into(),
+        e => in_words(e),
+    })?;
     if sys::sha256(&z).as_deref() != Some(o.sha256.as_str()) {
         return Err("The download was damaged, so nothing was installed. Try again.".into());
     }
@@ -486,16 +492,23 @@ struct Swap<'a> {
     dir: &'a Path,
     work: &'a Path,
     exe: &'a str,
+    /// The exe's name in `dir`: the user may have renamed it.
+    here: &'a str,
     /// Part of the work folder for the replaced files.
     old: String,
 }
 
 impl<'a> Swap<'a> {
     /// A program that replaced earlier may still be in use in `old`: then the next free name.
-    fn new(dir: &'a Path, work: &'a Path, exe: &'a str) -> Self {
+    fn new(dir: &'a Path, work: &'a Path, exe: &'a str, here: &'a str) -> Self {
         let free = |n: &String| fs::symlink_metadata(work.join(n)).is_err();
         let old = (0..100).map(|i| format!("old{i}")).find(free).unwrap_or("old".into());
-        Swap { dir, work, exe, old }
+        Swap { dir, work, exe, here, old }
+    }
+
+    /// Where a file of the update belongs.
+    fn target(&self, name: &str) -> PathBuf {
+        self.dir.join(if name.eq_ignore_ascii_case(self.exe) { self.here } else { name })
     }
 
     /// Files in a part of the work folder, as relative names; the app's exe last.
@@ -528,11 +541,13 @@ impl<'a> Swap<'a> {
                 return Err(e);
             }
         }
-        fsx::delete_file(&self.work.join(SWAPPING))
+        // If it stays, the next start sees that the exe is new and only cleans up.
+        _ = fsx::delete_file(&self.work.join(SWAPPING));
+        Ok(())
     }
 
     fn one(&self, name: &str, old: &Path) -> std::io::Result<()> {
-        let (from, to, keep) = (self.work.join("new").join(name), self.dir.join(name), old.join(name));
+        let (from, to, keep) = (self.work.join("new").join(name), self.target(name), old.join(name));
         if let Some(sub) = Path::new(name).parent().filter(|p| !p.as_os_str().is_empty()) {
             if fsx::is_link(&self.dir.join(sub)) {
                 return Err(std::io::Error::other(format!("{} is a link", sub.display())));
@@ -550,7 +565,7 @@ impl<'a> Swap<'a> {
     fn undo(&self) {
         let old = self.work.join(&self.old);
         for name in self.files(&self.old) {
-            let to = self.dir.join(&name);
+            let to = self.target(&name);
             if fs::symlink_metadata(&to).is_ok() {
                 _ = fs::rename(&to, self.work.join("new").join(&name));
             }
@@ -718,7 +733,7 @@ mod tests {
     }
 
     fn swap<'a>(d: &'a Path, work: &'a Path) -> Swap<'a> {
-        Swap::new(d, work, "Appkit-Test.exe")
+        Swap::new(d, work, "Appkit-Test.exe", "Appkit-Test.exe")
     }
 
     /// An app folder and an unpacked update.
@@ -751,9 +766,21 @@ mod tests {
         assert_eq!(text(d.join("lang\\en.txt")), "y");
         assert_eq!(text(d.join("NOTES.txt")), "user");
         assert_eq!(text(d.join("Data\\s")), "s");
-        clean_up(&INFO, &d, &d.join("Data"));
+        clean_up(&INFO, &d, &d.join("Data"), "Appkit-Test.exe");
         assert!(!work.exists());
         assert_eq!(text(d.join("Appkit-Test.exe")), "new");
+    }
+
+    #[test]
+    fn an_exe_with_another_name_keeps_it() {
+        let (d, work) = rig("swap-renamed");
+        fs::rename(d.join("Appkit-Test.exe"), d.join("My mouse.exe")).unwrap();
+        let s = Swap { here: "My mouse.exe", ..swap(&d, &work) };
+        s.run(|n| may_replace(&INFO, &d, n)).unwrap();
+        assert_eq!(text(d.join("My mouse.exe")), "new");
+        assert!(!d.join("Appkit-Test.exe").exists());
+        s.undo();
+        assert_eq!(text(d.join("My mouse.exe")), "old");
     }
 
     #[test]
@@ -780,7 +807,7 @@ mod tests {
         swap(&d, &work).run(|n| may_replace(&INFO, &d, n)).unwrap();
         assert_eq!(text(d.join("appkit_test.dll")), "newer");
         drop(held);
-        clean_up(&INFO, &d, &d.join("Data"));
+        clean_up(&INFO, &d, &d.join("Data"), "Appkit-Test.exe");
         assert!(!work.exists());
     }
 
@@ -805,7 +832,7 @@ mod tests {
         fs::write(work.join(SWAPPING), "old0").unwrap();
         Swap { old: "old0".into(), ..swap(&d, &work) }.one("README.txt", &old).unwrap();
         assert_eq!(text(d.join("README.txt")), "Test app readme 2");
-        clean_up(&INFO, &d, &d.join("Data"));
+        clean_up(&INFO, &d, &d.join("Data"), "Appkit-Test.exe");
         assert_eq!(text(d.join("README.txt")), "Test app readme 1");
         assert_eq!(text(d.join("Appkit-Test.exe")), "old");
         assert!(!work.exists());
@@ -815,7 +842,7 @@ mod tests {
     #[test]
     fn check_and_download() {
         let d = test_dir("download");
-        let at = Place { info: &INFO, dir: d.clone(), data: d.join("Data") };
+        let at = Place { info: &INFO, dir: d.clone(), data: d.join("Data"), exe: INFO.exe() };
         fs::create_dir_all(&at.data).unwrap();
         // A real program with a version: Windows' own. Its version is what the offer must promise.
         let system = sys::system_folder().unwrap();

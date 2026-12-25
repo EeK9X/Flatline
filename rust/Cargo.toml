@@ -3,7 +3,7 @@ resolver = "3"
 members = ["core", "appkit", "app"]
 
 [workspace.package]
-version = "2.3.0-rust.1"
+version = "2.4.0-rust.1"
 edition = "2024"
 license = "GPL-3.0-only"
 publish = false

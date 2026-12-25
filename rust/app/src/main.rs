@@ -1,5 +1,6 @@
 //! Flatline (Rust preview): shows and flattens a game's frame times.
-#![windows_subsystem = "windows"]
+// The tests write to the console; PowerShell also waits only for console programs.
+#![cfg_attr(not(test), windows_subsystem = "windows")]
 
 mod app;
 mod autostart;

@@ -96,9 +96,9 @@ impl Chord {
     pub fn press(&self) {
         send(&self.0.iter().map(|&k| key(k, false)).collect::<Vec<_>>());
     }
-    /// In reverse, so modifiers come up last.
-    pub fn release(&self) {
-        send(&self.0.iter().rev().map(|&k| key(k, true)).collect::<Vec<_>>());
+    /// In reverse, so modifiers come up last. False: Windows took none of it, as while the lock screen shows.
+    pub fn release(&self) -> bool {
+        send(&self.0.iter().rev().map(|&k| key(k, true)).collect::<Vec<_>>())
     }
     pub fn tap(&self) {
         self.press();
@@ -154,9 +154,9 @@ fn key(vk: VIRTUAL_KEY, up: bool) -> INPUT {
     INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki } }
 }
 
-fn send(inputs: &[INPUT]) {
+fn send(inputs: &[INPUT]) -> bool {
     // SAFETY: complete keyboard inputs with their real size.
-    unsafe { SendInput(inputs, size_of::<INPUT>() as i32) };
+    unsafe { SendInput(inputs, size_of::<INPUT>() as i32) > 0 }
 }
 
 // ---- reading a shortcut ----

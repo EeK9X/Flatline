@@ -26,8 +26,6 @@ pub struct Store {
     file: PathBuf,
     copy: Option<PathBuf>,
     valid: fn(&str) -> bool,
-    /// Whether the file on the disk may be replaced as it is.
-    good: bool,
     last: String,
     copy_failed: bool,
 }
@@ -36,7 +34,7 @@ impl Store {
     /// `copy`: folder that holds a copy, or None. `valid`: whether a text can be this app's settings; blank texts
     /// never are.
     pub fn new(file: PathBuf, copy: Option<PathBuf>, valid: fn(&str) -> bool) -> Store {
-        Store { file, copy, valid, good: true, last: String::new(), copy_failed: false }
+        Store { file, copy, valid, last: String::new(), copy_failed: false }
     }
 
     pub fn file(&self) -> &Path {
@@ -56,9 +54,16 @@ impl Store {
         }
     }
 
+    /// Waits up to a second for another program that holds the file.
     pub fn load(&mut self) -> Loaded {
-        let l = self.read(&self.file);
-        self.good = matches!(l, Loaded::Text(_) | Loaded::Missing);
+        let mut l = self.read(&self.file);
+        for _ in 0..10 {
+            if !matches!(l, Loaded::Unreadable) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            l = self.read(&self.file);
+        }
         if let Loaded::Text(t) = &l {
             self.last.clone_from(t);
             self.update_copy(false);
@@ -77,13 +82,25 @@ impl Store {
         }
     }
 
+    /// Whether the file is there but can't be used: another program holds it, or it isn't a settings file (any more).
+    /// The settings in use stay. An editor can cause this for a moment, so tell the user only when it lasts.
+    pub fn trouble(&self) -> bool {
+        matches!(self.read(&self.file), Loaded::Unreadable | Loaded::Damaged)
+    }
+
     pub fn save(&mut self, text: &str) -> io::Result<()> {
         if is_blank(text) || !(self.valid)(text) {
             return Err(io::Error::from(io::ErrorKind::InvalidData));
         }
-        if !self.good {
-            set_aside(&self.file, "unreadable")?;
-            self.good = true;
+        // What stands there now may be newer than the last look, for example from Notepad.
+        match self.read(&self.file) {
+            Loaded::Unreadable => return Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+            Loaded::Damaged if fs::metadata(&self.file).is_ok_and(|m| m.len() > 0) => {
+                set_aside(&self.file, "unreadable")?;
+            }
+            // It couldn't be read at the start, so the app never knew these.
+            Loaded::Text(t) if self.last.is_empty() && t != text => set_aside(&self.file, "previous")?,
+            _ => {}
         }
         fsx::write_replace(&self.file, text.as_bytes())?;
         self.last = text.into();
@@ -228,6 +245,31 @@ mod tests {
         }
         assert!(s.save("").is_err());
         assert!(s.save("\r\n").is_err());
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_file_that_became_unusable_is_never_lost() {
+        let d = test_dir("unusable");
+        let f = d.join("settings.json");
+        let mut s = Store::new(f.clone(), None, |t| crate::json::Json::parse(t).is_ok());
+        s.save("{}").unwrap();
+        // Too large, not settings, held by another program.
+        fs::write(&f, "x".repeat(MAX + 1)).unwrap();
+        assert!(s.changed().is_none() && s.trouble());
+        s.save("{\"a\": 1}").unwrap();
+        assert_eq!(fs::metadata(d.join("settings (unreadable).json")).unwrap().len(), MAX as u64 + 1);
+        assert!(!s.trouble());
+        use std::os::windows::fs::OpenOptionsExt;
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(&f).unwrap();
+        assert!(s.trouble() && s.save("{}").is_err());
+        // Held while the app starts: it doesn't know these settings, so it may not replace them either.
+        let mut late = Store::new(f.clone(), None, |t| crate::json::Json::parse(t).is_ok());
+        assert!(matches!(late.load(), Loaded::Unreadable));
+        drop(held);
+        assert_eq!(fs::read_to_string(&f).unwrap(), "{\"a\": 1}");
+        late.save("{}").unwrap();
+        assert_eq!(fs::read_to_string(d.join("settings (previous).json")).unwrap(), "{\"a\": 1}");
         fsx::remove_work_folder(&d);
     }
 

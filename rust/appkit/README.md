@@ -64,7 +64,7 @@ fn main() {
 - The files in `template/` as its `rust` folder: workspace, compiler version, build settings, and `app/` with a `build.rs` that adds icon, version and manifest. Rename `my-app`, put your sources in `app/src/`, and commit `Cargo.lock`.
 - `hooks.valid`: true only for a text that is surely this app's settings. A folder with another program's `settings.ini` is then left alone.
 - `data_files` in `AppInfo`: every file the app writes in `Data`, or uninstall leaves it there.
-- `Event::Exit`: undo what must not stay after the app ends.
+- `Event::Exit`: undo what must not stay after the app ends. It also comes after an uninstall, so writing a file there must not make `Data` again.
 
 ## Tests
 

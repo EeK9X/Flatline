@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Security::Cryptography::*;
+use windows::Win32::Security::*;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::DataExchange::*;
@@ -354,6 +355,33 @@ pub fn reg_delete(key: &str, name: &str) {
 }
 
 // ---- other programs ----
+
+/// Whether the window in front belongs to a program with administrator rights while this one has none. Windows then
+/// takes no keys from here, and says nothing about it (UIPI).
+pub fn front_is_elevated() -> bool {
+    // SAFETY: only reads; every handle that was opened is closed.
+    unsafe {
+        let elevated = |process: HANDLE| -> Option<bool> {
+            let mut token = HANDLE::default();
+            OpenProcessToken(process, TOKEN_QUERY, &mut token).ok()?;
+            let (mut e, mut size) = (TOKEN_ELEVATION::default(), 0);
+            let len = size_of::<TOKEN_ELEVATION>() as u32;
+            let got = GetTokenInformation(token, TokenElevation, Some((&raw mut e).cast()), len, &mut size);
+            _ = CloseHandle(token);
+            got.ok().map(|()| e.TokenIsElevated != 0)
+        };
+        let mut pid = 0;
+        GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid));
+        if pid == 0 || pid == GetCurrentProcessId() || elevated(GetCurrentProcess()) == Some(true) {
+            return false;
+        }
+        let Ok(p) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) else { return true };
+        let r = elevated(p);
+        _ = CloseHandle(p);
+        // Refused: it has more rights than this program.
+        r.unwrap_or(true)
+    }
+}
 
 /// Starts a program. `args` is the command line after the program's name.
 pub fn start(

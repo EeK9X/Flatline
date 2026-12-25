@@ -5,6 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
 
 use crate::AppInfo;
 use crate::dialog::{self, CANCEL, Dialog, OK};
@@ -17,7 +18,8 @@ use crate::update;
 use crate::window;
 
 const RUN: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-/// Where Windows notes that the user switched a startup entry off in Settings or Task Manager.
+/// Where Windows notes that the user switched a startup entry off in Settings or Task Manager. Only read here: that
+/// choice is Windows' to change.
 const RUN_STATE: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run";
 const COPY_NOTE: &str = "backup.txt";
 /// Shows that a folder named Data belongs to this app and not to another program.
@@ -94,7 +96,7 @@ pub fn start(info: &'static AppInfo, hooks: Hooks) -> Option<Started> {
     if !home.prepare(autostart) {
         return None;
     }
-    update::clean_up(info, &home.dir, &home.data);
+    update::clean_up(info, &home.dir, &home.data, &home.exe_name());
     let mut store = home.store();
     let settings = home.load_settings(&mut store, autostart);
     if let Some(t) = &settings {
@@ -112,6 +114,10 @@ impl Home {
         Home { info, data: dir.join("Data"), dir, exe, copy: None, hooks, restored: None }
     }
 
+    /// The user may have renamed the exe.
+    pub(crate) fn exe_name(&self) -> String {
+        self.exe.file_name().map_or_else(|| self.info.exe(), |n| n.to_string_lossy().into_owned())
+    }
     fn settings_file(&self) -> PathBuf {
         self.data.join(self.info.settings_file)
     }
@@ -172,7 +178,10 @@ impl Home {
 
     /// Never use, change or later delete another program's files because its folder has the same name.
     fn is_our_data(&self) -> bool {
-        fsx::holds_text(&self.data.join(OWNER_NOTE), &self.owner_note()) || self.good_settings(&self.data).is_some()
+        // An app this one can take settings from has a Data folder that looks the same: when it lives here, it's its.
+        let shared = self.info.import_from.iter().any(|n| self.dir.join(format!("{n}.exe")).is_file());
+        fsx::holds_text(&self.data.join(OWNER_NOTE), &self.owner_note())
+            || (!shared && self.good_settings(&self.data).is_some())
     }
 
     /// Loads the settings; offers the copy when the file is gone or damaged.
@@ -397,8 +406,10 @@ impl Home {
 
     /// Whether Windows starts this copy at sign-in. Off too when it was switched off in Windows Settings.
     pub fn autostart(&self) -> bool {
-        let blocked = sys::reg_first_byte(RUN_STATE, self.info.id).is_some_and(|b| b & 1 == 1);
-        !blocked && self.run_exe().is_some_and(|e| self.is_me(&e))
+        !self.off_in_windows() && self.run_exe().is_some_and(|e| self.is_me(&e))
+    }
+    fn off_in_windows(&self) -> bool {
+        sys::reg_first_byte(RUN_STATE, self.info.id).is_some_and(|b| b & 1 == 1)
     }
 
     pub fn set_autostart(&self, on: bool) -> bool {
@@ -406,16 +417,17 @@ impl Home {
         if !on {
             if self.run_exe().is_some_and(|e| self.is_me(&e)) {
                 sys::reg_delete(RUN, self.info.id);
-                sys::reg_delete(RUN_STATE, self.info.id);
             }
-            _ = fsx::delete_file(&note);
+            // Uninstall may run where Data is another program's.
+            if fsx::holds_text(&note, "Start with Windows is on") {
+                _ = fsx::delete_file(&note);
+            }
             return true;
         }
         let command = format!("\"{}\" /autostart", self.exe.display());
         if !sys::reg_set_text(RUN, self.info.id, &command) {
             return false;
         }
-        sys::reg_delete(RUN_STATE, self.info.id);
         let text = format!(
             "Start with Windows is on. This is the only change made outside this folder:\r\n  \
              Registry value: HKEY_CURRENT_USER\\{RUN}\\{}\r\n  Command: {command}\r\nTurn it off in the app, in \
@@ -433,17 +445,37 @@ impl Home {
             return;
         }
         let name = self.info.name;
-        let text = format!(
-            "Adds {name} to the apps Windows starts at sign-in. It is the only change made outside this folder. Turn it \
-             off here, in Windows Settings > Apps > Startup, or with Uninstall.\n\nKeep the folder on this PC's own \
-             drive so it is there at sign-in."
-        );
-        let yes = Dialog::new(name, "Start with Windows?", &text)
-            .button(CANCEL, "Cancel", Kind::Normal)
-            .button(100, "Start with Windows", Kind::Primary)
-            .show(owner);
-        if yes.id == 100 && !self.set_autostart(true) {
-            self.tell(owner, "Couldn't turn it on", "Windows refused the change. A policy on this PC may block it.");
+        if !self.run_exe().is_some_and(|e| self.is_me(&e)) {
+            let text = format!(
+                "Adds {name} to the apps Windows starts at sign-in. It is the only change made outside this folder. \
+                 Turn it off here, in Windows Settings > Apps > Startup, or with Uninstall.\n\nKeep the folder on this \
+                 PC's own drive so it is there at sign-in."
+            );
+            let yes = Dialog::new(name, "Start with Windows?", &text)
+                .button(CANCEL, "Cancel", Kind::Normal)
+                .button(100, "Start with Windows", Kind::Primary)
+                .show(owner);
+            if yes.id != 100 {
+                return;
+            }
+            if !self.set_autostart(true) {
+                let why = "Windows refused the change. A policy on this PC may block it.";
+                self.tell(owner, "Couldn't turn it on", why);
+                return;
+            }
+        }
+        if self.off_in_windows() {
+            let text = format!(
+                "{name} was turned off in Windows Settings or Task Manager, and only Windows can turn it back on. Open \
+                 the Startup page in Windows Settings and switch {name} on."
+            );
+            let open = Dialog::new(name, "Turned off in Windows", &text)
+                .button(CANCEL, "Cancel", Kind::Normal)
+                .button(100, "Open Windows Settings", Kind::Primary)
+                .show(owner);
+            if open.id == 100 {
+                sys::open("ms-settings:startupapps");
+            }
         }
     }
 
@@ -475,11 +507,26 @@ impl Home {
 
     // ---- uninstall ----
 
-    /// Every file the app may have made, by exact name.
-    fn own_files(&self) -> Vec<PathBuf> {
+    /// Every file the app may have made, by exact name. `data_too`: the Data folder is this app's.
+    fn own_files(&self, data_too: bool) -> Vec<PathBuf> {
+        let mut out = if data_too { self.own_data_files() } else { Vec::new() };
+        for (name, text) in self.info.shipped {
+            // Programs are not here: they may be in use, see `programs`.
+            let p = self.dir.join(name);
+            if fsx::holds_text(&p, text) {
+                out.push(p);
+            }
+        }
+        out.retain(|p| fs::symlink_metadata(p).is_ok());
+        out
+    }
+
+    fn own_data_files(&self) -> Vec<PathBuf> {
         let file = self.settings_file();
         let mut out = vec![file.clone(), fsx::with_suffix(&file, ".tmp")];
-        out.extend((1..=SIDE_FILES).map(|n| side_name(&file, "unreadable", n)));
+        for what in ["unreadable", "previous"] {
+            out.extend((1..=SIDE_FILES).map(|n| side_name(&file, what, n)));
+        }
         for f in [OWNER_NOTE, COPY_NOTE, RUN_NOTE, crate::crash::FILE, update::FILE, "write-test.tmp"] {
             out.push(self.data.join(f));
             out.push(self.data.join(format!("{f}.tmp")));
@@ -488,14 +535,6 @@ impl Home {
             out.extend(matching(&self.data, f.files));
             out.extend(matching(&self.data, &format!("{}.tmp", f.files)));
         }
-        for (name, text) in self.info.shipped {
-            // Programs are not here: they may be in use, see `delete_programs`.
-            let p = self.dir.join(name);
-            if fsx::holds_text(&p, text) {
-                out.push(p);
-            }
-        }
-        out.retain(|p| fs::symlink_metadata(p).is_ok());
         out
     }
 
@@ -508,8 +547,10 @@ impl Home {
     /// `other_copy`: this program was started only to uninstall, and the app may be running.
     fn remove(&self, owner: Option<HWND>, other_copy: bool) -> bool {
         let name = self.info.name;
-        let settings = self.settings_file();
-        let have = settings.is_file();
+        // `--uninstall` can run in a folder where the app never started because Data is another program's.
+        let our_data = self.is_our_data();
+        let copy = self.copy.as_ref().filter(|_| our_data);
+        let have = our_data && self.settings_file().is_file();
         let text = format!("Removes {name}, its settings, its startup entry and its files.");
         let mut d = Dialog::new(name, "Uninstall?", &text);
         d = if have {
@@ -542,12 +583,15 @@ impl Home {
 
         let mut kept = None;
         if keep {
-            let to = match &self.copy {
+            let to = match copy {
                 Some(c) => Some(c.clone()),
                 None => sys::pick_folder(owner, "Choose where to keep your settings. An app folder is created inside.")
                     .map(|p| p.join(self.info.copy_folder())),
             };
             let Some(to) = to else { return false };
+            if other_copy && !self.close_running(owner) {
+                return false;
+            }
             if let Err(e) = self.keep_settings(&to) {
                 let text = format!("Couldn't save the settings to:\n{}\n{e}\n\nNothing was removed.", to.display());
                 self.tell(owner, "Saving settings failed", &text);
@@ -556,18 +600,27 @@ impl Home {
             kept = Some(to);
         }
 
+        if other_copy && !self.close_running(owner) {
+            return false;
+        }
         if let Err(why) = (self.hooks.revert)(self) {
             self.tell(owner, "Nothing was removed", &why);
             return false;
         }
-        if other_copy {
-            self.close_running();
-        }
+        // Nothing to click any more while the files go and the last message shows.
+        let owner = owner.and_then(|w| {
+            // SAFETY: the app's own window.
+            unsafe { _ = ShowWindow(w, SW_HIDE) };
+            None
+        });
         // A download that still runs would write into the folder that is being removed.
         update::stop();
         self.set_autostart(false);
         let mut left = Vec::new();
-        if !keep && let Some(c) = &self.copy {
+        // Without settings here there was no question about the copy, which may be the only good one: it stays.
+        if !have {
+            kept = copy.filter(|c| self.good_settings(c).is_some()).cloned();
+        } else if !keep && let Some(c) = copy {
             let f = c.join(self.info.settings_file);
             let side = (1..=SIDE_FILES).map(|n| side_name(&f, "previous", n));
             let extras: Vec<PathBuf> = self.extras().flat_map(|f| matching(c, f.files)).collect();
@@ -581,7 +634,7 @@ impl Home {
             }
             fsx::remove_if_empty(c);
         }
-        left.extend(self.delete_files(owner));
+        left.extend(self.delete_files(owner, our_data));
 
         let mut text = match &kept {
             Some(k) => format!("Your settings are kept in:\n{}", k.display()),
@@ -610,7 +663,7 @@ impl Home {
         for f in self.extras() {
             for p in matching(from, f.files) {
                 if let Ok(rel) = p.strip_prefix(from) {
-                    copy_if_newer(&p, &to.join(rel))?;
+                    copy_if_newer(&p, &to.join(rel), false)?;
                 }
             }
         }
@@ -620,7 +673,7 @@ impl Home {
     /// failed.
     pub fn extra_changed(&self, name: &str) -> bool {
         let Some(c) = &self.copy else { return true };
-        copy_if_newer(&self.data.join(name), &c.join(name)).is_ok()
+        copy_if_newer(&self.data.join(name), &c.join(name), false).is_ok()
     }
     /// Deletes such a file (name relative to `Data`), also from the settings copy.
     pub fn delete_extra(&self, name: &str) -> std::io::Result<()> {
@@ -630,16 +683,30 @@ impl Home {
         fsx::delete_file(&self.data.join(name))
     }
 
-    /// Copies the settings file as it is, even one this version can't read.
+    /// Before the originals go: copies the settings file as it is, even one this version can't read. Files that are
+    /// there already and differ stay too, under another name.
     fn keep_settings(&self, to: &Path) -> std::io::Result<()> {
         let file = to.join(self.info.settings_file);
         let data = fs::read(self.settings_file())?;
         fs::create_dir_all(to)?;
-        if fs::read(&file).is_ok_and(|old| old != data) {
-            settings::set_aside(&file, "previous")?;
+        if self.good_settings(&self.data).is_none() && self.good_settings(to).is_some() {
+            // Never put a damaged file in place of a good one.
+            let free = (1..=SIDE_FILES).map(|n| side_name(&file, "unreadable", n)).find(|p| !p.exists());
+            fsx::write_replace(&free.ok_or(std::io::ErrorKind::AlreadyExists)?, &data)?;
+        } else {
+            if fs::read(&file).is_ok_and(|old| old != data) {
+                settings::set_aside(&file, "previous")?;
+            }
+            fsx::write_replace(&file, &data)?;
         }
-        fsx::write_replace(&file, &data)?;
-        self.copy_extras(&self.data, to)
+        for f in self.extras() {
+            for p in matching(&self.data, f.files) {
+                if let Ok(rel) = p.strip_prefix(&self.data) {
+                    copy_if_newer(&p, &to.join(rel), true)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Files next to the exe that are ours by their name alone. Another program may still use one; what can't be
@@ -649,10 +716,12 @@ impl Home {
     }
 
     /// Deletes the app's own files and returns the ones the user chose to skip.
-    fn delete_files(&self, owner: Option<HWND>) -> Vec<PathBuf> {
+    fn delete_files(&self, owner: Option<HWND>, our_data: bool) -> Vec<PathBuf> {
         let mut left = Vec::new();
-        fsx::remove_work_folder(&self.data.join(update::FOLDER));
-        for p in self.own_files() {
+        if our_data {
+            fsx::remove_work_folder(&self.data.join(update::FOLDER));
+        }
+        for p in self.own_files(our_data) {
             while fsx::delete_file(&p).is_err() {
                 let text = format!("{}\n\nIt may be in use. Close it and try again.", p.display());
                 let d = Dialog::new(self.info.name, "Couldn't delete a file", &text)
@@ -664,7 +733,7 @@ impl Home {
                 }
             }
         }
-        for f in self.info.data_files {
+        for f in self.info.data_files.iter().filter(|_| our_data) {
             let mut folder = Path::new(Pattern::new(f).files).parent();
             while let Some(d) = folder.filter(|d| !d.as_os_str().is_empty()) {
                 fsx::remove_if_empty(&self.data.join(d));
@@ -677,18 +746,22 @@ impl Home {
         left
     }
 
-    /// Ends another running copy of this app.
-    fn close_running(&self) {
+    /// Ends another running copy of this app. False, and the user is told: it is still open, for example because it
+    /// shows a question.
+    fn close_running(&self, owner: Option<HWND>) -> bool {
         let class = self.info.tray_class();
         if let Some(h) = sys::find_window(&class) {
             sys::post(h, windows::Win32::UI::WindowsAndMessaging::WM_COMMAND, CMD_EXIT as usize, 0);
         }
         for _ in 0..50 {
             if sys::find_window(&class).is_none() {
-                break;
+                return true;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
+        let text = format!("Close {} from its tray icon, then uninstall again. Nothing was removed.", self.info.name);
+        self.tell(owner, "Still running", &text);
+        false
     }
 
     /// A program can't delete itself while it runs: a hidden command line waits for it to end, deletes the exe and
@@ -761,7 +834,8 @@ fn matching(base: &Path, pattern: &str) -> Vec<PathBuf> {
 
 /// Copies one file as a whole: the new one is complete before it takes its place. A missing or empty source and a newer
 /// target are left alone; anything else that goes wrong is an error, because the original may be deleted next.
-fn copy_if_newer(from: &Path, to: &Path) -> std::io::Result<()> {
+/// `both`: a target with something else in it is kept under another name instead, so neither is lost.
+fn copy_if_newer(from: &Path, to: &Path, both: bool) -> std::io::Result<()> {
     let info = match fs::metadata(from) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         r => r?,
@@ -772,7 +846,15 @@ fn copy_if_newer(from: &Path, to: &Path) -> std::io::Result<()> {
     if let Ok(old) = fs::metadata(to) {
         // Windows keeps the time of a copied file, so the same time and size is the same file.
         let (new_time, old_time) = (info.modified()?, old.modified()?);
-        if old_time > new_time || (old_time == new_time && old.len() == info.len()) {
+        if old_time == new_time && old.len() == info.len() {
+            return Ok(());
+        }
+        if both {
+            if old.len() == info.len() && fs::read(to)? == fs::read(from)? {
+                return Ok(());
+            }
+            settings::set_aside(to, "previous")?;
+        } else if old_time > new_time {
             return Ok(());
         }
     }
@@ -786,7 +868,10 @@ fn copy_if_newer(from: &Path, to: &Path) -> std::io::Result<()> {
         if fs::metadata(&part)?.len() != info.len() {
             return Err(std::io::Error::other("the copy is not complete"));
         }
+        // The read-only mark is copied too.
+        fsx::make_writable(&part)?;
         fs::OpenOptions::new().write(true).open(&part)?.sync_all()?;
+        fsx::make_writable(to)?;
         fs::rename(&part, to)
     });
     if done.is_err() {
@@ -852,7 +937,9 @@ mod tests {
         ];
         own.iter().for_each(|p| fs::write(p, "Test license").unwrap());
         theirs.iter().for_each(|p| fs::write(p, "someone else's").unwrap());
-        assert!(h.delete_files(None).is_empty());
+        // The same names in a Data folder of another program stay.
+        assert!(!h.own_files(false).iter().any(|p| p.starts_with(&data)));
+        assert!(h.delete_files(None, true).is_empty());
         own.iter().for_each(|p| assert!(!p.exists(), "{p:?}"));
         theirs.iter().for_each(|p| assert!(p.exists(), "{p:?}"));
         fsx::remove_work_folder(&d);
@@ -869,6 +956,12 @@ mod tests {
         // Settings of an earlier version, without the note.
         fs::write(h.data.join("settings.ini"), "ours = 1").unwrap();
         assert!(h.prepare(true) && h.data.join(OWNER_NOTE).is_file());
+        // The app it can take settings from lives here: Data is that app's, unless our note is in it.
+        fs::remove_file(h.data.join(OWNER_NOTE)).unwrap();
+        fs::write(h.dir.join("Old Test.exe"), "").unwrap();
+        assert!(!h.prepare(true));
+        fs::remove_file(h.dir.join("Old Test.exe")).unwrap();
+        assert!(h.prepare(true));
         // Damaged later: still ours.
         fs::write(h.data.join("settings.ini"), "").unwrap();
         assert!(h.prepare(true));
@@ -971,6 +1064,22 @@ mod tests {
         h.keep_settings(&to).unwrap();
         assert_eq!(fs::read_to_string(to.join("settings.ini")).unwrap(), "mine");
         assert_eq!(fs::read_to_string(to.join("settings (previous).ini")).unwrap(), "older");
+        // A damaged file doesn't take the place of a good one.
+        fs::write(h.settings_file(), "\0\0").unwrap();
+        h.keep_settings(&to).unwrap();
+        assert_eq!(fs::read_to_string(to.join("settings.ini")).unwrap(), "mine");
+        assert_eq!(fs::read(to.join("settings (unreadable).ini")).unwrap(), b"\0\0");
+        // Other files: both versions stay, and a read-only one is no problem.
+        fs::create_dir_all(h.data.join("Apps")).unwrap();
+        fs::create_dir_all(to.join("Apps")).unwrap();
+        fs::write(h.data.join("Apps\\g.txt"), "here").unwrap();
+        fs::write(to.join("Apps\\g.txt"), "there").unwrap();
+        let mut ro = fs::metadata(h.data.join("Apps\\g.txt")).unwrap().permissions();
+        ro.set_readonly(true);
+        fs::set_permissions(h.data.join("Apps\\g.txt"), ro).unwrap();
+        h.keep_settings(&to).unwrap();
+        assert_eq!(fs::read_to_string(to.join("Apps\\g.txt")).unwrap(), "here");
+        assert_eq!(fs::read_to_string(to.join("Apps\\g (previous).txt")).unwrap(), "there");
         fsx::remove_work_folder(&d);
     }
 

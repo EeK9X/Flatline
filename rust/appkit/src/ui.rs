@@ -1071,7 +1071,7 @@ impl Ui {
                 break;
             }
         }
-        self.bring_focus = false;
+        let moved = std::mem::take(&mut self.bring_focus);
         self.offset = 0.0;
         self.clip = self.bounds();
         self.blocked = false;
@@ -1098,6 +1098,10 @@ impl Ui {
                     _ = ShowWindow(e.hwnd, SW_HIDE);
                 }
             }
+        }
+        // A text box that was asked for before it was drawn for the first time.
+        if moved && self.host.is_active() {
+            self.focus_window();
         }
     }
 

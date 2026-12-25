@@ -34,15 +34,7 @@ pub fn write_replace(path: &Path, data: &[u8]) -> io::Result<()> {
         f.sync_all()
     })();
     let done = written.and_then(|()| {
-        let old = fs::metadata(path).map(|m| m.permissions());
-        if let Ok(mut p) = old
-            && p.readonly()
-        {
-            #[allow(clippy::permissions_set_readonly_false)]
-            // Windows only: clears the read-only mark
-            p.set_readonly(false);
-            fs::set_permissions(path, p)?;
-        }
+        make_writable(path)?;
         retry(5, || fs::rename(&tmp, path))
     });
     if done.is_err() {
@@ -51,18 +43,36 @@ pub fn write_replace(path: &Path, data: &[u8]) -> io::Result<()> {
     done
 }
 
+/// Clears the read-only mark of a file, if it is there and has one.
+pub fn make_writable(path: &Path) -> io::Result<()> {
+    if let Ok(mut p) = fs::metadata(path).map(|m| m.permissions())
+        && p.readonly()
+    {
+        #[allow(clippy::permissions_set_readonly_false)]
+        // Windows only: this is just the mark.
+        p.set_readonly(false);
+        fs::set_permissions(path, p)?;
+    }
+    Ok(())
+}
+
 /// Another program (antivirus, a sync tool) may hold a file for a moment.
 fn retry<T>(times: u32, mut f: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     let mut n = 1;
     loop {
         match f() {
-            Err(e) if n < times && e.kind() == io::ErrorKind::PermissionDenied => {
+            Err(e) if n < times && is_held(&e) => {
                 std::thread::sleep(Duration::from_millis(40 * n as u64));
                 n += 1;
             }
             r => return r,
         }
     }
+}
+
+/// Another program uses the file: access denied, sharing violation, lock violation.
+fn is_held(e: &io::Error) -> bool {
+    matches!(e.raw_os_error(), Some(5 | 32 | 33))
 }
 
 pub fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
@@ -86,11 +96,8 @@ pub fn delete_file(path: &Path) -> io::Result<()> {
     if meta.is_dir() {
         return Err(io::Error::from(io::ErrorKind::IsADirectory));
     }
-    let mut p = meta.permissions();
-    if p.readonly() && !is_link(path) {
-        #[allow(clippy::permissions_set_readonly_false)]
-        p.set_readonly(false);
-        _ = fs::set_permissions(path, p);
+    if !is_link(path) {
+        _ = make_writable(path);
     }
     match retry(6, || fs::remove_file(path)) {
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
@@ -186,6 +193,29 @@ mod tests {
         assert_eq!(fs::read(&f).unwrap(), b"two");
         remove_work_folder(&d);
         assert!(!d.exists());
+    }
+
+    #[test]
+    fn waits_for_a_program_that_lets_go_soon() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = test_dir("held");
+        for delete in [false, true] {
+            let f = d.join("a.txt");
+            fs::write(&f, "old").unwrap();
+            let held = fs::OpenOptions::new().read(true).share_mode(1).open(&f).unwrap();
+            let t = std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_millis(100));
+                drop(held);
+            });
+            if delete {
+                delete_file(&f).unwrap()
+            } else {
+                write_replace(&f, b"new").unwrap()
+            }
+            assert_eq!(f.exists(), !delete);
+            t.join().unwrap();
+        }
+        remove_work_folder(&d);
     }
 
     #[test]
