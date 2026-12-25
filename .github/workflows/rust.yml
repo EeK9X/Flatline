@@ -84,4 +84,11 @@ jobs:
         working-directory: test
         run: |
           ls
-          foreach ($exe in ls Flatline_Rust-*.exe) { & $exe --include-ignored --test-threads=1; if ($LASTEXITCODE -ne 0) { exit 1 } }
+          foreach ($exe in ls Flatline_Rust-*.exe) {
+            & $exe --include-ignored --test-threads=1
+            if ($LASTEXITCODE -ne 0) {
+              'Exit code 0x{0:X8}' -f $LASTEXITCODE
+              Get-WinEvent -FilterHashtable @{LogName='Application','System'; StartTime=(Get-Date).AddMinutes(-2)} -MaxEvents 8 | Format-List ProviderName, Message
+              exit 1
+            }
+          }

@@ -19,6 +19,8 @@ pub const NEWS: u32 = 2;
 /// Told to the engine: the same, or a request is waiting.
 pub const WM_SETTINGS: u32 = WM_APP + 1;
 pub const WM_ASK: u32 = WM_APP + 2;
+/// To the engine: a game's files were read for signs of Reflex (its number, found).
+pub const WM_REFLEX: u32 = WM_APP + 3;
 
 #[derive(Clone, Default)]
 pub struct Config {
@@ -93,9 +95,14 @@ impl Shared {
     }
 
     fn tell_engine(&self, message: u32) {
+        self.post_engine(message, 0, 0);
+    }
+
+    /// From any thread.
+    pub fn post_engine(&self, message: u32, w: usize, l: isize) {
         let window = self.engine.load(Relaxed);
         if window != 0 {
-            sys::post(HWND(window as *mut _), message, 0, 0);
+            sys::post(HWND(window as *mut _), message, w, l);
         }
     }
 }

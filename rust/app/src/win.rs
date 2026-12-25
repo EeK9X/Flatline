@@ -11,7 +11,7 @@ use windows::Win32::Storage::FileSystem::{
 };
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::Registry::*;
-use windows::Win32::System::SystemInformation::GetWindowsDirectoryW;
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetWindowsDirectoryW};
 use windows::Win32::System::Threading::*;
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -95,6 +95,18 @@ pub fn filetime(t: FILETIME) -> u64 {
     u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)
 }
 
+/// "2026-11-05 21:14:03", local time.
+pub fn local_time_text() -> String {
+    // SAFETY: only reads the clock.
+    let t = unsafe { GetLocalTime() };
+    format!("{:04}-{:02}-{:02} {:02}:{:02}:{:02}", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond)
+}
+
+/// "20261105-211403"
+pub fn file_time_stamp() -> String {
+    local_time_text().replace(['-', ':'], "").replace(' ', "-")
+}
+
 /// `C:\Windows`.
 pub fn windows_folder() -> &'static str {
     static FOLDER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
@@ -155,6 +167,24 @@ pub fn client_rect(w: HWND) -> Option<RECT> {
         ClientToScreen(w, &mut corner).ok().ok()?;
     }
     Some(RECT { left: corner.x, top: corner.y, right: corner.x + r.right, bottom: corner.y + r.bottom })
+}
+
+/// The visible outermost windows of a program.
+pub fn windows_of(pid: u32) -> Vec<HWND> {
+    struct Search(u32, Vec<HWND>);
+    extern "system" fn each(w: HWND, search: LPARAM) -> BOOL {
+        // SAFETY: `search` is the value below, which outlives the call that uses it.
+        let search = unsafe { &mut *(search.0 as *mut Search) };
+        // SAFETY: asks about a window.
+        if window_pid(w) == search.0 && unsafe { IsWindowVisible(w) }.as_bool() {
+            search.1.push(w);
+        }
+        true.into()
+    }
+    let mut search = Search(pid, Vec::new());
+    // SAFETY: calls `each` before it returns, never after.
+    unsafe { _ = EnumWindows(Some(each), LPARAM(&raw mut search as isize)) };
+    search.1
 }
 
 pub fn overlap(a: &RECT, b: &RECT) -> Option<RECT> {
