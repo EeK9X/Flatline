@@ -44,10 +44,8 @@ impl Situation {
     /// Whether the Overview offers the setting: only where it can work, or where it is on, so it can be turned off
     /// without starting a game.
     pub fn offered(&self) -> bool {
-        let works = self.flatline_paces
-            && self.game64
-            && matches!(self.present_api, 11 | 12)
-            && self.reflex != Some(true);
+        let works =
+            self.flatline_paces && self.game64 && matches!(self.present_api, 11 | 12) && self.reflex != Some(true);
         self.low_latency && self.nvidia && (self.setting_on || works)
     }
 }
@@ -77,9 +75,7 @@ impl State {
             State::Active => "The NVIDIA driver paces this game.",
             State::NotNvidia => "NVIDIA driver pacing needs an NVIDIA graphics card, so Flatline paces.",
             State::NotSupported => "NVIDIA driver pacing needs a 64-bit DirectX 11 or 12 game, so Flatline paces.",
-            State::GameReflex => {
-                "This game uses NVIDIA Reflex itself, so Flatline leaves the driver alone and paces."
-            }
+            State::GameReflex => "This game uses NVIDIA Reflex itself, so Flatline leaves the driver alone and paces.",
             State::Failed => "The NVIDIA driver turned down its pacing for this game, so Flatline paces.",
         })
     }

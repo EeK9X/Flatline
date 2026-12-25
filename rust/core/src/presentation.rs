@@ -146,9 +146,11 @@ impl Info<'_> {
             Some(Path::HardwareComposed) => {
                 "Best path: frames go straight to a hardware overlay plane (MPO), with no extra copy.".into()
             }
-            Some(Path::Independent) => "Best path for windowed and borderless games: frames go straight to the screen, \
+            Some(Path::Independent) => {
+                "Best path for windowed and borderless games: frames go straight to the screen, \
                  with no extra copy. MPO isn't needed."
-                .into(),
+                    .into()
+            }
             Some(Path::LegacyFlip) if self.exclusive => {
                 "Best path: the game looks like exclusive fullscreen, so frames go straight to the screen.".into()
             }
@@ -234,8 +236,7 @@ pub fn graphics_api<S: AsRef<str>>(modules: &[S], runtime: &str, present_api: u3
     let driver = |starts: &[&str]| names.iter().any(|name| starts.iter().any(|start| name.starts_with(start)));
     let vulkan = has("vulkan-1.dll") && driver(&["nvoglv", "amdvlk", "igvk", "vulkan_"]);
     let intel_open_gl = || names.iter().any(|name| name.starts_with("ig") && name.contains("icd"));
-    let open_gl =
-        has("opengl32.dll") && (driver(&["nvoglv", "atio6axx", "atioglxx", "amdogl"]) || intel_open_gl());
+    let open_gl = has("opengl32.dll") && (driver(&["nvoglv", "atio6axx", "atioglxx", "amdogl"]) || intel_open_gl());
     let wrapped = wrapped_direct_x(&paths, &lower(windows_dir));
 
     let exact = match present_api {

@@ -7,7 +7,7 @@ use common::{Cases, Fields, Random, joined};
 use flatline_core::frame_gen::{Event, EventKind, History, Meter, Rates, Summary};
 use flatline_core::frames::{Analyzer, FlickerRisk, Frame, Stats};
 use flatline_core::overlays::{self, Overlay};
-use flatline_core::rules::{Highlights, Rule};
+use flatline_core::rules::Rule;
 use flatline_core::*;
 use std::fmt::Write as _;
 
@@ -149,8 +149,9 @@ fn history(r: &mut Random, start: u64, count: i64) -> (History, String) {
     for _ in 0..count {
         now = (now + if r.chance(6) { 0 } else { TICKS }).saturating_sub(if r.chance(20) { 5000 } else { 0 });
         on ^= r.chance(5);
-        let real = r.decimal(20, 90);
-        let shown = if on { real * *r.pick(&[1.5, 2.0, 3.0, 4.0, 2.09, 1.004]) } else { real };
+        // Fractions of a power of two: their sum doesn't depend on the order.
+        let real = r.int(160, 720) as f64 / 8.0;
+        let shown = if on { real * *r.pick(&[1.5, 2.0, 3.0, 4.0, 2.09375, 1.00390625]) } else { real };
         let tools = if r.chance(4) { 0 } else { r.int(0, 127) as u32 };
         let rates = (!r.chance(4)).then_some(Rates { real_fps: real, shown_fps: shown });
         history.add(now, rates, tools);
@@ -205,7 +206,7 @@ fn frame_times(cases: &mut Cases, r: &mut Random) {
 }
 
 fn present_mon(cases: &mut Cases, r: &mut Random) {
-    // A recording's file. The numbers are whole: what follows one directly isn't read the same way.
+    // A recording's file, with plain numbers.
     let columns = ["SwapChainAddress", "MsBetweenPresents", "MsBetweenDisplayChange", "MsUntilDisplayed"];
     let mut header = vec!["Application", "ProcessID"];
     header.push(*r.pick(&["TimeInQPC", "CPUStartQPC", "timeinqpc", "CPUStartTime"]));
@@ -249,10 +250,17 @@ fn present_mon(cases: &mut Cases, r: &mut Random) {
     let from = r.int(0, ours.len() as i64) as usize;
     let to = r.int(from as i64, ours.len() as i64) as usize;
     let mut theirs = ours[from..to].to_vec();
-    match r.int(0, 4) {
-        0 => theirs.iter_mut().for_each(|frame| frame.present_ms *= 1.01),
+    match r.int(0, 5) {
+        0 => {
+            let factor = *r.pick(&[1.01, 1.004, 1.018, 0.997, 0.9]);
+            theirs.iter_mut().for_each(|frame| frame.present_ms *= factor);
+        }
+        5 => theirs.iter_mut().for_each(|frame| frame.display_ms *= 1.004),
         1 => theirs.iter_mut().for_each(|frame| frame.swap_chain ^= 1 << r.int(0, 1)),
-        2 => theirs.retain(|_| !r.chance(50)),
+        2 => {
+            let few = *r.pick(&[50, 100, 150]);
+            theirs.retain(|_| !r.chance(few));
+        }
         _ => {}
     }
     theirs.retain(|frame| frame.swap_chain != 0);
@@ -399,9 +407,11 @@ const FOLDERS: [&str; 9] = [
 
 fn modules(r: &mut Random) -> Vec<String> {
     let folder = *r.pick(&FOLDERS);
+    let few = r.chance(2);
     let one = |r: &mut Random| {
         let folder = if r.chance(2) { folder } else { *r.pick(&FOLDERS) };
-        format!("{folder}{}", r.pick(&DLLS))
+        let common = ["vulkan-1.dll", "opengl32.dll", "atio6axx.dll", "nvoglv64.dll", "d3d9.dll"];
+        format!("{folder}{}", if few { r.pick(&common) } else { r.pick(&DLLS) })
     };
     (0..r.int(0, 7)).map(|_| one(r)).collect()
 }
@@ -547,7 +557,7 @@ fn files(cases: &mut Cases) {
         "game.exe",
         "",
     ];
-    // One Ubisoft name is watched here only.
+    // All but one common name.
     for file in known.chain(more).filter(|file| *file != "overlay.dll") {
         for folder in FOLDERS {
             let folder = folder.to_ascii_lowercase();
@@ -711,7 +721,7 @@ fn hdr_mods(cases: &mut Cases, r: &mut Random) {
         "[broken](https://github.com/x",
         "<br>`code`",
     ];
-    // Other forms of "ban" are read differently.
+    // Notes as the lists word them.
     const NOTES: [&str; 8] = [
         "",
         "Risk of an online ban",
@@ -794,6 +804,8 @@ fn hdr_mods(cases: &mut Cases, r: &mut Random) {
         "common",
         "Hades II",
         "Content",
+        "Retail",
+        "x86",
         "XboxGames",
         "Games",
         "GOG Games",
@@ -911,8 +923,6 @@ fn presets(cases: &mut Cases, r: &mut Random) {
     let result = reshade_preset::import(text.as_bytes());
     let mut rule =
         Rule { hdr_peak: 777, sdr_hdr_peak: 777, hdr_game_peak: 888, sdr_hdr_limit: r.chance(2), ..Rule::default() };
-    // The C++ side starts from these too.
-    rule.sdr_hdr_highlights = Highlights::Normal;
     let limit = u8::from(rule.sdr_hdr_limit);
     let mut f = Fields::new().text(result.effect.map_or("", reshade_preset::Effect::name)).flag(result.effect_on);
     f = f.flag(result.change.is_some()).text(&result.note);

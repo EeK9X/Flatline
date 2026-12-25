@@ -132,10 +132,8 @@ impl Gpu {
             }
         }
         if supported().next().is_none() {
-            let _ = write!(
-                out,
-                "\n• No {in_text} display found. If yours has it, turn it on in the screen's own menu."
-            );
+            let _ =
+                write!(out, "\n• No {in_text} display found. If yours has it, turn it on in the screen's own menu.");
         }
         let lowest = supported().filter(|(_, d)| d.on).map(|(_, d)| d.min_hz).find(|hz| *hz > 0.0);
         if let Some(lowest) = lowest.filter(|hz| (hz - f64::from(vrr_min_hz)).abs() >= 1.0) {

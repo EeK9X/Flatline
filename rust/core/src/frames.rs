@@ -420,7 +420,9 @@ impl<T: Times> Totals<T> {
             avg_display_hz: ratio(1000.0, avg_display_ms),
             median_display_ms,
             p99_display_ms,
-            display_jitter_ms: (ratio(self.display_squares, displays) - avg_display_ms * avg_display_ms).max(0.0).sqrt(),
+            display_jitter_ms: (ratio(self.display_squares, displays) - avg_display_ms * avg_display_ms)
+                .max(0.0)
+                .sqrt(),
             rated: count(flag::RATED),
             flatness_pct: ratio(count(flag::FLAT) as f64, count(flag::RATED) as f64) * 100.0,
             spikes: count(flag::SPIKE),
@@ -908,7 +910,8 @@ pub fn compare_with_present_mon(ours: &Analyzer, present_mon: &[Frame]) -> (bool
     let theirs = reference.stats_between(first..=last, chain);
     let ours = ours.stats_between(first..=last, chain);
     if ours.frames == 0 {
-        let text = "Flatline has no frames for the time and swap chain PresentMon recorded, so there is nothing to compare.";
+        let text =
+            "Flatline has no frames for the time and swap chain PresentMon recorded, so there is nothing to compare.";
         return (false, text.into());
     }
 
@@ -931,11 +934,8 @@ pub fn compare_with_present_mon(ours: &Analyzer, present_mon: &[Frame]) -> (bool
         row("p99 frame time", ours.p99_ms, theirs.p99_ms, &|v| format!("{v:.3} ms"), 2.0),
         row("p99 display", ours.p99_display_ms, theirs.p99_display_ms, &|v| format!("{v:.3} ms"), 2.0),
     ] == [true; 5];
-    let verdict = if matches {
-        "MATCH: Flatline and PresentMon agree"
-    } else {
-        "DIFFERENT: Flatline and PresentMon disagree"
-    };
+    let verdict =
+        if matches { "MATCH: Flatline and PresentMon agree" } else { "DIFFERENT: Flatline and PresentMon disagree" };
     let report = format!(
         "{verdict}\nSame {:.1} s run, swap chain {:#X}.\nValues are Flatline vs PresentMon.\n{rows}\nFlatness: {:.1}% vs \
          {:.1}%\n\nTolerance: frames 1%, averages 0.5%, p99 2%.",

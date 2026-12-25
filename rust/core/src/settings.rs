@@ -528,10 +528,6 @@ impl Settings {
             ("hotkey", &self.overlay_key),
             ("reportHotkey", &self.report_key),
             ("notGameHotkey", &self.not_a_game_key),
-            
-            
-            
-            
             ("reportFolder", &self.report_folder),
         ] {
             line(&key, &value.replace(['\r', '\n'], " ").trim());
