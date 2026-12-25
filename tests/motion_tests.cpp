@@ -3,6 +3,7 @@
 #include "core/limiter_store.h"
 #include "core/motion.h"
 #include "core/strobe_guard.h"
+#include "core/text.h"
 
 #include <algorithm>
 #include <array>

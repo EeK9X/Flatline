@@ -167,9 +167,6 @@ constexpr MotionFixedAction MotionFixedActionFor(bool want, bool chosen, bool fi
     if (want) return !fixedNow && (chosen || !declined) ? MotionFixedAction::Set : MotionFixedAction::None;
     return listed ? MotionFixedAction::Clear : MotionFixedAction::None;
 }
-// 2.05: going back to Stable ends motion clarity, so the games it set fixed refresh for (`listed`, motionFixedApps) get G-SYNC
-// back. `fixed`: every app with fixed refresh now. Apps the user checked in "Apps that flicker" aren't in `listed` and stay.
-std::vector<std::wstring> MotionFixedToUndo(const std::wstring& listed, const std::vector<std::wstring>& fixed);
 // 1.84: the Motion tab's line on what Flatline changed in the NVIDIA driver for the game
 // in front (EeK: it must say exactly what it changes). `on`: motion clarity on for it;
 // `fixed`: Fixed Refresh in its profile; `byMotion`: set by motion clarity. Empty without NVIDIA.

@@ -1,6 +1,5 @@
 #include "core/motion.h"
 #include "core/strobe_guard.h"
-#include "core/text.h"
 
 #include <algorithm>
 #include <cmath>
@@ -454,13 +453,6 @@ std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstr
     std::wstring out;
     for (const auto& [game, mode] : sorted) out += (out.empty() ? L"" : L", ") + game + L" (" + mode + L")";
     return out.empty() ? L"none" : out;
-}
-
-std::vector<std::wstring> MotionFixedToUndo(const std::wstring& listed, const std::vector<std::wstring>& fixed) {
-    std::vector<std::wstring> undo;
-    for (const auto& exe : SplitList(listed))
-        if (std::find(fixed.begin(), fixed.end(), exe) != fixed.end()) undo.push_back(exe);
-    return undo;
 }
 
 std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, int64_t gsyncAppAtStart) {
