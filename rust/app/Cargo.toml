@@ -20,6 +20,7 @@ default-features = false
 features = [
     "std",
     "Wdk_System_Threading",
+    "Win32_Devices_DeviceAndDriverInstallation",
     "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Graphics_Dwm",

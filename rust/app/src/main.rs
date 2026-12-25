@@ -4,21 +4,30 @@
 
 mod app;
 mod autostart;
+mod drs;
 mod engine;
 mod form;
 mod game;
 mod gamestart;
+mod hdr_display;
 mod hotkey;
 mod import;
 mod overlay_tab;
+mod other_gpu;
+mod limiter;
+mod live;
 mod others;
+mod overlay;
 mod pacer;
+mod power;
 mod probe;
+mod sensors;
 mod session;
 mod settings_tab;
 mod shared;
 mod sites;
 mod trace;
+mod vrr;
 mod win;
 
 use app::Flatline;
