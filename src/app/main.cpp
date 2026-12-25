@@ -62,6 +62,7 @@
 #include "../core/text_size.h"
 #include "../core/own_files.h"
 #include "../core/safe_paths.h"
+#include "../core/settings_file.h"
 #include "../core/test_switches.h"
 #include "../core/feedback.h"
 #include "../core/hdr_fix.h"
@@ -850,12 +851,18 @@ std::filesystem::path LegacyResIdSettingsPath() {
     return LocalAppData() / L"ResID" / L"settings.ini";
 }
 
+std::string ReadBytes(const std::filesystem::path& path) {
+    std::ifstream file(path, std::ios::binary);
+    return {std::istreambuf_iterator<char>(file), {}};
+}
+
 void LoadSettings() {
     std::error_code ec;
     auto path = SettingsPath();
     if (!std::filesystem::exists(path, ec) && std::filesystem::exists(OldSettingsPath(), ec)) path = OldSettingsPath();
     if (!std::filesystem::exists(path, ec) && std::filesystem::exists(LegacyResIdSettingsPath(), ec)) path = LegacyResIdSettingsPath();
-    std::wifstream file(path);
+    const bool found = std::filesystem::is_regular_file(path, ec);
+    std::wistringstream file(core::RejoinLists(core::SettingsText(ReadBytes(path))));
     std::wstring line;
     bool haveOpacityPct = false;
     bool haveTheme = false;
@@ -1002,7 +1009,7 @@ void LoadSettings() {
         // 1.11: new games start capped, in-game method, smooth pacing (the user asked for it).
         g_settings.defaultEngine = 2;
         g_settings.capNewGames = true;
-        g_settings.liveConsent = file.is_open();   // 2.01: a new user hasn't seen the notice; wWinMain shows it.
+        g_settings.liveConsent = found;   // 2.01: a new user hasn't seen the notice; wWinMain shows it.
     }
     if (!haveOpacityPct && legacyOpacity >= 0)
         g_settings.overlayOpacityPct = std::clamp(static_cast<int>(std::lround(legacyOpacity * 100.0 / 255.0 / 5.0)) * 5, 0, 100);
@@ -1017,12 +1024,7 @@ bool SaveSettings() {
         auto& st = g_settings.overlayStyles[static_cast<size_t>(core::OsdStyleSlot(g_settings.overlayItems))];
         st = {g_settings.overlayPt, g_settings.overlayOpacityPct, g_settings.overlayLayout};
     }
-    const auto path = SettingsPath();
-    const auto temp = path.wstring() + L".tmp";
-    std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
-    std::wofstream file(std::filesystem::path(temp), std::ios::trunc);
-    if (!file) return false;
+    std::wostringstream file;
     file << L"corner=" << static_cast<int>(g_settings.corner) << L"\n"
          << L"overlayMargin=" << g_settings.overlayMargin << L"\n"
          << L"overlayPt=" << g_settings.overlayPt << L"\n"
@@ -1104,8 +1106,8 @@ bool SaveSettings() {
          << L"reportFolder=" << g_settings.reportFolder << L"\n"
          << L"reportGameAction=" << g_settings.reportGameAction << L"\n"
          << L"reportLastChoice=" << g_settings.reportLastChoice << L"\n"
-         << L"exclusions=" << g_settings.exclusions << L"\n"
-         << L"alwaysGames=" << g_settings.alwaysGames << L"\n"
+         << L"exclusions=" << core::OneLineList(g_settings.exclusions) << L"\n"
+         << L"alwaysGames=" << core::OneLineList(g_settings.alwaysGames) << L"\n"
          << L"flickerApps=" << g_settings.flickerApps << L"\n"
          << L"flickerHidden=" << g_settings.flickerHidden << L"\n"
          << L"motionFixedApps=" << g_settings.motionFixedApps << L"\n"
@@ -1116,8 +1118,7 @@ bool SaveSettings() {
     if (!g_settings.autoUpdateCheck) file << L"autoUpdateCheck=0\n";   // On is the default: no line.
     if (g_settings.lastUpdateCheck > 0) file << L"lastUpdateCheck=" << g_settings.lastUpdateCheck << L"\n";
     for (const auto& [key, value] : g_settings.experimental) file << key << L"=" << value << L"\n";
-    file.close();
-    const bool ok = MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
+    const bool ok = core::WriteWholeFile(SettingsPath(), core::SettingsBytes(file.str()));
     if (ok) MirrorSettings();
     return ok;
 }
@@ -4797,6 +4798,7 @@ int GroupAllState(int group) {
 }
 
 bool FlickerChecked(const std::wstring& exe);
+bool InList(const std::wstring& list, const std::wstring& exe);
 void SetFlickerFix(const std::wstring& exe, bool on);
 void SyncMotionFixedRefresh(bool chosen);
 std::wstring FlickerExeAt(int index);
@@ -6071,23 +6073,7 @@ namespace nv = spikebuster::nvidia;
 std::filesystem::path LimiterRulesPath() { return DataFolder() / L"limiter.ini"; }
 std::filesystem::path DriverBackupPath() { return DataFolder() / L"driver-backup.ini"; }
 
-std::wstring ReadUtf8File(const std::filesystem::path& path) {
-    std::ifstream file(path, std::ios::binary);
-    if (!file) return {};
-    const std::string bytes((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
-    return Widen(bytes);
-}
-
-bool WriteUtf8File(const std::filesystem::path& path, const std::wstring& text) {
-    const auto temp = path.wstring() + L".tmp";
-    {
-        std::ofstream file(std::filesystem::path(temp), std::ios::binary | std::ios::trunc);
-        if (!file) return false;
-        const auto bytes = Utf8(text);
-        file.write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
-    }
-    return MoveFileExW(temp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) != FALSE;
-}
+std::wstring ReadUtf8File(const std::filesystem::path& path) { return Widen(ReadBytes(path)); }
 
 std::map<std::wstring, std::wstring> g_writtenProfiles;   // File name -> text last written, so unchanged games aren't rewritten.
 
@@ -6132,7 +6118,7 @@ void SaveGameRules() {
         const auto text = core::WriteAppProfile(exe, rule);
         auto& written = g_writtenProfiles[name];
         if (written == text) continue;
-        if (WriteUtf8File(folder / name, text)) { written = text; changed = true; }
+        if (core::WriteWholeFile(folder / name, Utf8(text))) { written = text; changed = true; }
     }
     if (changed) MirrorSettings();
 }
@@ -9591,6 +9577,21 @@ bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error) {
     SetExpValue(kExpAmdFlicker, L"");
     SetExpValue(kExpAmdCap, L"");
     if (OtherCard()) ReadFlickerApps();   // The list in use follows.
+    // Motion clarity (2.05): it doesn't run in Stable, so G-SYNC goes back on in its games.
+    const auto games = core::MotionFixedToUndo(g_settings.motionFixedApps, nv::FixedRefreshApps());
+    std::wstring motionError;
+    // Without an NVIDIA card there is nothing to put back now. What is still noted stays on the list for a later start.
+    if (!nv::RestoreFixedRefreshNow(games, motionError) && g_gsync.nvidia) { ok = false; error = motionError; }
+    const auto left = core::MotionFixedToUndo(g_settings.motionFixedApps, nv::FixedRefreshApps());
+    g_settings.motionFixedApps.clear();
+    for (const auto& game : left) g_settings.motionFixedApps += (g_settings.motionFixedApps.empty() ? L"" : L", ") + game;
+    for (const auto& game : games)
+        if (!InList(g_settings.motionFixedApps, game)) summary += L"\u2022 G-SYNC is back on in " + game + L" from its next start\n";
+    SetExpValue(kExpMotionOn, L"");
+    if (!games.empty()) {
+        ReadFlickerApps();
+        SyncFlickerControls();
+    }
     std::wstring bgError;
     if (!RestoreAllBackgroundApps(summary, bgError)) { ok = false; error = bgError; }
     SetExpValue(kExpOverlayOn, L"");
@@ -9817,7 +9818,8 @@ void StartExperimentalFeatures() {
         SyncFreeSync();
         return;
     }
-    if (!HasExperimentalChanges() && !ExpOn(kExpOverlayOn) && !ExpOn(kExpBgAppsOn) && !ExpOn(kExpAmdCap) && ExpValue(kExpAmdFlicker).empty()) return;
+    const bool motion = ExpOn(kExpMotionOn) || (g_gsync.nvidia && !core::MotionFixedToUndo(g_settings.motionFixedApps, nv::FixedRefreshApps()).empty());
+    if (!HasExperimentalChanges() && !motion && !ExpOn(kExpOverlayOn) && !ExpOn(kExpBgAppsOn) && !ExpOn(kExpAmdCap) && ExpValue(kExpAmdFlicker).empty()) return;
     std::wstring summary, error;
     RevertExperimentalFeatures(summary, error);
     ShowExperimentalResult(L"Experimental features were turned off",
@@ -14821,7 +14823,7 @@ void RemoveUserProfiles() {
 // copy=none | roaming | <folder>: the optional settings copy outside the folder.
 std::map<std::wstring, std::wstring> ReadPortableConfig() {
     std::map<std::wstring, std::wstring> values;
-    std::wifstream file(PortableConfigPath());
+    std::wistringstream file(core::SettingsText(ReadBytes(PortableConfigPath())));
     std::wstring line;
     while (std::getline(file, line)) {
         const auto equals = line.find(L'=');
@@ -14832,16 +14834,17 @@ std::map<std::wstring, std::wstring> ReadPortableConfig() {
 }
 
 bool WritePortableConfig(const std::map<std::wstring, std::wstring>& values) {
-    std::wofstream file(PortableConfigPath(), std::ios::trunc);
+    std::wostringstream file;
     file << L"; Flatline portable copy: everything is kept in this folder.\n"
          << L"; copy=none, roaming (AppData\\Roaming\\Flatline Settings) or a folder: where a copy of the settings is kept.\n";
     for (const auto& [key, value] : values) file << key << L"=" << value << L"\n";
-    return static_cast<bool>(file);
+    return core::WriteWholeFile(PortableConfigPath(), core::SettingsBytes(file.str()));
 }
 
 std::filesystem::path DefaultCopyFolder() { return RoamingAppData() / core::kSettingsCopyName; }
 
 std::filesystem::path g_settingsCopy;
+bool g_settingsLost = false;   // Flatline.ini was empty or missing at the start and didn't come back from the copy.
 bool g_settingsCopyRead = false;
 
 // Up to 2.03 the copy sat loose in the folder the user picked: it moves into a folder of its own there. Where that
@@ -14876,6 +14879,12 @@ std::filesystem::path SettingsCopyFolder() {
 void MirrorSettings() {
     const auto copy = SettingsCopyFolder();
     if (copy.empty() || copy == ProfilesFolder()) return;
+    if (g_settingsLost) {
+        // Flatline started without its settings and couldn't read the copy then: what is in it now isn't replaced.
+        std::error_code ec;
+        if (!std::filesystem::is_directory(copy.parent_path(), ec) || (HasProfiles(copy) && !core::SetAsideSettings(copy))) return;
+        g_settingsLost = false;
+    }
     core::CopySettings(ProfilesFolder(), copy);
 }
 
@@ -14916,10 +14925,17 @@ int SettingsCopyChoice() {
     return copy.empty() ? 0 : copy == DefaultCopyFolder() ? 1 : 2;
 }
 
+bool CleanRestoredSettings(bool& leftOut);
+void TellLeftOut(HWND parent) {
+    spikebuster::dialogs::ThemedMessageBox(parent, L"These settings named a folder on another computer. Flatline left that out, so settings from someone else can't make it connect there.\n\n"
+                    L"If the folder is yours, pick it again in Settings > Reports.", kAppName, MB_OK | MB_ICONINFORMATION);
+}
+
 // Asks whether to restore settings found in `from`; copies them into this copy's profiles.
 bool OfferRestore(const std::filesystem::path& from, HWND parent) {
     TASKDIALOG_BUTTON buttons[] = {{IDYES, L"Restore my settings"}, {IDNO, L"Start fresh"}};
-    const std::wstring content = L"An earlier Flatline left settings and per-game caps in:\n\n" + from.wstring();
+    const std::wstring content = L"An earlier Flatline left settings and per-game caps in:\n\n" + from.wstring() +
+        L"\n\nStart fresh leaves them there. You can restore them later in Settings > General.";
     TASKDIALOGCONFIG config{sizeof(config)};
     config.hwndParent = parent;
     config.dwFlags = TDF_SIZE_TO_CONTENT;
@@ -14930,7 +14946,14 @@ bool OfferRestore(const std::filesystem::path& from, HWND parent) {
     config.pButtons = buttons; config.cButtons = 2; config.nDefaultButton = IDYES;
     int pressed = IDNO;
     if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, nullptr, nullptr)) || pressed != IDYES) return false;
-    return core::CopySettings(from, ProfilesFolder());
+    if (core::CopySettings(from, ProfilesFolder())) {
+        bool leftOut = false;
+        CleanRestoredSettings(leftOut);
+        if (leftOut) TellLeftOut(parent);
+        return true;
+    }
+    spikebuster::dialogs::ThemedMessageBox(parent, (L"The settings couldn't be copied. They are still in:\n\n" + from.wstring()).c_str(), kAppName, MB_OK | MB_ICONWARNING);
+    return false;
 }
 
 // Start of a portable copy: move 1.16's AppData profiles into the folder, and on the
@@ -14964,8 +14987,9 @@ void ChoosePortableStorage() {
         return;
     }
     // Very first start.
+    std::filesystem::path restored;
     for (const auto& kept : {DefaultCopyFolder(), UserProfilesFolder()})
-        if (HasProfiles(kept)) { OfferRestore(kept, nullptr); break; }
+        if (HasProfiles(kept)) { if (OfferRestore(kept, nullptr)) restored = kept; break; }
     constexpr int kNone = 100, kRoaming = 101, kFolder = 102;
     TASKDIALOG_BUTTON radios[] = {
         {kNone, L"No copy: everything stays in this folder"},
@@ -14988,8 +15012,13 @@ void ChoosePortableStorage() {
     if (radio == kRoaming) copy = DefaultCopyFolder();
     else if (radio == kFolder) {
         copy = core::SettingsCopyIn(PickFolder(L"Where should Flatline keep a copy of your settings?"));
-        // An older copy there would be written over: offer it first.
-        if (!copy.empty() && HasProfiles(copy) && !HasProfiles(ProfilesFolder())) OfferRestore(copy, nullptr);
+        if (!copy.empty() && HasProfiles(copy) && !HasProfiles(ProfilesFolder()) && OfferRestore(copy, nullptr)) restored = copy;
+    }
+    // Settings there that aren't the ones in use from here on (Start fresh) are kept, not written over.
+    if (!copy.empty() && copy != restored && HasProfiles(copy) && !core::SetAsideSettings(copy)) {
+        spikebuster::dialogs::ThemedMessageBox(nullptr, (L"Flatline couldn't move the earlier settings out of the way, so it keeps no copy for now. They are still in:\n\n" +
+            copy.wstring() + L"\n\nYou can turn the copy on later in Settings > General.").c_str(), kAppName, MB_OK | MB_ICONWARNING);
+        copy.clear();
     }
     SetSettingsCopy(copy);
 }
@@ -14997,16 +15026,16 @@ void ChoosePortableStorage() {
 // Settings > General: the settings copy list changed.
 void ChangeSettingsCopy(int choice) {
     std::filesystem::path copy;
+    const auto keepChoice = [] { SendMessageW(g_controls.settingsCopy, CB_SETCURSEL, static_cast<WPARAM>(SettingsCopyChoice()), 0); };
     if (choice == 1) copy = DefaultCopyFolder();
     else if (choice == 2) {
         copy = PickFolder(L"Where should Flatline keep a copy of your settings?");
-        const auto keepChoice = [] { SendMessageW(g_controls.settingsCopy, CB_SETCURSEL, static_cast<WPARAM>(SettingsCopyChoice()), 0); };
         if (copy.empty()) { keepChoice(); return; }
         copy = core::SettingsCopyIn(copy);
-        if (copy != SettingsCopyFolder() && HasProfiles(copy) &&
-            spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"That folder already has a copy of Flatline settings. Replace it with the settings you use now?\n\n"
-                L"To use the older ones instead, choose Cancel, then Restore from a folder.", kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) { keepChoice(); return; }
     }
+    if (!copy.empty() && copy != SettingsCopyFolder() && HasProfiles(copy) &&
+        spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, (L"There is already a copy of Flatline settings in:\n\n" + copy.wstring() + L"\n\nReplace it with the settings you use now?\n\n"
+            L"To use the older ones instead, choose Cancel, then Restore from a folder.").c_str(), kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) { keepChoice(); return; }
     SaveSettings();
     SaveGameRules();
     if (!SetSettingsCopy(copy)) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"Flatline couldn't save this choice in its folder.", kAppName, MB_OK | MB_ICONWARNING);
@@ -15019,20 +15048,25 @@ void ChangeSettingsCopy(int choice) {
 // (core/safe_paths.h), except the reports folder in use now. False when the file couldn't be written.
 bool CleanRestoredSettings(bool& leftOut) {
     const auto path = SettingsPath();
-    std::ifstream in(path, std::ios::binary);
-    std::ostringstream text;
-    text << in.rdbuf();
-    const bool read = in.is_open() && !in.bad();
-    in.close();
-    const std::string after = core::RestoredSettings(text.str(), g_settings.reportFolder);
-    leftOut = after != text.str();
+    const std::string text = ReadBytes(path);
+    const std::string after = core::RestoredSettings(text, g_settings.reportFolder);
+    leftOut = after != text;
     SetFileAttributesW(path.c_str(), FILE_ATTRIBUTE_NORMAL);   // A read-only copy could never be saved again.
-    if (!read) return false;
-    if (!leftOut) return true;
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    out << after;
-    out.close();
-    return !out.fail();
+    if (text.empty()) return false;
+    return !leftOut || core::WriteWholeFile(path, after);
+}
+
+// Before the settings are read. True when Flatline.ini came back from the settings copy; a second open Flatline leaves that
+// to the first.
+bool RecoverFromCopy(bool& leftOut) {
+    const auto copy = SettingsCopyFolder();
+    if (copy.empty() || copy == ProfilesFolder()) return false;
+    std::error_code ec;   // A backup or antivirus program can hold the file for a moment.
+    for (int i = 0; i < 20 && std::filesystem::exists(SettingsPath(), ec) && !std::ifstream(SettingsPath()).is_open(); ++i) Sleep(100);
+    const bool back = g_firstCopy && core::RecoverSettings(ProfilesFolder(), copy);
+    if (back) CleanRestoredSettings(leftOut);
+    g_settingsLost = ReadBytes(SettingsPath()).empty() || !core::HasContent(SettingsPath());
+    return back;
 }
 
 // Settings > General > Restore from a folder: copies Flatline.ini and the per-game
@@ -15051,13 +15085,13 @@ void RestoreSettingsFromFolder() {
     bool leftOut = false;
     if (!core::CopySettings(folder, ProfilesFolder()) || !CleanRestoredSettings(leftOut)) {
         g_settingsFrozen = false;
-        SaveSettings();   // The settings in use go back over a half-restored file.
+        SaveSettings();   // The settings in use go back over what was restored already.
+        g_writtenProfiles.clear();
+        SaveGameRules();
         spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"The settings couldn't be copied.", kAppName, MB_OK | MB_ICONWARNING);
         return;
     }
-    if (leftOut)
-        spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"These settings named a folder on another computer. Flatline left that out, so settings from someone else can't make it connect there.\n\n"
-                        L"If the folder is yours, pick it again in Settings > Reports.", kAppName, MB_OK | MB_ICONINFORMATION);
+    if (leftOut) TellLeftOut(g_settingsWindow);
     MirrorSettings();
     ShellExecuteW(nullptr, L"open", (ExeFolder() / L"Flatline.exe").c_str(), L"--restart", ExeFolder().c_str(), SW_SHOWNORMAL);
     DestroyWindow(g_settingsWindow);
@@ -15381,8 +15415,7 @@ int RunUninstall(bool fromSetup, bool silent) {
         if (!portable) RemoveUserProfiles();
         // The settings copy: only Flatline's own files, then the folder if it is empty.
         for (const auto& copy : {settingsCopy, DefaultCopyFolder()}) {
-            if (copy.empty() || !HasProfiles(copy)) continue;
-            core::RemoveFiles(copy, core::SettingsFiles(copy));
+            if (!copy.empty()) core::RemoveSettingsCopy(copy);
         }
         // Reports: only Flatline's own files; the folder goes when it is empty.
         for (const auto& file : reports) std::filesystem::remove(file, ec);
@@ -17486,8 +17519,8 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         // Caps stay in the NVIDIA profiles: the driver applies them at the next game start.
         spikebuster::nvidia::StopDrsWorker();
         if (std::wstring error; g_firstCopy) RestoreAmd(error);   // 1.93: these are for the whole card, so they end with Flatline.
-        // The live limiter lets frames through once Flatline is gone.
-        pc::Detach();
+        // The live limiter lets frames through once Flatline is gone, also in games in the background.
+        pc::ReleaseAll();
         spikebuster::sensors::Stop();
         RemoveTrayIcon();
         KillTimer(window, kSampleTimer);
@@ -17555,9 +17588,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     const int screenshotTab = ScreenshotDemoTab();   // -1 except in the screenshot build.
     if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) ChoosePortableStorage();
     MigrateSpikeBusterData();
+    bool leftOut = false;
+    const bool recovered = commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0 && RecoverFromCopy(leftOut);
     LoadSettings();
     g_settings.darkMode = ThemeIsDark();
     spikebuster::dialogs::SetDark(g_settings.darkMode);
+    if (recovered)
+        spikebuster::dialogs::ThemedMessageBox(nullptr, (L"Flatline's settings file was missing or damaged, so your settings came back from the copy in:\n\n" + SettingsCopyFolder().wstring()).c_str(),
+                                               kAppName, MB_OK | MB_ICONINFORMATION);
+    if (leftOut) TellLeftOut(nullptr);
     AdoptKeptDriverBackup();
     updater::SetDataFolder(DataFolder());
     updater::ForgetOldToken();

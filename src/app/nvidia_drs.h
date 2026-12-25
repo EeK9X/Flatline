@@ -104,6 +104,8 @@ void RequestFixedRefreshOffAll();
 std::vector<std::wstring> FixedRefreshApps();
 // Synchronous undo for every app, for uninstall. Returns the number of apps.
 int RestoreFixedRefreshNow(std::wstring& error);
+// The same for these apps only (2.05).
+bool RestoreFixedRefreshNow(const std::vector<std::wstring>& exes, std::wstring& error);
 
 // Vulkan/OpenGL present method (1.53): the Control Panel's global setting of that
 // name (OGL_CPL_PREFER_DXPRESENT) in the current global profile. Reading is always

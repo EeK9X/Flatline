@@ -44,6 +44,13 @@ std::wstring RemoveFromList(const std::wstring& list, const std::wstring& item) 
     return result;
 }
 
+std::vector<std::wstring> MotionFixedToUndo(const std::wstring& listed, const std::vector<std::wstring>& fixed) {
+    std::vector<std::wstring> undo;
+    for (const auto& exe : SplitList(listed))
+        if (std::find(fixed.begin(), fixed.end(), exe) != fixed.end()) undo.push_back(exe);
+    return undo;
+}
+
 std::vector<std::wstring> FlickerAppList(const std::vector<std::wstring>& common, const std::wstring& added,
                                          const std::wstring& hidden, const std::set<std::wstring>& fixed, size_t max) {
     std::vector<std::wstring> list;

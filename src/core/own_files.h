@@ -37,12 +37,23 @@ std::vector<std::filesystem::path> SettingsFiles(const std::filesystem::path& fo
 // The files in a Data folder, relative to it, without what kDataTrees names.
 std::vector<std::filesystem::path> DataFiles(const std::filesystem::path& folder);
 
-// Copies `files` (relative) and writes over older copies. False when one couldn't be copied. `plainOnly`: also false for
-// a file that is a link or is reached through one, so a link can't bring in files from somewhere else.
+// Copies `files` (relative) and writes over older copies, each only once its new copy is whole. False when one couldn't be
+// copied. `plainOnly`: also false for a file that is a link or is reached through one, so a link can't bring in files from
+// somewhere else.
 bool CopyFiles(const std::filesystem::path& from, const std::filesystem::path& to, const std::vector<std::filesystem::path>& files, bool plainOnly = false);
+// False, with nothing copied, when Flatline.ini in `from` is damaged (HasContent), so it can't replace a good one.
 bool CopySettings(const std::filesystem::path& from, const std::filesystem::path& to);
 // Copies only the settings files that `to` doesn't have yet.
 bool AddMissingSettings(const std::filesystem::path& from, const std::filesystem::path& to);
+
+// Before the settings are read (2.05): what a power cut left empty in `profiles` comes back from the settings copy. Without a
+// usable Flatline.ini, the game profiles that are missing come back too. True when Flatline.ini did.
+bool RecoverSettings(const std::filesystem::path& profiles, const std::filesystem::path& copy);
+// The settings in a copy folder move into a new "Earlier settings" folder in there, so other settings can be copied to it.
+// False when that failed: they are all still where they were, and nothing may be copied to it.
+bool SetAsideSettings(const std::filesystem::path& copy);
+// Deletes the settings in a copy folder, the ones set aside too.
+void RemoveSettingsCopy(const std::filesystem::path& copy);
 
 // Deletes `files` (relative), then their folders and `folder` itself when nothing else is in them. Never through a link.
 void RemoveFiles(const std::filesystem::path& folder, const std::vector<std::filesystem::path>& files);

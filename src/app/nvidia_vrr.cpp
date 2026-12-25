@@ -1,6 +1,7 @@
 #include "nvidia_vrr.h"
 
 #include "../core/gsync.h"
+#include "../core/settings_file.h"
 
 #include <setupapi.h>
 #include <devguid.h>
@@ -91,16 +92,9 @@ BackupMap LoadBackup() {
 bool SaveBackup(const BackupMap& map) {
     std::error_code ec;
     if (map.empty()) { std::filesystem::remove(g_backupFile, ec); return true; }
-    std::filesystem::create_directories(g_backupFile.parent_path(), ec);
-    const auto temp = g_backupFile.wstring() + L".tmp";
-    {
-        std::wofstream file(std::filesystem::path(temp), std::ios::trunc);
-        if (!file) return false;
-        file << L"; Flatline: G-SYNC driver values as they were before Flatline changed them.\n";
-        for (const auto& [key, value] : map) file << key << L"=" << value << L"\n";
-        if (!file) return false;
-    }
-    return MoveFileExW(temp.c_str(), g_backupFile.c_str(), MOVEFILE_REPLACE_EXISTING) != FALSE;
+    std::wstring text = L"; Flatline: G-SYNC driver values as they were before Flatline changed them.\n";
+    for (const auto& [key, value] : map) text += key + L"=" + value + L"\n";
+    return core::WriteWholeFile(g_backupFile, core::SettingsBytes(text));
 }
 
 std::wstring Hex(uint32_t value) {

@@ -202,6 +202,8 @@ void Attach(DWORD processId, bool allowAntiCheat = false, const MotionRequest* s
 // Sets the previous game's cap to pass-through and forgets it. keepCap leaves
 // the cap running in that game (another app came to the front, the game still runs).
 void Detach(bool keepCap = false);
+// Flatline is closing: Detach, and the games that kept their cap in the background let their frames through too (2.05).
+void ReleaseAll();
 DWORD AttachedProcess();
 
 // fps <= 0 passes frames through. Ignored until Running.

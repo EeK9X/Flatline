@@ -64,6 +64,16 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Unit: SessionAveragesCountOnlyTheTimeFramesWereGenerated, RealAndGeneratedFpsReachTheTableTheReportAndTheLog,
     FrameCsvGivesTheReadingOfTheFramesSecond, APauseAddsNoReadings. `--osd-preview` Analyzer pictures.
 
+52. Settings are never lost to a restart, an empty file, a full disk or Start fresh: the file is replaced only by a whole one, an
+    empty one comes back from the settings copy, earlier settings in a copy folder are set aside, and the game lists keep
+    every line and every letter (bugs fixed in 2.05). Unit: settings_file_tests, AnEmptySettingsFileComesBackFromTheCopy,
+    EarlierSettingsAreSetAsideNotWrittenOver. UI: Settings that come back after a restart.
+53. When Flatline closes, every game it capped runs free again, also the ones in the background; until then those keep their
+    cap (bug fixed in 2.05). Test: pacer_host_test (Windows, or under Wine).
+54. Going back to Stable turns motion clarity off and takes its fixed refresh out of every game, and leaves the apps the user
+    checked in Apps that flicker (bug fixed in 2.05). Unit: MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile.
+    UI: Settings that come back after a restart (Stable build). The driver change itself: EeK's PC (no NVIDIA card on CI).
+
 ## Updates
 
 18. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of
