@@ -125,6 +125,10 @@ impl Others {
         self.phosphor
     }
 
+    pub fn has_reshade(&self) -> bool {
+        self.state.modules.contains(&Overlay::Reshade)
+    }
+
     /// Called with each measurement of the game; does next to nothing while nothing changes. True: something shown on
     /// the overlay or in the window changed.
     pub fn update(&mut self, now: Seen, modules: &mut Modules, events: Vec<System>, shared: &Arc<Shared>) -> bool {

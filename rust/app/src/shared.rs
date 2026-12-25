@@ -3,15 +3,17 @@
 //! The engine (`engine`) measures the game, draws the overlay and holds the caps on its own thread, so nothing in the
 //! window, an open question included, can stop it. Both sides may change settings; the window writes the file.
 
-use crate::engine::{Ask, Live};
+use crate::app::{TABS, Tab};
+use crate::engine::{self, Ask, Live};
+use crate::win;
 use appkit::sys;
 use appkit::window::Sender;
 use flatline_core::rules::Rules;
 use flatline_core::settings::Settings;
-use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::WM_APP;
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsIconic, IsWindowVisible, WM_APP};
 
 /// Told to the window: the settings changed, or the engine has news.
 pub const SETTINGS: u32 = 1;
@@ -34,6 +36,9 @@ pub struct Shared {
     asks: Mutex<Vec<Ask>>,
     window: Sender,
     engine: AtomicIsize,
+    /// The visible window (0: not made yet) and its tab.
+    main: AtomicIsize,
+    tab: AtomicUsize,
 }
 
 /// A thread that panicked while holding it ends the program anyway.
@@ -49,6 +54,8 @@ impl Shared {
             asks: Mutex::default(),
             window,
             engine: AtomicIsize::new(0),
+            main: AtomicIsize::new(0),
+            tab: AtomicUsize::new(0),
         })
     }
 
@@ -104,5 +111,35 @@ impl Shared {
         if window != 0 {
             sys::post(HWND(window as *mut _), message, w, l);
         }
+    }
+
+    /// The window says which tab it shows, so the engine measures only what is looked at. `again`: it just came back.
+    pub fn show_tab(&self, window: HWND, tab: Tab, again: bool) {
+        let new = self.main.swap(window.0 as isize, Relaxed) == 0;
+        if self.tab.swap(tab as usize, Relaxed) != tab as usize || new || again {
+            self.tell_engine(engine::WM_TAB);
+        }
+    }
+
+    fn window(&self) -> HWND {
+        HWND(self.main.load(Relaxed) as *mut _)
+    }
+
+    /// The tab on screen; None while the window is closed or minimized.
+    pub fn tab(&self) -> Option<Tab> {
+        let w = self.window();
+        // SAFETY: questions about a window; one that is gone answers no.
+        let shown = !w.is_invalid() && unsafe { IsWindowVisible(w).as_bool() && !IsIconic(w).as_bool() };
+        if shown { TABS.get(self.tab.load(Relaxed)).copied() } else { None }
+    }
+
+    pub fn window_in_front(&self) -> bool {
+        // SAFETY: no arguments.
+        !self.window().is_invalid() && unsafe { GetForegroundWindow() } == self.window()
+    }
+
+    /// The display Flatline's window is on, or the main one.
+    pub fn window_monitor(&self) -> isize {
+        win::monitor_of_window(self.window()).0 as isize
     }
 }

@@ -71,6 +71,8 @@ pub struct View {
     pub profile: Option<Profile>,
     pub driver_error: String,
     pub needs_restart: bool,
+    /// The normal Flatline runs too: the games are left to it.
+    pub normal_runs: bool,
 }
 
 impl View {
@@ -121,6 +123,12 @@ impl View {
     pub fn fallback(&self) -> Option<(&'static str, String)> {
         let live = &self.live;
         Some(match live.state {
+            _ if self.normal_runs => (
+                "normal Flatline runs",
+                "The normal Flatline is running. Both would hold the same game, so this preview leaves the cap to it. \
+                 Close the normal one to cap games here."
+                    .into(),
+            ),
             _ if !self.dll_here => (
                 "limiter file missing",
                 "FlatlineRustPacer.dll is missing. Keep it in the same folder as Flatline-Rust.exe.".into(),
@@ -751,7 +759,9 @@ impl Limiter {
         let capped = rule.mode != CapMode::Off || self.view.power_cap.is_some();
         let wanted = method == Method::Flatline && capped || rule.loads_features();
         self.view.dll_here = Pacer::available();
-        if wanted && self.view.running() && self.view.dll_here {
+        if self.view.normal_runs {
+            self.pacer.detach(false);
+        } else if wanted && self.view.running() && self.view.dll_here {
             self.pacer.attach(self.view.pid, rule.anti_cheat_override, false);
         }
         self.send_hdr(c, &facts.display);
@@ -820,7 +830,7 @@ impl Limiter {
             self.view.needs_restart = false;
             self.over_since = 0;
         }
-        let Some(cap) = self.view.driver_cap() else { return };
+        let Some(cap) = self.view.driver_cap().filter(|_| !self.view.normal_runs) else { return };
         let elsewhere = mode == CapMode::Off || self.view.using_game(c) || self.view.using_live(c);
         if elsewhere {
             self.view.needs_restart = false;
@@ -932,6 +942,31 @@ impl Limiter {
         self.pacer.attach(pid, rule.anti_cheat_override, true);
         // Sent as soon as the DLL answers, before the game makes its swap chain.
         self.pacer.sdr_hdr(sdr_hdr_for(rule, display));
+    }
+
+    pub fn data(&self) -> PathBuf {
+        self.data.clone()
+    }
+
+    /// The app is no longer a game: no cap, and its driver profile goes back to how it was.
+    pub fn forget(&mut self) {
+        self.pick(None);
+        self.pacer.detach(false);
+        let exe = std::mem::take(&mut self.view.exe);
+        if drs::capped_games(&self.data).iter().any(|game| lower(game) == lower(&exe)) {
+            self.drs.ask(Job::Uncap { exe });
+        }
+        self.view.pid = 0;
+        self.new_game("");
+        self.new_run();
+    }
+
+    /// Monitoring is paused: no game is held until it goes on.
+    pub fn let_go(&mut self) {
+        self.pacer.release_all();
+        self.view.pid = 0;
+        self.view.recent_fps = 0.0;
+        self.new_run();
     }
 
     /// The end: every game gets its own frame rate and picture back.

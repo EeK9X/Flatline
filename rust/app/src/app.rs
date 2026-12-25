@@ -40,6 +40,9 @@ const SAVE_DELAY_MS: u32 = 500;
 const MENU_OPEN: u32 = 1;
 const MENU_OVERLAY: u32 = 2;
 const MENU_UPDATE: u32 = 3;
+const MENU_PAUSE: u32 = 4;
+const MENU_REPORT: u32 = 5;
+const MENU_NOT_A_GAME: u32 = 6;
 
 pub const DESIGN: (f32, f32) = (500.0, 600.0);
 const PAD: f32 = 16.0;
@@ -49,6 +52,7 @@ pub struct Flatline {
     pub home: Home,
     pub store: Store,
     pub shared: Arc<Shared>,
+    engine: Option<engine::Running>,
     pub updater: Updater,
     pub tab: Tab,
     /// Open sections of the Settings tab.
@@ -72,6 +76,7 @@ impl Flatline {
         let mut app = Self {
             host,
             shared,
+            engine: None,
             updater,
             tab: Tab::Overview,
             sections: [false; _],
@@ -87,7 +92,7 @@ impl Flatline {
             app.save_now();
         }
         app.open_for_test();
-        engine::start(app.shared.clone());
+        app.engine = Some(engine::start(app.shared.clone(), app.home.data.clone()));
         host.tray_icon("Flatline (Rust preview)");
         if !s.autostart {
             host.show();
@@ -182,15 +187,30 @@ impl Flatline {
         }
     }
 
+    /// The engine measures only what the open tab shows.
+    fn say_tab(&self, again: bool) {
+        if let Some(window) = self.host.main_window() {
+            self.shared.show_tab(window, self.tab, again);
+        }
+    }
+
     fn show_menu(&mut self) {
         let set = &self.shared.config().set;
         let mut open = Item::new(MENU_OPEN, "Open Flatline");
         open.main = true;
         let mut check = Item::new(MENU_UPDATE, "Check for updates");
         check.disabled = matches!(self.updater.state(), State::Checking | State::Downloading(_));
+        let live = self.shared.live();
+        // The game shown now, or the last one.
+        let game = live.game.as_ref().map_or(live.limiter.exe.as_str(), |g| &g.exe);
+        let mut not = Item::new(MENU_NOT_A_GAME, &if game.is_empty() { "Not a game".into() } else { format!("Not a game: {game}") });
+        not.disabled = game.is_empty();
         let items = [
             open,
             Item::new(MENU_OVERLAY, "Show overlay").checked(set.overlay_shown),
+            Item::new(MENU_PAUSE, if live.paused { "Resume monitoring" } else { "Pause monitoring" }),
+            Item::new(MENU_REPORT, "Export report"),
+            not,
             check,
             Item::line(),
             Item::new(CMD_EXIT, "Exit Flatline"),
@@ -204,6 +224,9 @@ impl Flatline {
         match id {
             MENU_OPEN => self.host.show(),
             MENU_OVERLAY => self.change(|c| c.set.overlay_shown ^= true),
+            MENU_PAUSE => self.shared.ask(Ask::Pause(!self.shared.live().paused)),
+            MENU_REPORT => self.shared.ask(Ask::Report),
+            MENU_NOT_A_GAME => self.shared.ask(Ask::NotAGame),
             MENU_UPDATE => self.updater.check_and_notify(),
             CMD_EXIT => self.host.exit(),
             _ => {}
@@ -235,6 +258,7 @@ impl App for Flatline {
     }
 
     fn frame(&mut self, ui: &mut Ui) {
+        self.say_tab(false);
         let mut page = ui.bounds().inset_xy(PAD, 0.0);
         page.y = 8.0;
         let tabs = page.take_top(44.0);
@@ -279,8 +303,18 @@ impl App for Flatline {
                 self.tab = TABS[(self.tab as usize + step) % TABS.len()];
                 host.repaint();
             }
-            Event::Activated => self.autostart = autostart::is_on(),
-            Event::Exit => self.save_now(),
+            Event::Activated => {
+                self.autostart = autostart::is_on();
+                self.say_tab(true);
+            }
+            Event::Exit => {
+                self.save_now();
+                if let Some(engine) = &mut self.engine {
+                    engine.stop();
+                }
+                // The end of a session can still change a setting.
+                self.save_now();
+            }
             _ => {}
         }
     }
