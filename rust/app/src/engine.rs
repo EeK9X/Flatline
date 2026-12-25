@@ -23,8 +23,8 @@ use flatline_core::text::{file_name, lower, split_list, toggle_list_item};
 use flatline_core::{gsync, hdr, keys};
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::Diagnostics::Debug::MessageBeep;
@@ -147,27 +147,27 @@ unsafe extern "system" fn proc(w: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESU
     unsafe { DefWindowProcW(w, m, wp, lp) }
 }
 
-/// The running engine.
-pub struct Running {
-    shared: Arc<Shared>,
-    thread: Option<JoinHandle<()>>,
-}
+/// The running engine's thread.
+static THREAD: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
-impl Running {
-    /// Lets go of every game and ends the thread. Waits for it, and for what the driver still has to put back.
-    pub fn stop(&mut self) {
-        self.shared.post_engine(WM_STOP, 0, 0);
-        if let Some(thread) = self.thread.take() {
-            _ = thread.join();
-        }
+/// Lets go of every game and ends the thread. Waits for it, and for what the driver still has to put back.
+pub fn stop() {
+    let thread = THREAD.lock().unwrap_or_else(PoisonError::into_inner).take();
+    if let Some(thread) = thread {
+        post(WM_STOP);
+        _ = thread.join();
     }
 }
 
-pub fn start(shared: Arc<Shared>, data: PathBuf) -> Running {
+/// Does nothing while it runs already.
+pub fn start(shared: &Arc<Shared>, data: PathBuf) {
+    let mut running = THREAD.lock().unwrap_or_else(PoisonError::into_inner);
+    if running.is_some() {
+        return;
+    }
     #[cfg(feature = "demo")]
     if std::env::var("FLATLINE_TEST_OPEN").is_ok() {
-        shared.publish(crate::demo::live());
-        return Running { shared, thread: None };
+        return shared.publish(crate::demo::live());
     }
     let theirs = shared.clone();
     // The window must exist before anything is posted to it.
@@ -197,7 +197,7 @@ pub fn start(shared: Arc<Shared>, data: PathBuf) -> Running {
         }
     });
     _ = wait.recv();
-    Running { shared, thread: thread.ok() }
+    *running = thread.ok();
 }
 
 /// Never shown. Not a message-only one: those don't hear about display changes.

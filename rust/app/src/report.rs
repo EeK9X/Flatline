@@ -445,10 +445,10 @@ mod tests {
         let folder = crate::drs::test_folder("reports");
         let files =
             ["Flatline-Rust-report-2026.txt", "Flatline-report-2026.txt", "Flatline-Rust-report-notes.docx", "a.txt"];
+        std::fs::create_dir_all(folder.join("Flatline-Rust-report-folder.txt")).unwrap();
         for name in files {
             std::fs::write(folder.join(name), "x").unwrap();
         }
-        std::fs::create_dir_all(folder.join("Flatline-Rust-report-folder.txt")).unwrap();
         assert_eq!(reports_in(&folder), [folder.join(files[0])]);
         assert!(reports_in(&folder.join("missing")).is_empty());
     }

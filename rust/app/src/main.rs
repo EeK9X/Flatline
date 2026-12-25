@@ -43,7 +43,9 @@ mod win;
 
 use app::Flatline;
 use appkit::AppInfo;
+use appkit::dialog;
 use appkit::portable::{self, Home, Hooks};
+use appkit::ui::Kind;
 use appkit::window::{self, Options};
 use flatline_core::file;
 use flatline_core::settings::Settings;
@@ -53,17 +55,65 @@ static INFO: AppInfo = AppInfo {
     id: "Flatline-Rust",
     version: env!("CARGO_PKG_VERSION"),
     settings_file: "Flatline.ini",
-    data_files: &["sessions.csv"],
-    shipped: &[("LICENSE.txt", "GNU GENERAL PUBLIC LICENSE"), ("README.txt", "Flatline")],
+    data_files: &[
+        "sessions.csv",
+        drs::CAPS_NOTE,
+        drs::FIXED_NOTE,
+        drs::PRESENT_NOTE,
+        vrr::NOTE,
+        "Verify\\*.csv",
+        "Verify\\*.txt",
+    ],
+    shipped: &[
+        ("LICENSE.txt", "GNU GENERAL PUBLIC LICENSE"),
+        ("README.txt", "Flatline"),
+        ("THIRD-PARTY.txt", "Third-party software in this app"),
+        ("FlatlineTrace.dll", ""),
+        ("FlatlineRustPacer.dll", ""),
+        ("FlatlineRustPacer32.dll", ""),
+        ("PresentMon.exe", ""),
+    ],
     // Settings of the normal version come in only by the button on the Settings tab.
     import_from: &[],
     update_repo: "EeK9X/Flatline",
     update_branch: "rust-builds",
 };
 
-/// Uninstall, after the user agreed: what Flatline changed outside its folder.
-fn revert(_home: &Home) -> Result<(), String> {
-    autostart::turn_off().map_err(|e| format!("Windows kept the Start with Windows task: {}", e.message()))
+/// Uninstall, after the user agreed: puts back what Flatline changed outside its folder. The undo notes stay until it is
+/// done, and what can't be put back is the user's choice.
+fn revert(home: &Home) -> Result<(), String> {
+    // A game that still runs would get its cap right back.
+    engine::stop();
+    let mut failed = Vec::new();
+    if let Err(e) = autostart::turn_off() {
+        failed.push(format!("Windows kept the Start with Windows task: {}", e.message()));
+    }
+    let mut driver = drs::Drs::new(home.data.clone());
+    failed.extend(driver.uncap_all().err());
+    failed.extend(driver.fixed_refresh_off().err());
+    if drs::present_method_changed(&home.data) {
+        failed.extend(driver.prefer_layered(false).err());
+    }
+    let gsync = vrr::changed(&home.data);
+    match vrr::restore(&home.data) {
+        Err(why) => failed.push(why),
+        Ok(()) if gsync => dialog::info(
+            None,
+            INFO.name,
+            "Restart Windows when you can",
+            "The G-SYNC driver settings are back as they were. They apply once Windows restarts.",
+        ),
+        Ok(()) => (),
+    }
+    let text = failed.iter().map(|why| format!("\u{2022} {why}")).collect::<Vec<_>>().join("\n");
+    let ask = "Some changes couldn't be put back";
+    if failed.is_empty()
+        || dialog::confirm(None, INFO.name, ask, &format!("{text}\n\nWithout Flatline they stay as they are."), "Uninstall anyway", Kind::Danger)
+    {
+        Ok(())
+    } else {
+        Err("Flatline stays, so you can try again.".into())
+    }
 }
 
 fn main() {

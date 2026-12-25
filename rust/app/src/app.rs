@@ -9,6 +9,7 @@ use crate::overview_tab::CapEdit;
 use crate::report::{Reports, Said, TIMER_SAID};
 use crate::shared::{self, Config, Shared};
 use crate::{autostart, settings_tab};
+use appkit::dialog;
 use appkit::geom::rect;
 use appkit::portable::{CMD_EXIT, Home, Started};
 use appkit::settings::Store;
@@ -16,8 +17,8 @@ use appkit::theme::Mode;
 use appkit::ui::{Id, Kind, Ui};
 use appkit::update::{self, State, Updater};
 use appkit::window::{App, Event, Host, Item, Raw};
-use appkit::dialog;
 use flatline_core::file;
+use flatline_core::rules::Method;
 use flatline_core::settings::ThemeMode;
 use std::sync::Arc;
 use windows::Win32::Foundation::HWND;
@@ -39,6 +40,7 @@ pub const TABS: [Tab; 6] = [Tab::Overview, Tab::Overlay, Tab::Analyzer, Tab::Gsy
 const TAB: Id = 100;
 
 const TIMER_SAVE: u32 = 1;
+const TIMER_ASK: u32 = 3;
 const SAVE_DELAY_MS: u32 = 500;
 
 const MENU_OPEN: u32 = 1;
@@ -56,7 +58,6 @@ pub struct Flatline {
     pub home: Home,
     pub store: Store,
     pub shared: Arc<Shared>,
-    engine: Option<engine::Running>,
     pub updater: Updater,
     pub tab: Tab,
     /// Open sections of the Settings tab.
@@ -89,7 +90,6 @@ impl Flatline {
         let mut app = Self {
             host,
             shared,
-            engine: None,
             updater,
             tab: Tab::Overview,
             sections: [false; _],
@@ -112,7 +112,7 @@ impl Flatline {
             app.save_now();
         }
         app.open_for_test();
-        app.engine = Some(engine::start(app.shared.clone(), app.home.data.clone()));
+        engine::start(&app.shared, app.home.data.clone());
         host.tray_icon("Flatline (Rust preview)");
         if !s.autostart {
             host.show();
@@ -156,6 +156,9 @@ impl Flatline {
         if self.home.uninstall(ui.host().main_window()) {
             self.gone = true;
             ui.host().exit();
+        } else {
+            // It ends before anything is put back.
+            engine::start(&self.shared, self.home.data.clone());
         }
     }
 
@@ -193,6 +196,8 @@ impl Flatline {
 
     fn open_for_test(&mut self) {
         let Ok(open) = std::env::var("FLATLINE_TEST_OPEN") else { return };
+        #[cfg(feature = "demo")]
+        self.change(|c| c.set.limiter_notice_accepted = true);
         if let Some((tab, section)) = flatline_core::switches::parse_open(&open) {
             self.tab = TABS[tab];
             if let Some(s) = section {
@@ -217,7 +222,10 @@ impl Flatline {
         let live = self.shared.live();
         // The game shown now, or the last one.
         let game = live.game.as_ref().map_or(live.limiter.exe.as_str(), |g| &g.exe);
-        let mut not = Item::new(MENU_NOT_A_GAME, &if game.is_empty() { "Not a game".into() } else { format!("Not a game: {game}") });
+        let mut not = Item::new(
+            MENU_NOT_A_GAME,
+            &if game.is_empty() { "Not a game".into() } else { format!("Not a game: {game}") },
+        );
         not.disabled = game.is_empty();
         let items = [
             open,
@@ -333,12 +341,19 @@ impl App for Flatline {
             Event::Activated => {
                 self.autostart = autostart::is_on();
                 self.say_tab(true);
+                let set = &self.shared.config().set;
+                if set.default_method == Method::Flatline && !set.limiter_notice_accepted {
+                    // The question comes after the window has drawn itself.
+                    host.timer(TIMER_ASK, 100, 0);
+                }
+            }
+            Event::Timer(TIMER_ASK) => {
+                host.timer(TIMER_ASK, 0, 0);
+                self.accept_limiter();
             }
             Event::Exit => {
                 self.save_now();
-                if let Some(engine) = &mut self.engine {
-                    engine.stop();
-                }
+                engine::stop();
                 // The end of a session can still change a setting.
                 self.save_now();
             }

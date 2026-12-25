@@ -188,6 +188,8 @@ pub struct Ui {
     areas: Vec<Area>,
     scrolls: Vec<(Id, f32)>,
     tracks: Vec<Rect>,
+    /// The tabs on the page: first id, how many, which one is open.
+    tab_bar: Option<(Id, usize, usize)>,
     edits: Vec<Edit>,
     popup: Option<Popup>,
 
@@ -225,6 +227,7 @@ impl Ui {
             areas: Vec::new(),
             scrolls: Vec::new(),
             tracks: Vec::new(),
+            tab_bar: None,
             edits: Vec::new(),
             popup: None,
             hover: 0,
@@ -385,6 +388,7 @@ impl Ui {
         self.hits.clear();
         self.areas.clear();
         self.tracks.clear();
+        self.tab_bar = None;
         self.c.fill_rect(self.bounds(), p.scrim);
         let r = rect((self.w - w) / 2.0, ((self.h - h) / 2.0).max(8.0), w, h);
         self.scroll(id, self.bounds(), |ui, _| {
@@ -644,10 +648,14 @@ impl Ui {
         hit
     }
 
-    /// The pages of a window. Uses `id` to `id + labels.len() - 1`. `dot`: a page with something new.
+    /// The pages of a window. Uses `id` to `id + labels.len() - 1`. `dot`: a page with something new. Ctrl+Tab and
+    /// Ctrl+Shift+Tab switch the first tabs on the page from anywhere, Left and Right when a tab has the focus.
     pub fn tabs(&mut self, id: Id, r: Rect, labels: &[&str], sel: usize, dot: Option<usize>) -> Option<usize> {
         let p = palette();
         let (mut left, mut hit) = (r, None);
+        if self.painting() && !self.blocked && !self.disabled && self.tab_bar.is_none() && !labels.is_empty() {
+            self.tab_bar = Some((id, labels.len(), sel));
+        }
         for (i, label) in labels.iter().enumerate() {
             let part = id + i as Id;
             let extra = if dot == Some(i) { 12.0 } else { 0.0 };
@@ -1061,6 +1069,7 @@ impl Ui {
             self.order.clear();
             self.areas.clear();
             self.tracks.clear();
+            self.tab_bar = None;
             self.stats = Stats::default();
             self.focus_at = Rect::default();
             self.tip_text.clear();
@@ -1313,11 +1322,25 @@ impl Ui {
             self.focus_visible = true;
             return Todo { activate: Some((id, Input::Key(vk))), ..Todo::REPAINT };
         }
+        if let Some((first, n, sel)) = self.tab_bar {
+            let on = (first..first + n as Id).contains(&id).then(|| (id - first) as usize);
+            let to = match (vk, on) {
+                (VK_TAB, _) if key_down(VK_CONTROL) => Some((sel + if key_down(VK_SHIFT) { n - 1 } else { 1 }) % n),
+                (VK_LEFT, Some(at)) => Some(at.saturating_sub(1)),
+                (VK_RIGHT, Some(at)) => Some((at + 1).min(n - 1)),
+                _ => None,
+            };
+            if let Some(to) = to {
+                self.show_focus(first + to as Id);
+                self.focus_window();
+                return Todo { activate: Some((self.focus, Input::Click)), ..Todo::REPAINT };
+            }
+        }
+        // Up and Down scroll until the keyboard has moved the focus.
+        let scrolls = !(here && self.focus_visible) && self.areas.iter().any(|a| a.content > a.view.h);
         match vk {
             VK_TAB => self.move_focus(if key_down(VK_SHIFT) { -1 } else { 1 }),
-            VK_LEFT | VK_UP => self.move_focus(-1),
-            VK_RIGHT | VK_DOWN => self.move_focus(1),
-            VK_PRIOR | VK_NEXT | VK_HOME | VK_END => {
+            VK_PRIOR | VK_NEXT | VK_HOME | VK_END | VK_UP | VK_DOWN if scrolls || !matches!(vk, VK_UP | VK_DOWN) => {
                 let Some(i) = self
                     .areas
                     .iter()
@@ -1331,12 +1354,16 @@ impl Ui {
                 let to = match vk {
                     VK_PRIOR => at - page,
                     VK_NEXT => at + page,
+                    VK_UP => at - 64.0,
+                    VK_DOWN => at + 64.0,
                     VK_HOME => 0.0,
                     _ => max,
                 };
                 self.scroll_to(id, to.clamp(0.0, max));
                 Todo::REPAINT
             }
+            VK_LEFT | VK_UP => self.move_focus(-1),
+            VK_RIGHT | VK_DOWN => self.move_focus(1),
             VK_RETURN | VK_SPACE if here && !repeat => {
                 self.focus_visible = true;
                 let input = if edit { Input::Key(vk) } else { Input::Click };

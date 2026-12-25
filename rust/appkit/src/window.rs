@@ -9,7 +9,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -68,6 +68,8 @@ const GRIP: f32 = 16.0;
 pub struct Options {
     /// Size of the page at the default size, in layout units.
     pub design: (f32, f32),
+    /// The page always gets at least this height (or its design height, when that is less), unless it is fluid: in a
+    /// window that is too low for it everything is drawn smaller, and [`Ui::w`] is then more than the design width.
     pub min_h: f32,
     /// true: a wider window gives the page more room (lists, two columns). false: everything grows with the width.
     pub fluid: bool,
@@ -225,6 +227,7 @@ pub struct Host {
     events: RefCell<VecDeque<Event>>,
     icon: RefCell<Option<NOTIFYICONDATAW>>,
     watch: Cell<HANDLE>,
+    watched: RefCell<PathBuf>,
     brush: Cell<(u32, HBRUSH)>,
     test_value: Cell<isize>,
     /// Where the window was before it covered the screen, and the text size then.
@@ -383,7 +386,11 @@ impl Host {
     }
     /// Sends [`Event::FolderChanged`] when a file in this folder changes. Costs nothing while nothing happens.
     pub fn watch(&self, folder: &Path) {
-        let path = Wide::new(folder);
+        self.watched.replace(folder.to_path_buf());
+        self.watch_again();
+    }
+    fn watch_again(&self) {
+        let path = Wide::new(&*self.watched.borrow());
         let what = FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_FILE_NAME;
         // SAFETY: the path outlives the call; an old handle is closed once.
         unsafe {
@@ -504,12 +511,38 @@ impl Host {
         (r.right - r.left, r.bottom - r.top)
     }
 
-    /// The default size for the text size, inside the work area of the window's screen.
+    /// The largest scale at which a page that isn't fluid fits this client area.
+    fn fit(&self, w: i32, h: i32) -> f32 {
+        let (dw, dh) = self.opts.design;
+        (w as f32 / dw).min(h as f32 / self.opts.min_h.min(dh))
+    }
+
+    /// The default size for the text size, inside the work area of the window's screen. `center`: in the middle of the
+    /// screen the pointer is on.
     fn place(&self, h: HWND, center: bool) {
-        let dpi = dpi_of(h);
-        let s = dpi as f32 / 96.0 * theme::text_size() as f32 / 100.0;
-        let area = work_area(Some(h));
+        let area = work_area(if center { None } else { Some(h) });
         let (aw, ah) = (area.right - area.left, area.bottom - area.top);
+        if center {
+            // Goes there first: the other screen can have another scale.
+            // SAFETY: our own window.
+            unsafe {
+                _ = SetWindowPos(
+                    h,
+                    None,
+                    area.left + aw / 4,
+                    area.top + ah / 4,
+                    aw / 2,
+                    ah / 2,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                )
+            };
+        }
+        let dpi = dpi_of(h);
+        let mut s = dpi as f32 / 96.0 * theme::text_size() as f32 / 100.0;
+        if !self.opts.fluid {
+            let frame = self.outer(0.0, 0.0, dpi);
+            s = s.min(self.fit(aw - frame.0, ah - frame.1));
+        }
         let (w, t) = self.outer(self.opts.design.0 * s, self.opts.design.1 * s, dpi);
         let (w, t) = (w.min(aw), t.min(ah));
         let mut r = RECT::default();
@@ -599,6 +632,7 @@ pub fn run<A: App>(info: &'static AppInfo, opts: Options, make: impl FnOnce(&'st
         events: RefCell::default(),
         icon: RefCell::default(),
         watch: Cell::default(),
+        watched: RefCell::default(),
         brush: Cell::default(),
         test_value: Cell::default(),
         full: Cell::default(),
@@ -719,11 +753,11 @@ impl<A: App> Shell<A> {
             if got == WAIT_OBJECT_0 && !handles.is_empty() {
                 // SAFETY: our own handle, asked to report the next change.
                 if unsafe { FindNextChangeNotification(watch) }.is_err() {
-                    host.watch.set(HANDLE::default());
+                    host.watch_again();
                 }
                 self.event(Event::FolderChanged);
             } else if got == WAIT_FAILED {
-                host.watch.set(HANDLE::default());
+                host.watch_again();
             }
             let mut m = MSG::default();
             // SAFETY: the standard message loop.
@@ -829,7 +863,22 @@ impl<A: App> Shell<A> {
 
     fn show(&'static self) {
         let host = &self.host;
-        if host.main_window().is_none() {
+        if let Some(h) = host.main_window() {
+            // It opens at its default size every time.
+            // SAFETY: our own window.
+            if !unsafe { IsWindowVisible(h) }.as_bool() && !host.is_full_screen() {
+                // SAFETY: our own window.
+                if unsafe { IsIconic(h) }.as_bool() {
+                    // SAFETY: as above.
+                    unsafe { _ = ShowWindow(h, SW_SHOWNORMAL) };
+                }
+                // Not maximized any more.
+                host.set_style(h, host.style());
+                host.place(h, true);
+                host.sized_for.set(theme::text_size());
+                self.render(h, None);
+            }
+        } else {
             let (class, title) = (Wide::new(host.info.main_class()), Wide::new(host.info.title()));
             // SAFETY: a window of our own class; `self` lives as long as the program.
             let made = unsafe {
@@ -895,7 +944,7 @@ impl<A: App> Shell<A> {
             let s = if host.opts.fluid {
                 dpi_of(h) as f32 / 96.0 * theme::text_size() as f32 / 100.0
             } else {
-                w as f32 / host.opts.design.0
+                host.fit(w, t)
             };
             ui.c.set_scale(s);
             let s = ui.c.scale();

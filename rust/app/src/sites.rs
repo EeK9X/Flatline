@@ -1,6 +1,7 @@
 //! Web pages Flatline opens, always in the user's browser.
 
-use appkit::{AppInfo, sys};
+use crate::hdr_display;
+use appkit::{AppInfo, dialog};
 use flatline_core::feedback;
 use std::io::Write as _;
 use std::path::Path;
@@ -18,7 +19,9 @@ pub fn open(home: &Path, url: &str) {
         }
         return;
     }
-    sys::open(url);
+    if !hdr_display::open_link(url) {
+        dialog::info(None, "Flatline", "Couldn't open the browser", &format!("The address is:\n{url}"));
+    }
 }
 
 pub fn open_ko_fi(home: &Path) {

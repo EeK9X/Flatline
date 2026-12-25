@@ -259,7 +259,11 @@ impl View {
         const UNKNOWN: &str = "waiting for display";
         let mode = self.mode(c);
         if mode == CapMode::Off {
-            return self.power_cap.filter(|_| self.live_cap_now(c) > 0).map(|p| format!("{p} power")).unwrap_or_default();
+            return self
+                .power_cap
+                .filter(|_| self.live_cap_now(c) > 0)
+                .map(|p| format!("{p} power"))
+                .unwrap_or_default();
         }
         let whose = if mode == CapMode::Recommended { "NVIDIA" } else { "manual" };
         let desired = self.desired(c);
@@ -585,6 +589,8 @@ pub struct Limiter {
     requested: i32,
     /// Flatline's own driver cap was looked at once for this run of the game, so it can't hold the game too.
     driver_cleared: bool,
+    /// Joined as it started, and not in front yet: only its HDR features matter so far.
+    joined: Option<(u32, String)>,
     cap_since: u64,
     over_since: u64,
     ready_since: Option<(u64, u64)>,
@@ -608,6 +614,7 @@ impl Limiter {
             seen: None,
             requested: 0,
             driver_cleared: false,
+            joined: None,
             cap_since: 0,
             over_since: 0,
             ready_since: None,
@@ -630,8 +637,11 @@ impl Limiter {
 
     /// The HDR features just became wanted or not, or their numbers changed.
     pub fn send_hdr(&self, c: &Config, display: &hdr::Display) {
-        let running = self.view.running();
-        let rule = if running { self.view.rule(c) } else { Rule::default() };
+        let rule = match &self.joined {
+            Some((_, exe)) => rule_for(c, exe),
+            None if self.view.running() => self.view.rule(c),
+            None => Rule::default(),
+        };
         self.pacer.hdr_fix(hdr_fix_for(&rule, self.hdr_compare, display_peak(display)));
         self.pacer.sdr_hdr(sdr_hdr_for(&rule, display));
     }
@@ -666,12 +676,19 @@ impl Limiter {
     /// Once a second, and when something changed.
     pub fn tick(&mut self, c: &Config, shared: &Shared, facts: &Facts) {
         self.follow(c, facts);
-        if self.picked.is_some() && self.view.max_hz <= 0.0 || facts.session.is_some_and(|(pid, _)| pid == self.view.pid)
+        if self.picked.is_some() && self.view.max_hz <= 0.0
+            || facts.session.is_some_and(|(pid, _)| pid == self.view.pid)
         {
             self.view.max_hz = facts.max_hz;
         }
         self.view.driver = self.drs.driver();
+        if self.joined.as_ref().is_some_and(|(pid, _)| *pid == self.view.pid || *pid != self.pacer.pid()) {
+            self.joined = None;
+        }
         if !self.view.has_game() {
+            if self.joined.is_some() {
+                self.send_hdr(c, &facts.display);
+            }
             return;
         }
         let measured = self.view.running() && facts.session.is_some_and(|(pid, _)| pid == self.view.pid);
@@ -747,8 +764,7 @@ impl Limiter {
         let allowed = flatline_core::text::split_list(&c.set.always_games);
         running.into_iter().find(|(pid, exe)| {
             !flatline_core::games::classify(exe, "", &blocked, &allowed).is_blocked()
-                && crate::probe::module_paths(*pid)
-                    .is_some_and(|m| flatline_core::games::has_graphics_runtime(&m))
+                && crate::probe::module_paths(*pid).is_some_and(|m| flatline_core::games::has_graphics_runtime(&m))
         })
     }
 
@@ -757,7 +773,8 @@ impl Limiter {
         let rule = self.view.rule(c);
         let method = self.view.method(c);
         let capped = rule.mode != CapMode::Off || self.view.power_cap.is_some();
-        let wanted = method == Method::Flatline && capped || rule.loads_features();
+        // Never in a game before the user has read what that means.
+        let wanted = c.set.limiter_notice_accepted && (method == Method::Flatline && capped || rule.loads_features());
         self.view.dll_here = Pacer::available();
         if self.view.normal_runs {
             self.pacer.detach(false);
@@ -808,12 +825,8 @@ impl Limiter {
         let pacing = view.pacing(c);
         self.pacer.cap(cap.into(), pacing, true);
         self.pacer.gpu_cut(view.gpu_cut_wanted(c));
-        let by_driver = driver_pacing::request(
-            c.set.driver_pacing,
-            pacing == Pacing::LowLatency,
-            cap.into(),
-            view.reflex,
-        );
+        let by_driver =
+            driver_pacing::request(c.set.driver_pacing, pacing == Pacing::LowLatency, cap.into(), view.reflex);
         self.pacer.driver_pacing(by_driver);
     }
 
@@ -933,15 +946,17 @@ impl Limiter {
         let Some(path) = win::process_path(pid) else { return };
         let exe = flatline_core::text::file_name(&path);
         let Some(rule) = c.rules.get(exe) else { return };
-        let wanted = rule.loads_features() || join::joins_at_start(rule, c.set.default_method);
+        let wanted = c.set.limiter_notice_accepted
+            && (rule.loads_features() || join::joins_at_start(rule, c.set.default_method));
         // One game at a time: it stays in the one it works in.
         let busy = self.pacer.pid();
         if !wanted || busy != 0 && busy != pid && win::is_running(busy) {
             return;
         }
         self.pacer.attach(pid, rule.anti_cheat_override, true);
-        // Sent as soon as the DLL answers, before the game makes its swap chain.
-        self.pacer.sdr_hdr(sdr_hdr_for(rule, display));
+        // Sent again as soon as the DLL answers, before the game makes its swap chain.
+        self.joined = Some((pid, exe.to_owned()));
+        self.send_hdr(c, display);
     }
 
     pub fn data(&self) -> PathBuf {
@@ -1018,7 +1033,11 @@ pub fn report(view: &View, c: &Config) -> String {
         }
     }
     if let Some(profile) = &view.profile {
-        out += &format!("Driver profile: {}, cap {}\n", if profile.name.is_empty() { "none" } else { &profile.name }, profile.cap);
+        out += &format!(
+            "Driver profile: {}, cap {}\n",
+            if profile.name.is_empty() { "none" } else { &profile.name },
+            profile.cap
+        );
     }
     out
 }
