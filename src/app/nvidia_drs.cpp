@@ -108,7 +108,6 @@ core::DriverBackup LoadBackup(const std::filesystem::path& path) {
 
 bool SaveBackup(const core::DriverBackup& backup, const std::filesystem::path& path) {
     std::error_code ec;
-    std::filesystem::create_directories(path.parent_path(), ec);
     if (backup.Empty()) {
         std::filesystem::remove(path, ec);
         return !std::filesystem::exists(path, ec);
