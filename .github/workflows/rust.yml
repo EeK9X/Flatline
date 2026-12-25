@@ -64,7 +64,16 @@ jobs:
           cargo build --release --locked -p flatline
           cp target/x86_64-pc-windows-gnu/release/Flatline-Rust.exe out
           cargo test --locked -p flatline --no-run --message-format=json | jq -r 'select(.executable and .profile.test) | .executable' | while read -r exe; do cp "$exe" out; done
-          ls -l out
+          mkdir /tmp/h && cd /tmp/h
+          echo 'fn main() { println!("hello from {:?}", std::thread::current().name()); }' > h.rs
+          t="--target x86_64-pc-windows-gnu"; l="-Clinker=x86_64-w64-mingw32-gcc"
+          rustc $t h.rs $l -o $OLDPWD/out/hello-a-system.exe || true
+          rustc $t h.rs $l -Ctarget-feature=+crt-static -o $OLDPWD/out/hello-b-static.exe || true
+          rustc $t h.rs $l -Clink-self-contained=yes -o $OLDPWD/out/hello-c-self.exe || true
+          rustc $t h.rs $l -Clink-arg=-Wl,--disable-dynamicbase -o $OLDPWD/out/hello-d-fixed.exe || true
+          rustc $t h.rs $l -Clink-arg=-Wl,--disable-high-entropy-va -o $OLDPWD/out/hello-e-low.exe || true
+          x86_64-w64-mingw32-ld --version | head -1
+          cd - ; ls -l out
       - uses: actions/upload-artifact@v4
         with:
           name: app
@@ -80,7 +89,15 @@ jobs:
         with:
           path: test
           merge-multiple: true
+      - name: Hello
+        working-directory: test
+        run: |
+          foreach ($exe in ls hello-*.exe) { & $exe; '{0}: 0x{1:X8}' -f $exe.Name, $LASTEXITCODE }
+          $cdb = 'C:\Program Files (x86)\Windows Kits\10\Debuggers\x64\cdb.exe'
+          if (Test-Path $cdb) { foreach ($exe in 'hello-b-static.exe', 'Flatline-Rust.exe') { & $cdb -g -G -c '.exr -1; r; dq gs:[58] L1; dq poi(gs:[58]) L4; !dh -f @$exentry; lm; q' $exe | Select-Object -Last 90 } } else { 'no cdb' }
+          exit 0
       - name: Tests
+        if: always()
         working-directory: test
         run: |
           foreach ($exe in ls Flatline_Rust-*.exe) {

@@ -97,13 +97,6 @@ pub mod api {
     pub const D3D12: u32 = 12;
 }
 
-/// How the DLL found the game's DXGI Present, in `Status::dxgi_join`.
-pub mod dxgi_join {
-    /// Another tool wraps new swap chains: it waits for the game to make one.
-    pub const WAITING: i32 = 1;
-    pub const FOUND: i32 = 2;
-}
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
     /// In no game.
@@ -161,6 +154,7 @@ pub struct Status {
     pub output: (u32, u32),
     pub upscale_tick: u64,
     pub present_api: u32,
+    /// `core::join`: how the DLL found the game's Present.
     pub dxgi_join: i32,
     pub dxgi_wrapper: String,
     pub gpu_cut: GpuCut,
