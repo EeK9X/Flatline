@@ -17,6 +17,7 @@ file(READ ${REPO}/CMakeLists.txt MAIN)
 string(REGEX MATCH "project\\(Flatline VERSION ([0-9]+)\\.([0-9]+)" _ "${MAIN}")
 set(PROJECT_VERSION_MAJOR ${CMAKE_MATCH_1})
 set(PROJECT_VERSION_MINOR ${CMAKE_MATCH_2})
+set(SPIKEBUSTER_BUILD_NUMBER 0)
 set(SPIKEBUSTER_VERSION "${CMAKE_MATCH_1}.${CMAKE_MATCH_2}.0")
 # Which files belong to each part comes from the current version's own list.
 function(sources_between start end out)
@@ -89,7 +90,7 @@ if(BITS EQUAL 64)
     target_link_libraries(trace PRIVATE tdh advapi32 ole32)
     list(APPEND TARGETS trace)
     # Plays a game for the trace test: `play_game x` presents 120 times a second for a minute. Not shipped.
-    add_executable(play_game ${REPO}/tests/frame_gen_etw_test.cpp ${SRC}/core/frame_gen.cpp ${SRC}/core/upscaler.cpp ${SRC}/core/text.cpp
+    add_executable(play_game ${REPO}/tests/frame_gen_etw_test.cpp ${SRC}/core/frame_gen.cpp ${SRC}/core/upscaler.cpp ${SRC}/core/text.cpp ${SRC}/core/limiter_store.cpp
         ${PRESENTMON} ${SRC}/app/presentation_etw.cpp ${SRC}/app/presentmon_log.cpp ${SRC}/core/trace_loss.cpp)
     target_compile_features(play_game PRIVATE cxx_std_23)
     target_include_directories(play_game PRIVATE ${SRC} ${PRESENTMON_ROOT} ${REPO}/third_party/cereal/include ${REPO}/third_party/concurrentqueue/include)
