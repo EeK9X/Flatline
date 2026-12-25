@@ -18,4 +18,3 @@ lto = "fat"
 codegen-units = 1
 panic = "abort"
 strip = "symbols"
-trim-paths = "all"
