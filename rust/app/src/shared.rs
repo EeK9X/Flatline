@@ -1,0 +1,101 @@
+//! What the window and the engine share: the settings and each game's rule, what the engine sees, and requests.
+//!
+//! The engine (`engine`) measures the game, draws the overlay and holds the caps on its own thread, so nothing in the
+//! window, an open question included, can stop it. Both sides may change settings; the window writes the file.
+
+use crate::engine::{Ask, Live};
+use appkit::sys;
+use appkit::window::Sender;
+use flatline_core::rules::Rules;
+use flatline_core::settings::Settings;
+use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::WM_APP;
+
+/// Told to the window: the settings changed, or the engine has news.
+pub const SETTINGS: u32 = 1;
+pub const NEWS: u32 = 2;
+/// Told to the engine: the same, or a request is waiting.
+pub const WM_SETTINGS: u32 = WM_APP + 1;
+pub const WM_ASK: u32 = WM_APP + 2;
+
+#[derive(Clone, Default)]
+pub struct Config {
+    pub set: Settings,
+    pub rules: Rules,
+}
+
+pub struct Shared {
+    config: Mutex<Arc<Config>>,
+    live: Mutex<Arc<Live>>,
+    asks: Mutex<Vec<Ask>>,
+    window: Sender,
+    engine: AtomicIsize,
+}
+
+/// A thread that panicked while holding it ends the program anyway.
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl Shared {
+    pub fn new(config: Config, window: Sender) -> Arc<Self> {
+        Arc::new(Self {
+            config: Mutex::new(Arc::new(config)),
+            live: Mutex::default(),
+            asks: Mutex::default(),
+            window,
+            engine: AtomicIsize::new(0),
+        })
+    }
+
+    /// The settings as they are now. Cheap: nothing is copied.
+    pub fn config(&self) -> Arc<Config> {
+        lock(&self.config).clone()
+    }
+
+    /// Changes settings and tells both sides.
+    pub fn edit(&self, change: impl FnOnce(&mut Config)) {
+        {
+            let mut config = lock(&self.config);
+            let before = config.clone();
+            change(Arc::make_mut(&mut config));
+            if before.set == config.set && before.rules == config.rules {
+                return;
+            }
+        }
+        self.window.send(SETTINGS, 0);
+        self.tell_engine(WM_SETTINGS);
+    }
+
+    pub fn live(&self) -> Arc<Live> {
+        lock(&self.live).clone()
+    }
+
+    pub fn publish(&self, live: Live) {
+        *lock(&self.live) = Arc::new(live);
+        self.window.send(NEWS, 0);
+    }
+
+    pub fn ask(&self, ask: Ask) {
+        lock(&self.asks).push(ask);
+        self.tell_engine(WM_ASK);
+    }
+
+    pub fn take_asks(&self) -> Vec<Ask> {
+        std::mem::take(&mut lock(&self.asks))
+    }
+
+    /// The engine's window, once it exists.
+    pub fn set_engine(&self, window: HWND) {
+        self.engine.store(window.0 as isize, Relaxed);
+    }
+
+    fn tell_engine(&self, message: u32) {
+        let window = self.engine.load(Relaxed);
+        if window != 0 {
+            sys::post(HWND(window as *mut _), message, 0, 0);
+        }
+    }
+}

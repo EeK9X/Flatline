@@ -8,9 +8,9 @@
 //!
 //! The folder and the file must be inside Flatline's own folder; anywhere else they are ignored.
 
-pub const TABS: [&str; 7] = ["overview", "overlay", "analyzer", "gsync", "motion", "hdr", "settings"];
-pub const SECTIONS: [&str; 9] =
-    ["general", "shortcuts", "display", "detection", "reports", "limiter", "gpu-power", "about", "experimental"];
+pub const TABS: [&str; 6] = ["overview", "overlay", "analyzer", "gsync", "hdr", "settings"];
+pub const SECTIONS: [&str; 8] =
+    ["general", "shortcuts", "display", "detection", "reports", "limiter", "gpu-power", "about"];
 
 /// A tab and, on Settings, a section, as places in the two lists above.
 pub fn parse_open(text: &str) -> Option<(usize, Option<usize>)> {

@@ -162,3 +162,38 @@ fn shortcuts_differ() {
     }
     assert!(keys::same_keys("ctrl + alt+D", "Ctrl+Alt+D"));
 }
+
+#[test]
+fn one_file_holds_the_settings_and_every_game() {
+    use flatline_core::file;
+    let mut s = Settings { margin: 30, cap_up_key: String::new(), driver_pacing: true, ..Settings::default() };
+    s.exclusions = "a.exe\nb.exe".into();
+    let mut rules = Rules::default();
+    let rule = Rule { mode: CapMode::Manual, fps: 97, other: vec![("motion".into(), "x".into())], ..Rule::default() };
+    rules.set("игра [demo].EXE", rule.clone());
+    rules.set("b.exe", Rule::default());
+    let text = file::write(&s, &rules);
+    assert!(file::is_ours(&text));
+    let (back, games) = file::read(&text);
+    assert_eq!((back.margin, back.cap_up_key.as_str(), back.driver_pacing), (30, "", true));
+    assert_eq!(back.exclusions, "a.exe, b.exe");
+    assert_eq!(games.get("игра [demo].exe"), Some(&rule));
+    assert_eq!(games.iter().count(), 2);
+    assert_eq!(file::write(&back, &games), text);
+    assert_eq!(file::read(&text.replace('\n', "\r\n")).1.iter().count(), 2);
+}
+
+#[test]
+fn a_damaged_file_never_stops_the_start() {
+    use flatline_core::file;
+    let mut rules = Rules::default();
+    rules.set("game.exe", Rule { mode: CapMode::Manual, ..Rule::default() });
+    let text = file::write(&Settings::default(), &rules);
+    for end in (0..text.len()).step_by(7) {
+        file::read(&text[..end]);
+    }
+    for text in ["", "[", "[]", "[]\n[", "\n[\n", "a=b", "[x\nmode=manual", "\u{0}[\u{0}"] {
+        assert!(!file::is_ours(text));
+        file::read(text);
+    }
+}

@@ -1,0 +1,328 @@
+//! Keeps the settings file safe: it is replaced only by a complete new one, a file that can't be read is kept
+//! under another name, and the optional copy outside the app folder never gets worse than it was.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use crate::fsx::{self, ReadError};
+
+/// Larger files are not ours.
+const MAX: usize = 4 << 20;
+
+pub enum Loaded {
+    /// No file yet: use defaults.
+    Missing,
+    /// Empty, cut off or not ours. It is kept under another name when settings are saved again.
+    Damaged,
+    /// There, but Windows wouldn't let us read it.
+    Unreadable,
+    Text(String),
+}
+
+/// Reads and writes one settings file.
+pub struct Store {
+    file: PathBuf,
+    copy: Option<PathBuf>,
+    valid: fn(&str) -> bool,
+    /// Whether the file on the disk may be replaced as it is.
+    good: bool,
+    last: String,
+    copy_failed: bool,
+}
+
+impl Store {
+    /// `copy`: folder that holds a copy, or None. `valid`: whether a text can be this app's settings; blank texts
+    /// never are.
+    pub fn new(file: PathBuf, copy: Option<PathBuf>, valid: fn(&str) -> bool) -> Store {
+        Store { file, copy, valid, good: true, last: String::new(), copy_failed: false }
+    }
+
+    pub fn file(&self) -> &Path {
+        &self.file
+    }
+
+    fn read(&self, path: &Path) -> Loaded {
+        match fsx::read_limited(path, MAX) {
+            Err(ReadError::Missing) => Loaded::Missing,
+            Err(ReadError::TooLarge) => Loaded::Damaged,
+            Err(ReadError::Io(_)) => Loaded::Unreadable,
+            Ok(b) => {
+                let t = fsx::decode_text(&b);
+                // A power cut can leave a file of only zeros.
+                if is_blank(&t) || !(self.valid)(&t) { Loaded::Damaged } else { Loaded::Text(t) }
+            }
+        }
+    }
+
+    pub fn load(&mut self) -> Loaded {
+        let l = self.read(&self.file);
+        self.good = matches!(l, Loaded::Text(_) | Loaded::Missing);
+        if let Loaded::Text(t) = &l {
+            self.last.clone_from(t);
+            self.update_copy(false);
+        }
+        l
+    }
+
+    /// The text of the file when it changed since the last load or save, for example in Notepad.
+    pub fn changed(&mut self) -> Option<Loaded> {
+        let l = self.read(&self.file);
+        match &l {
+            Loaded::Text(t) if *t == self.last => None,
+            // An editor that is still writing: nothing to do yet, another change follows.
+            Loaded::Missing | Loaded::Unreadable | Loaded::Damaged => None,
+            Loaded::Text(_) => Some(self.load()),
+        }
+    }
+
+    pub fn save(&mut self, text: &str) -> io::Result<()> {
+        if is_blank(text) || !(self.valid)(text) {
+            return Err(io::Error::from(io::ErrorKind::InvalidData));
+        }
+        if !self.good {
+            set_aside(&self.file, "unreadable")?;
+            self.good = true;
+        }
+        fsx::write_replace(&self.file, text.as_bytes())?;
+        self.last = text.into();
+        self.update_copy(true);
+        Ok(())
+    }
+
+    /// The last try to update the copy failed, for example because its drive is gone. Worth telling the user.
+    pub fn copy_failed(&self) -> bool {
+        self.copy_failed
+    }
+
+    fn copy_file(&self) -> Option<PathBuf> {
+        Some(self.copy.as_ref()?.join(self.file.file_name()?))
+    }
+
+    /// Settings in the copy, when it holds good ones.
+    pub fn from_copy(&self) -> Option<String> {
+        match self.read(&self.copy_file()?) {
+            Loaded::Text(t) => Some(t),
+            _ => None,
+        }
+    }
+
+    /// Brings the copy up to date. At a load (`saved` false) a newer copy with other settings is left alone.
+    fn update_copy(&mut self, saved: bool) {
+        self.copy_failed = false;
+        let (Some(dir), Some(to)) = (&self.copy, self.copy_file()) else {
+            return;
+        };
+        if let Loaded::Text(t) = self.read(&to)
+            && (t == self.last || (!saved && newer(&to, &self.file)))
+        {
+            return;
+        }
+        let made = fs::create_dir_all(dir).and_then(|()| fsx::write_replace(&to, self.last.as_bytes()));
+        self.copy_failed = made.is_err();
+    }
+
+    /// Changes where the copy is kept. Settings someone already has there are kept as "settings (previous)".
+    pub fn set_copy(&mut self, dir: Option<PathBuf>) -> io::Result<()> {
+        self.copy = dir;
+        if let Some(to) = self.copy_file()
+            && let Loaded::Text(t) = self.read(&to)
+            && t != self.last
+        {
+            set_aside(&to, "previous")?;
+        }
+        if !self.last.is_empty() {
+            self.update_copy(true);
+        }
+        Ok(())
+    }
+}
+
+fn is_blank(t: &str) -> bool {
+    t.chars().all(|c| c.is_whitespace() || c == '\0' || c == '\u{FEFF}')
+}
+
+fn newer(a: &Path, b: &Path) -> bool {
+    let time = |p| fs::metadata(p).and_then(|m| m.modified()).unwrap_or(SystemTime::UNIX_EPOCH);
+    time(a).duration_since(time(b)).is_ok_and(|d| d > Duration::from_secs(2))
+}
+
+/// `settings (what).ini`, or with a number when that is taken.
+pub fn side_name(file: &Path, what: &str, n: u32) -> PathBuf {
+    let stem = file.file_stem().unwrap_or_default().to_string_lossy();
+    let ext = file.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let n = if n < 2 { String::new() } else { format!(" {n}") };
+    file.with_file_name(format!("{stem} ({what}{n}){ext}"))
+}
+
+/// How many numbered files of one kind are kept.
+pub const SIDE_FILES: u32 = 20;
+
+/// Moves a file out of the way, to [`side_name`], so nothing the user wrote is lost.
+pub fn set_aside(file: &Path, what: &str) -> io::Result<()> {
+    if fs::symlink_metadata(file).is_err() {
+        return Ok(());
+    }
+    let to = (1..=SIDE_FILES).map(|n| side_name(file, what, n)).find(|p| fs::symlink_metadata(p).is_err());
+    fs::rename(file, to.ok_or(io::ErrorKind::AlreadyExists)?)
+}
+
+// ---- "name = value" files ----
+
+/// Splits a line of a settings file. None for blank lines, comments (; or #), [sections] and lines without "=".
+pub fn split_line(line: &str) -> Option<(&str, &str)> {
+    let l = line.trim();
+    if l.is_empty() || l.starts_with([';', '#', '[']) {
+        return None;
+    }
+    let (k, v) = l.split_once('=')?;
+    Some((k.trim(), v.trim()))
+}
+
+/// Rewrites the line `mine` picks by its name and leaves every other line as it is, comments and mistakes included.
+/// Of several such lines the last one counts when the file is read, so that one is changed and the others go.
+pub fn set_line(text: &str, mine: impl Fn(&str) -> bool, name: &str, value: &str) -> String {
+    let is_mine = |l: &str| split_line(l).is_some_and(|(k, _)| mine(k));
+    let last = text.split_inclusive('\n').enumerate().filter(|(_, l)| is_mine(l)).map(|(i, _)| i).last();
+    let mut out = String::with_capacity(text.len() + 64);
+    for (i, l) in text.split_inclusive('\n').enumerate() {
+        if Some(i) == last {
+            out += &format!("{name} = {value}\r\n");
+        } else if !is_mine(l) {
+            out += l;
+        }
+    }
+    if last.is_none() {
+        if !out.is_empty() && !out.ends_with('\n') {
+            out += "\r\n";
+        }
+        out += &format!("{name} = {value}\r\n");
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::fsx::{test_dir, test_rng};
+
+    fn any(_: &str) -> bool {
+        true
+    }
+    fn text(l: Loaded) -> Option<String> {
+        if let Loaded::Text(t) = l { Some(t) } else { None }
+    }
+
+    #[test]
+    fn a_blank_file_never_reaches_the_copy() {
+        let d = test_dir("blank");
+        let (f, c) = (d.join("settings.ini"), d.join("App Settings"));
+        let mut s = Store::new(f.clone(), Some(c.clone()), any);
+        s.save("a = 1\r\n").unwrap();
+        assert_eq!(fs::read_to_string(c.join("settings.ini")).unwrap(), "a = 1\r\n");
+        for bad in [&b""[..], b"\0\0\0\0", b" \r\n", b"\xEF\xBB\xBF"] {
+            fs::write(&f, bad).unwrap();
+            assert!(matches!(s.load(), Loaded::Damaged));
+            assert_eq!(s.from_copy().as_deref(), Some("a = 1\r\n"));
+        }
+        assert!(s.save("").is_err());
+        assert!(s.save("\r\n").is_err());
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_damaged_file_is_kept_when_settings_are_saved_again() {
+        let d = test_dir("damaged");
+        let f = d.join("settings.json");
+        let mut s = Store::new(f.clone(), None, |t| crate::json::Json::parse(t).is_ok());
+        for (n, name) in [(1, "settings (unreadable).json"), (2, "settings (unreadable 2).json")] {
+            let bad = format!("{{\"cut\": {n}");
+            fs::write(&f, &bad).unwrap();
+            assert!(matches!(s.load(), Loaded::Damaged));
+            s.save("{}").unwrap();
+            assert_eq!(fs::read_to_string(d.join(name)).unwrap(), bad);
+            assert_eq!(text(s.load()).as_deref(), Some("{}"));
+        }
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_newer_copy_is_not_replaced_by_loading_an_old_file() {
+        let d = test_dir("older");
+        let (f, c) = (d.join("settings.ini"), d.join("App Settings"));
+        fs::create_dir(&c).unwrap();
+        fs::write(&f, "old = 1\n").unwrap();
+        let past = SystemTime::now() - Duration::from_secs(3600);
+        fs::File::options().write(true).open(&f).unwrap().set_modified(past).unwrap();
+        fs::write(c.join("settings.ini"), "new = 1\n").unwrap();
+        let mut s = Store::new(f, Some(c), any);
+        assert!(text(s.load()).is_some());
+        assert_eq!(s.from_copy().as_deref(), Some("new = 1\n"));
+        s.save("newest = 1\n").unwrap();
+        assert_eq!(s.from_copy().as_deref(), Some("newest = 1\n"));
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_new_copy_folder_keeps_what_was_there() {
+        let d = test_dir("previous");
+        let c = d.join("App Settings");
+        fs::create_dir(&c).unwrap();
+        fs::write(c.join("settings.ini"), "theirs = 1\n").unwrap();
+        let mut s = Store::new(d.join("settings.ini"), None, any);
+        s.save("mine = 1\n").unwrap();
+        s.set_copy(Some(c.clone())).unwrap();
+        assert_eq!(fs::read_to_string(c.join("settings (previous).ini")).unwrap(), "theirs = 1\n");
+        assert_eq!(s.from_copy().as_deref(), Some("mine = 1\n"));
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn changes_from_outside_are_seen_once() {
+        let d = test_dir("outside");
+        let f = d.join("settings.ini");
+        let mut s = Store::new(f.clone(), None, any);
+        s.save("a = 1\n").unwrap();
+        assert!(s.changed().is_none());
+        fs::write(&f, "a = 2\n").unwrap();
+        assert_eq!(s.changed().and_then(text).as_deref(), Some("a = 2\n"));
+        assert!(s.changed().is_none());
+        fs::write(&f, "").unwrap();
+        assert!(s.changed().is_none());
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn set_line_keeps_the_rest() {
+        let t = "; note\r\nBack = X\r\nbad line\r\nTheme=Dark\r\nback = Y";
+        let is_back = |k: &str| k.eq_ignore_ascii_case("back");
+        assert_eq!(set_line(t, is_back, "Back", "Z"), "; note\r\nbad line\r\nTheme=Dark\r\nBack = Z\r\n");
+        assert_eq!(set_line("a", |k| k == "b", "b", "1"), "a\r\nb = 1\r\n");
+        assert_eq!(set_line("", |k| k == "b", "b", "1"), "b = 1\r\n");
+    }
+
+    #[test]
+    fn random_files_never_panic() {
+        let d = test_dir("random");
+        let f = d.join("settings.ini");
+        let mut r = test_rng(7);
+        let good = b"; c\r\nBack = Ctrl+C, Wait 100\r\nTheme = Dark\r\n".to_vec();
+        for _ in 0..300 {
+            let mut b = good.clone();
+            b.truncate(r() as usize % (b.len() + 1));
+            for _ in 0..r() % 4 {
+                if !b.is_empty() {
+                    let i = r() as usize % b.len();
+                    b[i] = r() as u8;
+                }
+            }
+            fs::write(&f, &b).unwrap();
+            let mut s = Store::new(f.clone(), None, any);
+            if let Loaded::Text(t) = s.load() {
+                set_line(&t, |k| k == "Theme", "Theme", "Light");
+            }
+        }
+        fsx::remove_work_folder(&d);
+    }
+}

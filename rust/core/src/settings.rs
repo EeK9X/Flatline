@@ -140,6 +140,14 @@ pub struct Settings {
     pub overlay_key: String,
     pub report_key: String,
     pub not_a_game_key: String,
+    /// Shortcuts that change the cap and pacing of the game in front.
+    pub game_keys: bool,
+    pub cap_up_key: String,
+    pub cap_down_key: String,
+    pub cap_toggle_key: String,
+    pub pacing_key: String,
+    /// Low latency pacing: the NVIDIA driver paces where it can.
+    pub driver_pacing: bool,
     /// Apps that got the one-time "New game" hint.
     pub hinted_games: String,
     /// Empty: Documents\Flatline.
@@ -218,6 +226,12 @@ impl Default for Settings {
             overlay_key: keys::OVERLAY.into(),
             report_key: keys::REPORT.into(),
             not_a_game_key: keys::NOT_A_GAME.into(),
+            game_keys: false,
+            cap_up_key: keys::CAP_UP.into(),
+            cap_down_key: keys::CAP_DOWN.into(),
+            cap_toggle_key: keys::CAP_TOGGLE.into(),
+            pacing_key: keys::PACING.into(),
+            driver_pacing: false,
             hinted_games: String::new(),
             report_folder: String::new(),
             report_action: ReportAction::Copy,
@@ -375,6 +389,12 @@ impl Settings {
                 "hotkey" => s.overlay_key = text.into(),
                 "reporthotkey" => s.report_key = text.into(),
                 "notgamehotkey" => s.not_a_game_key = text.into(),
+                "ingamekeys.on" => v.into_flag(&mut s.game_keys),
+                "ingamekeys.capup" => s.cap_up_key = no_key(text),
+                "ingamekeys.capdown" => s.cap_down_key = no_key(text),
+                "ingamekeys.captoggle" => s.cap_toggle_key = no_key(text),
+                "ingamekeys.pacing" => s.pacing_key = no_key(text),
+                "driverpacing.on" => v.into_flag(&mut s.driver_pacing),
                 "hintedgames" => s.hinted_games = text.into(),
                 "reportfolder" => s.report_folder = text.into(),
                 "reportgameaction" => v.into_choice(&mut s.report_action, &REPORT_ACTIONS),
@@ -508,9 +528,21 @@ impl Settings {
             ("hotkey", &self.overlay_key),
             ("reportHotkey", &self.report_key),
             ("notGameHotkey", &self.not_a_game_key),
+            
+            
+            
+            
             ("reportFolder", &self.report_folder),
         ] {
             line(&key, &value.replace(['\r', '\n'], " ").trim());
+        }
+        for (key, value) in [
+            ("ingamekeys.capup", &self.cap_up_key),
+            ("ingamekeys.capdown", &self.cap_down_key),
+            ("ingamekeys.captoggle", &self.cap_toggle_key),
+            ("ingamekeys.pacing", &self.pacing_key),
+        ] {
+            line(&key, &if value.trim().is_empty() { "none" } else { value.trim() });
         }
         // One line in the file, however the user split it.
         for (key, list) in [
@@ -524,6 +556,8 @@ impl Settings {
         }
         line(&"reportGameAction", &(self.report_action as i32));
         line(&"reportLastChoice", &(self.report_last_choice as i32));
+        line(&"ingamekeys.on", &number(self.game_keys));
+        line(&"driverpacing.on", &number(self.driver_pacing));
         line(&"autoUpdateCheck", &number(self.auto_update_check));
         line(&"lastUpdateCheck", &self.last_update_check);
         for (key, value) in &self.other {
@@ -549,6 +583,11 @@ impl Settings {
     pub fn fps_large_mut(&mut self) -> &mut bool {
         if self.preset() == Preset::FpsOnly { &mut self.fps_only_large } else { &mut self.fps_large }
     }
+}
+
+/// A game shortcut turned off is written as "none": no text would be its default.
+fn no_key(text: &str) -> String {
+    if text == "none" { String::new() } else { text.into() }
 }
 
 /// The overlay items' numbering (see `osd::Item`).

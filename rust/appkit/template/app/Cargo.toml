@@ -1,0 +1,18 @@
+[package]
+name = "my-app"
+version = "1.0.0-rust.1"
+edition = "2024"
+publish = false
+build = "build.rs"
+
+[[bin]]
+name = "My-App-Rust"
+path = "src/main.rs"
+test = true
+
+[dependencies]
+appkit = { path = "../appkit" }
+
+[lints.clippy]
+undocumented_unsafe_blocks = "deny"
+too_many_arguments = "allow"

@@ -279,7 +279,7 @@ pub fn profile_file_name(exe: &str) -> String {
 }
 
 /// Every game's rule, by file name in lower case.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Rules(BTreeMap<String, Rule>);
 
 impl Rules {

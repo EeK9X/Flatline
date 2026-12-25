@@ -16,3 +16,4 @@ mkdir -p "$out"
 cmake -S "$root" -B "$out/core" -DCMAKE_BUILD_TYPE=Release -DSPIKEBUSTER_BUILD_TESTS=OFF > /dev/null
 cmake --build "$out/core" --parallel --target spikebuster_core > /dev/null
 g++ -std=c++20 -O1 -I"$root/src" -I"$here" -o "$out/old" "$here/old.cpp" "$out/settings.cpp" "$out/core/libspikebuster_core.a"
+g++ -std=c++20 -O1 -I"$root/src" -I"$here" -o "$out/old_measure" "$here/old_measure.cpp" "$out/core/libspikebuster_core.a"
