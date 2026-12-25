@@ -12,6 +12,7 @@ mod hotkey;
 mod import;
 mod overlay_tab;
 mod others;
+mod pacer;
 mod probe;
 mod session;
 mod settings_tab;

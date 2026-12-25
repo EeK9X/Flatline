@@ -83,12 +83,37 @@ jobs:
       - name: Tests
         working-directory: test
         run: |
-          ls
           foreach ($exe in ls Flatline_Rust-*.exe) {
             & $exe --include-ignored --test-threads=1
-            if ($LASTEXITCODE -ne 0) {
-              'Exit code 0x{0:X8}' -f $LASTEXITCODE
-              Get-WinEvent -FilterHashtable @{LogName='Application','System'; StartTime=(Get-Date).AddMinutes(-2)} -MaxEvents 8 | Format-List ProviderName, Message
+            $code = $LASTEXITCODE
+            if ($code -ne 0) {
+              'Exit code 0x{0:X8}' -f $code
+              sleep 8
+              Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000,1026,33} -MaxEvents 3 | Format-List ProviderName, Message
               exit 1
             }
           }
+      # The program itself, on a real desktop.
+      - name: Start
+        if: always()
+        working-directory: test
+        run: |
+          $app = Start-Process .\Flatline-Rust.exe -PassThru
+          sleep 6
+          $app.Refresh()
+          if ($app.HasExited) { 'It ended: 0x{0:X8}' -f $app.ExitCode } else { "Window: $($app.MainWindowTitle), $([math]::Round($app.PrivateMemorySize64 / 1MB, 1)) MB private, $($app.TotalProcessorTime.TotalMilliseconds) ms CPU" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $r = [Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $b = [Drawing.Bitmap]::new($r.Width, $r.Height)
+          [Drawing.Graphics]::FromImage($b).CopyFromScreen(0, 0, 0, 0, $b.Size)
+          mkdir shots -Force | Out-Null
+          $b.Save("$pwd\shots\start.png")
+          Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000,1026,33} -MaxEvents 3 -ErrorAction SilentlyContinue | Format-List ProviderName, Message
+          if ($app.HasExited) { exit 1 }
+          Stop-Process $app
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: shots
+          path: test/shots
+          retention-days: 7
