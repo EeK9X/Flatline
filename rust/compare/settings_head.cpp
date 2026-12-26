@@ -6,6 +6,7 @@
 #include "core/motion.h"
 #include "core/moved_settings.h"
 #include "core/osd.h"
+#include "core/settings_file.h"
 #include "core/shortcut_defaults.h"
 #include "core/text.h"
 #include "core/text_size.h"

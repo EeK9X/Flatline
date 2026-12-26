@@ -912,7 +912,6 @@ pub enum Job {
     Profile { exe: String },
     DlssState { pid: u32 },
     FixedRefresh { exe: String, on: bool },
-    FixedRefreshOff,
     FixedRefreshNow,
     PresentMethod,
     PreferLayered { on: bool },
@@ -923,11 +922,7 @@ impl Job {
     fn is_undo(&self) -> bool {
         matches!(
             self,
-            Job::Uncap { .. }
-                | Job::UncapAll
-                | Job::FixedRefresh { on: false, .. }
-                | Job::FixedRefreshOff
-                | Job::PreferLayered { on: false }
+            Job::Uncap { .. } | Job::UncapAll | Job::FixedRefresh { on: false, .. } | Job::PreferLayered { on: false }
         )
     }
 
@@ -971,7 +966,6 @@ pub enum Done {
         on: bool,
         result: Result<(), String>,
     },
-    FixedRefreshOff(Result<usize, String>),
     FixedRefreshNow(Result<Vec<String>, String>),
     /// `asked`: Flatline was asked to change it.
     PresentMethod {
@@ -988,7 +982,6 @@ fn run(drs: &mut Drs, job: Job) -> Done {
         Job::Profile { exe } => Done::Profile { result: drs.profile(&exe), exe },
         Job::DlssState { pid } => Done::DlssState { pid, result: drs.dlss_state(pid) },
         Job::FixedRefresh { exe, on } => Done::FixedRefresh { result: drs.fixed_refresh(&exe, on), exe, on },
-        Job::FixedRefreshOff => Done::FixedRefreshOff(drs.fixed_refresh_off()),
         Job::FixedRefreshNow => Done::FixedRefreshNow(drs.fixed_refresh_now()),
         Job::PresentMethod => Done::PresentMethod { asked: false, result: drs.present_method() },
         Job::PreferLayered { on } => Done::PresentMethod { asked: true, result: drs.prefer_layered(on) },

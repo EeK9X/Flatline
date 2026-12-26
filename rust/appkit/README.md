@@ -63,7 +63,10 @@ fn main() {
 
 - The files in `template/` as its `rust` folder: workspace, compiler version, build settings, and `app/` with a `build.rs` that adds icon, version and manifest. Rename `my-app`, put your sources in `app/src/`, and commit `Cargo.lock`.
 - `hooks.valid`: true only for a text that is surely this app's settings. A folder with another program's `settings.ini` is then left alone.
-- `data_files` in `AppInfo`: every file the app writes in `Data`, or uninstall leaves it there.
+- `data_files` in `AppInfo`: every file the app writes in `Data`, or uninstall leaves it there. In a folder where people may put files of their own, name yours by how they start: `backups\MyApp-*.zip`, not `backups\*.zip`, which would delete theirs too.
+- `home` from `portable::start`, kept until the app ends: it holds the lock against a second start.
+- When `Updater::changed` answers true: wait until a running job is done, then call `restart`. It ends the app at once.
+- `sh appkit/kit.sh build` for every release build.
 - `Event::Exit`: undo what must not stay after the app ends. It also comes after an uninstall, so writing a file there must not make `Data` again.
 
 ## Tests

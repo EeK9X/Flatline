@@ -184,6 +184,8 @@ pub struct Ui {
     disabled: bool,
 
     hits: Vec<Hit>,
+    /// Controls that can't be used now, only for their tips.
+    asleep: Vec<(Id, Rect)>,
     order: Vec<Id>,
     areas: Vec<Area>,
     scrolls: Vec<(Id, f32)>,
@@ -194,6 +196,8 @@ pub struct Ui {
     popup: Option<Popup>,
 
     hover: Id,
+    /// The one of `asleep` under the pointer.
+    hover_asleep: Id,
     active: Id,
     focus: Id,
     focus_visible: bool,
@@ -223,6 +227,7 @@ impl Ui {
             blocked: false,
             disabled: false,
             hits: Vec::new(),
+            asleep: Vec::new(),
             order: Vec::new(),
             areas: Vec::new(),
             scrolls: Vec::new(),
@@ -231,6 +236,7 @@ impl Ui {
             edits: Vec::new(),
             popup: None,
             hover: 0,
+            hover_asleep: 0,
             active: 0,
             focus: 0,
             focus_visible: false,
@@ -386,6 +392,7 @@ impl Ui {
         self.blocked = false;
         self.order.clear();
         self.hits.clear();
+        self.asleep.clear();
         self.areas.clear();
         self.tracks.clear();
         self.tab_bar = None;
@@ -434,6 +441,9 @@ impl Ui {
     fn input(&mut self, id: Id, r: Rect, wants: Wants) -> Option<Input> {
         self.last = (id, r);
         if self.blocked || self.disabled {
+            if self.painting() && !self.blocked {
+                self.asleep.push((id, r.moved(0.0, -self.offset).intersect(&self.clip)));
+            }
             return None;
         }
         match self.pass {
@@ -498,6 +508,7 @@ impl Ui {
         if self.painting() {
             let hot = self.hovered(id);
             let (fill, ink) = match kind {
+                _ if self.disabled => (p.surface2, p.text3),
                 Kind::Primary => (if hot { p.accent_hi } else { p.accent }, p.on_accent),
                 _ => (if hot { p.surface3 } else { p.surface2 }, p.text),
             };
@@ -637,11 +648,15 @@ impl Ui {
                 hit = Some(i);
             }
             if i == sel {
-                self.c.fill_round(s.inset(3.0), 6.0, p.accent);
+                self.c.fill_round(s.inset(3.0), 6.0, if self.disabled { p.surface3 } else { p.accent });
             } else if self.hovered(part) {
                 self.c.fill_round(s.inset(3.0), 6.0, p.surface3);
             }
-            let ink = if i == sel { p.on_accent } else { p.text };
+            let ink = match i == sel {
+                _ if self.disabled => p.text3,
+                true => p.on_accent,
+                false => p.text,
+            };
             self.text(label, s, Font::Bold, ink, CENTER);
             self.ring(part, s.inset(3.0), 6.0);
         }
@@ -886,7 +901,9 @@ impl Ui {
 
     /// Shown when the pointer rests on the control drawn just before. Wraps by itself.
     pub fn tip(&mut self, text: &str) {
-        if self.painting() && self.tip_on && self.hovered(self.last.0) {
+        let id = self.last.0;
+        let asleep = !self.blocked && self.popup.is_none() && self.hover_asleep == id && id != 0;
+        if self.painting() && self.tip_on && (self.hovered(id) || asleep) {
             self.tip_text.clear();
             self.tip_text.push_str(text);
         }
@@ -1066,6 +1083,7 @@ impl Ui {
             }
             self.start(Pass::Paint);
             self.hits.clear();
+            self.asleep.clear();
             self.order.clear();
             self.areas.clear();
             self.tracks.clear();
@@ -1188,11 +1206,13 @@ impl Ui {
             }
             return Todo::REPAINT;
         }
-        let old = self.hover;
+        let old = (self.hover, self.hover_asleep);
         let zone = self.areas.iter().any(|a| self.bar_zone(a.view).contains(x, y) && a.content > a.view.h);
         self.hover = if zone { 0 } else { self.hit_at(x, y).map_or(0, |h| h.id) };
+        let asleep = self.asleep.iter().rev().find(|a| a.1.contains(x, y)).map_or(0, |a| a.0);
+        self.hover_asleep = if zone || self.hover != 0 { 0 } else { asleep };
         let mut todo = Todo::default();
-        if self.hover != old {
+        if (self.hover, self.hover_asleep) != old {
             self.tip_on = false;
             todo.repaint = true;
             todo.tip_timer = true;
@@ -1211,6 +1231,7 @@ impl Ui {
     pub(crate) fn pointer_left(&mut self) -> Todo {
         self.ptr = (-1.0, -1.0);
         self.tip_on = false;
+        self.hover_asleep = 0;
         if self.active == 0 {
             self.hover = 0;
         }
@@ -1393,6 +1414,8 @@ impl Ui {
     /// Gives Windows' own focus to the text box that has ours, or back to the window.
     fn focus_window(&self) {
         match self.edits.iter().find(|e| e.id == self.focus && e.seen) {
+            // One that has it keeps what is selected: a letter may just have been typed.
+            Some(e) if has_focus(e.hwnd) => {}
             Some(e) => focus_edit(e.hwnd, true),
             // SAFETY: our own window.
             None => unsafe { _ = SetFocus(self.host.main_window()) },
@@ -1413,9 +1436,10 @@ impl Ui {
         self.popup = None;
         self.released();
         self.hover = 0;
+        self.hover_asleep = 0;
     }
     pub(crate) fn show_tip(&mut self, on: bool) {
-        self.tip_on = on && self.hover != 0;
+        self.tip_on = on && self.hover | self.hover_asleep != 0;
     }
     pub(crate) fn hot(&self) -> bool {
         self.hover != 0 || self.popup.is_some()
@@ -1450,7 +1474,7 @@ impl Ui {
         self.areas.last().map_or(0.0, |a| self.scroll_pos(a.id))
     }
     pub(crate) fn tip_id(&self) -> Id {
-        if self.tip_text.is_empty() { 0 } else { self.hover }
+        if self.tip_text.is_empty() { 0 } else { self.hover | self.hover_asleep }
     }
 
     // ---- scroll bar, list popup, tip ----
@@ -1542,7 +1566,8 @@ impl Ui {
         if self.tip_text.is_empty() {
             return;
         }
-        let Some(at) = self.hits.iter().find(|h| h.id == self.hover).map(|h| h.r) else {
+        let asleep = self.asleep.iter().find(|a| a.0 == self.hover_asleep && a.0 != 0).map(|a| a.1);
+        let Some(at) = self.hits.iter().find(|h| h.id == self.hover).map(|h| h.r).or(asleep) else {
             return;
         };
         let text = std::mem::take(&mut self.tip_text);

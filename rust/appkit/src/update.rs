@@ -133,6 +133,8 @@ pub struct Updater {
     daily: bool,
     /// The user asked to install: go on without another click.
     install: bool,
+    /// The user wanted the offered version, so a failure is shown at the top of the window too.
+    wanted: bool,
     /// Answer with a notification, because the user asked from the tray menu.
     notify: bool,
 }
@@ -148,6 +150,7 @@ impl Updater {
             sender: host.sender(),
             daily: notes.daily,
             install: false,
+            wanted: false,
             notify: false,
         };
         if notes.due(sys::unix_now()) && std::env::var_os(TEST_NO_AUTO).is_none() {
@@ -216,6 +219,7 @@ impl Updater {
     pub fn install(&mut self) {
         if let State::Available(o) = self.state() {
             self.install = true;
+            self.wanted = true;
             self.work(State::Downloading(0.0), move |at, shared, sender| {
                 Some(download(at, &o, shared, sender).unwrap_or_else(State::Failed))
             });
@@ -252,7 +256,7 @@ impl Updater {
     }
 
     /// Call for [`CHANGED`]. True when an update the user asked for is ready: save what is open, then call
-    /// [`Updater::restart`].
+    /// [`Updater::restart`]. That ends the app at once: when it is in the middle of a job, wait for the end of it.
     pub fn changed(&mut self, host: &Host) -> bool {
         host.repaint();
         let s = self.state();
@@ -514,7 +518,7 @@ impl<'a> Swap<'a> {
     /// Files in a part of the work folder, as relative names; the app's exe last.
     fn files(&self, part: &str) -> Vec<String> {
         fn walk(dir: &Path, lead: &str, out: &mut Vec<String>) {
-            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+            for e in fs::read_dir(dir).into_iter().flatten().map_while(Result::ok) {
                 let Ok(name) = e.file_name().into_string() else { continue };
                 if e.file_type().is_ok_and(|t| t.is_dir()) {
                     walk(&e.path(), &format!("{lead}{name}\\"), out);
@@ -635,11 +639,21 @@ pub fn row(ui: &mut Ui, id: Id, r: Rect, up: &mut Updater) {
     );
 }
 
-/// A button for the top of the window that shows only when there is a new version. Uses `id`. Returns its width.
+/// A button for the top of the window that shows only when there is a new version, while it downloads and when that
+/// failed. Uses `id`. Returns its width.
 pub fn pill(ui: &mut Ui, id: Id, x: f32, y: f32, up: &mut Updater) -> f32 {
-    let Some(v) = up.news() else { return 0.0 };
-    let (hit, r) = ui.pill(id, x, y, &format!("Update {v}"), None, Kind::Primary);
-    ui.tip("Downloads and installs it, then restarts the app. Your settings are kept.");
+    const WHAT: &str = "Downloads and installs it, then restarts the app. Your settings are kept.";
+    let (label, kind, tip) = match up.state() {
+        State::Available(o) => (format!("Update {}", o.version), Kind::Primary, WHAT.into()),
+        State::Ready(v) => (format!("Update {v}"), Kind::Primary, WHAT.into()),
+        State::Downloading(_) => ("Updating...".into(), Kind::Normal, "Downloads the new version.".into()),
+        State::Failed(why) if up.wanted => {
+            ("Update failed".into(), Kind::Normal, format!("{why} Select to check again."))
+        }
+        _ => return 0.0,
+    };
+    let (hit, r) = ui.enabled(!up.busy(), |ui| ui.pill(id, x, y, &label, None, kind));
+    ui.tip(&tip);
     if hit {
         go(up, ui.host());
     }

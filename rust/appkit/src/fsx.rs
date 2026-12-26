@@ -117,7 +117,7 @@ pub fn remove_work_folder(dir: &Path) {
         return;
     }
     let Ok(items) = fs::read_dir(dir) else { return };
-    for e in items.flatten() {
+    for e in items.map_while(Result::ok) {
         let p = e.path();
         if is_link(&p) {
             _ = fs::remove_dir(&p).or_else(|_| fs::remove_file(&p));

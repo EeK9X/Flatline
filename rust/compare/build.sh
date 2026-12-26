@@ -10,7 +10,7 @@ mkdir -p "$out"
     cat "$here/settings_head.cpp"
     sed -n '/^constexpr std::array<int, 7> kRenderScaleValues/,/^struct Snapshot {/p' "$root/src/app/main.cpp" | sed '$d'
     echo 'Settings g_settings;'
-    sed -n '/^void LoadSettings() {/,/^}/p' "$root/src/app/main.cpp"
+    sed -n '/^std::string ReadBytes(/,/^}/p; /^void LoadSettings() {/,/^}/p' "$root/src/app/main.cpp"
     cat "$here/settings_tail.cpp"
 } > "$out/settings.cpp"
 cmake -S "$root" -B "$out/core" -DCMAKE_BUILD_TYPE=Release -DSPIKEBUSTER_BUILD_TESTS=OFF > /dev/null

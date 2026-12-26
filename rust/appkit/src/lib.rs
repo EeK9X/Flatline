@@ -36,7 +36,8 @@ pub struct AppInfo {
     /// The app's settings file inside `Data`.
     pub settings_file: &'static str,
     /// Other files the app itself writes in `Data` (relative names). Uninstall deletes exactly these.
-    /// `folder\*.ext` stands for all files of that kind in a folder of the app. A `+` in front ("+Apps\*.txt") marks
+    /// `folder\*.ext` stands for all files of that kind in a folder of the app, `folder\MyApp-*.ext` for those whose
+    /// name starts like that. Use a start when people may put files of their own there. A `+` in front ("+Apps\*.txt") marks
     /// files that belong to the settings: they go into the settings copy and come back with it.
     /// `|safety copies` at the end is what people call them; the uninstall question then names them.
     pub data_files: &'static [&'static str],

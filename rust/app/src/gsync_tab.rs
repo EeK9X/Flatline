@@ -71,6 +71,9 @@ pub struct Gsync {
     message: String,
 }
 
+/// Waits for this copy to end, as after an update; the second word tells the two apart.
+pub const AFTER_RESTART: &str = "/updated /driver-restarted";
+
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Work {
     #[default]
@@ -249,7 +252,7 @@ impl Flatline {
                 self.save_now();
                 // What this copy holds of the graphics card is lost. The new one waits until this one has ended.
                 let exe = sys::exe_path();
-                match sys::start(&exe, "/updated", &[], false, exe.parent()) {
+                match sys::start(&exe, AFTER_RESTART, &[], false, exe.parent()) {
                     Ok(_) => self.host.exit(),
                     Err(_) => {
                         self.gsync.error =
@@ -321,22 +324,17 @@ impl Flatline {
         let indent = |i: usize| if matches!(i, 2 | 3) { INDENT } else { 0.0 };
         let widths = TWEAKS.iter().enumerate().map(|(i, t)| indent(i) + ui.c.text_width(t.label, Font::Body));
         let column = widths.fold(0.0, f32::max).ceil() + 16.0;
+        // All as wide as the widest.
+        let list_w = list_width(ui, TWEAKS.iter().flat_map(|t| t.choices).map(|c| c.0));
         let smoothing = TWEAKS[SMOOTHING].effective(tweaks[SMOOTHING]) == TWEAKS[SMOOTHING].driver_default;
         for (i, tweak) in TWEAKS.iter().enumerate() {
             let names: Vec<&str> = tweak.choices.iter().map(|c| c.0).collect();
             // A value that isn't in the list, from another tool, shows as an empty box.
             let now = if has { tweak.choice_for(tweaks[i]).unwrap_or(names.len()) } else { 0 };
             let on = has && (indent(i) == 0.0 || smoothing);
-            let picked = ui.enabled(on, |ui| {
-                list_row(
-                    ui,
-                    f,
-                    LISTS + i as Id,
-                    Label { text: tweak.label, indent: indent(i), column, on },
-                    &names,
-                    now,
-                )
-            });
+            let r = Label { text: tweak.label, indent: indent(i), column, on }.place(ui, f, list_w);
+            let r = Rect { w: r.w.min(list_w), ..r };
+            let picked = ui.enabled(on, |ui| ui.dropdown(LISTS + i as Id, r, &names, now));
             ui.tip(tweak.tip);
             if let Some((_, value)) = picked.filter(|_| idle).and_then(|to| tweak.choices.get(to)) {
                 self.write(tweaks, vec![(i, *value)]);
@@ -390,8 +388,7 @@ impl Flatline {
             let main = win::monitors().into_iter().find(|m| m.primary);
             let mode = main.and_then(|m| win::display_modes(&m.device));
             // 0 and 1 mean "the hardware's default".
-            self.gsync.hz =
-                (now, mode.map_or(0, |(now, _)| now.hz).max(1) & !1 | mode.map_or(0, |(now, _)| now.hz & 1));
+            self.gsync.hz = (now, mode.map(|(now, _)| now.hz).filter(|hz| *hz > 1).unwrap_or(0));
         }
         self.gsync.hz.1.into()
     }
@@ -756,12 +753,9 @@ impl Label<'_> {
     }
 }
 
-/// A list as wide as its longest line.
-pub fn list_row(ui: &mut Ui, f: &mut Form, id: Id, label: Label, names: &[&str], sel: usize) -> Option<usize> {
-    let widest = names.iter().map(|s| ui.c.text_width(s, Font::Body)).fold(0.0, f32::max);
-    let needs = (widest + 56.0).ceil();
-    let r = label.place(ui, f, needs);
-    ui.dropdown(id, Rect { w: r.w.min(needs), ..r }, names, sel)
+/// What a list needs to show its longest line.
+pub fn list_width<'a>(ui: &Ui, names: impl Iterator<Item = &'a str>) -> f32 {
+    (names.map(|s| ui.c.text_width(s, Font::Body)).fold(0.0, f32::max) + 56.0).ceil()
 }
 
 #[cfg(test)]

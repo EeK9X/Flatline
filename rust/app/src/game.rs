@@ -6,11 +6,11 @@ use crate::win::{self, Mode};
 use appkit::sys::{exe_path, ticks};
 use flatline_core::games::{self, Verdict};
 use flatline_core::overlays;
-use flatline_core::presentation::{self, graphics_api, Grade, Info};
+use flatline_core::presentation::{self, Grade, Info, graphics_api};
 use flatline_core::rules::Rules;
 use flatline_core::settings::Settings;
 use flatline_core::text::{self, file_name, lower, split_list};
-use flatline_core::upscaler::{self, DriverDlss, PresetSource, preset_summary};
+use flatline_core::upscaler::{self, PresetSource, preset_summary};
 use std::collections::HashMap;
 use std::path::Path;
 use windows::Win32::Foundation::HWND;
@@ -174,7 +174,6 @@ pub struct InGame {
     pub output: Size,
 }
 
-pub const UPSCALER_DLSS: u32 = 1;
 pub const UPSCALER_DLSS_RR: u32 = 2;
 pub const UPSCALER_XESS: u32 = 3;
 
@@ -413,8 +412,7 @@ impl Detector {
                 .entry((monitor.device.clone(), now.width, now.height))
                 .or_insert_with(|| win::max_refresh(&monitor.device, now)),
             mode,
-            mismatch: fills
-                && !(near(client.0, area.right - area.left) && near(client.1, area.bottom - area.top)),
+            mismatch: fills && !(near(client.0, area.right - area.left) && near(client.1, area.bottom - area.top)),
             present: path.size,
             runtime: path.runtime,
             api: self.api.2.clone(),
@@ -499,15 +497,6 @@ fn describe_upscaler(g: &mut Game, found: &Upscaling, inside: InGame, driver: Dr
     let preset = preset_summary(&source(0, dlss::SR), &source(1, dlss::RR), &source(2, dlss::FG));
     if !preset.is_empty() {
         g.preset = preset;
-    }
-}
-
-/// The DLSS part a file of the driver holds, as a bit.
-pub fn part_bit(part: DriverDlss) -> u32 {
-    match part {
-        DriverDlss::SuperResolution => dlss::SR,
-        DriverDlss::RayReconstruction => dlss::RR,
-        DriverDlss::FrameGeneration => dlss::FG,
     }
 }
 

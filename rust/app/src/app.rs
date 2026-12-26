@@ -119,7 +119,7 @@ impl Flatline {
         engine::start(&app.shared, app.home.data.clone());
         app.tray_tip();
         app.look_at_autostart();
-        if s.updated {
+        if s.updated && !std::env::args().any(|a| a == "/driver-restarted") {
             host.notify(
                 "Flatline is updated",
                 &format!("You have version {} now. Your settings are kept.", app.home.info.version),
@@ -354,6 +354,7 @@ impl App for Flatline {
                 self.show_check();
                 self.show_verified();
                 self.report_ready();
+                self.gsync_news();
             }
             Event::Posted(update::CHANGED, _) => {
                 if self.updater.changed(host) {

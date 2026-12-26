@@ -579,7 +579,6 @@ impl Engine {
             notice_until: o.notice_until,
             reflex: o.reflex,
             modules_readable: o.modules_readable(),
-            phosphor: o.has_phosphor(),
             no_frame_gen: o.pid() != 0 && o.frame_gen_tools(self.amd) == 0,
         };
         let count = o.findings.iter().filter(|f| f.kind == flatline_core::overlays::Kind::Conflict).count();
@@ -695,12 +694,12 @@ impl Engine {
         let display_hz = game.map_or(0, |g| g.hz).into();
         self.trace.set_companion(self.others.lossless_pid());
         let tick = Tick {
+            phosphor: self.others.has_phosphor(),
             vrr_min_hz: self.config.set.vrr_min_hz,
             display_hz,
             frame_split: self.frame_split,
             tools: self.others.frame_gen_tools(self.amd),
             looked_inside: self.others.pid() == self.session.pid && self.session.pid != 0,
-            phosphor: self.others.has_phosphor(),
             show_rates: Item::RealFps.shown_in(self.config.set.items),
             in_front: self.live.in_front,
             values: slow || self.ticks % 2 == 0,
@@ -970,10 +969,6 @@ impl Engine {
                 Done::DlssState { pid, result } if pid == self.dlss.pid => self.live.dlss = result.ok(),
                 Done::FixedRefreshNow(result) => self.live.fixed_refresh = Some(result),
                 Done::FixedRefresh { result, .. } => {
-                    self.live.fixed_refresh_error = result.err().unwrap_or_default();
-                    self.limiter.drs.ask(Job::FixedRefreshNow);
-                }
-                Done::FixedRefreshOff(result) => {
                     self.live.fixed_refresh_error = result.err().unwrap_or_default();
                     self.limiter.drs.ask(Job::FixedRefreshNow);
                 }

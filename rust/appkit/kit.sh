@@ -2,7 +2,7 @@
 # Copies this folder into an app, or checks that an app's copy is unchanged.
 #   sh kit.sh copy <app's rust folder>    replaces <folder>/appkit and writes <folder>/appkit.sum
 #   sh kit.sh check                       run from the copy: fails when a file differs from appkit.sum
-#   sh kit.sh build [cargo options]       run from the copy: the release build, without build paths, then check-exe.py on
+#   sh kit.sh build [cargo options]       run from the copy: the release build, without build paths and build time, then check-exe.py on
 #                                         every exe and DLL. Use it for all release builds, tested and published alike.
 # The master is EeK9X/dev-rules rust/appkit. Change it there, never in a copy.
 set -eu
@@ -36,7 +36,7 @@ build)
     case "$(rustc --version)" in "rustc 1.100.1 "*) ;; *) echo "needs channel 1.100.1 in rust-toolchain.toml"; exit 1 ;; esac
     if grep -q '^trim-paths' Cargo.toml; then echo "take trim-paths out of Cargo.toml: 1.100.1 doesn't know it"; exit 1; fi
     home=${HOME:-/root}
-    flags="['--remap-path-prefix=$home=home', '--remap-path-prefix=${RUSTUP_HOME:-$home/.rustup}=rust', '--remap-path-prefix=${CARGO_HOME:-$home/.cargo}=packages', '--remap-path-prefix=$PWD=.']"
+    flags="['--remap-path-prefix=$home=home', '--remap-path-prefix=${RUSTUP_HOME:-$home/.rustup}=rust', '--remap-path-prefix=${CARGO_HOME:-$home/.cargo}=packages', '--remap-path-prefix=$PWD=.', '-Clink-arg=-Wl,--no-insert-timestamp']"
     cargo build --release --locked --config "target.x86_64-pc-windows-gnu.rustflags=$flags" \
         --config "target.i686-pc-windows-gnu.rustflags=$flags" "$@"
     set --

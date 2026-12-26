@@ -481,9 +481,15 @@ impl Host {
             } else {
                 _ = GetCursorPos(&mut at);
             }
+            let (active, focus) = (self.is_active(), GetFocus());
             _ = SetForegroundWindow(self.tray.get());
             let id = TrackPopupMenu(m, TPM_RIGHTBUTTON | TPM_RETURNCMD, at.x, at.y, None, self.tray.get(), None);
             self.nudge();
+            // The keyboard goes back to where it was, unless the user went to another program meanwhile.
+            if let Some(h) = self.main_window().filter(|_| active && GetForegroundWindow() == self.tray.get()) {
+                _ = SetForegroundWindow(h);
+                _ = SetFocus(Some(focus));
+            }
             _ = DestroyMenu(m);
             id.0 as u32
         };
@@ -583,6 +589,10 @@ impl Host {
         }
         self.brush.get().1
     }
+}
+
+fn is_f_key(vk: VIRTUAL_KEY) -> bool {
+    (VK_F1.0..=VK_F24.0).contains(&vk.0)
 }
 
 fn small_icon() -> HICON {
@@ -784,7 +794,7 @@ impl<A: App> Shell<A> {
 
     /// Tab, Esc, Enter and Ctrl keys typed in a text box belong to the page. True when used.
     fn edit_key(&'static self, m: &MSG) -> bool {
-        if m.message != WM_KEYDOWN && m.message != WM_CHAR {
+        if !matches!(m.message, WM_KEYDOWN | WM_CHAR | WM_SYSKEYDOWN | WM_SYSCHAR) {
             return false;
         }
         let Some(Some(_)) = self.with(|_, ui| ui.edit_id(m.hwnd)) else {
@@ -793,6 +803,13 @@ impl<A: App> Shell<A> {
         // SAFETY: reads the style of a text box of ours.
         let multi = unsafe { GetWindowLongW(m.hwnd, GWL_STYLE) } & ES_MULTILINE != 0;
         let vk = VIRTUAL_KEY(m.wParam.0 as u16);
+        if m.message == WM_SYSCHAR {
+            // Alt+Enter would only beep.
+            return vk == VK_RETURN;
+        }
+        if m.message == WM_SYSKEYDOWN {
+            return self.alt_key(m.wParam, m.lParam);
+        }
         if m.message == WM_CHAR {
             // Their characters would only beep.
             return matches!(vk, VK_TAB | VK_ESCAPE) || (vk == VK_RETURN && !multi);
@@ -802,8 +819,10 @@ impl<A: App> Shell<A> {
             && !key_down(VK_MENU)
             && (vk.0 >= b'A' as u16 && vk.0 <= b'Z' as u16)
             && !own.contains(&vk.0);
-        // Up and Down do nothing in a box with one line.
-        let passed = matches!(vk, VK_TAB | VK_ESCAPE) || (matches!(vk, VK_RETURN | VK_UP | VK_DOWN) && !multi);
+        // Up, Down, Page Up and Page Down do nothing in a box with one line.
+        let passed = matches!(vk, VK_TAB | VK_ESCAPE)
+            || is_f_key(vk)
+            || (matches!(vk, VK_RETURN | VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT) && !multi);
         if !passed && !shortcut {
             return false;
         }
@@ -811,11 +830,18 @@ impl<A: App> Shell<A> {
         true
     }
 
+    /// Alt+Enter and the like, only when the app wants them. True when used.
+    fn alt_key(&'static self, wp: WPARAM, lp: LPARAM) -> bool {
+        let (vk, repeat) = (wp.0 as u16, lp.0 & (1 << 30) != 0);
+        let (ctrl, shift) = (key_down(VK_CONTROL), key_down(VK_SHIFT));
+        self.raw(Raw::Key { vk, repeat, ctrl, shift, alt: lp.0 & (1 << 29) != 0 })
+    }
+
     fn key(&'static self, vk: VIRTUAL_KEY, lp: isize, edit: bool) {
         let repeat = lp & (1 << 30) != 0;
         let (ctrl, shift) = (key_down(VK_CONTROL), key_down(VK_SHIFT));
-        if (!edit || matches!(vk, VK_UP | VK_DOWN)) && self.raw(Raw::Key { vk: vk.0, repeat, ctrl, shift, alt: false })
-        {
+        let not_text = matches!(vk, VK_UP | VK_DOWN | VK_PRIOR | VK_NEXT) || is_f_key(vk);
+        if (!edit || not_text) && self.raw(Raw::Key { vk: vk.0, repeat, ctrl, shift, alt: false }) {
             return;
         }
         let letter = (b'A' as u16..=b'Z' as u16).contains(&vk.0);
@@ -993,6 +1019,10 @@ impl<A: App> Shell<A> {
             self.host.add_icon_again();
             return Some(0);
         }
+        // While a dialog is open events wait, and one of each timer is enough.
+        if msg == WM_TIMER && self.host.events.borrow().contains(&Event::Timer(wp.0 as u32)) {
+            return Some(0);
+        }
         self.event(match msg {
             WM_COMMAND => Event::Command((wp.0 & 0xFFFF) as u32),
             WM_POSTED => Event::Posted(lp.0 as u32, wp.0),
@@ -1138,11 +1168,8 @@ impl<A: App> Shell<A> {
                     self.raw(Raw::Char(c));
                 }
             }
-            // Alt+Enter and the like, only when the app wants them.
             WM_SYSKEYDOWN => {
-                let (vk, repeat) = (wp.0 as u16, lp.0 & (1 << 30) != 0);
-                let (ctrl, shift) = (key_down(VK_CONTROL), key_down(VK_SHIFT));
-                if !self.raw(Raw::Key { vk, repeat, ctrl, shift, alt: lp.0 & (1 << 29) != 0 }) {
+                if !self.alt_key(wp, lp) {
                     return None;
                 }
             }

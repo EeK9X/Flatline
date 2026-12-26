@@ -66,7 +66,7 @@ impl Store {
         }
         if let Loaded::Text(t) = &l {
             self.last.clone_from(t);
-            self.update_copy(false);
+            _ = self.update_copy(false);
         }
         l
     }
@@ -104,7 +104,8 @@ impl Store {
         }
         fsx::write_replace(&self.file, text.as_bytes())?;
         self.last = text.into();
-        self.update_copy(true);
+        // The settings are saved; `copy_failed` tells about the copy.
+        _ = self.update_copy(true);
         Ok(())
     }
 
@@ -126,33 +127,40 @@ impl Store {
     }
 
     /// Brings the copy up to date. At a load (`saved` false) a newer copy with other settings is left alone.
-    fn update_copy(&mut self, saved: bool) {
+    fn update_copy(&mut self, saved: bool) -> io::Result<()> {
         self.copy_failed = false;
         let (Some(dir), Some(to)) = (&self.copy, self.copy_file()) else {
-            return;
+            return Ok(());
         };
         if let Loaded::Text(t) = self.read(&to)
             && (t == self.last || (!saved && newer(&to, &self.file)))
         {
-            return;
+            return Ok(());
         }
         let made = fs::create_dir_all(dir).and_then(|()| fsx::write_replace(&to, self.last.as_bytes()));
         self.copy_failed = made.is_err();
+        made
     }
 
-    /// Changes where the copy is kept. Settings someone already has there are kept as "settings (previous)".
+    /// Changes where the copy is kept. Settings someone already has there are kept as "settings (previous)". When the
+    /// copy can't be written there, everything stays as it was.
     pub fn set_copy(&mut self, dir: Option<PathBuf>) -> io::Result<()> {
-        self.copy = dir;
+        let was = std::mem::replace(&mut self.copy, dir);
+        let done = self.start_copy();
+        if done.is_err() {
+            self.copy = was;
+            self.copy_failed = false;
+        }
+        done
+    }
+    fn start_copy(&mut self) -> io::Result<()> {
         if let Some(to) = self.copy_file()
             && let Loaded::Text(t) = self.read(&to)
             && t != self.last
         {
             set_aside(&to, "previous")?;
         }
-        if !self.last.is_empty() {
-            self.update_copy(true);
-        }
-        Ok(())
+        if self.last.is_empty() { Ok(()) } else { self.update_copy(true) }
     }
 }
 
@@ -316,6 +324,11 @@ mod tests {
         s.save("mine = 1\n").unwrap();
         s.set_copy(Some(c.clone())).unwrap();
         assert_eq!(fs::read_to_string(c.join("settings (previous).ini")).unwrap(), "theirs = 1\n");
+        assert_eq!(s.from_copy().as_deref(), Some("mine = 1\n"));
+        // A place where no folder can be made: said at once, and the old copy goes on.
+        fs::write(d.join("file"), "x").unwrap();
+        assert!(s.set_copy(Some(d.join("file").join("App Settings"))).is_err());
+        assert!(!s.copy_failed());
         assert_eq!(s.from_copy().as_deref(), Some("mine = 1\n"));
         fsx::remove_work_folder(&d);
     }

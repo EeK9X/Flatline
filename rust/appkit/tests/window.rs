@@ -4,12 +4,14 @@ use std::thread::sleep;
 use std::time::Duration;
 
 use appkit::AppInfo;
+use appkit::dialog::{Dialog, OK};
 use appkit::geom::rect;
 use appkit::sys::Wide;
 use appkit::theme::{self, Mode};
-use appkit::ui::Ui;
-use appkit::window::{self, App, Event, Host, Options, WM_TEST_PRESS, WM_TEST_QUERY, query};
+use appkit::ui::{Kind, TextBox, Ui};
+use appkit::window::{self, App, Event, Host, Item, Options, Raw, WM_TEST_PRESS, WM_TEST_QUERY, query};
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -29,14 +31,24 @@ const DESIGN: (f32, f32) = (700.0, 900.0);
 const MIN_H: f32 = 600.0;
 const TABS: u32 = 100;
 const BUTTON: u32 = 200;
+const OFF: u32 = 201;
+const BOX: u32 = 202;
 const SHOW: u32 = 1;
 const HIDE: u32 = 2;
 const EXIT: u32 = 3;
+const ASK: u32 = 4;
+const MENU: u32 = 5;
+const TYPE: u32 = 6;
 /// Plus 1 for Ctrl and 2 for Shift.
 const HOLD: u32 = 10;
 
+#[derive(Default)]
 struct Page {
     tab: usize,
+    typed: String,
+    timers: isize,
+    f11: isize,
+    alt_enter: isize,
 }
 
 impl App for Page {
@@ -47,14 +59,32 @@ impl App for Page {
         let view = rect(0.0, 40.0, ui.w, ui.h - 40.0);
         ui.scroll(1, view, |ui, v| {
             ui.click(BUTTON, rect(20.0, v.y + 20.0, 100.0, 32.0));
+            ui.enabled(false, |ui| ui.button(OFF, rect(140.0, v.y + 20.0, 100.0, 32.0), "Off", Kind::Normal));
+            ui.tip("Why it is off");
+            ui.text_box(BOX, rect(260.0, v.y + 20.0, 200.0, 32.0), &mut self.typed, TextBox::default());
             2000.0
         });
+    }
+    fn input(&mut self, _ui: &mut Ui, raw: Raw) -> bool {
+        let mine = matches!(raw, Raw::Key { vk, alt: true, .. } if vk == VK_RETURN.0);
+        self.alt_enter += mine as isize;
+        mine
     }
     fn event(&mut self, host: &'static Host, e: Event) {
         match e {
             Event::Command(SHOW) => host.show(),
             Event::Command(HIDE) | Event::Close => host.hide(),
             Event::Command(EXIT) => host.exit(),
+            Event::Command(TYPE) => host.focus(BOX),
+            Event::Command(MENU) => _ = host.menu_at(&[Item::new(1, "One")], Some((50.0, 50.0))),
+            Event::Command(ASK) => {
+                host.timer(1, 10, 0);
+                Dialog::new(INFO.name, "Wait", "").button(OK, "OK", Kind::Primary).show(host.main_window());
+                host.timer(1, 0, 0);
+                self.timers = 0;
+            }
+            Event::Timer(1) => self.timers += 1,
+            Event::Key { vk, .. } if vk == VK_F11.0 => self.f11 += 1,
             Event::Command(n) if n >= HOLD => {
                 let mut keys = [0u8; 256];
                 keys[VK_CONTROL.0 as usize] = if (n - HOLD) & 1 != 0 { 0x80 } else { 0 };
@@ -66,7 +96,9 @@ impl App for Page {
         }
     }
     fn query(&mut self, ui: &Ui, what: usize) -> Option<isize> {
-        [self.tab as isize, ui.w.round() as isize, ui.focus() as isize].get(what).copied()
+        [self.tab as isize, ui.w.round() as isize, ui.focus() as isize, self.timers, self.f11, self.alt_enter]
+            .get(what)
+            .copied()
     }
 }
 
@@ -90,6 +122,14 @@ fn place_of(h: HWND) -> (i32, i32, i32, i32) {
     // SAFETY: r is ours.
     unsafe { _ = GetWindowRect(h, &mut r) };
     (r.left, r.top, r.right - r.left, r.bottom - r.top)
+}
+
+/// Pixels per unit.
+fn home_scale(h: HWND) -> f32 {
+    let mut r = RECT::default();
+    // SAFETY: r is ours.
+    unsafe { _ = GetClientRect(h, &mut r) };
+    r.right as f32 / send(h, WM_TEST_QUERY, query::OWN + 1) as f32
 }
 
 fn steps() {
@@ -165,6 +205,59 @@ fn steps() {
     assert_eq!(own(2), BUTTON as isize);
     key(VK_LEFT);
     assert_eq!((own(0), own(2)), (1, TABS as isize + 2));
+
+    // A text box leaves F11 and Alt+Enter to the app, and takes letters without losing the last one.
+    let wait = |ms| sleep(Duration::from_millis(ms));
+    command(TYPE);
+    wait(200);
+    // SAFETY: the class name is a constant.
+    let edit = unsafe { FindWindowExW(Some(h), None, windows::core::w!("Edit"), None) }.unwrap();
+    let post = |w: HWND, msg: u32, wp: usize, lp: isize| {
+        // SAFETY: a message without pointers.
+        unsafe { PostMessageW(Some(w), msg, WPARAM(wp), LPARAM(lp)) }.unwrap();
+        wait(100);
+    };
+    post(edit, WM_KEYDOWN, VK_F11.0 as usize, 0);
+    post(edit, WM_SYSKEYDOWN, VK_RETURN.0 as usize, 1 << 29);
+    assert_eq!((own(4), own(5)), (1, 1));
+    post(edit, WM_CHAR, b'a' as usize, 0);
+    command(TYPE);
+    post(edit, WM_CHAR, b'b' as usize, 0);
+    assert_eq!(send(edit, WM_GETTEXTLENGTH, 0), 2);
+
+    // A control that is off still says why.
+    let s = home_scale(h);
+    let (x, y) = ((190.0 * s) as i32, (76.0 * s) as i32);
+    let mut p = POINT { x, y };
+    // SAFETY: our own window and point.
+    unsafe {
+        _ = ClientToScreen(h, &mut p);
+        _ = SetCursorPos(p.x, p.y);
+    }
+    post(h, WM_MOUSEMOVE, 0, (y as isize) << 16 | x as isize);
+    wait(700);
+    assert_eq!(q(query::TIP), OFF as isize);
+
+    // A menu gives the keyboard back.
+    // SAFETY: reads which window is in front.
+    let front = || unsafe { GetForegroundWindow() };
+    // SAFETY: a window of this program.
+    unsafe { _ = SetForegroundWindow(h) };
+    assert_eq!(front(), h);
+    post(tray, WM_COMMAND, MENU as usize, 0);
+    wait(300);
+    assert_ne!(front(), h);
+    post(tray, WM_CANCELMODE, 0, 0);
+    wait(200);
+    assert_eq!(front(), h);
+
+    // Timers don't pile up while a question is open.
+    post(tray, WM_COMMAND, ASK as usize, 0);
+    let d = find("TDialog");
+    wait(1500);
+    post(d, WM_COMMAND, OK as usize, 0);
+    wait(300);
+    assert!(own(3) <= 2, "{} timers at once", own(3));
 }
 
 #[test]
@@ -179,6 +272,6 @@ fn a_window_from_start_to_end() {
     });
     let options =
         Options { design: DESIGN, min_h: MIN_H, maximize: true, largest: f32::INFINITY, ..Options::default() };
-    window::run(&INFO, options, |_| Page { tab: 0 });
+    window::run(&INFO, options, |_| Page::default());
     assert!(user.join().unwrap().is_ok());
 }

@@ -61,8 +61,8 @@ static INFO: AppInfo = AppInfo {
         drs::FIXED_NOTE,
         drs::PRESENT_NOTE,
         vrr::NOTE,
-        "Verify\\*.csv",
-        "Verify\\*.txt",
+        "Verify\\presentmon-*.csv",
+        "Verify\\presentmon-*.txt",
     ],
     shipped: &[
         ("LICENSE.txt", "GNU GENERAL PUBLIC LICENSE"),

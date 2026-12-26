@@ -49,9 +49,11 @@ pub struct Home {
     pub copy: Option<PathBuf>,
     hooks: Hooks,
     restored: Option<PathBuf>,
+    /// Keeps a second copy from starting for as long as this lives.
+    single: Option<sys::SingleInstance>,
 }
 
-/// Result of [`start`].
+/// Result of [`start`]. Keep `home` until the app ends: it holds the lock against a second start.
 pub struct Started {
     pub home: Home,
     pub store: Store,
@@ -63,7 +65,6 @@ pub struct Started {
     pub updated: bool,
     /// Folder the settings were restored from in this first run, for files an older version kept next to them.
     pub restored: Option<PathBuf>,
-    _single: sys::SingleInstance,
 }
 
 /// First thing in `main`: handles the command line, a second start, the first-run questions and the settings file.
@@ -93,6 +94,7 @@ pub fn start(info: &'static AppInfo, hooks: Hooks) -> Option<Started> {
         window::wake_running(info);
         return None;
     };
+    home.single = Some(single);
     if !home.prepare(autostart) {
         return None;
     }
@@ -105,13 +107,13 @@ pub fn start(info: &'static AppInfo, hooks: Hooks) -> Option<Started> {
     }
     home.sync_autostart();
     let restored = home.restored.take();
-    Some(Started { restored, home, store, settings, autostart, updated, _single: single })
+    Some(Started { restored, home, store, settings, autostart, updated })
 }
 
 impl Home {
     pub fn new(info: &'static AppInfo, exe: PathBuf, hooks: Hooks) -> Home {
         let dir = exe.parent().map(Path::to_path_buf).unwrap_or_default();
-        Home { info, data: dir.join("Data"), dir, exe, copy: None, hooks, restored: None }
+        Home { info, data: dir.join("Data"), dir, exe, copy: None, hooks, restored: None, single: None }
     }
 
     /// The user may have renamed the exe.
@@ -335,11 +337,12 @@ impl Home {
                 Kind::Normal,
             )
             .default(102)
-            .cancel(102);
+            .cancel(CANCEL);
         let to = match d.show(owner).id {
             100 => own,
-            101 => sys::pick_folder(owner, "Choose where to keep the copy. An app folder is created inside.")
-                .map(|p| p.join(self.info.copy_folder())),
+            101 => self.pick_copy_folder(owner, "Choose where to keep the copy. An app folder is created inside."),
+            // What is in the old copy stays there; it is only no longer updated.
+            102 => return self.write_copy_note(None),
             _ => None,
         };
         let Some(to) = to else { return };
@@ -358,6 +361,28 @@ impl Home {
     }
 
     // ---- where the copy is ----
+
+    /// A folder inside the app's own would go together with the app.
+    fn is_inside(&self, dir: &Path) -> bool {
+        let full = |p: &Path| fs::canonicalize(p).unwrap_or(p.into()).to_string_lossy().to_lowercase();
+        Path::new(&full(dir)).starts_with(full(&self.dir))
+    }
+    /// Asks for a folder outside the app's own. None: canceled.
+    fn pick_copy_folder(&self, owner: Option<HWND>, title: &str) -> Option<PathBuf> {
+        loop {
+            let to = sys::pick_folder(owner, title)?;
+            if !self.is_inside(&to) {
+                return Some(to.join(self.info.copy_folder()));
+            }
+            let text = format!("{}\n\nIt is in the app's own folder and would be deleted with it.", to.display());
+            let ask = Dialog::new(self.info.name, "Choose a folder outside the app's", &text)
+                .button(CANCEL, "Cancel", Kind::Normal)
+                .button(100, "Choose another folder", Kind::Primary);
+            if ask.show(owner).id != 100 {
+                return None;
+            }
+        }
+    }
 
     fn is_copy_folder(&self, dir: &Path) -> bool {
         let ours = self.info.copy_folder();
@@ -583,10 +608,11 @@ impl Home {
 
         let mut kept = None;
         if keep {
-            let to = match copy {
+            let to = match copy.filter(|c| !self.is_inside(c)) {
                 Some(c) => Some(c.clone()),
-                None => sys::pick_folder(owner, "Choose where to keep your settings. An app folder is created inside.")
-                    .map(|p| p.join(self.info.copy_folder())),
+                None => {
+                    self.pick_copy_folder(owner, "Choose where to keep your settings. An app folder is created inside.")
+                }
             };
             let Some(to) = to else { return false };
             if other_copy && !self.close_running(owner) {
@@ -759,7 +785,10 @@ impl Home {
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
         }
-        let text = format!("Close {} from its tray icon, then uninstall again. Nothing was removed.", self.info.name);
+        let text = format!(
+            "Close {} first, then uninstall again. If you don't see its window, look for its icon next to the clock. Nothing was removed.",
+            self.info.name
+        );
         self.tell(owner, "Still running", &text);
         false
     }
@@ -791,7 +820,7 @@ impl Home {
     }
 }
 
-/// An entry of `data_files`: `+folder\*.ext|name`.
+/// An entry of `data_files`: `+folder\start*.ext|name`.
 struct Pattern {
     /// Goes along with the settings copy.
     extra: bool,
@@ -817,9 +846,12 @@ fn and(parts: &[&str]) -> String {
     }
 }
 
-/// The file with this name in `base`, or for `folder\\*.ext` the files of that kind in the folder. No links.
+/// The file with this name in `base`, or for `folder\\*.ext` and `folder\\start*.ext` the files of that kind, with that
+/// start, in the folder. No links.
 fn matching(base: &Path, pattern: &str) -> Vec<PathBuf> {
-    let Some((folder, ext)) = pattern.split_once("\\*.") else { return vec![base.join(pattern)] };
+    let Some((start, ext)) = pattern.split_once("*.") else { return vec![base.join(pattern)] };
+    let (folder, start) = start.rsplit_once('\\').unwrap_or(("", start));
+    let start = start.to_lowercase();
     let dir = base.join(folder);
     if fsx::is_link(&dir) {
         return Vec::new();
@@ -827,9 +859,13 @@ fn matching(base: &Path, pattern: &str) -> Vec<PathBuf> {
     let ext = format!(".{}", ext.to_lowercase());
     let of_kind = |p: &PathBuf| {
         let name = p.file_name().map(|n| n.to_string_lossy().to_lowercase());
-        name.is_some_and(|n| ext == ".*" || n.len() > ext.len() && n.ends_with(&ext)) && p.is_file() && !fsx::is_link(p)
+        let ours = |n: String| {
+            n.starts_with(&start)
+                && (ext == ".*" || n.len() >= start.len() + ext.len() && n.ends_with(&ext) && n != ext)
+        };
+        name.is_some_and(ours) && p.is_file() && !fsx::is_link(p)
     };
-    fs::read_dir(&dir).into_iter().flatten().flatten().map(|e| e.path()).filter(of_kind).collect()
+    fs::read_dir(&dir).into_iter().flatten().map_while(Result::ok).map(|e| e.path()).filter(of_kind).collect()
 }
 
 /// Copies one file as a whole: the new one is complete before it takes its place. A missing or empty source and a newer
@@ -942,6 +978,58 @@ mod tests {
         assert!(h.delete_files(None, true).is_empty());
         own.iter().for_each(|p| assert!(!p.exists(), "{p:?}"));
         theirs.iter().for_each(|p| assert!(p.exists(), "{p:?}"));
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_pattern_with_a_start_leaves_other_files() {
+        let d = test_dir("patterns");
+        fs::create_dir(d.join("backups")).unwrap();
+        for n in ["App-1.zip", "app-2.ZIP", "App-.zip", "App-1.txt", "App.zip", "mine.zip", ".zip"] {
+            fs::write(d.join("backups").join(n), "x").unwrap();
+        }
+        let found = |p: &str| {
+            let mut v: Vec<String> =
+                matching(&d, p).iter().map(|p| p.file_name().unwrap().to_string_lossy().into_owned()).collect();
+            v.sort();
+            v
+        };
+        assert_eq!(found("backups\\App-*.zip"), ["App-.zip", "App-1.zip", "app-2.ZIP"]);
+        assert_eq!(found("backups\\*.zip"), ["App-.zip", "App-1.zip", "App.zip", "app-2.ZIP", "mine.zip"]);
+        assert_eq!(found("backups\\App-*.*").len(), 4);
+        assert!(found("App-*.zip").is_empty());
+        assert_eq!(found("App-1.zip"), ["App-1.zip"], "a plain name is taken as it is");
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn no_copy_turns_the_copy_off_and_esc_does_not() {
+        use windows::Win32::UI::WindowsAndMessaging::WM_COMMAND;
+        let d = test_dir("copy-off");
+        let mut h = home(&d);
+        fs::write(h.settings_file(), "a = 1").unwrap();
+        let c = d.join(INFO.copy_folder());
+        h.write_copy_note(Some(c.clone()));
+        for (answer, on) in [(CANCEL, true), (102, false)] {
+            let user = std::thread::spawn(move || {
+                let (class, title) = (crate::sys::Wide::new("TDialog"), crate::sys::Wide::new(INFO.name));
+                for _ in 0..200 {
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    // SAFETY: the texts outlive the call.
+                    let w = unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(class.p(), title.p()) };
+                    if let Ok(w) = w {
+                        std::thread::sleep(std::time::Duration::from_millis(200));
+                        _ = sys::post(w, WM_COMMAND, answer as usize, 0);
+                        return;
+                    }
+                }
+            });
+            h.ask_copy(None);
+            user.join().unwrap();
+            assert_eq!((h.copy.is_some(), h.data.join(COPY_NOTE).exists()), (on, on));
+        }
+        assert!(h.is_inside(&h.dir) && h.is_inside(&h.data) && !h.is_inside(&d) && !h.is_inside(&c));
+        assert!(!h.is_inside(&d.join("app two")), "a folder whose name only starts the same");
         fsx::remove_work_folder(&d);
     }
 

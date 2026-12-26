@@ -5,7 +5,6 @@ use crate::win::{self, Key};
 use appkit::sys::{from_wide, system_proc};
 use flatline_core::hdr::{self, Display};
 use flatline_core::text::lower;
-use std::path::Path;
 use windows::Win32::Devices::Display::*;
 use windows::Win32::Foundation::{ERROR_SUCCESS, HLOCAL, LUID, LocalFree, POINT};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_COLOR_SPACE_RGB_FULL_G2084_NONE_P2020;
@@ -183,11 +182,6 @@ fn auto_hdr_forced_in(place: &str, game: &str) -> bool {
 pub fn open_link(url: &str) -> bool {
     let known = ["https://", "ms-windows-store://", "ms-settings:"].iter().any(|start| url.starts_with(start));
     known && open_as_user(url).is_ok()
-}
-
-/// The same for a .txt file, in the user's editor.
-pub fn open_text_file(file: &Path) -> bool {
-    file.extension().is_some_and(|e| e.eq_ignore_ascii_case("txt")) && open_as_user(&file.to_string_lossy()).is_ok()
 }
 
 /// Asks the running desktop to do it (Raymond Chen's way), because this program runs as administrator.

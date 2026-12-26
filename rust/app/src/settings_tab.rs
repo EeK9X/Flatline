@@ -166,8 +166,8 @@ impl Flatline {
             Some(COPY) => {
                 self.save_now();
                 self.home.ask_copy(owner);
-                if self.store.set_copy(self.home.copy.clone()).is_err() {
-                    self.save_problem = Some("The settings copy couldn't be updated.".into());
+                if let Err(e) = self.store.set_copy(self.home.copy.clone()) {
+                    self.save_problem = Some(format!("The settings copy couldn't be updated: {e}"));
                 }
             }
             Some(IMPORT) => {

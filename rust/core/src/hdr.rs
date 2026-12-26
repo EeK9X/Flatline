@@ -147,7 +147,7 @@ pub fn game_summary(game: Option<&Game>) -> String {
         (Some(Signal::Scrgb), MadeBy::Game) => "HDR",
         (Some(Signal::Hdr10), _) if g.guessed => "HDR10 (probably)",
         (Some(Signal::Hdr10), _) => "HDR10",
-        (None, _) => "shows once Flatline's limiter or motion clarity runs in the game",
+        (None, _) => "shows once Flatline's limiter runs in the game",
     };
     let mut on: Vec<&str> = g.tools.iter().map(|tool| tool.name().trim_start_matches("the ")).collect();
     // Every tool but Special K is a ReShade add-on itself.

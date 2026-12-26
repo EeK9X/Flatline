@@ -1,5 +1,26 @@
 # Changes
 
+## 0.4.3
+
+Look at these two in your app:
+
+- `data_files` takes the start of a name: `+backups\MyApp-*.zip`. With `backups\*.zip` uninstall also deletes zips people put there themselves, here and in the settings copy.
+- `Store::set_copy` now fails when the copy can't be written there, and then keeps the old one. Show the error if you call it yourself.
+
+Fixed, nothing to do:
+
+- "No copy (default)" turns off a copy that was on. Esc changes nothing.
+- The settings copy can't be put inside the app's own folder, where it would go with the app.
+- Controls that are off show their tip. `segmented` and `pill` look gray when they are off.
+- The update button at the top also shows while the update downloads and after that failed.
+- With the keyboard in a text box, F keys, Alt+Enter and, with one line, Page Up and Page Down reach the app.
+- A letter typed right after the app gave a text box the keyboard is no longer replaced by the next one.
+- After a menu the keyboard goes back to the window.
+- Timers no longer pile up while a dialog is open.
+- A folder on a disk that was unplugged can't keep the app busy forever.
+- The lock against a second start is part of `Home`, so taking `Started` apart doesn't drop it.
+- `kit.sh build` leaves the build time out: the same code gives the same file.
+
 ## 0.4.2
 
 **Build with it before you publish anything.** Rust 1.101.0 with MinGW's linker makes exes and DLLs that crash when Windows loads them at another address, which it normally does; Wine doesn't show it.

@@ -113,7 +113,6 @@ pub struct Around {
     pub reflex: Reflex,
     /// False when anti-cheat blocks looking inside the game.
     pub modules_readable: bool,
-    pub phosphor: bool,
     /// A game runs, and nothing in or around it generates frames.
     pub no_frame_gen: bool,
 }
