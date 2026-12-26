@@ -1,6 +1,6 @@
 {
-  "version": "2.08.476",
-  "zip": "Flatline-2.08.476-linux-preview.tar.gz",
-  "sha256": "f425a4dec29ac6f8c557b03192e7cc40d2775cb6cef30dfb4eda320df5550b4c",
-  "notes": "- Fixed: games with anti-cheat lost their NVIDIA driver cap each time they closed, so the next start had none. After this update, start such a game once and restart it; the cap then stays\n- Fixed: Remove all caps left the cap on games in the background until they closed\n- Fixed: if an NVIDIA driver installation replaced the profile Flatline had made for a game, a driver cap set after that stayed when you removed it or uninstalled Flatline. If a game still has one, turn off Max Frame Rate for it in the NVIDIA Control Panel\n- Fixed: with Close the game on for the GPU power alert and another app picked by hand in the limiter, Flatline asked that app to close instead of your game"
+  "version": "2.09.478",
+  "zip": "Flatline-2.09.478-linux-preview.tar.gz",
+  "sha256": "abeecb3694b3f1a4baa9a2d10d09ab7a93bc71bfa5b36c4ed791ad1e35918cdf",
+  "notes": "- Fixed: the CPU clock could show a wrong number for the first second. It now stays blank until there is a real reading\n- Removed: the \"Window size mismatch\" warning, which could almost never show"
 }
