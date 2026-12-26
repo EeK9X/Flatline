@@ -7,11 +7,11 @@ use appkit::AppInfo;
 use appkit::dialog::{Dialog, OK};
 use appkit::geom::rect;
 use appkit::sys::Wide;
-use appkit::theme::{self, Mode};
+use appkit::theme::{self, DARK, LIGHT, Mode, Palette, rgb};
 use appkit::ui::{Kind, TextBox, Ui};
 use appkit::window::{self, App, Event, Host, Item, Options, Raw, WM_TEST_PRESS, WM_TEST_QUERY, query};
 use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::Graphics::Gdi::{ClientToScreen, GetDC, GetPixel, ReleaseDC};
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -39,6 +39,8 @@ const EXIT: u32 = 3;
 const ASK: u32 = 4;
 const MENU: u32 = 5;
 const TYPE: u32 = 6;
+const GREEN: u32 = 7;
+const STANDARD: u32 = 8;
 /// Plus 1 for Ctrl and 2 for Shift.
 const HOLD: u32 = 10;
 
@@ -77,6 +79,11 @@ impl App for Page {
             Event::Command(EXIT) => host.exit(),
             Event::Command(TYPE) => host.focus(BOX),
             Event::Command(MENU) => _ = host.menu_at(&[Item::new(1, "One")], Some((50.0, 50.0))),
+            Event::Command(n @ (GREEN | STANDARD)) => {
+                static OWN: (Palette, Palette) = (Palette { surface2: rgb(0x107C10), ..DARK }, LIGHT);
+                theme::set_palettes((n == GREEN).then_some(&OWN));
+                host.apply_look();
+            }
             Event::Command(ASK) => {
                 host.timer(1, 10, 0);
                 Dialog::new(INFO.name, "Wait", "").button(OK, "OK", Kind::Primary).show(host.main_window());
@@ -241,6 +248,23 @@ fn steps() {
     assert_eq!(focus(), edit);
     post(edit, WM_CHAR, b'c' as usize, 0);
     assert_eq!(send(edit, WM_GETTEXTLENGTH, 0), 3);
+
+    // Other colors while the window is open, in Windows' own text box too.
+    let box_color = || {
+        let (_, _, w, t) = place_of(edit);
+        // SAFETY: a window of this program; its DC is given back.
+        unsafe {
+            let dc = GetDC(Some(edit));
+            let c = GetPixel(dc, w - 2, t - 2);
+            ReleaseDC(Some(edit), dc);
+            c.0.swap_bytes() >> 8
+        }
+    };
+    for (n, color) in [(GREEN, rgb(0x107C10)), (STANDARD, DARK.surface2)] {
+        command(n);
+        wait(200);
+        assert_eq!(box_color(), color.0 & 0xFF_FFFF);
+    }
 
     // A control that is off still says why.
     let s = home_scale(h);

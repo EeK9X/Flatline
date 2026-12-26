@@ -3,7 +3,7 @@
 #   sh kit.sh copy <app's rust folder>    replaces <folder>/appkit and writes <folder>/appkit.sum
 #   sh kit.sh check                       run from the copy: fails when a file differs from appkit.sum
 #   sh kit.sh build [cargo options]       run from the copy: the release build, without build paths and build time, then check-exe.py on
-#                                         every exe and DLL. Use it for all release builds, tested and published alike.
+#                                         every exe and DLL: only Windows' own DLLs get loaded, and nothing is wrong inside. Use it for all release builds, tested and published alike.
 # The master is EeK9X/dev-rules rust/appkit. Change it there, never in a copy.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -40,10 +40,12 @@ build)
     cargo build --release --locked --config "target.x86_64-pc-windows-gnu.rustflags=$flags" \
         --config "target.i686-pc-windows-gnu.rustflags=$flags" "$@"
     set --
-    for f in target/x86_64-pc-windows-gnu/release/*.exe target/x86_64-pc-windows-gnu/release/*.dll \
-        target/i686-pc-windows-gnu/release/*.exe target/i686-pc-windows-gnu/release/*.dll; do
+    out=${CARGO_TARGET_DIR:-target}
+    for f in "$out"/x86_64-pc-windows-gnu/release/*.exe "$out"/x86_64-pc-windows-gnu/release/*.dll \
+        "$out"/i686-pc-windows-gnu/release/*.exe "$out"/i686-pc-windows-gnu/release/*.dll; do
         [ ! -f "$f" ] || set -- "$@" "$f"
     done
+    python3 -I "$here/check-exe.py" --protect "$@"
     python3 -I "$here/check-exe.py" "$@"
     ;;
 *) sed -n '2,7p' "$0"; exit 2 ;;

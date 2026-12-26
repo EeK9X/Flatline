@@ -953,7 +953,9 @@ impl<A: App> Shell<A> {
             host.place(h, false);
         }
         theme::redraw_frame(h);
-        host.repaint();
+        // Text boxes are windows of their own.
+        // SAFETY: our own window.
+        unsafe { _ = RedrawWindow(Some(h), None, None, RDW_INVALIDATE | RDW_ERASE | RDW_ALLCHILDREN) };
     }
 
     /// Draws the page, or only `part` of it, into the back buffer. False when the app is busy.

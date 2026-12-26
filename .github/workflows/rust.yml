@@ -60,8 +60,12 @@ jobs:
           sudo update-alternatives --set x86_64-w64-mingw32-gcc /usr/bin/x86_64-w64-mingw32-gcc-win32
           rustup show
           rustup target add x86_64-pc-windows-gnu
-          mkdir -p out
+          mkdir -p out/plain out/protected
+          cargo build --release --locked -p flatline
+          cp target/x86_64-pc-windows-gnu/release/Flatline-Rust.exe out/plain
           sh build.sh
+          cp target/x86_64-pc-windows-gnu/release/Flatline-Rust.exe out/protected
+          for to in plain protected; do x86_64-w64-mingw32-gcc -shared native/test/next-to-exe.c native/test/next-to-exe.def -o out/$to/version.dll; done
           cp target/x86_64-pc-windows-gnu/release/Flatline-Rust.exe out
           cargo test --locked -p flatline --no-run --message-format=json | jq -r 'select(.executable and .profile.test) | .executable' | while read -r exe; do cp "$exe" out; done
           ls -l out
@@ -92,6 +96,19 @@ jobs:
               Get-WinEvent -FilterHashtable @{LogName='Application'; Id=1000,1026,33} -MaxEvents 3 | Format-List ProviderName, Message
               exit 1
             }
+          }
+      - name: Windows' DLLs come from the System folder
+        if: always()
+        working-directory: test
+        run: |
+          foreach ($kind in 'plain', 'protected') {
+            $app = Start-Process "$pwd\$kind\Flatline-Rust.exe" -WorkingDirectory "$pwd\$kind" -PassThru
+            sleep 6
+            $app.Refresh()
+            $loaded = Test-Path "$kind\loaded.txt"
+            "${kind}: running $(!$app.HasExited), window '$($app.MainWindowTitle)', loaded the file next to it: $loaded"
+            if ($kind -eq 'protected' -and ($loaded -or $app.HasExited)) { exit 1 }
+            if (!$app.HasExited) { Stop-Process $app; $app.WaitForExit() }
           }
       # The program itself, on a real desktop.
       - name: Start

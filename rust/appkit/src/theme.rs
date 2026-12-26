@@ -1,7 +1,7 @@
 //! Colors, the three theme choices and the text size. The current look is kept in one place for the whole app, so
 //! a dialog shown before the main window already uses it.
 
-use std::sync::OnceLock;
+use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU32, Ordering::Relaxed};
 
 use windows::Win32::Foundation::{COLORREF, HWND};
@@ -147,11 +147,20 @@ pub fn text_stop(percent: i64) -> Option<u32> {
 static MODE: AtomicU8 = AtomicU8::new(0);
 static IS_DARK: AtomicBool = AtomicBool::new(true);
 static TEXT: AtomicU32 = AtomicU32::new(100);
-static OWN: OnceLock<(Palette, Palette)> = OnceLock::new();
+static STANDARD: (Palette, Palette) = (DARK, LIGHT);
+static COLORS: RwLock<&'static (Palette, Palette)> = RwLock::new(&STANDARD);
 
-/// Replaces the standard colors, once, before the first window: (dark, light).
+/// Replaces the standard colors for good, before the first window: (dark, light).
 pub fn use_palettes(dark: Palette, light: Palette) {
-    _ = OWN.set((dark, light));
+    set_palettes(Some(Box::leak(Box::new((dark, light)))));
+}
+
+/// Other colors (dark, light) at any time, or None for the standard ones. Call [`crate::window::Host::apply_look`]
+/// afterwards when the window is open.
+pub fn set_palettes(own: Option<&'static (Palette, Palette)>) {
+    if let Ok(mut c) = COLORS.write() {
+        *c = own.unwrap_or(&STANDARD);
+    }
 }
 
 /// Sets the look. Call [`crate::window::Host::apply_look`] afterwards when the window is open.
@@ -183,7 +192,7 @@ pub fn text_size() -> u32 {
 }
 
 pub fn palette() -> &'static Palette {
-    let (dark, light) = OWN.get().map_or((&DARK, &LIGHT), |(d, l)| (d, l));
+    let (dark, light) = COLORS.read().map_or(&STANDARD, |c| *c);
     if is_dark() { dark } else { light }
 }
 
