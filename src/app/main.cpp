@@ -418,7 +418,6 @@ struct Snapshot {
     WindowMode mode = WindowMode::Unknown;
     HMONITOR monitor = nullptr;
     bool lowerDisplayMode = false;
-    bool windowMismatch = false;
     bool valid = false;
 };
 
@@ -1949,8 +1948,6 @@ Snapshot Measure(HWND window) {
     s.clientHeight = client.bottom - client.top;
     s.dpi = GetDpiForWindow(window);
     if (!s.dpi) s.dpi = 96;
-    const int monitorWidth = monitorInfo.rcMonitor.right - monitorInfo.rcMonitor.left;
-    const int monitorHeight = monitorInfo.rcMonitor.bottom - monitorInfo.rcMonitor.top;
     constexpr int tolerance = 2;
     const bool fillsMonitor = abs(clientScreen.left - monitorInfo.rcMonitor.left) <= tolerance &&
         abs(clientScreen.top - monitorInfo.rcMonitor.top) <= tolerance &&
@@ -1960,8 +1957,6 @@ Snapshot Measure(HWND window) {
     if (fillsMonitor && s.lowerDisplayMode) s.mode = WindowMode::LikelyExclusive;
     else if (fillsMonitor) s.mode = WindowMode::Borderless;
     else s.mode = WindowMode::Windowed;
-    const bool expectsFullscreen = (s.mode == WindowMode::Borderless || s.mode == WindowMode::LikelyExclusive);
-    s.windowMismatch = expectsFullscreen && (abs(s.clientWidth - monitorWidth) > tolerance || abs(s.clientHeight - monitorHeight) > tolerance);
     spikebuster::SetPresentationEtwTarget(pid);
     const auto etw = spikebuster::ReadPresentationEtw();
     const auto telemetry = spikebuster::ReadAdapterTelemetry(pid);
@@ -2390,7 +2385,6 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
     }
     if (core::OsdShows(mask, OsdItem::Warnings)) {
         if (s.lowerDisplayMode) status.rows.push_back(wide(L"⚠ Lower display mode", kOsdWarning));
-        if (s.windowMismatch) status.rows.push_back(wide(L"⚠ Window size mismatch", kOsdWarning));
         if (!g_antiCheatNotice.empty() && GetTickCount64() < g_antiCheatNoticeUntil) status.rows.push_back(wide(L"⚠ " + g_antiCheatNotice, kOsdWarning));
         if (!g_conflictNames.empty() && GetTickCount64() < g_conflictNoticeUntil) status.rows.push_back(wide(L"⚠ " + g_conflictShort + L" running", kOsdWarning));
     }
@@ -13977,7 +13971,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.latencyClear, L"Empties both sides of the comparison.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuUsage)], L"Whole CPU.");
     AddTooltip(c.groupAll[static_cast<size_t>(core::OsdGroup::Cpu)], L"All CPU items.");
-    AddTooltip(c.items[static_cast<size_t>(OsdItem::Warnings)], L"Lower display mode, window size mismatch, anti-cheat, RTSS and similar tools.");
+    AddTooltip(c.items[static_cast<size_t>(OsdItem::Warnings)], L"Lower display mode, anti-cheat, RTSS and similar tools.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::Notices)], L"Shows briefly after a report is saved.");
     if (kOsdMotionOffered) AddTooltip(c.items[static_cast<size_t>(OsdItem::Motion)], L"The mode and frame rate, and whether it is showing. Only in games with a mode picked on the Motion tab.");
     AddTooltip(c.marginSlider, L"Distance from the screen edge.");
