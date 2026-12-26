@@ -31,4 +31,14 @@ std::wstring PacingShortcutText(int pacing, bool liveLimiter) {
     return text;
 }
 
+int FunctionKeyNumber(const std::wstring& lowerToken) {
+    if (lowerToken.size() < 2 || lowerToken.size() > 3 || lowerToken[0] != L'f') return 0;
+    int number = 0;
+    for (const wchar_t c : lowerToken.substr(1)) {
+        if (c < L'0' || c > L'9') return 0;
+        number = number * 10 + (c - L'0');
+    }
+    return number <= 24 ? number : 0;
+}
+
 } // namespace spikebuster::core

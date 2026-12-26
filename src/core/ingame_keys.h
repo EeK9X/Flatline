@@ -38,4 +38,7 @@ std::wstring CapShortcutText(LimiterMode mode, int fps, bool driverCap);
 // The overlay message for the pacing shortcut (PacingPoint: 0 Smooth, 1 Low latency).
 std::wstring PacingShortcutText(int pacing, bool liveLimiter);
 
+// A shortcut's function key: 1 to 24 for "f1" to "f24", else 0. "f1x" was F1 up to 2.05.
+int FunctionKeyNumber(const std::wstring& lowerToken);
+
 } // namespace spikebuster::core

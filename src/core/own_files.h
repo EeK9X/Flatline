@@ -57,7 +57,8 @@ void RemoveSettingsCopy(const std::filesystem::path& copy);
 
 // Deletes `files` (relative), then their folders and `folder` itself when nothing else is in them. Never through a link.
 void RemoveFiles(const std::filesystem::path& folder, const std::vector<std::filesystem::path>& files);
-void RemoveData(const std::filesystem::path& folder);
+// `keep` (2.06): files directly in the Data folder that stay, because they hold values Uninstall couldn't put back.
+void RemoveData(const std::filesystem::path& folder, const std::vector<std::wstring>& keep = {});
 void ClearUpdateFolder(const std::filesystem::path& dataFolder);
 
 // Where the settings copy goes in a folder the user picked: a folder of its own in there.
@@ -65,7 +66,7 @@ inline constexpr wchar_t kSettingsCopyName[] = L"Flatline Settings";
 std::filesystem::path SettingsCopyIn(const std::filesystem::path& picked);
 
 // The cmd commands that delete the program files and the Data folder's files from `folder` once Flatline has closed, then
-// each folder that is empty. `elsewhere`: the folder cmd stands in before and after.
-std::wstring RemovalCommands(const std::filesystem::path& folder, const std::filesystem::path& elsewhere);
+// each folder that is empty. `elsewhere`: the folder cmd stands in before and after. `keep`: as for RemoveData.
+std::wstring RemovalCommands(const std::filesystem::path& folder, const std::filesystem::path& elsewhere, const std::vector<std::wstring>& keep = {});
 
 } // namespace spikebuster::core
