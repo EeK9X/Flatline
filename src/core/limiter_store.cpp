@@ -184,6 +184,15 @@ void DriverBackup::Set(const std::wstring& exe, const DriverBackupEntry& entry) 
 
 void DriverBackup::Remove(const std::wstring& exe) { m_entries.erase(LowerName(exe)); }
 
+bool DriverBackup::Outdated(const std::wstring& exe, const std::wstring& currentProfile) const {
+    const auto entry = Get(exe);
+    return entry.createdProfile && !currentProfile.empty() && entry.profileName != Clean(currentProfile);
+}
+
+uint32_t PowerCloseTarget(uint32_t measured, uint32_t limited, bool pickedByHand) {
+    return measured ? measured : pickedByHand ? 0 : limited;
+}
+
 void DriverBackup::Read(std::wistream& in) {
     m_entries.clear();
     std::wstring line;

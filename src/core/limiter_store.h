@@ -146,6 +146,9 @@ public:
     DriverBackupEntry Get(const std::wstring& exe) const;
     void Set(const std::wstring& exe, const DriverBackupEntry& entry);
     void Remove(const std::wstring& exe);
+    // The entry is about a profile Flatline made, but the driver now uses `currentProfile` for the game (2.08): a driver
+    // installation can remove Flatline's profile and bring one of its own.
+    bool Outdated(const std::wstring& exe, const std::wstring& currentProfile) const;
     bool Empty() const { return m_entries.empty(); }
     const std::map<std::wstring, DriverBackupEntry>& All() const { return m_entries; }
 
@@ -155,6 +158,10 @@ public:
 private:
     std::map<std::wstring, DriverBackupEntry> m_entries;
 };
+
+// The game the GPU power safeguard may close (process ids, 0 = none): the one being measured (2.08). With nothing measured,
+// the limiter's game, but never an app picked by hand for the limiter.
+uint32_t PowerCloseTarget(uint32_t measured, uint32_t limited, bool pickedByHand);
 
 std::wstring LowerName(std::wstring value);
 

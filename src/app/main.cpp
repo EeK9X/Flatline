@@ -6470,14 +6470,14 @@ void PowerGuardTick() {
         p.alerting = false;
         p.alertUntil = now + 10000;
     }
-    const DWORD game = LimiterGameRunning() ? g_limiterPid : (g_snapshot.valid ? g_snapshot.processId : 0);
     // Safeguards (off by default).
-    if (g_settings.powerCapGuard && p.aboveAlert >= std::max(1, g_settings.powerCapDelay) && game && game == g_limiterPid && p.capPid != game) {
-        p.capPid = game;
+    if (g_settings.powerCapGuard && p.aboveAlert >= std::max(1, g_settings.powerCapDelay) && LimiterGameRunning() && p.capPid != g_limiterPid) {
+        p.capPid = g_limiterPid;
         ApplyLiveCap();
     }
-    if (g_settings.powerCloseGuard && p.aboveAlert >= std::max(1, g_settings.powerCloseDelay) && game && !p.closeAt && p.closeCanceledPid != game) {
-        p.closePid = game;
+    const DWORD closing = core::PowerCloseTarget(g_snapshot.valid ? g_snapshot.processId : 0, LimiterGameRunning() ? g_limiterPid : 0, g_pinnedPid != 0);
+    if (g_settings.powerCloseGuard && p.aboveAlert >= std::max(1, g_settings.powerCloseDelay) && closing && !p.closeAt && p.closeCanceledPid != closing) {
+        p.closePid = closing;
         p.closeAt = now + static_cast<ULONGLONG>(std::max(0, g_settings.powerCountdown)) * 1000;
         PowerAlertSound();
     }

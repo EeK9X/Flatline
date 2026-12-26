@@ -68,6 +68,34 @@ TEST(DriverBackupRoundTrip) {
     CHECK(!loaded.Empty());
 }
 
+TEST(ACapInANewDriverProfileGetsItsOwnNote) {
+    DriverBackup backup;
+    CHECK(!backup.Outdated(L"game.exe", L"Some Game"));   // Nothing noted yet.
+    DriverBackupEntry made;
+    made.profileName = L"SpikeBuster game.exe";
+    made.createdProfile = true;
+    backup.Set(L"game.exe", made);
+    CHECK(!backup.Outdated(L"Game.exe", L"SpikeBuster game.exe"));
+    CHECK(!backup.Outdated(L"Game.exe", L""));   // The driver gave no name.
+    CHECK(backup.Outdated(L"Game.exe", L"Some Game"));   // A driver installation brought NVIDIA's own profile.
+    DriverBackupEntry theirs;
+    theirs.profileName = L"Some Game";
+    theirs.hadValue = true;
+    theirs.value = 90;
+    backup.Set(L"game.exe", theirs);
+    CHECK(!backup.Outdated(L"game.exe", L"Some Game"));
+    CHECK(!backup.Outdated(L"game.exe", L"Some Game, renamed"));   // The old value still has to come back.
+}
+
+TEST(PowerSafeguardClosesOnlyTheMeasuredGame) {
+    CHECK_EQ(PowerCloseTarget(10, 10, false), 10u);
+    CHECK_EQ(PowerCloseTarget(10, 20, true), 10u);   // Another app is picked by hand in the limiter.
+    CHECK_EQ(PowerCloseTarget(0, 20, true), 0u);
+    CHECK_EQ(PowerCloseTarget(0, 20, false), 20u);
+    CHECK_EQ(PowerCloseTarget(10, 0, false), 10u);
+    CHECK_EQ(PowerCloseTarget(0, 0, false), 0u);
+}
+
 TEST(GameEngineRoundTrips) {
     GameRules rules;
     GameRule rule{LimiterMode::Recommended, 0};

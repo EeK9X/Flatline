@@ -205,6 +205,8 @@ NvAPI_Status FindOrCreateProfile(NvDRSSessionHandle session, const std::wstring&
     return status;
 }
 
+bool RestoreLocked(NvDRSSessionHandle session, const std::wstring& exe, const core::DriverBackupEntry& entry, std::wstring& message);
+
 DrsResult ApplyNow(const std::wstring& exe, int fps) {
     DrsResult r;
     r.kind = DrsResult::Kind::Apply;
@@ -223,6 +225,14 @@ DrsResult ApplyNow(const std::wstring& exe, int fps) {
 
     // Record the original state before the first change, and keep it until restore.
     auto backup = LoadBackup();
+    if (backup.Outdated(exe, r.profileName)) {
+        // Undo what is left of Flatline's own profile, then note the profile the game uses now.
+        std::wstring message;
+        if (!RestoreLocked(session.Handle(), exe, backup.Get(exe), message)) { r.message = L"Could not remove Flatline's earlier driver profile: " + message; return r; }
+        backup.Remove(exe);
+        status = FindOrCreateProfile(session.Handle(), exe, true, profile, created);   // The handle may have moved.
+        if (status != NVAPI_OK) { r.message = L"Could not find the driver profile for " + exe + L": " + StatusText(status); return r; }
+    }
     if (!backup.Has(exe)) {
         core::DriverBackupEntry entry;
         entry.profileName = r.profileName;
