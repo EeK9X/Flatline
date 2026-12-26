@@ -378,8 +378,8 @@ void FrameAnalyzer::SessionTotals::Add(const FrameRecord& f) {
 
 void FrameAnalyzer::SessionTotals::ForgetTimes(const FrameRecord& f) {
     if (f.flags & kFramePause) return;
-    const auto forget = [](std::map<float, size_t>& counts, float ms) {
-        if (const auto time = counts.find(ms); time != counts.end() && --time->second == 0) counts.erase(time);
+    const auto forget = [](std::map<float, size_t>& times, float ms) {
+        if (const auto time = times.find(ms); time != times.end() && --time->second == 0) times.erase(time);
     };
     forget(frameTimes, f.msBetweenPresents);
     forget(displayIntervals, f.msBetweenDisplayChange);
