@@ -1,6 +1,6 @@
 {
-  "version": "2.07.471",
-  "zip": "Flatline-2.07.471-linux-preview.tar.gz",
-  "sha256": "d8b6d9353df0236616ead93801a97bbb860309a0865244ebe2054e7352cc80ef",
-  "notes": "- With AMD Fluid Motion Frames and Lossless Scaling, the overlay now has a TOTAL FPS row: real and generated frames together. The FPS row only counts the game's own frames there\n- It comes with Real and generated FPS (Overlay tab) and shows while those two add frames. With DLSS, XeSS and FSR the FPS row already is the total"
+  "version": "2.08.476",
+  "zip": "Flatline-2.08.476-linux-preview.tar.gz",
+  "sha256": "f425a4dec29ac6f8c557b03192e7cc40d2775cb6cef30dfb4eda320df5550b4c",
+  "notes": "- Fixed: games with anti-cheat lost their NVIDIA driver cap each time they closed, so the next start had none. After this update, start such a game once and restart it; the cap then stays\n- Fixed: Remove all caps left the cap on games in the background until they closed\n- Fixed: if an NVIDIA driver installation replaced the profile Flatline had made for a game, a driver cap set after that stayed when you removed it or uninstalled Flatline. If a game still has one, turn off Max Frame Rate for it in the NVIDIA Control Panel\n- Fixed: with Close the game on for the GPU power alert and another app picked by hand in the limiter, Flatline asked that app to close instead of your game"
 }
