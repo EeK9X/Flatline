@@ -18,7 +18,7 @@ pub const fn tab_label(vendor: Option<Vendor>) -> &'static str {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Display {
     /// The display and the card can do variable refresh.
     pub supported: bool,
@@ -59,14 +59,14 @@ fn amd_doubling(display: &Display) -> Option<Doubling> {
 }
 
 /// Radeon Chill, the driver's own frame limiter.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Chill {
     pub on: bool,
     pub min_fps: i32,
     pub max_fps: i32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Gpu {
     pub vendor: Vendor,
     pub name: String,

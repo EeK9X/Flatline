@@ -1,2 +1,3 @@
 target/
 !/appkit/build/
+out/

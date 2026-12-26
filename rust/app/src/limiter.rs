@@ -39,7 +39,7 @@ pub struct Conflicts {
     pub names: String,
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct View {
     /// The game the limiter is about; stays after it closed. Empty: none yet.
     pub exe: String,

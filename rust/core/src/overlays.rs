@@ -348,7 +348,7 @@ pub enum Kind {
     Info,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Finding {
     pub overlay: Overlay,
     pub kind: Kind,

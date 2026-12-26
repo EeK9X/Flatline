@@ -154,8 +154,7 @@ impl Others {
             for e in events {
                 changed |= self.note(e, t);
             }
-            if self.image_events == 0
-                && REREAD_MS.get(self.rereads).is_some_and(|after| t - self.started_at >= *after)
+            if self.image_events == 0 && REREAD_MS.get(self.rereads).is_some_and(|after| t - self.started_at >= *after)
             {
                 self.rereads += 1;
                 self.reread_at = if self.reread_at == 0 { t } else { self.reread_at };

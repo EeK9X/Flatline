@@ -43,7 +43,7 @@ impl Sign {
 }
 
 /// The signs found so far, combined into one answer.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Reflex {
     pub module: Option<Sign>,
     /// None while the game's files are still being read.

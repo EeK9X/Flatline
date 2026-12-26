@@ -1,7 +1,7 @@
 //! The G-SYNC tab: what the NVIDIA driver does with variable refresh, the Vulkan/OpenGL present method, and apps that
 //! flicker. On an AMD or Intel card, only what its driver says.
 
-use crate::app::Flatline;
+use crate::app::{Flatline, TIMER_DRIVER};
 use crate::drs::{self, Driver, Job};
 use crate::engine::{Ask, Live};
 use crate::form::{Button, Form, button};
@@ -66,6 +66,8 @@ pub struct Gsync {
     /// The last present method the driver told.
     present: Option<i32>,
     present_waits: Option<Wait>,
+    /// The timer for them runs.
+    timer: bool,
 
     /// Apps the driver is still busy with.
     waits: BTreeMap<String, Wait>,
@@ -204,6 +206,12 @@ impl Flatline {
                 Some(Ok(text)) if s.waits.is_empty() => s.message = text,
                 _ => (),
             }
+        }
+        // Giving up needs no news.
+        let waiting = s.present_waits.is_some() || !s.waits.is_empty();
+        if waiting != s.timer {
+            s.timer = waiting;
+            self.host.timer(TIMER_DRIVER, if waiting { 1000 } else { 0 }, 0);
         }
     }
 

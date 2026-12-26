@@ -84,9 +84,13 @@ impl Shared {
         lock(&self.live).clone()
     }
 
+    /// Shows it when something changed: an open window without a game has nothing to draw.
     pub fn publish(&self, live: Live) {
-        *lock(&self.live) = Arc::new(live);
-        self.window.send(NEWS, 0);
+        let mut now = lock(&self.live);
+        if **now != live {
+            *now = Arc::new(live);
+            self.window.send(NEWS, 0);
+        }
     }
 
     pub fn ask(&self, ask: Ask) {

@@ -418,9 +418,11 @@ impl Session {
         };
         let found = std::fs::read_dir(folder).ok();
         let Some(tool) = found.and_then(|f| f.flatten().map(|e| e.path()).find(is_present_mon)) else {
-            return Err("PresentMon.exe was not found next to Flatline.\n\nUnzip the whole Flatline download into one \
+            return Err(
+                "PresentMon.exe was not found next to Flatline.\n\nUnzip the whole Flatline download into one \
                         folder (it includes PresentMon.exe) and start Flatline from there."
-                .into());
+                    .into(),
+            );
         };
         let out = self.data.join(VERIFY_FOLDER);
         _ = std::fs::create_dir_all(&out);
@@ -435,8 +437,7 @@ impl Session {
         let process = run_hidden(&command, &out)
             .map_err(|e| format!("PresentMon could not be started (error {}).", e.code().0 & 0xFFFF))?;
         self.verify = Some(Verify { process, csv, started: ticks() });
-        self.message =
-            "Verifying against PresentMon: switch back to the game and keep playing for 60 seconds.".into();
+        self.message = "Verifying against PresentMon: switch back to the game and keep playing for 60 seconds.".into();
         Ok(())
     }
 

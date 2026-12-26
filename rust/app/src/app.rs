@@ -42,6 +42,8 @@ const TAB: Id = 100;
 
 const TIMER_SAVE: u32 = 1;
 const TIMER_ASK: u32 = 3;
+/// Each second while the G-SYNC tab waits for the driver.
+pub const TIMER_DRIVER: u32 = 4;
 const SAVE_DELAY_MS: u32 = 500;
 
 const MENU_OPEN: u32 = 1;
@@ -368,6 +370,10 @@ impl App for Flatline {
                 host.repaint();
             }
             Event::Timer(TIMER_SAVE) => self.save_now(),
+            Event::Timer(TIMER_DRIVER) => {
+                self.gsync_news();
+                host.repaint();
+            }
             Event::Timer(TIMER_SAID) => {
                 host.timer(TIMER_SAID, 0, 0);
                 host.repaint();

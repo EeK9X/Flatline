@@ -862,7 +862,9 @@ mod tests {
         let closed = count();
         game.kill().expect("stop play_game");
         _ = game.wait();
-        println!("{joined:?}\nown {own:.1}, capped {capped:.1}, let go {free:.1}, behind {behind:.1}, closed {closed:.1}");
+        println!(
+            "{joined:?}\nown {own:.1}, capped {capped:.1}, let go {free:.1}, behind {behind:.1}, closed {closed:.1}"
+        );
         assert_eq!((joined.state, joined.hooks), (State::Running, Hooks::Ready));
         assert!((own - 120.0).abs() < 8.0 && (capped - 60.0).abs() < 2.0 && (free - 120.0).abs() < 8.0);
         assert_eq!(cap_left, Some(0));

@@ -33,7 +33,7 @@ pub mod flag {
     pub const UNEVEN_ENTRY: u16 = 1 << 8;
 }
 
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Frame {
     /// When the CPU started the present.
     pub qpc: u64,

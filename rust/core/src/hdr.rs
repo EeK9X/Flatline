@@ -83,7 +83,7 @@ pub fn auto_hdr_forced(behaviors: &str) -> bool {
 }
 
 /// The display the game is on. 0 nits: unknown.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Display {
     /// Windows HDR is on for it.
     pub hdr_on: bool,
@@ -97,7 +97,7 @@ pub struct Display {
 }
 
 /// The game being measured.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Game {
     pub name: String,
     pub signal: Option<Signal>,

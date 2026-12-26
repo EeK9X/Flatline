@@ -16,7 +16,7 @@ use flatline_core::reflex::Reflex;
 use flatline_core::trace_loss::Loss;
 use std::sync::Arc;
 
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Live {
     /// The user stopped everything for now.
     pub paused: bool,
@@ -77,7 +77,7 @@ pub struct Live {
 }
 
 /// The session: everything measured since the game came to the front first.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Measured {
     /// 0: none.
     pub pid: u32,
@@ -102,7 +102,7 @@ pub struct Measured {
 }
 
 /// What else runs around the game.
-#[derive(Clone, Default)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Around {
     pub pid: u32,
     pub findings: Vec<Finding>,
