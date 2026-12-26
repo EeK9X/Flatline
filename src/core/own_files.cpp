@@ -194,12 +194,13 @@ void ClearUpdateFolder(const fs::path& dataFolder) {
     fs::remove(update, ec);
 }
 
-void RemoveData(const fs::path& folder) {
+void RemoveData(const fs::path& folder, const std::vector<std::wstring>& keep) {
     if (!RealFolder(folder)) return;
     std::error_code ec;
     ClearUpdateFolder(folder);
     fs::remove_all(folder / L"settings.pre-update", ec);
     auto files = DataFiles(folder);
+    std::erase_if(files, [&](const fs::path& file) { return std::find(keep.begin(), keep.end(), file.wstring()) != keep.end(); });
     files.push_back(fs::path(L"Verify") / L"-");   // These two go when they are empty, even if Flatline left no file in them.
     files.push_back(fs::path(L"Diagnostics") / L"-");
     RemoveFiles(folder, files);
@@ -210,7 +211,7 @@ fs::path SettingsCopyIn(const fs::path& picked) {
     return picked / kSettingsCopyName;
 }
 
-std::wstring RemovalCommands(const fs::path& folder, const fs::path& elsewhere) {
+std::wstring RemovalCommands(const fs::path& folder, const fs::path& elsewhere, const std::vector<std::wstring>& keep) {
     const auto quoted = [](const std::wstring& text) { return L"\"" + text + L"\""; };
     // Relative names, so a long folder path can't make the line longer than cmd allows. The rest runs only when cd worked.
     std::wstring out = L"cd /d " + quoted(folder.wstring()) + L" && (cd";
@@ -218,7 +219,8 @@ std::wstring RemovalCommands(const fs::path& folder, const fs::path& elsewhere) 
         out += L" & del /f /q " + quoted(file) + L" " + quoted(std::wstring(file) + L".old?");   // "?" is one character or none.
     const fs::path data = folder / L"Data";
     for (const wchar_t* file : kDataFiles)
-        if (ReachedWithoutLinks(data, Native(file))) out += L" & del /f /q " + quoted(L"Data\\" + std::wstring(file));
+        if (std::find(keep.begin(), keep.end(), file) == keep.end() && ReachedWithoutLinks(data, Native(file)))
+            out += L" & del /f /q " + quoted(L"Data\\" + std::wstring(file));
     for (const wchar_t* tree : kDataTrees)
         if (ReachedWithoutLinks(data, Native(tree))) out += L" & rd /s /q " + quoted(L"Data\\" + std::wstring(tree));
     for (const wchar_t* empty : {L"Data\\update", L"Data\\Verify", L"Data\\Diagnostics", L"Data", L"Profiles\\Apps", L"Profiles", L"Reports"})

@@ -14812,9 +14812,62 @@ void RememberWindowPlacement(HWND window) {
 bool HasProfiles(const std::filesystem::path& folder) { return !core::SettingsFiles(folder).empty(); }
 
 // Removes Flatline's files in %APPDATA%\Flatline\Profiles and, when nothing else is left, %APPDATA%\Flatline.
-void RemoveUserProfiles() {
+// --- One Flatline for each settings file (2.06) ---------------------------------------------------------------
+// Two of them would write over each other's settings. A copy in another folder has its own and still runs beside this one.
+const std::wstring& SettingsClaimName() {
+    static const std::wstring name = [] {
+        std::error_code ec;
+        const auto place = IsPortable() ? ExeFolder() : UserProfilesFolder();
+        const auto real = std::filesystem::weakly_canonical(place, ec);   // The same folder through a link or a short name.
+        auto text = Lower((ec ? place : real).wstring());
+        std::replace(text.begin(), text.end(), L'\\', L'/');   // Windows takes no backslash in these names.
+        // Window property names have a length limit, so the path goes in as a number (FNV-1a).
+        uint64_t hash = 14695981039346656037ull;
+        for (const wchar_t c : text) hash = (hash ^ c) * 1099511628211ull;
+        return L"Flatline.Settings." + std::to_wstring(hash);
+    }();
+    return name;
+}
+
+BOOL CALLBACK FindClaimedWindow(HWND window, LPARAM found) {
+    if (!GetPropW(window, SettingsClaimName().c_str())) return TRUE;
+    *reinterpret_cast<HWND*>(found) = window;
+    return FALSE;
+}
+
+// False when a Flatline with these settings is already open: it comes to the front, and this one ends.
+bool ClaimSettings(bool startup) {
+    for (int i = 0; i < 100; ++i) {
+        HANDLE claim = CreateMutexW(nullptr, FALSE, SettingsClaimName().c_str());   // Held until this Flatline ends.
+        if (GetLastError() != ERROR_ALREADY_EXISTS) return true;
+        if (claim) CloseHandle(claim);
+        HWND open = nullptr;
+        EnumWindows(FindClaimedWindow, reinterpret_cast<LPARAM>(&open));
+        if (open) {
+            if (startup) return false;   // Start with Windows opens no window.
+            DWORD process = 0;
+            GetWindowThreadProcessId(open, &process);
+            AllowSetForegroundWindow(process);
+            if (PostMessageW(open, kTrayMessage, 0, NIN_SELECT)) return false;
+        }
+        Sleep(100);   // It is closing, or still starting.
+    }
+    if (!startup)
+        spikebuster::dialogs::ThemedMessageBox(nullptr, L"Flatline is already starting or closing. If a Flatline window is open, answer it first. "
+            L"If nothing happens, end Flatline in Task Manager and start it again.", kAppName, MB_OK | MB_ICONINFORMATION);
+    return false;
+}
+
+// `keepNotes` (2.06): Flatline.ini stays, because it notes something Uninstall couldn't put back.
+void RemoveSettings(const std::filesystem::path& folder, bool keepNotes) {
+    auto files = core::SettingsFiles(folder);
+    if (keepNotes) std::erase(files, std::filesystem::path(L"Flatline.ini"));
+    core::RemoveFiles(folder, files);
+}
+
+void RemoveUserProfiles(bool keepNotes = false) {
     std::error_code ec;
-    core::RemoveFiles(UserProfilesFolder(), core::SettingsFiles(UserProfilesFolder()));
+    RemoveSettings(UserProfilesFolder(), keepNotes);
     std::filesystem::remove(UserProfilesFolder().parent_path(), ec);   // Only when empty.
 }
 
@@ -15133,12 +15186,12 @@ std::wstring Quoted(const std::filesystem::path& path) { return L"\"" + path.wst
 // Portable: Flatline's own files can't be deleted while Flatline.exe runs, so a hidden
 // cmd removes the program files and Data's a few seconds after exit. Only files Flatline ships or creates are
 // named (core/own_files.h): each folder goes only when nothing else is left in it.
-void ScheduleFolderRemoval(int waitSeconds = 3) {
+void ScheduleFolderRemoval(int waitSeconds = 3, const std::vector<std::wstring>& keep = {}) {
     std::array<wchar_t, MAX_PATH> system{};
     GetSystemDirectoryW(system.data(), static_cast<UINT>(system.size()));
     // Full paths, and System32 as the current folder: cmd looks there first for a program without one.
     std::wstring line = Quoted(std::filesystem::path(system.data()) / L"cmd.exe") + L" /d /c " + std::wstring(system.data()) + L"\\ping.exe -n " +
-        std::to_wstring(waitSeconds + 1) + L" 127.0.0.1 >nul & " + core::RemovalCommands(ExeFolder(), system.data());
+        std::to_wstring(waitSeconds + 1) + L" 127.0.0.1 >nul & " + core::RemovalCommands(ExeFolder(), system.data(), keep);
     // CREATE_NO_WINDOW only: DETACHED_PROCESS cancels it, and ping then opens a visible console.
     STARTUPINFOW startup{sizeof(startup)};
     startup.dwFlags = STARTF_USESHOWWINDOW;
@@ -15362,6 +15415,8 @@ int RunUninstall(bool fromSetup, bool silent) {
 
     std::wstring problems;
     std::error_code ec;
+    // 2.06: the old values of what couldn't be put back. These files stay, or nobody could put it back later.
+    std::vector<std::wstring> needed;
     // Start with Windows.
     if (startupTask && !SetStartWithWindows(false)) problems += L"The Start with Windows task could not be removed (Task Scheduler, task \"Flatline\").\n";
     // Driver caps.
@@ -15369,6 +15424,7 @@ int RunUninstall(bool fromSetup, bool silent) {
         std::wstring error;
         nv::RestoreAllNow(error);
         if (!error.empty()) problems += error + L"\n";
+        if (!nv::BackedUpGames().empty()) needed.push_back(DriverBackupPath().filename().wstring());
     }
     const bool capsLeft = !nv::BackedUpGames().empty();
     // G-SYNC driver values: always put back as they were (a system change Flatline made).
@@ -15376,27 +15432,35 @@ int RunUninstall(bool fromSetup, bool silent) {
     if (gsyncChanged) {
         std::wstring error;
         gsyncRestored = vrr::RestoreBackup(error);
-        if (!gsyncRestored) problems += error + L" They are listed in " + GsyncBackupPath().wstring() + L".\n";
+        if (!gsyncRestored) { problems += error + L"\n"; needed.push_back(GsyncBackupPath().filename().wstring()); }
     }
     // Fixed refresh for apps (1.38): also a system change, always undone.
     int fixedApps = 0;
     {
         std::wstring error;
         fixedApps = nv::RestoreFixedRefreshNow(error);
-        if (!error.empty()) problems += error + L"\n";
+        if (!error.empty()) { problems += error + L"\n"; needed.push_back(L"fixed-refresh-backup.ini"); }
     }
     // Experimental features (1.48): blocked overlays and stopped apps, always put back.
     std::wstring experimentalUndone;
     if (HasExperimentalChanges()) {
         std::wstring error;
         if (!RevertExperimentalFeatures(experimentalUndone, error)) problems += error + L"\n";
+        if (flatline::othergpu::HasBackup()) needed.push_back(AmdBackupPath().filename().wstring());
     }
     // Vulkan/OpenGL present method (1.53): a system change, always put back.
     bool presentRestored = false;
     if (nv::PresentMethodChanged()) {
         std::wstring error;
         presentRestored = nv::RestorePresentMethodNow(error);
-        if (!presentRestored) problems += error + L"\n";
+        if (!presentRestored) { problems += error + L"\n"; needed.push_back(L"present-method-backup.ini"); }
+    }
+    // Blocked overlays and stopped apps are noted in Flatline.ini itself.
+    const bool keepNotes = choice == kDelete && (!ExpValue(kExpOverlayFiles).empty() || !ExpValue(kExpBgAppsNote).empty());
+    if (!needed.empty() || keepNotes) {
+        problems += L"To try again, put Flatline back where it was and uninstall it once more. It needs what is left in ";
+        if (!needed.empty()) problems += DataFolder().wstring() + (keepNotes ? L" and " : L"");
+        problems += (keepNotes ? profiles.wstring() : std::wstring()) + L", so don't delete that.\n";
     }
     // Settings.
     std::filesystem::path keptAt;
@@ -15412,7 +15476,7 @@ int RunUninstall(bool fromSetup, bool silent) {
         }
     }
     if (choice == kDelete) {
-        if (!portable) RemoveUserProfiles();
+        if (!portable) RemoveUserProfiles(keepNotes);
         // The settings copy: only Flatline's own files, then the folder if it is empty.
         for (const auto& copy : {settingsCopy, DefaultCopyFolder()}) {
             if (!copy.empty()) core::RemoveSettingsCopy(copy);
@@ -15423,7 +15487,7 @@ int RunUninstall(bool fromSetup, bool silent) {
     }
     // Logs, backups, Verify captures (portable: after the last dialog).
     if (!portable) {
-        core::RemoveData(LocalAppData() / L"Flatline");
+        core::RemoveData(LocalAppData() / L"Flatline", needed);
         std::filesystem::remove_all(LocalAppData() / L"SpikeBuster", ec);   // Before the rename.
     }
 
@@ -15463,8 +15527,8 @@ int RunUninstall(bool fromSetup, bool silent) {
         spikebuster::dialogs::ThemedTaskDialog(&done, nullptr, nullptr, nullptr);
     }
     if (portable) {
-        if (folderProfilesSafe) core::RemoveFiles(FolderProfilesFolder(), core::SettingsFiles(FolderProfilesFolder()));
-        ScheduleFolderRemoval();
+        if (folderProfilesSafe) RemoveSettings(FolderProfilesFolder(), keepNotes);
+        ScheduleFolderRemoval(3, needed);
     }
     if (SUCCEEDED(com)) CoUninitialize();
     return 0;
@@ -17205,6 +17269,23 @@ HBRUSH ColorStatic(HDC dc, HWND control) {
     return g_pageBrush;
 }
 
+// What is only in memory until Flatline closes: the window's place, a list still being typed, a change waiting for kSaveTimer.
+void SaveOpenEdits(HWND window) {
+    RememberWindowPlacement(window);
+    if (g_controls.exclusions) g_settings.exclusions = ControlText(g_controls.exclusions);
+    if (g_controls.allow) g_settings.alwaysGames = ControlText(g_controls.allow);
+    KillTimer(window, kSaveTimer);
+    SaveSettings();
+}
+
+void EndSessionWithLastFrames() {
+    if (g_monitoring) {
+        auto batch = spikebuster::TakePresentationFrames();
+        if (batch.processId == g_sessionPid) AddMeasuredFrames(batch.processId, batch.frames);
+    }
+    EndSession();
+}
+
 LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     switch (message) {
     case WM_CREATE:
@@ -17401,7 +17482,11 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (wParam == kHotkeyId) { if (!CancelPowerSafeguard()) ToggleOverlayShown(); return 0; }
         break;
     case WM_ENDSESSION:
-        if (wParam && g_firstCopy) { std::wstring error; RestoreAmd(error); }   // Windows is closing: WM_DESTROY never comes.
+        if (!wParam) return 0;
+        // Windows is closing: WM_DESTROY never comes.
+        SaveOpenEdits(window);   // 2.06.
+        EndSessionWithLastFrames();
+        if (std::wstring error; g_firstCopy) RestoreAmd(error);
         return 0;
     case WM_DISPLAYCHANGE:
         if (g_monitoring) SampleForeground();
@@ -17448,10 +17533,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     }
     case WM_CLOSE:
-        RememberWindowPlacement(window);
-        if (g_controls.exclusions) g_settings.exclusions = ControlText(g_controls.exclusions);
-        if (g_controls.allow) g_settings.alwaysGames = ControlText(g_controls.allow);
-        SaveSettings();
+        SaveOpenEdits(window);
         if (g_settings.closeToTray) {
             if (!g_settings.trayReminderShown) {
                 spikebuster::dialogs::ThemedMessageBox(window,
@@ -17501,18 +17583,11 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         RememberWindowPlacement(window); SaveSettings();
         return 0;
     case WM_DESTROY:
-        RememberWindowPlacement(window);
-        if (g_controls.exclusions) g_settings.exclusions = ControlText(g_controls.exclusions);
-        if (g_controls.allow) g_settings.alwaysGames = ControlText(g_controls.allow);
-        KillTimer(window, kSaveTimer);
-        SaveSettings();
+        RemovePropW(window, SettingsClaimName().c_str());   // Flatline started again now waits for this one to end.
+        SaveOpenEdits(window);
         KillTimer(window, kAnalyzerTimer);
         if (g_verifyProcess) AbortVerification(L"");
-        if (g_monitoring) {
-            auto batch = spikebuster::TakePresentationFrames();
-            if (batch.processId == g_sessionPid) AddMeasuredFrames(batch.processId, batch.frames);
-        }
-        EndSession();
+        EndSessionWithLastFrames();
         spikebuster::overlayblock::StopWatch();   // 1.48: the folder watch ends with Flatline; the blocks stay.
         spikebuster::StopPresentationEtw();
         flatline::gamestart::Stop();
@@ -17580,11 +17655,13 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
             Sleep(100);
         }
     }
+    InitializeDarkModeSupport();
+    const bool showsWindow = commandLine.find(L"--osd-preview") == std::wstring::npos && ScreenshotDemoTab() < 0;
+    if (showsWindow && !ClaimSettings(commandLine.find(L"--startup") != std::wstring::npos)) return 0;
     // Lets the setup program see a running Flatline (AppMutex) and close it first.
     if (CreateMutexW(nullptr, FALSE, L"FlatlineAppMutex"); GetLastError() == ERROR_ALREADY_EXISTS) g_firstCopy = false;
     flatline::gamestart::StopLeftover();   // From a Flatline that didn't close properly.
 
-    InitializeDarkModeSupport();
     const int screenshotTab = ScreenshotDemoTab();   // -1 except in the screenshot build.
     if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) ChoosePortableStorage();
     MigrateSpikeBusterData();
@@ -17653,6 +17730,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
         settingsStyle, settingsRect.left, settingsRect.top, settingsRect.right - settingsRect.left, settingsRect.bottom - settingsRect.top,
         nullptr, nullptr, instance, nullptr);
     if (!g_settingsWindow || !g_overlayWindow) return 1;
+    SetPropW(g_settingsWindow, SettingsClaimName().c_str(), instance);   // ClaimSettings finds the window by it.
     // The default size for the text size: at the saved place (top-left kept) or the bottom right of the screen.
     ApplyDefaultWindowSize(g_settingsWindow, !g_settings.windowSaved);
     RegisterConfiguredHotkey(false);

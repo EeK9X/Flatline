@@ -192,6 +192,20 @@ TEST(NothingIsDeletedOrMovedThroughALink) {
     CHECK(!fs::exists(t.at / "target" / "Data" / "sessions.csv"));
 }
 
+TEST(UninstallKeepsABackupItCouldntPutBack) {
+    Folder t("kept-backup");
+    const auto data = t.at / "Data";
+    for (const char* file : {"gsync-backup.ini", "amd-backup.ini", "sessions.csv"}) Put(data / file);
+    const auto line = RemovalCommands(t.at, fs::path(L"System"), {L"gsync-backup.ini"});
+    CHECK(line.find(L"\"Data\\gsync-backup.ini\"") == std::wstring::npos);
+    CHECK(line.find(L"\"Data\\amd-backup.ini\"") != std::wstring::npos);
+    CHECK(line.find(L"\"Data\\sessions.csv\"") != std::wstring::npos);
+    RemoveData(data, {L"gsync-backup.ini"});
+    CHECK(fs::exists(data / "gsync-backup.ini"));
+    CHECK(!fs::exists(data / "amd-backup.ini"));
+    CHECK(!fs::exists(data / "sessions.csv"));
+}
+
 TEST(RemovalCommandsNameEveryFile) {
     Folder t("commands");
     Put(t.at / "Data" / "sessions.csv");

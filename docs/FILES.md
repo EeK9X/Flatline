@@ -20,7 +20,7 @@ Flatline 1.18 and later. "Portable" is the zip (the default download); "installe
 | Uninstall entry | — | Windows Apps list | yes (setup) |
 | Older versions' data | — | `%LOCALAPPDATA%\SpikeBuster` (copied once on first start) | yes |
 
-Flatline deletes only the files in this table, by name (`src/core/own_files.h`; a per-game profile is recognized by its first lines). A folder goes only when nothing else is in it, except `Data\update\new` and `Data\settings.pre-update`, which only Flatline fills. A new file in `Data` has to be added to that list, or Uninstall leaves it behind.
+Flatline deletes only the files in this table, by name (`src/core/own_files.h`; a per-game profile is recognized by its first lines). A backup of driver values that couldn't be put back stays too, and Uninstall says where (2.06). A folder goes only when nothing else is in it, except `Data\update\new` and `Data\settings.pre-update`, which only Flatline fills. A new file in `Data` has to be added to that list, or Uninstall leaves it behind.
 
 Nothing else is written: no registry keys (only the setup's own uninstall entry and the G-SYNC driver values you choose), no services, no drivers. Flatline's own limiter (Method: Flatline) runs inside the game while Flatline runs and leaves no files.
 
