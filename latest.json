@@ -1,6 +1,6 @@
 {
-  "version": "2.06.468",
-  "zip": "Flatline-2.06.468-portable.zip",
-  "sha256": "c371169901a3287a908908d03e27a07a567847eedda77ed5ac4e206aa5588fe5",
-  "notes": "- The overlay's GENERATED row now reads +78 (2x) instead of 78 · 2x, so it's clear that these frames come on top of the real ones\n- Fixed: starting Flatline twice opened a second one, and the last one closed wrote over the other's settings. Now the open one comes to the front\n- Fixed: what you changed just before Windows shut down could be lost, and so could the log of the game session still running\n- Fixed: when Uninstall couldn't put a graphics driver setting back, it also deleted the note of the old value. The note now stays, and Uninstall says where it is\n- Fixed: Flatline's icon next to the clock didn't come back after Windows Explorer restarted\n- Fixed: Stable refused Alt+M as a shortcut, keeping it for motion clarity, which only Experimental has\n- Fixed: the update button said Checking while an update was downloading\n- Fixed: a shortcut mistyped in the settings file, such as F1x, counted as F1"
+  "version": "2.07.471",
+  "zip": "Flatline-2.07.471-portable.zip",
+  "sha256": "72b62dd249e0d61dbf50dff50dbdb136e23b9a144d9745700bfc67b3c76efdc0",
+  "notes": "- With AMD Fluid Motion Frames and Lossless Scaling, the overlay now has a TOTAL FPS row: real and generated frames together. The FPS row only counts the game's own frames there\n- It comes with Real and generated FPS (Overlay tab) and shows while those two add frames. With DLSS, XeSS and FSR the FPS row already is the total"
 }
