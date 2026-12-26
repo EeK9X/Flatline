@@ -1,12 +1,14 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 2.07 LANGUAGES C CXX)
+project(Flatline VERSION 2.08 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
 endif()
 set(SPIKEBUSTER_VERSION "${PROJECT_VERSION_MAJOR}.${PROJECT_VERSION_MINOR}.${SPIKEBUSTER_BUILD_NUMBER}")
+# The minor version as a number for C++ and resource files, where 08 is an invalid octal number.
+math(EXPR FLATLINE_VERSION_MINOR_NUMBER "${PROJECT_VERSION_MINOR}")
 
 # Builds must not reveal the build machine: trim the source folder from __FILE__
 # (PresentMon's asserts and logs use it), in both slash styles.
@@ -139,7 +141,7 @@ if(WIN32)
     target_include_directories(FlatlinePacer PRIVATE src ${CMAKE_CURRENT_BINARY_DIR}/generated ${MINHOOK_ROOT}/include ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
     target_compile_features(FlatlinePacer PRIVATE cxx_std_20)
     target_compile_definitions(FlatlinePacer PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00
-        FLATLINE_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} FLATLINE_VERSION_MINOR=${PROJECT_VERSION_MINOR})
+        FLATLINE_VERSION_MAJOR=${PROJECT_VERSION_MAJOR} FLATLINE_VERSION_MINOR=${FLATLINE_VERSION_MINOR_NUMBER})
     if(CMAKE_SIZEOF_VOID_P EQUAL 4)
         set_target_properties(FlatlinePacer PROPERTIES OUTPUT_NAME FlatlinePacer32)
     endif()

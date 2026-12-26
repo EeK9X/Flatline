@@ -5,6 +5,17 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.08
+### Stable
+- Fixed: games with anti-cheat lost their NVIDIA driver cap each time they closed, so the next start had none. After this update, start such a game once and restart it; the cap then stays
+- Fixed: Remove all caps left the cap on games in the background until they closed
+- Fixed: if an NVIDIA driver installation replaced the profile Flatline had made for a game, a driver cap set after that stayed when you removed it or uninstalled Flatline. If a game still has one, turn off Max Frame Rate for it in the NVIDIA Control Panel
+- Fixed: with Close the game on for the GPU power alert and another app picked by hand in the limiter, Flatline asked that app to close instead of your game
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.08
+
 ## 2.07
 ### Stable
 - With AMD Fluid Motion Frames and Lossless Scaling, the overlay now has a TOTAL FPS row: real and generated frames together. The FPS row only counts the game's own frames there

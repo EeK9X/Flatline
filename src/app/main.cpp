@@ -6470,14 +6470,14 @@ void PowerGuardTick() {
         p.alerting = false;
         p.alertUntil = now + 10000;
     }
-    const DWORD game = LimiterGameRunning() ? g_limiterPid : (g_snapshot.valid ? g_snapshot.processId : 0);
     // Safeguards (off by default).
-    if (g_settings.powerCapGuard && p.aboveAlert >= std::max(1, g_settings.powerCapDelay) && game && game == g_limiterPid && p.capPid != game) {
-        p.capPid = game;
+    if (g_settings.powerCapGuard && p.aboveAlert >= std::max(1, g_settings.powerCapDelay) && LimiterGameRunning() && p.capPid != g_limiterPid) {
+        p.capPid = g_limiterPid;
         ApplyLiveCap();
     }
-    if (g_settings.powerCloseGuard && p.aboveAlert >= std::max(1, g_settings.powerCloseDelay) && game && !p.closeAt && p.closeCanceledPid != game) {
-        p.closePid = game;
+    const DWORD closing = core::PowerCloseTarget(g_snapshot.valid ? g_snapshot.processId : 0, LimiterGameRunning() ? g_limiterPid : 0, g_pinnedPid != 0);
+    if (g_settings.powerCloseGuard && p.aboveAlert >= std::max(1, g_settings.powerCloseDelay) && closing && !p.closeAt && p.closeCanceledPid != closing) {
+        p.closePid = closing;
         p.closeAt = now + static_cast<ULONGLONG>(std::max(0, g_settings.powerCountdown)) * 1000;
         PowerAlertSound();
     }
@@ -7069,7 +7069,19 @@ void LimiterStep() {
         UpdateLimiterUi();
         return;
     }
-    if (useLive) {
+    const bool liveRuns = LiveReady(live) && live.processId == g_limiterPid && live.presents > 0;
+    static std::wstring neverRuns;   // The last game Flatline's limiter couldn't run in.
+    const auto game = core::LowerName(g_limiterExe);
+    if (LimiterGameRunning() && (live.state == pc::HostState::Blocked || g_liveUnsupported)) neverRuns = game;
+    else if (liveRuns && neverRuns == game) neverRuns.clear();
+    const auto capStep = core::StepForDriverCap(useLive, liveRuns, LimiterGameRunning(), neverRuns == game && !acOverride);
+    if (capStep == core::DriverCapStep::Leave) {
+        g_limiterOverSince = 0;
+        g_limiterNeedsRestart = false;
+        UpdateLimiterUi();
+        return;
+    }
+    if (capStep == core::DriverCapStep::Remove) {
         // Remove Flatline's own driver cap so it can't hold the game below the live cap.
         if (g_limiterReadDone && g_driverCapFps > 0 && !g_liveDriverCleared && DriverHasFlatlineCap(g_limiterExe)) {
             nv::RequestRestore(g_limiterExe);
@@ -7528,6 +7540,7 @@ void RestoreDriverSettings() {
     SaveGameRules();
     g_limiterRequestedFps = 0;
     g_limiterNeedsRestart = false;
+    pc::UncapKept();   // Games in the background; the next tick frees the one in front.
     nv::RequestRestoreAll();
     UpdateLimiterUi();
 }
