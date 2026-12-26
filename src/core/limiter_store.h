@@ -161,8 +161,9 @@ private:
 
 // What Flatline's own limiter means for the driver cap Flatline set (2.08). The driver reads a cap only when a game starts,
 // so a game the limiter can't run in (anti-cheat) has to keep its cap after it closes.
+// `neverRuns`: that was the case the last time the game ran. A game that only needs a restart for the limiter isn't one.
 enum class DriverCapStep { Hold, Leave, Remove };   // Hold: the driver caps this game. Remove: Flatline's limiter does.
-DriverCapStep StepForDriverCap(bool limiterCanRun, bool limiterRuns, bool gameRunning, bool driverHasCap);
+DriverCapStep StepForDriverCap(bool limiterCanRun, bool limiterRuns, bool gameRunning, bool neverRuns);
 
 // The game the GPU power safeguard may close (process ids, 0 = none): the one being measured (2.08). With nothing measured,
 // the limiter's game, but never an app picked by hand for the limiter.

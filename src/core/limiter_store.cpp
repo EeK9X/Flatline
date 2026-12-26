@@ -189,9 +189,9 @@ bool DriverBackup::Outdated(const std::wstring& exe, const std::wstring& current
     return entry.createdProfile && !currentProfile.empty() && entry.profileName != Clean(currentProfile);
 }
 
-DriverCapStep StepForDriverCap(bool limiterCanRun, bool limiterRuns, bool gameRunning, bool driverHasCap) {
+DriverCapStep StepForDriverCap(bool limiterCanRun, bool limiterRuns, bool gameRunning, bool neverRuns) {
     if (!limiterCanRun) return DriverCapStep::Hold;
-    if (!gameRunning) return driverHasCap ? DriverCapStep::Hold : DriverCapStep::Leave;
+    if (!gameRunning) return neverRuns ? DriverCapStep::Hold : DriverCapStep::Remove;
     return limiterRuns ? DriverCapStep::Remove : DriverCapStep::Leave;
 }
 

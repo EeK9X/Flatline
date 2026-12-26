@@ -93,10 +93,11 @@ TEST(ADriverCapOutlivesAGameTheLimiterCantRunIn) {
     CHECK(StepForDriverCap(true, false, false, true) == DriverCapStep::Hold);
     // The next start, until the game is checked again.
     CHECK(StepForDriverCap(true, false, true, true) == DriverCapStep::Leave);
+    CHECK(StepForDriverCap(true, false, true, false) == DriverCapStep::Leave);
     // Flatline's limiter really runs: the driver cap goes.
-    CHECK(StepForDriverCap(true, true, true, true) == DriverCapStep::Remove);
-    // A closed game without a driver cap doesn't get one.
-    CHECK(StepForDriverCap(true, false, false, false) == DriverCapStep::Leave);
+    CHECK(StepForDriverCap(true, true, true, false) == DriverCapStep::Remove);
+    // A closed game that only needed a restart for the limiter: its next start is without the driver cap.
+    CHECK(StepForDriverCap(true, false, false, false) == DriverCapStep::Remove);
 }
 
 TEST(PowerSafeguardClosesOnlyTheMeasuredGame) {
