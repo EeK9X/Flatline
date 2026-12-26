@@ -17,6 +17,9 @@ report "no MessageBox/TaskDialog" "$(files 'src/**' | xargs -r grep -nE '\b(Mess
 # Text follows the Windows smoothing setting (ClearType or grayscale), so OLED users who chose grayscale get it here too.
 report "no forced ClearType fonts" "$(files 'src/**' | xargs -r grep -nE '\bCLEARTYPE_QUALITY\b' 2>/dev/null | grep -vE '^[^:]+:[0-9]+:\s*//')"
 
+# Two samples taken back to back give a CPU clock that covers no time (bug fixed in 2.09): only ReadCpu samples it.
+report "the CPU clock is sampled in one place" "$(grep -n 'PdhCollectQueryData(g_cpu\.pdh)' src/app/sensors.cpp | tail -n +2)"
+
 # Every license file a build ships is on both uninstall lists, or "Delete everything" leaves the folder behind (1.90).
 missing=""
 for name in $(grep -oE 'package/[A-Za-z0-9-]+-LICENSE\.(txt|md)' .github/workflows/build.yml | sed 's|package/||' | sort -u); do

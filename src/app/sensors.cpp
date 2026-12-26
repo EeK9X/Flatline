@@ -211,7 +211,7 @@ void OpenCpu() {
         const bool ok = PdhAddEnglishCounterW(g_cpu.pdh, L"\\Processor Information(_Total)\\% Processor Performance", 0, &g_cpu.performance) == ERROR_SUCCESS &&
             PdhAddEnglishCounterW(g_cpu.pdh, L"\\Processor Information(_Total)\\Processor Frequency", 0, &g_cpu.frequency) == ERROR_SUCCESS;
         if (!ok) { PdhCloseQuery(g_cpu.pdh); g_cpu.pdh = nullptr; }
-        else PdhCollectQueryData(g_cpu.pdh);
+        // No sample here: ReadCpu takes the first one, and the clock shows from the second, a second later.
     }
     if (PdhOpenQueryW(nullptr, 0, &g_cpu.thermal) == ERROR_SUCCESS) {
         if (PdhAddEnglishCounterW(g_cpu.thermal, L"\\Thermal Zone Information(*)\\High Precision Temperature", 0, &g_cpu.zones) != ERROR_SUCCESS) {
