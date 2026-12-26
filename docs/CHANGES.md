@@ -5,6 +5,16 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.10
+### Stable
+- The Analyzer tab no longer stutters more the longer you play: its whole-session numbers now take about as long after hours as after a minute
+- Flatline opens faster, and switching tabs and resizing the window are quicker
+- With no game running, an open Flatline window uses less CPU
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.10
+
 ## 2.09
 ### Stable
 - Fixed: the CPU clock could show a wrong number for the first second. It now stays blank until there is a real reading

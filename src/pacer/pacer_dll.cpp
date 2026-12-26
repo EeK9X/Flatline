@@ -1,4 +1,4 @@
-// FlatlinePacer.dll: Flatline's live frame limiter (Layer B in docs/PLAN.md).
+// FlatlinePacer.dll: Flatline's live frame limiter.
 //
 // Flatline.exe loads this DLL into a single-player game when the user picks the
 // live limiter (never in games with anti-cheat; see core/anticheat.h). It hooks

@@ -4,7 +4,6 @@ _Formerly SpikeBuster (renamed in 1.4). The GitHub repository is EeK9X/Flatline 
 
 A Windows frame-rate limiter aimed at perfectly flat frame times with VRR/G-SYNC left on, and at keeping OLED VRR flicker as low as the hardware allows.
 
-- Plan: [docs/PLAN.md](PLAN.md)
 - Starting point: ResID 0.12.0 buildfix1 (its unchanged copy is in this repository's git history)
 
 ## Current state

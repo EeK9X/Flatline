@@ -568,7 +568,6 @@ int g_activeTab = 0;
 std::array<bool, kSectionCount> g_sectionOpen{};   // Settings sections, all collapsed at start.
 bool g_presentationOpen{};                         // Analyzer > Presentation.
 bool g_latencyOpen = true;                         // Analyzer > Latency (1.19), open by default.
-int g_latencyTop = 0;                              // Content y of the Latency header (preview scrolls to it).
 UINT g_forcedUiDpi = 0;                            // --osd-preview: draw the app at this DPI (300% shots).
 std::array<int, kTabCount> g_scroll{};             // Scroll position of each page, in pixels.
 std::array<int, kTabCount> g_contentHeight{};
@@ -809,13 +808,6 @@ ProfilesPlace ReadProfilesPlace() {
     }
     return ProfilesPlace::Folder;
 }
-bool WriteProfilesPlace(ProfilesPlace place) {
-    std::wofstream file(PortableConfigPath(), std::ios::trunc);
-    file << L"; Flatline portable copy. profiles=folder keeps settings in the Profiles folder here;\n"
-         << L"; profiles=user keeps them in %APPDATA%\\Flatline\\Profiles, which survives deleting this folder.\n"
-         << L"profiles=" << (place == ProfilesPlace::User ? L"user" : L"folder") << L"\n";
-    return static_cast<bool>(file);
-}
 
 std::filesystem::path g_profilesFolder;
 
@@ -855,6 +847,51 @@ std::string ReadBytes(const std::filesystem::path& path) {
     return {std::istreambuf_iterator<char>(file), {}};
 }
 
+// Settings that are read and written as they are, by their names in Flatline.ini. LoadSettings and SaveSettings
+// handle the others (older names, lists, values that depend on another) themselves.
+struct SavedFlag { const wchar_t* key; bool Settings::*field; };
+struct SavedNumber { const wchar_t* key; int Settings::*field; int low, high; };
+struct SavedText { const wchar_t* key; std::wstring Settings::*field; };
+constexpr SavedFlag kSavedFlags[]{
+    {L"compactOne", &Settings::compactOne}, {L"compactTwo", &Settings::compactTwo}, {L"fpsLarge", &Settings::fpsLarge}, {L"fpsOnlyLarge", &Settings::fpsOnlyLarge},
+    {L"overlayShown", &Settings::overlayShown}, {L"cardsOnly", &Settings::cardsOnly}, {L"brandColors", &Settings::brandColors}, {L"oledShift", &Settings::oledShift},
+    {L"latencyInput", &Settings::latencyInput}, {L"closeToTray", &Settings::closeToTray}, {L"powerSound", &Settings::powerSound},
+    {L"powerCapGuard", &Settings::powerCapGuard}, {L"powerOverlayAlert", &Settings::powerOverlayAlert}, {L"powerCloseGuard", &Settings::powerCloseGuard},
+    {L"trayReminderShown", &Settings::trayReminderShown}, {L"liveConsent", &Settings::liveConsent},
+    {L"motionCompare", &Settings::motionCompare}, {L"motionStrobeWarned", &Settings::motionStrobeWarned}, {L"capNewGames", &Settings::capNewGames},
+    {L"gpuCut", &Settings::gpuCut},
+};
+constexpr SavedNumber kSavedNumbers[]{
+    {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
+    {L"overlayTheme", &Settings::overlayTheme, 0, core::kOsdThemeCount - 1}, {L"classicTheme", &Settings::classicTheme, 0, core::kOsdThemeCount},
+    {L"hwTitle", &Settings::hwTitle, 0, core::kOsdHwTitleCount - 1}, {L"overlayRate", &Settings::overlayRate, 0, core::kOsdRateCount - 1},
+    {L"powerYellowW", &Settings::powerYellowW, 0, 1000}, {L"powerRedW", &Settings::powerRedW, 0, 1000}, {L"powerAlertW", &Settings::powerAlertW, 0, 1000},
+    {L"powerCapFps", &Settings::powerCapFps, 20, 240}, {L"powerAlertDelay", &Settings::powerAlertDelay, 1, 600},
+    {L"powerCapDelay", &Settings::powerCapDelay, 1, 600}, {L"powerCloseDelay", &Settings::powerCloseDelay, 1, 600},
+    {L"powerCountdown", &Settings::powerCountdown, 0, 600}, {L"knownRenderScalePercent", &Settings::knownRenderScalePercent, 0, 100},
+    {L"vrrMinHz", &Settings::vrrMinHz, 30, 90}, {L"defaultEngine", &Settings::defaultEngine, 1, 2}, {L"motionGainBfi", &Settings::motionGainBfi, 0, 100},
+    {L"motionGainCrt", &Settings::motionGainCrt, 0, 100}, {L"motionGamma", &Settings::motionGamma, 180, 260},
+    {L"motionLastMode", &Settings::motionLastMode, 1, 5}, {L"motionPanel", &Settings::motionPanel, 0, 2}, {L"pacingPoint", &Settings::pacingPoint, 0, 1},
+    {L"reportGameAction", &Settings::reportGameAction, 0, 2}, {L"reportLastChoice", &Settings::reportLastChoice, 0, 2},
+};
+constexpr SavedText kSavedTexts[]{
+    {L"notGameHotkey", &Settings::notGameHotkey}, {L"motionHotkey", &Settings::motionHotkey}, {L"hintedGames", &Settings::hintedGames},
+    {L"hotkey", &Settings::hotkey}, {L"reportHotkey", &Settings::reportHotkey}, {L"reportFolder", &Settings::reportFolder}, {L"flickerApps", &Settings::flickerApps},
+    {L"flickerHidden", &Settings::flickerHidden}, {L"motionFixedApps", &Settings::motionFixedApps}, {L"motionFixedOff", &Settings::motionFixedOff},
+    {L"displayStrobes", &Settings::displayStrobes},
+};
+
+// False: not a setting of these tables.
+bool LoadPlainSetting(const std::wstring& key, const std::wstring& value) {
+    const auto named = [&](const auto& saved) { return _wcsicmp(saved.key, key.c_str()) == 0; };
+    if (const auto flag = std::ranges::find_if(kSavedFlags, named); flag != std::end(kSavedFlags)) g_settings.*flag->field = std::stoi(value) != 0;
+    else if (const auto number = std::ranges::find_if(kSavedNumbers, named); number != std::end(kSavedNumbers))
+        g_settings.*number->field = std::clamp(std::stoi(value), number->low, number->high);
+    else if (const auto text = std::ranges::find_if(kSavedTexts, named); text != std::end(kSavedTexts)) g_settings.*text->field = value;
+    else return false;
+    return true;
+}
+
 void LoadSettings() {
     std::error_code ec;
     auto path = SettingsPath();
@@ -877,8 +914,8 @@ void LoadSettings() {
         const auto key = Lower(Trim(line.substr(0, equals)));
         const auto value = Trim(line.substr(equals + 1));
         try {
+            if (LoadPlainSetting(key, value)) continue;
             if (key == L"corner") g_settings.corner = static_cast<Corner>(std::clamp(std::stoi(value), 0, 3));
-            else if (key == L"overlaymargin") g_settings.overlayMargin = std::clamp(std::stoi(value), 0, 64);
             else if (key == L"overlaypt") g_settings.overlayPt = std::clamp(std::stoi(value), 8, 24);
             else if (key == L"overlayopacitypct") { g_settings.overlayOpacityPct = std::clamp(std::stoi(value), 0, 100); haveOpacityPct = true; }
             else if (key == L"opacity") legacyOpacity = std::clamp(std::stoi(value), 40, 255);   // 1.2 and older: whole-window alpha.
@@ -890,19 +927,8 @@ void LoadSettings() {
                 if (swscanf_s(value.c_str(), L"%d,%d,%d", &st.pt, &st.opacityPct, &st.layout) == 3) stylesLoaded = true;
                 st.pt = std::clamp(st.pt, 8, 24); st.opacityPct = std::clamp(st.opacityPct / 5 * 5, 0, 100); st.layout = std::clamp(st.layout, 0, 1);
             }
-            else if (key == L"compactone") g_settings.compactOne = std::stoi(value) != 0;
-            else if (key == L"compacttwo") g_settings.compactTwo = std::stoi(value) != 0;
-            else if (key == L"fpslarge") g_settings.fpsLarge = std::stoi(value) != 0;
-            else if (key == L"fpsonlylarge") g_settings.fpsOnlyLarge = std::stoi(value) != 0;
             else if (key == L"overlayorder") g_settings.overlayOrder = core::ParseOsdGroupOrder(value);
             else if (key == L"graphspan") { const int span = std::stoi(value); g_settings.graphSpan = span <= 5 ? 5 : span >= 20 ? 20 : 10; }
-            else if (key == L"overlayshown") g_settings.overlayShown = std::stoi(value) != 0;
-            else if (key == L"overlaydesign") g_settings.overlayDesign = std::clamp(std::stoi(value), 0, core::kOsdDesignCount - 1);
-            else if (key == L"overlaytheme") g_settings.overlayTheme = std::clamp(std::stoi(value), 0, core::kOsdThemeCount - 1);
-            else if (key == L"classictheme") g_settings.classicTheme = std::clamp(std::stoi(value), 0, core::kOsdThemeCount);
-            else if (key == L"cardsonly") g_settings.cardsOnly = std::stoi(value) != 0;
-            else if (key == L"hwtitle") g_settings.hwTitle = std::clamp(std::stoi(value), 0, core::kOsdHwTitleCount - 1);
-            else if (key == L"brandcolors") g_settings.brandColors = std::stoi(value) != 0;
             else if (key == L"latencyshow") g_settings.latencyShow = std::stoi(value) & ((1 << core::kLatencyMetricCount) - 1);
             else if (key == L"latencysource") {   // 1.22 to 1.27: one reading (0 automatic, else metric + 1).
                 const int old = std::clamp(std::stoi(value), 0, core::kLatencyMetricCount);
@@ -910,34 +936,15 @@ void LoadSettings() {
             }
             else if (key.rfind(L"groupscale", 0) == 0 && key.size() == 11 && key[10] >= L'0' && key[10] < L'0' + core::kOsdGroupCount)
                 g_settings.groupScale[static_cast<size_t>(key[10] - L'0')] = std::clamp(std::stoi(value) / core::kOsdGroupScaleStep * core::kOsdGroupScaleStep, core::kOsdGroupScaleMin, core::kOsdGroupScaleMax);
-            else if (key == L"overlayrate") g_settings.overlayRate = std::clamp(std::stoi(value), 0, core::kOsdRateCount - 1);
-            else if (key == L"oledshift") g_settings.oledShift = std::stoi(value) != 0;
-            else if (key == L"latencyinput") g_settings.latencyInput = std::stoi(value) != 0;
             else if (key == L"darkmode") { g_settings.darkMode = std::stoi(value) != 0; if (!haveTheme) g_settings.themeMode = g_settings.darkMode ? 0 : 1; }
             else if (key == L"theme") { g_settings.themeMode = std::clamp(std::stoi(value), 0, 2); haveTheme = true; }
             else if (key == L"textsize") { const int v = std::stoi(value); g_settings.textSize = kTextSizes[static_cast<size_t>(TextSizeStop(v))]; }
-            else if (key == L"closetotray") g_settings.closeToTray = std::stoi(value) != 0;
-            else if (key == L"poweryelloww") g_settings.powerYellowW = std::clamp(std::stoi(value), 0, 1000);
-            else if (key == L"powerredw") g_settings.powerRedW = std::clamp(std::stoi(value), 0, 1000);
-            else if (key == L"poweralertw") g_settings.powerAlertW = std::clamp(std::stoi(value), 0, 1000);
-            else if (key == L"powersound") g_settings.powerSound = std::stoi(value) != 0;
-            else if (key == L"powercapguard") g_settings.powerCapGuard = std::stoi(value) != 0;
-            else if (key == L"powercapfps") g_settings.powerCapFps = std::clamp(std::stoi(value), 20, 240);
-            else if (key == L"poweroverlayalert") g_settings.powerOverlayAlert = std::stoi(value) != 0;
-            else if (key == L"poweralertdelay") g_settings.powerAlertDelay = std::clamp(std::stoi(value), 1, 600);
-            else if (key == L"powercapdelay") g_settings.powerCapDelay = std::clamp(std::stoi(value), 1, 600);
-            else if (key == L"powerclosedelay") g_settings.powerCloseDelay = std::clamp(std::stoi(value), 1, 600);
-            else if (key == L"powercountdown") g_settings.powerCountdown = std::clamp(std::stoi(value), 0, 600);
-            else if (key == L"powercloseguard") g_settings.powerCloseGuard = std::stoi(value) != 0;
             else if (key == L"startupmoveasked") g_settings.startupMoveAsked = std::stoi(value) != 0;
-            else if (key == L"trayremindershown") g_settings.trayReminderShown = std::stoi(value) != 0;
-            else if (key == L"knownrenderscalepercent") g_settings.knownRenderScalePercent = std::clamp(std::stoi(value), 0, 100);
             // Window keys were renamed in 1.3: the old 720x620 default is far too big for the compact layout.
             else if (key == L"appx") { g_settings.windowX = std::stoi(value); g_settings.windowSaved = true; }
             else if (key == L"appy") g_settings.windowY = std::stoi(value);
             else if (key == L"appw") g_settings.windowW = std::clamp(std::stoi(value), 0, 10000);
             else if (key == L"apph") g_settings.windowH = std::clamp(std::stoi(value), 0, 10000);
-            else if (key == L"vrrminhz") g_settings.vrrMinHz = std::clamp(std::stoi(value), 30, 90);
             else if (key.rfind(L"gsync", 0) == 0 && key.size() == 6 && key[5] >= L'0' && key[5] < L'0' + core::kGsyncTweakCount) {
                 const size_t i = static_cast<size_t>(key[5] - L'0');
                 g_settings.gsyncChoice[i] = std::clamp(std::stoi(value), -1, static_cast<int>(core::GsyncTweaks()[i].choices.size()) - 1);
@@ -946,37 +953,12 @@ void LoadSettings() {
             else if (key == L"gsynclist") gsyncList = std::stoi(value);
             else if (key == L"gsyncpending") g_settings.gsyncPending = std::stoi(value) != 0;
             else if (key == L"gsyncchangedat") g_settings.gsyncChangedAt = std::stoull(value);
-            else if (key == L"liveconsent") g_settings.liveConsent = std::stoi(value) != 0;
-            else if (key == L"defaultengine") g_settings.defaultEngine = std::clamp(std::stoi(value), 1, 2);
             else if (key == L"anticheatengine") g_settings.antiCheatEngine = std::stoi(value) == 3 ? 3 : 1;
-            else if (key == L"notgamehotkey") g_settings.notGameHotkey = value;
-            else if (key == L"motionhotkey") g_settings.motionHotkey = value;
-            else if (key == L"motiongainbfi") g_settings.motionGainBfi = std::clamp(std::stoi(value), 0, 100);
-            else if (key == L"motiongaincrt") g_settings.motionGainCrt = std::clamp(std::stoi(value), 0, 100);
-            else if (key == L"motiongamma") g_settings.motionGamma = std::clamp(std::stoi(value), 180, 260);
-            else if (key == L"motioncompare") g_settings.motionCompare = std::stoi(value) != 0;
-            else if (key == L"motionstrobewarned") g_settings.motionStrobeWarned = std::stoi(value) != 0;
-            else if (key == L"motionlastmode") g_settings.motionLastMode = std::clamp(std::stoi(value), 1, 5);
-            else if (key == L"motionpanel") g_settings.motionPanel = std::clamp(std::stoi(value), 0, 2);
             else if (key == L"motioncrtscan") g_settings.motionCrtScan = static_cast<int>(core::CrtScanFromInt(std::stoi(value)));
-            else if (key == L"hintedgames") g_settings.hintedGames = value;
-            else if (key == L"capnewgames") g_settings.capNewGames = std::stoi(value) != 0;
-            else if (key == L"gpucut") g_settings.gpuCut = std::stoi(value) != 0;
             else if (key == L"limiterdefaults") limiterDefaults = std::stoi(value);
-            else if (key == L"pacingpoint") g_settings.pacingPoint = std::clamp(std::stoi(value), 0, 1);
-            else if (key == L"hotkey") g_settings.hotkey = value;
             else if (key == L"shortcutdefaults") shortcutDefaults = std::stoi(value);
-            else if (key == L"reporthotkey") g_settings.reportHotkey = value;
-            else if (key == L"reportfolder") g_settings.reportFolder = value;
-            else if (key == L"reportgameaction") g_settings.reportGameAction = std::clamp(std::stoi(value), 0, 2);
-            else if (key == L"reportlastchoice") g_settings.reportLastChoice = std::clamp(std::stoi(value), 0, 2);
             else if (key == L"exclusions") g_settings.exclusions = core::WithoutBuiltIns(value);   // Before 1.20 the defaults lived here.
             else if (key == L"alwaysgames") g_settings.alwaysGames = value;
-            else if (key == L"flickerapps") g_settings.flickerApps = value;
-            else if (key == L"flickerhidden") g_settings.flickerHidden = value;
-            else if (key == L"motionfixedapps") g_settings.motionFixedApps = value;
-            else if (key == L"motionfixedoff") g_settings.motionFixedOff = value;
-            else if (key == L"displaystrobes") g_settings.displayStrobes = value;
             else if (key == L"updatechannel") g_settings.updateChannel = std::clamp(std::stoi(value), -1, 1);
             else if (key == L"autoupdatecheck") g_settings.autoUpdateCheck = std::stoi(value) != 0;
             else if (key == L"lastupdatecheck") g_settings.lastUpdateCheck = std::max(0LL, std::stoll(value));
@@ -1025,62 +1007,25 @@ bool SaveSettings() {
     }
     std::wostringstream file;
     file << L"corner=" << static_cast<int>(g_settings.corner) << L"\n"
-         << L"overlayMargin=" << g_settings.overlayMargin << L"\n"
          << L"overlayPt=" << g_settings.overlayPt << L"\n"
          << L"overlayOpacityPct=" << g_settings.overlayOpacityPct << L"\n"
          << L"overlayItems=" << g_settings.overlayItems << L"\n"
          << L"overlayItemsVersion=" << core::kOsdMaskVersion << L"\n"
          << L"overlayLayout=" << g_settings.overlayLayout << L"\n"
-         << L"compactOne=" << g_settings.compactOne << L"\n"
-         << L"compactTwo=" << g_settings.compactTwo << L"\n"
-         << L"fpsLarge=" << g_settings.fpsLarge << L"\n"
-         << L"fpsOnlyLarge=" << g_settings.fpsOnlyLarge << L"\n"
          << L"overlayOrder=" << core::FormatOsdGroupOrder(g_settings.overlayOrder) << L"\n"
          << L"graphSpan=" << g_settings.graphSpan << L"\n"
-         << L"overlayShown=" << g_settings.overlayShown << L"\n"
-         << L"overlayDesign=" << g_settings.overlayDesign << L"\n"
-         << L"overlayTheme=" << g_settings.overlayTheme << L"\n"
-         << L"classicTheme=" << g_settings.classicTheme << L"\n"
-         << L"cardsOnly=" << g_settings.cardsOnly << L"\n"
-         << L"hwTitle=" << g_settings.hwTitle << L"\n"
-         << L"brandColors=" << g_settings.brandColors << L"\n"
          << L"latencyShow=" << g_settings.latencyShow << L"\n";
     for (size_t g = 0; g < g_settings.groupScale.size(); ++g) file << L"groupScale" << g << L"=" << g_settings.groupScale[g] << L"\n";
-    file << L"overlayRate=" << g_settings.overlayRate << L"\n"
-         << L"oledShift=" << g_settings.oledShift << L"\n"
-         << L"latencyInput=" << g_settings.latencyInput << L"\n"
-         << L"darkMode=" << g_settings.darkMode << L"\n"
+    file << L"darkMode=" << g_settings.darkMode << L"\n"
          << L"theme=" << g_settings.themeMode << L"\n"
-         << L"textSize=" << g_settings.textSize << L"\n"
-         << L"closeToTray=" << g_settings.closeToTray << L"\n"
-         << L"powerYellowW=" << g_settings.powerYellowW << L"\n"
-         << L"powerRedW=" << g_settings.powerRedW << L"\n"
-         << L"powerAlertW=" << g_settings.powerAlertW << L"\n"
-         << L"powerSound=" << g_settings.powerSound << L"\n"
-         << L"powerCapGuard=" << g_settings.powerCapGuard << L"\n"
-         << L"powerCapFps=" << g_settings.powerCapFps << L"\n"
-         << L"powerCloseGuard=" << g_settings.powerCloseGuard << L"\n"
-         << L"powerOverlayAlert=" << g_settings.powerOverlayAlert << L"\n"
-         << L"powerAlertDelay=" << g_settings.powerAlertDelay << L"\n"
-         << L"powerCapDelay=" << g_settings.powerCapDelay << L"\n"
-         << L"powerCloseDelay=" << g_settings.powerCloseDelay << L"\n"
-         << L"powerCountdown=" << g_settings.powerCountdown << L"\n"
-         << L"trayReminderShown=" << g_settings.trayReminderShown << L"\n"
-         << L"knownRenderScalePercent=" << g_settings.knownRenderScalePercent << L"\n"
-         << L"vrrMinHz=" << g_settings.vrrMinHz << L"\n";
+         << L"textSize=" << g_settings.textSize << L"\n";
     if (g_settings.gsyncKnown) {
         for (size_t i = 0; i < g_settings.gsyncChoice.size(); ++i) file << L"gsync" << i << L"=" << g_settings.gsyncChoice[i] << L"\n";
         file << L"gsyncList=" << core::kGsyncListVersion << L"\n";
         file << L"gsyncPending=" << g_settings.gsyncPending << L"\n" << L"gsyncChangedAt=" << g_settings.gsyncChangedAt << L"\n";
     }
-    file
-         << L"liveConsent=" << g_settings.liveConsent << L"\n"
-         << L"defaultEngine=" << g_settings.defaultEngine << L"\n"
-         << L"antiCheatEngine=" << g_settings.antiCheatEngine << L"\n"
-         << L"capNewGames=" << g_settings.capNewGames << L"\n"
-         << L"gpuCut=" << g_settings.gpuCut << L"\n"
-         << L"limiterDefaults=2\n"
-         << L"pacingPoint=" << g_settings.pacingPoint << L"\n";
+    file << L"antiCheatEngine=" << g_settings.antiCheatEngine << L"\n"
+         << L"limiterDefaults=2\n";
     for (size_t i = 0; i < g_settings.overlayStyles.size(); ++i) {
         const auto& st = g_settings.overlayStyles[i];
         file << L"overlayStyle" << i << L"=" << st.pt << L"," << st.opacityPct << L"," << st.layout << L"\n";
@@ -1088,35 +1033,18 @@ bool SaveSettings() {
     if (g_settings.windowSaved && g_settings.windowW > 0 && g_settings.windowH > 0)
         file << L"appX=" << g_settings.windowX << L"\n" << L"appY=" << g_settings.windowY << L"\n"
              << L"appW=" << g_settings.windowW << L"\n" << L"appH=" << g_settings.windowH << L"\n";
-    file << L"hotkey=" << g_settings.hotkey << L"\n"
-         << L"shortcutDefaults=" << core::kShortcutDefaultsVersion << L"\n"
-         << L"reportHotkey=" << g_settings.reportHotkey << L"\n"
-         << L"notGameHotkey=" << g_settings.notGameHotkey << L"\n"
-         << L"motionHotkey=" << g_settings.motionHotkey << L"\n"
-         << L"motionGainBfi=" << g_settings.motionGainBfi << L"\n"
-         << L"motionGainCrt=" << g_settings.motionGainCrt << L"\n"
-         << L"motionGamma=" << g_settings.motionGamma << L"\n"
-         << L"motionCompare=" << (g_settings.motionCompare ? 1 : 0) << L"\n"
-         << L"motionStrobeWarned=" << (g_settings.motionStrobeWarned ? 1 : 0) << L"\n"
-         << L"motionLastMode=" << g_settings.motionLastMode << L"\n"
-         << L"motionPanel=" << g_settings.motionPanel << L"\n"
+    file << L"shortcutDefaults=" << core::kShortcutDefaultsVersion << L"\n"
          << L"motionCrtScan=" << g_settings.motionCrtScan << L"\n"
-         << L"hintedGames=" << g_settings.hintedGames << L"\n"
-         << L"reportFolder=" << g_settings.reportFolder << L"\n"
-         << L"reportGameAction=" << g_settings.reportGameAction << L"\n"
-         << L"reportLastChoice=" << g_settings.reportLastChoice << L"\n"
          << L"exclusions=" << core::OneLineList(g_settings.exclusions) << L"\n"
-         << L"alwaysGames=" << core::OneLineList(g_settings.alwaysGames) << L"\n"
-         << L"flickerApps=" << g_settings.flickerApps << L"\n"
-         << L"flickerHidden=" << g_settings.flickerHidden << L"\n"
-         << L"motionFixedApps=" << g_settings.motionFixedApps << L"\n"
-         << L"motionFixedOff=" << g_settings.motionFixedOff << L"\n"
-         << L"displayStrobes=" << g_settings.displayStrobes << L"\n";
+         << L"alwaysGames=" << core::OneLineList(g_settings.alwaysGames) << L"\n";
     if (g_settings.updateChannel >= 0) file << L"updateChannel=" << g_settings.updateChannel << L"\n";
     if (g_settings.startupMoveAsked) file << L"startupMoveAsked=1\n";
     if (!g_settings.autoUpdateCheck) file << L"autoUpdateCheck=0\n";   // On is the default: no line.
     if (g_settings.lastUpdateCheck > 0) file << L"lastUpdateCheck=" << g_settings.lastUpdateCheck << L"\n";
     for (const auto& [key, value] : g_settings.experimental) file << key << L"=" << value << L"\n";
+    for (const auto& flag : kSavedFlags) file << flag.key << L"=" << g_settings.*flag.field << L"\n";
+    for (const auto& number : kSavedNumbers) file << number.key << L"=" << g_settings.*number.field << L"\n";
+    for (const auto& text : kSavedTexts) file << text.key << L"=" << g_settings.*text.field << L"\n";
     const bool ok = core::WriteWholeFile(SettingsPath(), core::SettingsBytes(file.str()));
     if (ok) MirrorSettings();
     return ok;
@@ -4564,7 +4492,9 @@ bool WindowsAppsUseDark() {
 
 bool ThemeIsDark() { return g_settings.themeMode == 2 ? WindowsAppsUseDark() : g_settings.themeMode == 0; }
 
+UINT g_fontDpi = 0;   // What the fonts and the controls' own sizes were made for.
 void RecreateUiFont() {
+    g_fontDpi = g_uiDpi;
     for (HFONT* font : {&g_uiFont, &g_boldFont, &g_tileFont, &g_captionFont, &g_linkFont}) if (*font) { DeleteObject(*font); *font = nullptr; }
     g_uiFont = MakeFont(kUiFontTenths, g_uiDpi, FW_NORMAL, DEFAULT_QUALITY, UiFace());
     g_boldFont = MakeFont(kUiFontTenths, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace());
@@ -4574,17 +4504,17 @@ void RecreateUiFont() {
     g_linkFont = CreateFontW(-MulDiv(kUiFontTenths, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_NORMAL, FALSE, TRUE, FALSE, DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM font) -> BOOL {
-        SendMessageW(child, WM_SETFONT, font, TRUE); return TRUE;
+        SendMessageW(child, WM_SETFONT, font, FALSE); return TRUE;   // Not drawn yet: every caller redraws the window once.
     }, reinterpret_cast<LPARAM>(g_uiFont));
     for (HWND field : {g_controls.hotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow,
                        g_controls.inGameKeys[0], g_controls.inGameKeys[1], g_controls.inGameKeys[2], g_controls.inGameKeys[3]})
         if (field) SendMessageW(field, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(Ui(8), Ui(8)));
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
     for (HWND link : {g_controls.notGame, g_controls.aboutSupport, g_controls.aboutFeedback})
-        if (link) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), TRUE);
+        if (link) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), FALSE);
     for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.amdCapHeader, g_controls.itemsHeader, g_controls.styleHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
                       g_controls.motionGame, g_controls.motionTipsHeader, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
-        if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), TRUE);
+        if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
     // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font.
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM) -> BOOL {
         wchar_t cls[32]{};
@@ -4683,6 +4613,7 @@ int ZoomForClientWidth(HWND window, int clientW) {
 void ApplyUiZoom(int zoom) {
     g_uiZoom = std::clamp(zoom, MinUiZoom(), kMaxUiZoom);
     g_uiDpi = static_cast<UINT>(std::max(24, MulDiv(static_cast<int>(g_windowDpi), g_uiZoom, 100)));
+    if (g_uiDpi == g_fontDpi) return;   // The size the window already has, as at start.
     if (g_tooltip) SendMessageW(g_tooltip, TTM_SETMAXTIPWIDTH, 0, Ui(kTooltipWidth));   // Tooltips wrap at the same width at any size.
     RecreateUiFont();
 }
@@ -5250,7 +5181,7 @@ LRESULT CALLBACK HotkeySubclassProc(HWND window, UINT message, WPARAM wParam, LP
     return DefSubclassProc(window, message, wParam, lParam);
 }
 
-void ScrollPage(int tab, int position, bool fromScrollBar = false);
+void ScrollPage(int tab, int position);
 void CommitCapEdit(bool save);
 void BeginCapEdit();
 void SwitchToManualCap(int fps);
@@ -5315,7 +5246,7 @@ LRESULT CALLBACK PageSubclassProc(HWND window, UINT message, WPARAM wParam, LPAR
         case SB_BOTTOM: next = info.nMax; break;
         default: break;
         }
-        ScrollPage(tab, next, true);
+        ScrollPage(tab, next);
         return 0;
     }
     if (message == WM_MOUSEWHEEL) {
@@ -5337,6 +5268,7 @@ LRESULT CALLBACK PageSubclassProc(HWND window, UINT message, WPARAM wParam, LPAR
 }
 
 void ShowActiveTab() {
+    LayoutSettingsControls(g_settingsWindow);   // First: moving controls that don't show costs little and draws nothing.
     for (int i = 0; i < kTabCount; ++i) {
         ShowWindow(g_controls.pages[static_cast<size_t>(i)], i == g_activeTab ? SW_SHOW : SW_HIDE);
         InvalidateRect(g_controls.tabs[static_cast<size_t>(i)], nullptr, TRUE);
@@ -5444,6 +5376,7 @@ std::filesystem::path ExecutableFolder() {
 core::AnalyzerConfig AnalyzerConfigFromSettings() {
     core::AnalyzerConfig config;
     config.vrrMinHz = g_settings.vrrMinHz;
+    config.keepSessionStats = true;   // The Analyzer asks for them several times a second.
     return config;
 }
 
@@ -5922,7 +5855,7 @@ bool AnalyzerBusy() {
     // Fast ticks only while something shows live values; frames are still all
     // collected at one tick a second.
     const bool overlayLive = g_monitoring && g_gameForeground && g_settings.overlayShown && g_snapshot.valid;
-    return overlayLive || g_verifyProcess || OverlayPreviewWanted() || AppShowing(kOverviewTab) || AppShowing(kAnalyzerTab);
+    return overlayLive || g_verifyProcess || OverlayPreviewWanted() || (g_sessionPid && (AppShowing(kOverviewTab) || AppShowing(kAnalyzerTab)));   // Without a game (2.10) the pages have nothing that moves.
 }
 
 void UpdateAnalyzerRate() {
@@ -8778,7 +8711,6 @@ int LayoutAnalyzerPage(int w) {
     y += StatsTableHeight() + Ui(12);
     y = FlowButtons({c.analyzerVerify, c.analyzerExport, c.analyzerOpenLog, c.analyzerReset}, y, w) + Ui(16);
     // Latency (1.19).
-    g_latencyTop = y + g_scroll[kAnalyzerTab];
     Place(c.latencyHeader, 0, y, w, row);
     y += row;
     const bool latencyOpen = g_latencyOpen;
@@ -12439,11 +12371,12 @@ int LayoutScrollContent(int tab, int w) {
     }
 }
 
-// Lays a scrolling page out, then sets its scroll bar. A second pass runs when
+// Lays a scrolling page out if it is the one on screen (ShowActiveTab does it for the others when they open), then
+// sets its scroll bar. A second pass runs when
 // the scroll bar appeared or disappeared or the position was clamped.
 void LayoutScrollPage(int tab) {
     HWND page = g_controls.pages[static_cast<size_t>(tab)];
-    if (!page) return;
+    if (!page || tab != g_activeTab) return;
     auto& scroll = g_scroll[static_cast<size_t>(tab)];
     for (int pass = 0; pass < 3; ++pass) {
         RECT before{}, whole{};
@@ -12468,10 +12401,7 @@ void LayoutScrollPage(int tab) {
     }
 }
 
-// fromScrollBar: called while the scroll bar is clicked or dragged. WM_SETREDRAW
-// hides the page for a moment, and Windows ends a thumb drag on a hidden
-// window, so the page is laid out without it then.
-void ScrollPage(int tab, int position, bool fromScrollBar) {
+void ScrollPage(int tab, int position) {
     if (tab < kOverviewTab || tab >= kTabCount) return;
     HWND page = g_controls.pages[static_cast<size_t>(tab)];
     RECT client{}; GetClientRect(page, &client);
@@ -12487,7 +12417,6 @@ void ScrollPage(int tab, int position, bool fromScrollBar) {
     SetScrollInfo(page, SB_VERT, &info, TRUE);
     ScrollWindowEx(page, 0, delta, nullptr, nullptr, nullptr, nullptr, SW_SCROLLCHILDREN | SW_INVALIDATE | SW_ERASE);
     RedrawWindow(page, nullptr, nullptr, RDW_UPDATENOW | RDW_ALLCHILDREN);
-    (void)fromScrollBar;
 }
 
 void LayoutSettingsControls(HWND window) {
@@ -12514,8 +12443,9 @@ void LayoutSettingsControls(HWND window) {
     const bool overviewScrolls = pageH < OverviewHeightNow();
     for (int i = 0; i < kTabCount; ++i)
         Place(g_controls.pages[static_cast<size_t>(i)], pad, pageY, i == kOverviewTab && !overviewScrolls ? pageW : width - pad, pageH);
-    LayoutOverview(pageW, pageH);
-    for (int tab = kOverlayTab; tab < kTabCount; ++tab) LayoutScrollPage(tab);
+    // 2.10: only the page on screen. The others are laid out when they are opened (ShowActiveTab).
+    if (g_activeTab == kOverviewTab) LayoutOverview(pageW, pageH);
+    else LayoutScrollPage(g_activeTab);
 }
 
 // After Tab moves focus on a scrolling page, bring the focused control into view.
@@ -14057,7 +13987,6 @@ void CreateSettingsControls(HWND window) {
     // Focus rings only after keyboard use, not after mouse clicks.
     SendMessageW(window, WM_CHANGEUISTATE, MAKEWPARAM(UIS_INITIALIZE, UISF_HIDEFOCUS), 0);
     ApplyDarkMode();
-    LayoutSettingsControls(window);
     ShowActiveTab();
     UpdateHeader();
     UpdatePresentationPage();
@@ -15657,14 +15586,49 @@ void NoticeAloneCheck(const std::wstring& folder) {
     log << (misses ? L"FAILED\n" : L"PASSED\n");
 }
 
+void HandleWaitingMessages(int most = 50) {
+    MSG message{};
+    for (int i = 0; i < most && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&message); DispatchMessageW(&message); }
+}
+
+// The w x h pixels draw(dc, screen) puts in dc; empty when there is no bitmap.
+template <typename F> std::vector<uint32_t> DrawnPixels(int w, int h, F draw) {
+    std::vector<uint32_t> rgb;
+    HDC screen = GetDC(nullptr);
+    HDC dc = CreateCompatibleDC(screen);
+    BITMAPINFO info{};
+    info.bmiHeader.biSize = sizeof(info.bmiHeader); info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
+    info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
+    if (bitmap && bits) {
+        HGDIOBJ old = SelectObject(dc, bitmap);
+        draw(dc, screen);
+        SelectObject(dc, old);
+        rgb.assign(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + static_cast<size_t>(w) * h);
+    }
+    if (bitmap) DeleteObject(bitmap);
+    DeleteDC(dc);
+    ReleaseDC(nullptr, screen);
+    return rgb;
+}
+
+void SaveWindowPicture(HWND window, const std::filesystem::path& file) {
+    RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
+    HandleWaitingMessages();
+    RECT r{}; GetWindowRect(window, &r);
+    const int w = r.right - r.left, h = r.bottom - r.top;
+    const auto rgb = DrawnPixels(w, h, [&](HDC dc, HDC) { PrintWindow(window, dc, PW_RENDERFULLCONTENT); });
+    if (!rgb.empty()) SaveBmp(file, w, h, rgb);
+}
+
 void ResizeRepaintCheck(const std::wstring& folder, DWORD style) {
     std::wofstream log(std::filesystem::path(folder) / L"resize-check.txt");
     auto pump = [] {
-        MSG message{};
-        for (int i = 0; i < 200 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&message); DispatchMessageW(&message); }
+        HandleWaitingMessages(200);
         DwmFlush();
         Sleep(60);
-        for (int i = 0; i < 200 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&message); DispatchMessageW(&message); }
+        HandleWaitingMessages(200);
         DwmFlush();
     };
     // What the screen shows of the window's client area.
@@ -15672,25 +15636,8 @@ void ResizeRepaintCheck(const std::wstring& folder, DWORD style) {
         RECT client{}; GetClientRect(window, &client);
         POINT origin{0, 0}; ClientToScreen(window, &origin);
         w = client.right; h = client.bottom;
-        std::vector<uint32_t> rgb;
-        if (w <= 0 || h <= 0) return rgb;
-        HDC screen = GetDC(nullptr);
-        HDC dc = CreateCompatibleDC(screen);
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(info.bmiHeader); info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
-        info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
-        void* bits = nullptr;
-        HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (bitmap && bits) {
-            HGDIOBJ old = SelectObject(dc, bitmap);
-            BitBlt(dc, 0, 0, w, h, screen, origin.x, origin.y, SRCCOPY);
-            SelectObject(dc, old);
-            rgb.assign(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + static_cast<size_t>(w) * h);
-        }
-        if (bitmap) DeleteObject(bitmap);
-        DeleteDC(dc);
-        ReleaseDC(nullptr, screen);
-        return rgb;
+        if (w <= 0 || h <= 0) return std::vector<uint32_t>{};
+        return DrawnPixels(w, h, [&](HDC dc, HDC screen) { BitBlt(dc, 0, 0, w, h, screen, origin.x, origin.y, SRCCOPY); });
     };
     const int dpi = static_cast<int>(MonitorDpi(MonitorFromPoint({0, 0}, MONITOR_DEFAULTTOPRIMARY)));
     RECT box{0, 0, MulDiv(640, dpi, 96), MulDiv(560, dpi, 96)};
@@ -15710,7 +15657,6 @@ void ResizeRepaintCheck(const std::wstring& folder, DWORD style) {
         SetWindowPos(window, HWND_TOPMOST, 0, 0, test.shrink ? wide : 10, tall, SWP_SHOWWINDOW);
         ApplyDarkMode();
         ShowActiveTab();
-        LayoutSettingsControls(window);
         RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
         pump();
         // Window width in steps of 48 DIP (a quick drag), each step painted before the next.
@@ -15911,7 +15857,6 @@ void ShowScreenshotDemo(int tab) {
     g_activeTab = tab;
     g_scroll = {};
     ShowActiveTab();
-    LayoutSettingsControls(g_settingsWindow);
     UpdateLimiterUi();
     UpdateHeader();
     UpdatePresentationPage();
@@ -16003,6 +15948,13 @@ int RunOsdPreview(const std::wstring& folder) {
         frame.right - frame.left, frame.bottom - frame.top, nullptr, nullptr, g_instance, nullptr);
     if (!window) return 0;
     ShowWindow(window, SW_SHOWNORMAL);
+    auto scrollTo = [](int tab, HWND control) {
+        g_scroll[static_cast<size_t>(tab)] = 0;
+        LayoutSettingsControls(g_settingsWindow);
+        RECT r{}; GetWindowRect(control, &r);
+        MapWindowPoints(nullptr, GetParent(control), reinterpret_cast<POINT*>(&r), 2);
+        ScrollPage(tab, std::max(0, static_cast<int>(r.top) - Ui(8)));
+    };
     for (int shot : {1, 0, 2, 3, 4, 5, 6, 7}) {   // Overlay tab in Tiles and Classic, then Settings: General, G-SYNC, About, General in Light; Analyzer: Latency dark and light.
         const int design = shot >= 2 ? 1 : shot;
         g_settings.overlayDesign = design;
@@ -16030,133 +15982,21 @@ int RunOsdPreview(const std::wstring& folder) {
             g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark; ApplyDarkMode();
             UpdateLatencyPage();
         }
-        ShowActiveTab();
         SyncOverlayStyleControls();
-        LayoutSettingsControls(window);
-        if (shot >= 6) { g_scroll[kAnalyzerTab] = 0; LayoutSettingsControls(window); ScrollPage(kAnalyzerTab, g_latencyTop - Ui(8)); LayoutSettingsControls(window); }
-        RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
-        MSG message{};
-        for (int i = 0; i < 50 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&message); DispatchMessageW(&message); }
-        RECT r{}; GetWindowRect(window, &r);
-        const int w = r.right - r.left, h = r.bottom - r.top;
-        HDC screen = GetDC(nullptr);
-        HDC dc = CreateCompatibleDC(screen);
-        BITMAPINFO info{};
-        info.bmiHeader.biSize = sizeof(info.bmiHeader); info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
-        info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
-        void* bits = nullptr;
-        HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (bitmap && bits) {
-            HGDIOBJ old = SelectObject(dc, bitmap);
-            PrintWindow(window, dc, PW_RENDERFULLCONTENT);
-            SelectObject(dc, old);
-            std::vector<uint32_t> rgb(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + static_cast<size_t>(w) * h);
-            SaveBmp(std::filesystem::path(folder) / (shot == 7 ? L"app-analyzer-latency-light-100pct.bmp" : shot == 6 ? L"app-analyzer-latency-100pct.bmp" : shot == 5 ? L"app-settings-general-light-100pct.bmp" : shot == 4 ? L"app-settings-about-100pct.bmp" : shot == 3 ? L"app-settings-gsync-100pct.bmp" : shot == 2 ? L"app-settings-tab-100pct.bmp" : design ? L"app-overlay-tab-tiles-100pct.bmp" : L"app-overlay-tab-classic-100pct.bmp"), w, h, rgb);
-        }
-        if (bitmap) DeleteObject(bitmap);
-        DeleteDC(dc);
-        ReleaseDC(nullptr, screen);
+        ShowActiveTab();
+        if (shot >= 6) scrollTo(kAnalyzerTab, g_controls.latencyHeader);
+        const std::array<const wchar_t*, 8> names{L"app-overlay-tab-classic-100pct.bmp", L"app-overlay-tab-tiles-100pct.bmp", L"app-settings-tab-100pct.bmp", L"app-settings-gsync-100pct.bmp",
+            L"app-settings-about-100pct.bmp", L"app-settings-general-light-100pct.bmp", L"app-analyzer-latency-100pct.bmp", L"app-analyzer-latency-light-100pct.bmp"};
+        SaveWindowPicture(window, std::filesystem::path(folder) / names[static_cast<size_t>(shot)]);
     }
     DestroyWindow(window);
 
-    // The Latency section at 300% (EeK's 4K TV): a window drawn at 288 DPI on this
-    // 100% runner, sized to fit its screen, scrolled to the section.
+    // Pictures at 300% (a 4K TV): windows drawn at 288 DPI on this 100% runner, sized to fit its screen.
     {
         g_forcedUiDpi = 288;
         FillPreviewData();   // Closing the first window ended its sample session.
-        g_settings.themeMode = 0; g_settings.darkMode = true;
-        g_activeTab = kAnalyzerTab;
-        RECT big{0, 0, MulDiv(kBaseClientW, 288, 96), MulDiv(470, 288, 96)};
-        AdjustWindowRectExForDpi(&big, style, FALSE, WS_EX_APPWINDOW, 96);
-        HWND large = CreateWindowExW(WS_EX_APPWINDOW, L"Flatline.Settings", FLATLINE_TITLE_W, style, 0, 0,
-            big.right - big.left, big.bottom - big.top, nullptr, nullptr, g_instance, nullptr);
-        if (large) {
-            ShowWindow(large, SW_SHOWNORMAL);
-            SetWindowPos(large, nullptr, 0, 0, big.right - big.left, big.bottom - big.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
-            ApplyDarkMode();
-            ShowActiveTab();
-            UpdateLatencyPage();
-            g_scroll[kAnalyzerTab] = 0;
-            LayoutSettingsControls(large);
-            ScrollPage(kAnalyzerTab, g_latencyTop - Ui(8));
-            LayoutSettingsControls(large);
-            RedrawWindow(large, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
-            MSG message{};
-            for (int i = 0; i < 50 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&message); DispatchMessageW(&message); }
-            RECT r{}; GetWindowRect(large, &r);
-            const int w = r.right - r.left, h = r.bottom - r.top;
-            HDC screen = GetDC(nullptr);
-            HDC dc = CreateCompatibleDC(screen);
-            BITMAPINFO info{};
-            info.bmiHeader.biSize = sizeof(info.bmiHeader); info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
-            info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
-            void* bits = nullptr;
-            HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-            if (bitmap && bits) {
-                HGDIOBJ old = SelectObject(dc, bitmap);
-                PrintWindow(large, dc, PW_RENDERFULLCONTENT);
-                SelectObject(dc, old);
-                std::vector<uint32_t> rgb(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + static_cast<size_t>(w) * h);
-                SaveBmp(std::filesystem::path(folder) / L"app-analyzer-latency-300pct.bmp", w, h, rgb);
-            }
-            if (bitmap) DeleteObject(bitmap);
-            DeleteDC(dc);
-            ReleaseDC(nullptr, screen);
-            DestroyWindow(large);
-        }
-        // Settings > Detection at 300% (1.20), dark and light, with a sample list of your own.
-        g_settings.exclusions = L"MyLauncher.exe, Tool.exe";
-        g_settings.alwaysGames = L"retroarch.exe";
-        for (const bool dark : {true, false}) {
-            g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
-            g_activeTab = kSettingsTab;
-            g_sectionOpen = {}; g_sectionOpen[3] = true;
-            RECT box{0, 0, MulDiv(kBaseClientW, 288, 96), MulDiv(470, 288, 96)};
-            AdjustWindowRectExForDpi(&box, style, FALSE, WS_EX_APPWINDOW, 96);
-            HWND detection = CreateWindowExW(WS_EX_APPWINDOW, L"Flatline.Settings", FLATLINE_TITLE_W, style, 0, 0,
-                box.right - box.left, box.bottom - box.top, nullptr, nullptr, g_instance, nullptr);
-            if (!detection) continue;
-            ShowWindow(detection, SW_SHOWNORMAL);
-            SetWindowPos(detection, nullptr, 0, 0, box.right - box.left, box.bottom - box.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
-            ApplyDarkMode();
-            ShowActiveTab();
-            g_scroll[kSettingsTab] = 0;
-            LayoutSettingsControls(detection);
-            {
-                // Scroll Detection's header to the top.
-                RECT header{}; GetWindowRect(g_controls.sections[3], &header);
-                MapWindowPoints(nullptr, GetParent(g_controls.sections[3]), reinterpret_cast<POINT*>(&header), 2);
-                ScrollPage(kSettingsTab, std::max(0, static_cast<int>(header.top) - Ui(8)));
-            }
-            LayoutSettingsControls(detection);
-            RedrawWindow(detection, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
-            MSG message{};
-            for (int i = 0; i < 50 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&message); DispatchMessageW(&message); }
-            RECT r{}; GetWindowRect(detection, &r);
-            const int w = r.right - r.left, h = r.bottom - r.top;
-            HDC screen = GetDC(nullptr);
-            HDC dc = CreateCompatibleDC(screen);
-            BITMAPINFO info{};
-            info.bmiHeader.biSize = sizeof(info.bmiHeader); info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
-            info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
-            void* bits = nullptr;
-            HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-            if (bitmap && bits) {
-                HGDIOBJ old = SelectObject(dc, bitmap);
-                PrintWindow(detection, dc, PW_RENDERFULLCONTENT);
-                SelectObject(dc, old);
-                std::vector<uint32_t> rgb(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + static_cast<size_t>(w) * h);
-                SaveBmp(std::filesystem::path(folder) / (dark ? L"app-settings-detection-300pct.bmp" : L"app-settings-detection-light-300pct.bmp"), w, h, rgb);
-            }
-            if (bitmap) DeleteObject(bitmap);
-            DeleteDC(dc);
-            ReleaseDC(nullptr, screen);
-            DestroyWindow(detection);
-        }
-        // 1.21 at 300%: the Overview with Method "Game" (the game's own limiter),
-        // dark and light, and Settings > Shortcuts + Limiter.
-        auto capture300 = [&](const wchar_t* name, auto&& prepare, int clientH = 470) {
-            RECT box{0, 0, MulDiv(kBaseClientW, 288, 96), MulDiv(clientH, 288, 96)};
+        auto captureSized = [&](const wchar_t* name, int clientW, int clientH, auto&& prepare) {   // In DIP.
+            RECT box{0, 0, MulDiv(clientW, 288, 96), MulDiv(clientH, 288, 96)};
             AdjustWindowRectExForDpi(&box, style, FALSE, WS_EX_APPWINDOW, 96);
             HWND shot = CreateWindowExW(WS_EX_APPWINDOW, L"Flatline.Settings", FLATLINE_TITLE_W, style, 0, 0,
                 box.right - box.left, box.bottom - box.top, nullptr, nullptr, g_instance, nullptr);
@@ -16166,33 +16006,30 @@ int RunOsdPreview(const std::wstring& folder) {
             ApplyDarkMode();
             prepare();
             ShowActiveTab();
-            LayoutSettingsControls(shot);
             UpdateLimiterUi();
             UpdateHeader();
-            RedrawWindow(shot, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
-            MSG message{};
-            for (int i = 0; i < 50 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&message); DispatchMessageW(&message); }
-            RECT r{}; GetWindowRect(shot, &r);
-            const int w = r.right - r.left, h = r.bottom - r.top;
-            HDC screen = GetDC(nullptr);
-            HDC dc = CreateCompatibleDC(screen);
-            BITMAPINFO info{};
-            info.bmiHeader.biSize = sizeof(info.bmiHeader); info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
-            info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
-            void* bits = nullptr;
-            HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-            if (bitmap && bits) {
-                HGDIOBJ old = SelectObject(dc, bitmap);
-                PrintWindow(shot, dc, PW_RENDERFULLCONTENT);
-                SelectObject(dc, old);
-                std::vector<uint32_t> rgb(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + static_cast<size_t>(w) * h);
-                SaveBmp(std::filesystem::path(folder) / name, w, h, rgb);
-            }
-            if (bitmap) DeleteObject(bitmap);
-            DeleteDC(dc);
-            ReleaseDC(nullptr, screen);
+            SaveWindowPicture(shot, std::filesystem::path(folder) / name);
             DestroyWindow(shot);
         };
+        auto capture300 = [&](const wchar_t* name, auto&& prepare, int clientH = 470) { captureSized(name, kBaseClientW, clientH, prepare); };
+        g_settings.themeMode = 0; g_settings.darkMode = true;
+        capture300(L"app-analyzer-latency-300pct.bmp", [&] {
+            g_activeTab = kAnalyzerTab;
+            UpdateLatencyPage();
+            scrollTo(kAnalyzerTab, g_controls.latencyHeader);
+        });
+        // Settings > Detection (1.20), dark and light, with a sample list of your own.
+        g_settings.exclusions = L"MyLauncher.exe, Tool.exe";
+        g_settings.alwaysGames = L"retroarch.exe";
+        for (const bool dark : {true, false}) {
+            g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
+            capture300(dark ? L"app-settings-detection-300pct.bmp" : L"app-settings-detection-light-300pct.bmp", [&] {
+                g_activeTab = kSettingsTab;
+                g_sectionOpen = {}; g_sectionOpen[3] = true;
+                scrollTo(kSettingsTab, g_controls.sections[3]);
+            });
+        }
+        // 1.21: the Overview with Method "Game" (the game's own limiter), dark and light, and Settings > Shortcuts + Limiter.
         auto gameMethod = [] { SampleOverviewGame(core::LimiterEngine::Game); };
         for (const bool dark : {true, false}) {
             g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
@@ -16206,13 +16043,6 @@ int RunOsdPreview(const std::wstring& folder) {
         });
         // 1.22 at 300%: the G-SYNC tab, the Overlay tab's colors and group sizes, and
         // an open list (drawn from the screen: a list is a window of its own).
-        auto scrollTo = [](int tab, HWND control) {
-            g_scroll[static_cast<size_t>(tab)] = 0;
-            LayoutSettingsControls(g_settingsWindow);
-            RECT r{}; GetWindowRect(control, &r);
-            MapWindowPoints(nullptr, GetParent(control), reinterpret_cast<POINT*>(&r), 2);
-            ScrollPage(tab, std::max(0, static_cast<int>(r.top) - Ui(8)));
-        };
         auto gsyncSample = [] { SampleGsync(); };
         for (const bool dark : {true, false}) {
             g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
@@ -16400,31 +16230,15 @@ int RunOsdPreview(const std::wstring& folder) {
             scrollTo(tab, list);
             RedrawWindow(shot, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
             SendMessageW(list, CB_SHOWDROPDOWN, TRUE, 0);
-            MSG message{};
-            for (int i = 0; i < 50 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&message); DispatchMessageW(&message); }
+            HandleWaitingMessages();
             Sleep(300);
-            for (int i = 0; i < 50 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&message); DispatchMessageW(&message); }
+            HandleWaitingMessages();
             RECT r{}; GetWindowRect(shot, &r);
             COMBOBOXINFO info{sizeof(info)};
             if (GetComboBoxInfo(list, &info) && info.hwndList) { RECT l{}; GetWindowRect(info.hwndList, &l); UnionRect(&r, &r, &l); }
             const int w = r.right - r.left, h = r.bottom - r.top;
-            HDC screen = GetDC(nullptr);
-            HDC dc = CreateCompatibleDC(screen);
-            BITMAPINFO bi{};
-            bi.bmiHeader.biSize = sizeof(bi.bmiHeader); bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
-            bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
-            void* bits = nullptr;
-            HBITMAP bitmap = CreateDIBSection(screen, &bi, DIB_RGB_COLORS, &bits, nullptr, 0);
-            if (bitmap && bits) {
-                HGDIOBJ old = SelectObject(dc, bitmap);
-                BitBlt(dc, 0, 0, w, h, screen, r.left, r.top, SRCCOPY);
-                SelectObject(dc, old);
-                std::vector<uint32_t> rgb(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + static_cast<size_t>(w) * h);
-                SaveBmp(std::filesystem::path(folder) / name, w, h, rgb);
-            }
-            if (bitmap) DeleteObject(bitmap);
-            DeleteDC(dc);
-            ReleaseDC(nullptr, screen);
+            const auto rgb = DrawnPixels(w, h, [&](HDC dc, HDC screen) { BitBlt(dc, 0, 0, w, h, screen, r.left, r.top, SRCCOPY); });
+            if (!rgb.empty()) SaveBmp(std::filesystem::path(folder) / name, w, h, rgb);
             SendMessageW(list, CB_SHOWDROPDOWN, FALSE, 0);
             DestroyWindow(shot);
         };
@@ -16451,49 +16265,11 @@ int RunOsdPreview(const std::wstring& folder) {
         // 150% and 175%, Overview (it scrolls at 175%) and Settings > General with the Text size row.
         for (const int size : {150, 175}) {
             g_uiZoom = size;
-            const int clientW = MulDiv(MulDiv(kBaseClientW, size, 100), 288, 96);
-            auto captureSized = [&](const wchar_t* name, auto&& prepare) {
-                RECT box{0, 0, clientW, MulDiv(std::min(640, MulDiv(kBaseClientH, size, 100)), 288, 96)};
-                AdjustWindowRectExForDpi(&box, style, FALSE, WS_EX_APPWINDOW, 96);
-                HWND shot = CreateWindowExW(WS_EX_APPWINDOW, L"Flatline.Settings", FLATLINE_TITLE_W, style, 0, 0,
-                    box.right - box.left, box.bottom - box.top, nullptr, nullptr, g_instance, nullptr);
-                if (!shot) return;
-                ShowWindow(shot, SW_SHOWNORMAL);
-                SetWindowPos(shot, nullptr, 0, 0, box.right - box.left, box.bottom - box.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
-                ApplyDarkMode();
-                prepare();
-                ShowActiveTab();
-                LayoutSettingsControls(shot);
-                UpdateLimiterUi();
-                UpdateHeader();
-                RedrawWindow(shot, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
-                MSG message{};
-                for (int i = 0; i < 50 && PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&message); DispatchMessageW(&message); }
-                RECT r{}; GetWindowRect(shot, &r);
-                const int w = r.right - r.left, h = r.bottom - r.top;
-                HDC screen = GetDC(nullptr);
-                HDC dc = CreateCompatibleDC(screen);
-                BITMAPINFO info{};
-                info.bmiHeader.biSize = sizeof(info.bmiHeader); info.bmiHeader.biWidth = w; info.bmiHeader.biHeight = -h;
-                info.bmiHeader.biPlanes = 1; info.bmiHeader.biBitCount = 32; info.bmiHeader.biCompression = BI_RGB;
-                void* bits = nullptr;
-                HBITMAP bitmap = CreateDIBSection(screen, &info, DIB_RGB_COLORS, &bits, nullptr, 0);
-                if (bitmap && bits) {
-                    HGDIOBJ old = SelectObject(dc, bitmap);
-                    PrintWindow(shot, dc, PW_RENDERFULLCONTENT);
-                    SelectObject(dc, old);
-                    std::vector<uint32_t> rgb(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + static_cast<size_t>(w) * h);
-                    SaveBmp(std::filesystem::path(folder) / name, w, h, rgb);
-                }
-                if (bitmap) DeleteObject(bitmap);
-                DeleteDC(dc);
-                ReleaseDC(nullptr, screen);
-                DestroyWindow(shot);
-            };
+            const int clientW = MulDiv(kBaseClientW, size, 100), clientH = std::min(640, MulDiv(kBaseClientH, size, 100));
             const std::wstring tag = L"-text" + std::to_wstring(size) + L"-300pct.bmp";
-            captureSized((L"app-overview" + tag).c_str(), [] { FillPreviewData(); g_activeTab = kOverviewTab; g_scroll[kOverviewTab] = 0; });
+            captureSized((L"app-overview" + tag).c_str(), clientW, clientH, [] { FillPreviewData(); g_activeTab = kOverviewTab; g_scroll[kOverviewTab] = 0; });
             g_settings.textSize = size;
-            captureSized((L"app-settings-general" + tag).c_str(), [] { g_activeTab = kSettingsTab; g_sectionOpen = {}; g_sectionOpen[0] = true; g_scroll[kSettingsTab] = 0; });
+            captureSized((L"app-settings-general" + tag).c_str(), clientW, clientH, [] { g_activeTab = kSettingsTab; g_sectionOpen = {}; g_sectionOpen[0] = true; g_scroll[kSettingsTab] = 0; });
             g_settings.textSize = 100;
         }
         g_uiZoom = 100;
@@ -16511,30 +16287,29 @@ int RunOsdPreview(const std::wstring& folder) {
                 ShowWindow(sized, SW_SHOWNORMAL);
                 ApplyDarkMode();
                 ShowActiveTab();
-                auto pumpAll = [] { MSG m{}; for (int i = 0; i < 200 && PeekMessageW(&m, nullptr, 0, 0, PM_REMOVE); ++i) { TranslateMessage(&m); DispatchMessageW(&m); } };
                 auto report = [&](const wchar_t* step, int expected) {
                     RECT c{}; GetClientRect(sized, &c);
                     const bool ok = std::abs(g_uiZoom - expected) <= 1;
                     log << (ok ? L"PASS " : L"FAIL ") << step << L": zoom " << g_uiZoom << L"% (expected " << expected << L"%), client "
                         << c.right << L"x" << c.bottom << L" px, max zoom here " << MaxUiZoom(sized) << L"%\n";
                 };
-                ApplyDefaultWindowSize(sized, false); pumpAll();
+                ApplyDefaultWindowSize(sized, false); HandleWaitingMessages(200);
                 report(L"opens at 100%", std::min(100, MaxUiZoom(sized)));
                 RECT c{}; GetClientRect(sized, &c);
                 RECT wr{}; GetWindowRect(sized, &wr);
                 const int extraW = (wr.right - wr.left) - c.right;
                 const int target = std::min(MaxUiZoom(sized), 130);
                 SetWindowPos(sized, nullptr, 0, 0, MulDiv(c.right, target, 100) + extraW, wr.bottom - wr.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-                pumpAll();
+                HandleWaitingMessages(200);
                 report(L"wider window: everything larger", target);
                 RECT dragged{}; GetClientRect(sized, &dragged);
-                SendMessageW(sized, WM_COMMAND, MAKEWPARAM(kIdResetWindowSize, BN_CLICKED), 0); pumpAll();
+                SendMessageW(sized, WM_COMMAND, MAKEWPARAM(kIdResetWindowSize, BN_CLICKED), 0); HandleWaitingMessages(200);
                 RECT reset{}; GetClientRect(sized, &reset);
                 report(L"Reset window size: back to the text size", std::min(100, MaxUiZoom(sized)));
                 log << (reset.right < dragged.right && reset.right == c.right ? L"PASS" : L"FAIL") << L" Reset window size: width "
                     << dragged.right << L" -> " << reset.right << L" px (default " << c.right << L" px)\n";
                 g_settings.textSize = 125;
-                ApplyDefaultWindowSize(sized, false); pumpAll();
+                ApplyDefaultWindowSize(sized, false); HandleWaitingMessages(200);
                 report(L"text size 125%", std::min(125, MaxUiZoom(sized)));
                 DestroyWindow(sized);
             } else log << L"FAIL no window\n";
@@ -16690,14 +16465,14 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     }
     if (TabIndexForId(id) >= 0 && click) {
         g_activeTab = TabIndexForId(id);
+        // Each page's texts first, so it is laid out once. Another tool may have changed the G-SYNC settings.
+        if (g_activeTab == kGsyncTab) { ReadGsync(); nv::RequestPresentMethodRead(); SyncGsyncControls(); }
+        if (g_activeTab == kMotionTab) SyncMotionControls();
+        if (g_activeTab == kHdrTab) OnHdrTabShown();
         ShowActiveTab();
-        LayoutSettingsControls(window);
         if (g_activeTab == kAnalyzerTab) { UpdateAnalyzerPage(true); ShowPendingVerificationReport(); }
         if (g_activeTab == kOverviewTab) UpdateLimiterUi();
-        if (g_activeTab == kGsyncTab) { ReadGsync(); nv::RequestPresentMethodRead(); SyncGsyncControls(); LayoutSettingsControls(window); }   // Another tool may have changed them.
         if (g_activeTab == kMotionTab) {
-            SyncMotionControls();
-            LayoutSettingsControls(window);
             // 1.98: a game that had one of these modes while they only measured: the warning, once a run. Declined, it stays check only.
             static bool asked = false;
             if (const auto mode = CurrentMotionMode(); core::MotionStrobes(mode) && !g_settings.motionStrobeWarned && !asked) {
@@ -16705,7 +16480,6 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
                 if (ConfirmMotionFlicker(mode)) { ApplyMotion(); SyncMotionControls(); LayoutSettingsControls(window); }
             }
         }
-        if (g_activeTab == kHdrTab) { OnHdrTabShown(); LayoutSettingsControls(window); }
         RenderOverlay();   // Preview while the Overlay tab is open.
         return true;
     }
@@ -17775,13 +17549,14 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     UpdateHeader();
     g_foregroundEventHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, nullptr,
         ForegroundEventProc, 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
+    const bool startup = wcsstr(GetCommandLineW(), L"--startup") != nullptr;
+    if (!startup) { ShowWindow(g_settingsWindow, showCommand); UpdateWindow(g_settingsWindow); }
     // Start with Windows: the task's state is the setting; refresh its path after an update.
+    // After the window is on screen (2.10): Windows' Task Scheduler can take a moment to answer.
     g_startWithWindows = StartupTaskIsOurs();
     if (commandLine.find(L"--start-with-windows") != std::wstring::npos) {   // 1.94: just moved to Program Files.
         if (!SetStartWithWindows(true)) StartupTaskRefused();
     } else if (g_startWithWindows) RegisterStartupTask();
-    const bool startup = wcsstr(GetCommandLineW(), L"--startup") != nullptr;
-    if (!startup) { ShowWindow(g_settingsWindow, showCommand); UpdateWindow(g_settingsWindow); }
 #if FLATLINE_SCREENSHOTS
     if (screenshotTab >= 0) ShowScreenshotDemo(screenshotTab);
 #endif

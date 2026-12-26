@@ -1,8 +1,6 @@
 # Code signing policy
 
-Flatline isn't code-signed yet. We're applying to SignPath Foundation, and this policy applies from the first signed release:
-
-Free code signing provided by [SignPath.io](https://about.signpath.io/), certificate by [SignPath Foundation](https://signpath.org/).
+Flatline isn't code-signed yet, and there is no date for it. This policy applies from the first signed release.
 
 ## Who does what
 
