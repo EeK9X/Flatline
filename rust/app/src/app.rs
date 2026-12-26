@@ -4,7 +4,7 @@ use crate::analyzer_tab::Analyzer;
 use crate::engine::{self, Ask};
 use crate::gsync_tab::Gsync;
 use crate::hdr_tab::Hdr;
-use crate::import::Imported;
+use crate::import::{self, Imported};
 use crate::overview_tab::CapEdit;
 use crate::report::{Reports, Said, TIMER_SAID};
 use crate::shared::{self, Config, Shared};
@@ -87,10 +87,21 @@ pub struct Flatline {
     tip: String,
 }
 
+const LEFT_OUT: &str = "The report folder in them is on another computer, so reports go to Reports in Flatline's own \
+    folder. You can change that under Reports.";
+
 impl Flatline {
     pub fn new(host: &'static Host, s: Started) -> Self {
-        let (set, rules) = s.settings.as_deref().map(file::read).unwrap_or_default();
-        let shared = Shared::new(Config { set, rules }, host.sender());
+        let mut config =
+            s.settings.as_deref().map(file::read).map(|(set, rules)| Config { set, rules }).unwrap_or_default();
+        if let Some(from) = s.restored.as_deref().and_then(|dir| import::read(dir, "")) {
+            // As with Import: caps in files of their own, and not what belongs to the other copy.
+            config = Config { set: from.set, rules: from.rules };
+            if from.report_folder_left_out {
+                dialog::info(None, "Flatline", "Settings restored", LEFT_OUT);
+            }
+        }
+        let shared = Shared::new(config, host.sender());
         let updater = Updater::new(host, &s.home);
         let mut app = Self {
             host,
@@ -114,7 +125,7 @@ impl Flatline {
             home: s.home,
             store: s.store,
         };
-        if s.settings.is_none() {
+        if s.settings.is_none() || s.restored.is_some() {
             app.save_now();
         }
         app.open_for_test();
@@ -159,8 +170,7 @@ impl Flatline {
         self.change(|c| (c.set, c.rules) = (imported.set, imported.rules));
         ui.apply_look(look.0, look.1);
         if left_out {
-            let text = "The report folder in them is on another computer, so reports go to Reports in Flatline's own folder. You can change that under Reports.";
-            dialog::info(self.host.main_window(), "Flatline", "Settings imported", text);
+            dialog::info(self.host.main_window(), "Flatline", "Settings imported", LEFT_OUT);
         }
     }
 

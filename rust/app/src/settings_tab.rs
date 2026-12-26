@@ -166,10 +166,7 @@ impl Flatline {
         match pressed {
             Some(COPY) => {
                 self.save_now();
-                self.home.ask_copy(owner);
-                if let Err(e) = self.store.set_copy(self.home.copy.clone()) {
-                    self.save_problem = Some(format!("The settings copy couldn't be updated: {e}"));
-                }
+                self.home.change_copy(owner, &mut self.store);
             }
             Some(IMPORT) => {
                 if let Some(imported) = import::ask(owner, &set.report_folder) {

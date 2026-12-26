@@ -1123,7 +1123,7 @@ Items are 35 readings, each on or off, in five groups. A group with no rows is l
 | UNI-01 | The button starts `Flatline.exe --uninstall --relaunch` (portable) or `unins000.exe` (installed) and closes Flatline. Setup's uninstaller runs `--uninstall --from-setup [--silent]`. | StartUninstall main.cpp:15449 | done: portable only |
 | UNI-02 | Waits up to 10 s for the running Flatline to close and ends a leftover game start watch. | RunUninstall main.cpp:15247 | done |
 | UNI-03 | Dialog `Uninstall Flatline?`: lists what is removed or put back on this PC; Cancel is the default. | main.cpp:15278 | done |
-| UNI-04 | `Uninstall and keep my settings`: says where they stay; `Uninstall and delete everything`: settings, caps, settings copy, number of saved reports. | main.cpp:15284 | done |
+| UNI-04 | `Uninstall and keep my settings`: says where they stay; `Uninstall and delete everything`: settings, caps, settings copy, number of saved reports. | main.cpp:15284 | done: a question of its own asks about saved reports |
 | UNI-05 | Portable: check box `Keep my settings in another folder`, then a folder picker; they go to `Flatline Settings` in it. | main.cpp:15299, main.cpp:15308 | done |
 | UNI-06 | Kept settings go to the settings copy, else `%APPDATA%\Flatline Settings`; an installed copy's settings stay in place. | main.cpp:15276 | done: `%APPDATA%\Flatline-Rust Settings` |
 | UNI-07 | With driver caps set: `Remove the frame-rate caps Flatline set?` names up to 8 games; `Remove the caps` (default), `Keep the caps`. | main.cpp:15313 | done: caps always go |
@@ -1131,7 +1131,7 @@ Items are 35 readings, each on or off, in five groups. A group with no rows is l
 | UNI-09 | Cancel: exit code 1; the portable copy starts again. | main.cpp:15301 | done |
 | UNI-10 | Silent: keeps settings and caps, shows nothing. | main.cpp:15271 | left out: no setup program |
 | UNI-11 | Always undone: startup task (when it is this copy's), G-SYNC values, fixed refresh for apps, present method, Experimental changes. | main.cpp:15338 to main.cpp:15372 | done |
-| UNI-12 | Delete everything: user profiles, the settings copy (only Flatline's own files), its reports; folders only when empty. | main.cpp:15386 | done |
+| UNI-12 | Delete everything: user profiles, the settings copy (only Flatline's own files), its reports; folders only when empty. | main.cpp:15386 | done: reports only after that question |
 | UNI-13 | Installed: removes `%LOCALAPPDATA%\Flatline` and `%LOCALAPPDATA%\SpikeBuster`. | main.cpp:15403 | left out: portable only |
 | UNI-14 | Portable: a hidden command removes Flatline's own files, their `.old` leftovers and `Data` a few seconds after closing; the folder itself only when empty. | ScheduleFolderRemoval main.cpp:15097, kPortableFiles main.cpp:15090 | done |
 | UNI-15 | Copying the settings failed: they stay where they are and the summary says so. | main.cpp:15380 | done |

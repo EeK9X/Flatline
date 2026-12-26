@@ -68,8 +68,8 @@ impl Store {
         }
         self.seen_trouble = false;
         if let Loaded::Text(t) = &l {
-            self.last.clone_from(t);
-            _ = self.update_copy(false);
+            let before = std::mem::replace(&mut self.last, t.clone());
+            _ = self.update_copy(false, &before);
         }
         l
     }
@@ -80,8 +80,8 @@ impl Store {
         self.seen_trouble = matches!(l, Loaded::Unreadable | Loaded::Damaged);
         match l {
             Loaded::Text(t) if t != self.last => {
-                self.last.clone_from(&t);
-                _ = self.update_copy(false);
+                let before = std::mem::replace(&mut self.last, t.clone());
+                _ = self.update_copy(false, &before);
                 Some(Loaded::Text(t))
             }
             // The same, or an editor that is still writing.
@@ -101,21 +101,28 @@ impl Store {
             return Err(io::Error::from(io::ErrorKind::InvalidData));
         }
         // What stands there now may be newer than the last look, for example from Notepad.
-        match self.read(&self.file) {
-            Loaded::Unreadable => return Err(io::Error::from(io::ErrorKind::PermissionDenied)),
-            Loaded::Damaged if fs::metadata(&self.file).is_ok_and(|m| m.len() > 0) => {
-                set_aside(&self.file, "unreadable")?;
-            }
-            // It couldn't be read at the start, so the app never knew these.
-            Loaded::Text(t) if self.last.is_empty() && t != text => set_aside(&self.file, "previous")?,
-            _ => {}
-        }
-        fsx::write_replace(&self.file, text.as_bytes())?;
-        self.last = text.into();
+        self.replace(&self.file, text)?;
+        let before = std::mem::replace(&mut self.last, text.into());
         self.seen_trouble = false;
         // The settings are saved; `copy_failed` tells about the copy.
-        _ = self.update_copy(true);
+        _ = self.update_copy(true, &before);
         Ok(())
+    }
+
+    /// Writes `text`. A file that is there and holds something else than `last` stays under another name.
+    fn replace(&self, file: &Path, text: &str) -> io::Result<()> {
+        let what = match self.read(file) {
+            Loaded::Unreadable => return Err(io::Error::from(io::ErrorKind::PermissionDenied)),
+            Loaded::Text(t) if t != self.last && t != text => "previous",
+            Loaded::Damaged if !fsx::is_empty(file)? => "unreadable",
+            _ => return fsx::write_replace(file, text.as_bytes()),
+        };
+        write_beside(file, what, text.as_bytes())
+    }
+
+    /// Goes on with a text that isn't in the file, for example the one of the copy.
+    pub(crate) fn adopt(&mut self, text: &str) {
+        self.last = text.into();
     }
 
     /// The last try to update the copy failed, for example because its drive is gone. Worth telling the user.
@@ -135,18 +142,27 @@ impl Store {
         }
     }
 
-    /// Brings the copy up to date. At a load (`saved` false) a newer copy with other settings is left alone.
-    fn update_copy(&mut self, saved: bool) -> io::Result<()> {
+    /// Brings the copy up to date. At a load (`saved` false) a newer copy with other settings is left alone. `before`:
+    /// the settings until now. A copy with other ones missed some changes, or the settings here started over while it
+    /// couldn't be reached: it stays under another name.
+    fn update_copy(&mut self, saved: bool, before: &str) -> io::Result<()> {
         self.copy_failed = false;
         let (Some(dir), Some(to)) = (&self.copy, self.copy_file()) else {
             return Ok(());
         };
-        if let Loaded::Text(t) = self.read(&to)
-            && (t == self.last || (!saved && newer(&to, &self.file)))
+        let there = self.read(&to);
+        if let Loaded::Text(t) = &there
+            && (*t == self.last || (!saved && newer(&to, &self.file)))
         {
             return Ok(());
         }
-        let made = fs::create_dir_all(dir).and_then(|()| fsx::write_replace(&to, self.last.as_bytes()));
+        let new = self.last.as_bytes();
+        let made = fs::create_dir_all(dir).and_then(|()| match there {
+            Loaded::Unreadable => Err(io::ErrorKind::PermissionDenied.into()),
+            Loaded::Text(t) if t != before => write_beside(&to, "previous", new),
+            Loaded::Damaged if !fsx::is_empty(&to)? => write_beside(&to, "unreadable", new),
+            _ => fsx::write_replace(&to, new),
+        });
         self.copy_failed = made.is_err();
         made
     }
@@ -155,21 +171,20 @@ impl Store {
     /// copy can't be written there, everything stays as it was.
     pub fn set_copy(&mut self, dir: Option<PathBuf>) -> io::Result<()> {
         let was = std::mem::replace(&mut self.copy, dir);
-        let done = self.start_copy();
+        // Without settings here there is nothing to copy yet, and what is there must stay.
+        let done = if self.last.is_empty() { Ok(()) } else { self.update_copy(true, "") };
         if done.is_err() {
             self.copy = was;
             self.copy_failed = false;
         }
         done
     }
-    fn start_copy(&mut self) -> io::Result<()> {
-        if let Some(to) = self.copy_file()
-            && let Loaded::Text(t) = self.read(&to)
-            && t != self.last
-        {
-            set_aside(&to, "previous")?;
+    /// The settings are in this place already: only the next changes go there.
+    pub(crate) fn copy_moved(&mut self, dir: Option<PathBuf>) {
+        if self.copy != dir {
+            self.copy = dir;
+            self.copy_failed = false;
         }
-        if self.last.is_empty() { Ok(()) } else { self.update_copy(true) }
     }
 }
 
@@ -190,16 +205,36 @@ pub fn side_name(file: &Path, what: &str, n: u32) -> PathBuf {
     file.with_file_name(format!("{stem} ({what}{n}){ext}"))
 }
 
-/// How many numbered files of one kind are kept.
+/// How many numbered files of one kind are kept. Then the oldest one goes.
 pub const SIDE_FILES: u32 = 20;
 
 /// Moves a file out of the way, to [`side_name`], so nothing the user wrote is lost.
 pub fn set_aside(file: &Path, what: &str) -> io::Result<()> {
+    aside(file, what).map(|_| ())
+}
+
+/// Writes a file and keeps the one that was there under another name. When that fails, it is back in its place.
+pub(crate) fn write_beside(file: &Path, what: &str, data: &[u8]) -> io::Result<()> {
+    let kept = aside(file, what)?;
+    fsx::write_replace(file, data).inspect_err(|_| {
+        if let Some(k) = kept {
+            _ = fsx::retry(5, || fs::rename(&k, file));
+        }
+    })
+}
+
+/// Answers the new name.
+fn aside(file: &Path, what: &str) -> io::Result<Option<PathBuf>> {
     if fs::symlink_metadata(file).is_err() {
-        return Ok(());
+        return Ok(None);
     }
-    let to = (1..=SIDE_FILES).map(|n| side_name(file, what, n)).find(|p| fs::symlink_metadata(p).is_err());
-    fs::rename(file, to.ok_or(io::ErrorKind::AlreadyExists)?)
+    let all: Vec<PathBuf> = (1..=SIDE_FILES).map(|n| side_name(file, what, n)).collect();
+    let time = |p: &&PathBuf| fs::metadata(p).and_then(|m| m.modified()).unwrap_or(SystemTime::now());
+    let free = all.iter().find(|p| fs::symlink_metadata(p).is_err());
+    let to = free.or_else(|| all.iter().min_by_key(time)).ok_or(io::ErrorKind::NotFound)?;
+    fsx::make_writable(to)?;
+    fsx::retry(5, || fs::rename(file, to))?;
+    Ok(Some(to.clone()))
 }
 
 // ---- "name = value" files ----
@@ -307,6 +342,65 @@ mod tests {
     }
 
     #[test]
+    fn a_copy_that_was_away_keeps_its_settings() {
+        let d = test_dir("away");
+        let (f, c, away) = (d.join("settings.ini"), d.join("App Settings"), d.join("away"));
+        let mut s = Store::new(f.clone(), Some(c.clone()), any);
+        for t in ["a = 1\n", "a = 2\n", "a = 3\n"] {
+            s.save(t).unwrap();
+        }
+        assert_eq!(fs::read_dir(&c).unwrap().count(), 1, "nothing is kept while the copy is up to date");
+        for restart in [false, true] {
+            let good = fs::read_to_string(&f).unwrap();
+            fs::rename(&c, &away).unwrap();
+            fs::write(&c, "no drive").unwrap();
+            fs::remove_file(&f).unwrap();
+            let mut s = Store::new(f.clone(), Some(c.clone()), any);
+            assert!(matches!(s.load(), Loaded::Missing) && s.from_copy().is_none());
+            s.save(&format!("defaults {restart}")).unwrap();
+            assert!(s.copy_failed());
+            fs::remove_file(&c).unwrap();
+            fs::rename(&away, &c).unwrap();
+            let past = SystemTime::now() - Duration::from_secs(60);
+            fs::File::options().write(true).open(c.join("settings.ini")).unwrap().set_modified(past).unwrap();
+            if restart {
+                s = Store::new(f.clone(), Some(c.clone()), any);
+                s.load();
+            } else {
+                s.save("more").unwrap();
+            }
+            let n = if restart { "settings (previous 2).ini" } else { "settings (previous).ini" };
+            assert_eq!(fs::read_to_string(c.join(n)).unwrap(), good);
+            assert_eq!(fs::read(c.join("settings.ini")).unwrap(), fs::read(&f).unwrap());
+        }
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_new_copy_place_never_loses_what_is_there() {
+        let d = test_dir("new-place");
+        let (f, c) = (d.join("settings.ini"), d.join("App Settings"));
+        fs::create_dir(&c).unwrap();
+        // From a newer version of the app, for example.
+        fs::write(c.join("settings.ini"), "v9").unwrap();
+        let mut s = Store::new(f.clone(), None, |t| !t.contains("v9"));
+        s.save("a = 1").unwrap();
+        s.set_copy(Some(c.clone())).unwrap();
+        assert_eq!(fs::read_to_string(c.join("settings (unreadable).ini")).unwrap(), "v9");
+        // Settings that can't be read right now: the copy stays as it is.
+        fs::write(&f, "\0\0").unwrap();
+        let mut s = Store::new(f.clone(), None, any);
+        assert!(matches!(s.load(), Loaded::Damaged));
+        s.set_copy(Some(c.clone())).unwrap();
+        assert_eq!(fs::read_to_string(c.join("settings.ini")).unwrap(), "a = 1");
+        // A new file that can't be written brings the old one back.
+        fs::create_dir(c.join("settings.ini.tmp")).unwrap();
+        assert!(write_beside(&c.join("settings.ini"), "previous", b"b").is_err());
+        assert_eq!(fs::read_to_string(c.join("settings.ini")).unwrap(), "a = 1");
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
     fn a_newer_copy_is_not_replaced_by_loading_an_old_file() {
         let d = test_dir("older");
         let (f, c) = (d.join("settings.ini"), d.join("App Settings"));
@@ -339,6 +433,28 @@ mod tests {
         assert!(s.set_copy(Some(d.join("file").join("App Settings"))).is_err());
         assert!(!s.copy_failed());
         assert_eq!(s.from_copy().as_deref(), Some("mine = 1\n"));
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_change_not_seen_yet_is_kept_when_the_app_saves() {
+        let d = test_dir("unseen");
+        let f = d.join("settings.ini");
+        let mut s = Store::new(f.clone(), None, any);
+        s.save("a = 1\n").unwrap();
+        s.save("a = 2\n").unwrap();
+        assert!(!d.join("settings (previous).ini").exists());
+        // Also when all numbers are taken: then the oldest goes.
+        for n in 0..SIDE_FILES + 2 {
+            fs::write(&f, format!("from outside = {n}\n")).unwrap();
+            s.save("a = 3\n").unwrap();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let mut kept: Vec<_> =
+            (1..=SIDE_FILES).map(|n| fs::read_to_string(side_name(&f, "previous", n)).unwrap()).collect();
+        kept.sort_by_key(|t| t.trim_start_matches("from outside = ").trim().parse::<u32>().unwrap());
+        assert_eq!((kept[0].trim(), kept[19].trim()), ("from outside = 2", "from outside = 21"));
+        assert_eq!(fs::read_to_string(&f).unwrap(), "a = 3\n");
         fsx::remove_work_folder(&d);
     }
 

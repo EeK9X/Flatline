@@ -390,12 +390,15 @@ impl Ui {
     pub fn panel(&mut self, id: Id, w: f32, h: f32, f: impl FnOnce(&mut Ui, Rect)) {
         let p = palette();
         self.blocked = false;
-        self.order.clear();
-        self.hits.clear();
-        self.asleep.clear();
-        self.areas.clear();
-        self.tracks.clear();
-        self.tab_bar = None;
+        // Only when the page is drawn: until the next frame, keys and the mouse go by what is on the screen.
+        if self.painting() {
+            self.order.clear();
+            self.hits.clear();
+            self.asleep.clear();
+            self.areas.clear();
+            self.tracks.clear();
+            self.tab_bar = None;
+        }
         self.c.fill_rect(self.bounds(), p.scrim);
         let r = rect((self.w - w) / 2.0, ((self.h - h) / 2.0).max(8.0), w, h);
         self.scroll(id, self.bounds(), |ui, _| {
@@ -700,6 +703,7 @@ impl Ui {
     /// The label of the stop stands at its right.
     pub fn stops(&mut self, id: Id, r: Rect, labels: &[&str], sel: usize) -> Option<usize> {
         let last = labels.len() - 1;
+        let sel = sel.min(last);
         let track = slider_track(r);
         let near = |x: f32| (((x - track.x) / track.w * last as f32).round().max(0.0) as usize).min(last);
         let hit =
@@ -788,13 +792,16 @@ impl Ui {
             Input::Key(VK_HOME) => 0,
             Input::Key(VK_END) => last,
             Input::Click => {
-                self.popup = Some(Popup {
+                let mut p = Popup {
                     id,
                     anchor: r.moved(0.0, -self.offset),
                     items: items.iter().map(|s| s.to_string()).collect(),
                     hot: sel.min(last),
                     first: 0,
-                });
+                };
+                // It opens with the chosen line on the screen.
+                p.first = (p.hot + 1).saturating_sub(self.popup_rows(&p));
+                self.popup = Some(p);
                 return None;
             }
             _ => return None,
@@ -1076,7 +1083,12 @@ impl Ui {
         px: (i32, i32),
         mut part: Option<RECT>,
     ) {
-        for _ in 0..3 {
+        let partly = part.is_some();
+        for turn in 0..3 {
+            if partly && turn == 1 {
+                // Something scrolled: Windows asked for one part only, but all of it changed.
+                self.host.repaint();
+            }
             self.c.begin(dc, px.0, px.1);
             if let Some(p) = part.take() {
                 self.c.only(p);
@@ -1195,14 +1207,10 @@ impl Ui {
             }
             return Todo::REPAINT;
         }
-        if let Some(p) = &self.popup {
-            let r = self.popup_box(p);
-            if r.contains(x, y) {
-                let i = p.first + ((y - r.y - 4.0) / POPUP_ROW).max(0.0) as usize;
-                let last = p.items.len() - 1;
-                if let Some(p) = &mut self.popup {
-                    p.hot = i.min(last);
-                }
+        if self.popup.is_some() {
+            // The click that opened it may be over a line already: that chooses nothing.
+            if was != self.ptr {
+                self.point_popup();
             }
             return Todo::REPAINT;
         }
@@ -1306,7 +1314,9 @@ impl Ui {
             if let Some(p) = &mut self.popup {
                 let to = p.first as f32 + (units / POPUP_ROW).round();
                 p.first = (to.max(0.0) as usize).min(max);
+                p.hot = p.hot.clamp(p.first, p.first + shown - 1);
             }
+            self.point_popup();
             return Todo::REPAINT;
         }
         let (x, y) = self.ptr;
@@ -1385,6 +1395,8 @@ impl Ui {
             }
             VK_LEFT | VK_UP => self.move_focus(-1),
             VK_RIGHT | VK_DOWN => self.move_focus(1),
+            // A slider would jump to where the mouse pointer happens to be.
+            VK_RETURN | VK_SPACE if here && !edit && (self.wants(id).drag || self.wants(id).release) => Todo::default(),
             VK_RETURN | VK_SPACE if here && !repeat => {
                 self.focus_visible = true;
                 let input = if edit { Input::Key(vk) } else { Input::Click };
@@ -1508,14 +1520,25 @@ impl Ui {
         rect(a.x, y.clamp(4.0, (self.h - h - 4.0).max(4.0)), a.w, h)
     }
 
+    /// Lights the line under the pointer.
+    fn point_popup(&mut self) {
+        let Some(p) = &self.popup else { return };
+        let r = self.popup_box(p);
+        if r.contains(self.ptr.0, self.ptr.1) {
+            let i = p.first + ((self.ptr.1 - r.y - 4.0) / POPUP_ROW).max(0.0) as usize;
+            let last = p.items.len().min(p.first + self.popup_rows(p)) - 1;
+            if let Some(p) = &mut self.popup {
+                p.hot = i.min(last);
+            }
+        }
+    }
+
     fn draw_popup(&mut self) {
         let Some(mut p) = self.popup.take() else {
             return;
         };
         let (c, rows, r) = (palette(), self.popup_rows(&p), self.popup_box(&p));
-        if p.hot < p.first {
-            p.first = p.hot;
-        }
+        p.first = p.first.clamp((p.hot + 1).saturating_sub(rows), p.hot);
         self.c.fill_round(r, 8.0, c.surface2);
         self.c.stroke_round(r, 8.0, c.control, 1.0);
         for (k, i) in (p.first..p.items.len()).take(rows).enumerate() {

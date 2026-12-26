@@ -851,10 +851,19 @@ fn change(
     let no_profile = |e| Refused::Flatline(format!("Could not find or create the driver profile for {exe}: {e}"));
     let (profile, made) = s.profile_for(exe).map_err(no_profile)?;
     let name = profile_name(s, profile).map_err(no_profile)?;
-    // A note from before the first change stays. One for a profile of Flatline's that is gone has nothing left to undo.
-    let gone =
-        |note: &DriverValue| Ok(note.created && note.profile != name && s.profile_named(&note.profile)?.is_none());
-    let fresh = made || notes.get(exe).map_or(Ok(true), gone).map_err(no_profile)?;
+    // A note from before the first change stays while the driver uses the same profile for the program.
+    let moved = match notes.get(exe) {
+        Some(note) if note.profile != name => Some((note.created, s.profile_named(&note.profile).map_err(no_profile)?)),
+        _ => None,
+    };
+    if let Some((_, Some(_))) = moved {
+        // The profile that was changed is still there, and only its note says how to put it back.
+        let keys: Vec<String> = (0..values.len()).map(|i| fixed_key(exe, i)).collect();
+        let old: Vec<_> = values.iter().zip(&keys).filter_map(|((id, _), key)| Some((*id, notes.get(key)?))).collect();
+        s.undo(exe, &old, others.get(exe).is_some()).and_then(|()| s.save()).map_err(Refused::Driver)?;
+    }
+    // One for a profile of Flatline's that is gone has nothing left to undo. Another one was renamed: its note stays.
+    let fresh = made || notes.get(exe).is_none() || matches!(moved, Some((_, Some(_)) | (true, None)));
     if fresh {
         // The last of the two changes to be undone takes Flatline's own profile with it.
         let created = made || others.get(exe).is_some_and(|note| note.created && note.profile == name);
@@ -1626,5 +1635,48 @@ mod tests {
         drs.uncap(GAME).unwrap();
         assert_eq!(setting("Some Game", FRAME_CAP), None);
         assert!(capped_games(&drs.data).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_game_that_moved_to_another_profile_leaves_nothing_in_either() {
+        let mut drs = drs("moved");
+        let take = |from: &str| {
+            fake::with(|d| {
+                d.saved.iter_mut().flatten().filter(|p| p.name == from).for_each(|p| p.apps.clear());
+            });
+        };
+        fake::add("Old", &["game.exe"], &[(FRAME_CAP, 90, false)]);
+        drs.cap(GAME, 141).unwrap();
+        drs.fixed_refresh(GAME, true).unwrap();
+        take("Old");
+        fake::add("New", &["game.exe"], &[(FRAME_CAP, 100, false)]);
+        drs.cap(GAME, 120).unwrap();
+        drs.fixed_refresh(GAME, true).unwrap();
+        assert_eq!((setting("Old", FRAME_CAP), setting("New", FRAME_CAP)), (Some((90, false)), Some((120, false))));
+        assert_eq!(MONITOR_TECHNOLOGY.map(|id| setting("Old", id)), [None; 2]);
+        // Refused in the new one: nothing of it stays noted.
+        take("New");
+        fake::add("Newest", &["game.exe"], &[]);
+        fake::with(|d| d.refuse = FRAME_CAP);
+        assert!(drs.cap(GAME, 60).is_err());
+        assert_eq!(setting("New", FRAME_CAP), Some((120, false)));
+        assert_eq!(capped_games(&drs.data).unwrap(), ["game.exe"], "its undo was refused too");
+        fake::with(|d| d.refuse = 0);
+        drs.cap(GAME, 60).unwrap();
+        drs.uncap(GAME).unwrap();
+        drs.fixed_refresh(GAME, false).unwrap();
+        assert_eq!((setting("New", FRAME_CAP), setting("Newest", FRAME_CAP)), (Some((100, false)), None));
+        assert_eq!(MONITOR_TECHNOLOGY.map(|id| setting("New", id)), [None; 2]);
+        // Flatline's own profile, next to one the driver has got since.
+        take("Newest");
+        drs.cap(GAME, 60).unwrap();
+        take("Flatline Game.exe");
+        fake::add("Last", &["game.exe"], &[]);
+        drs.cap(GAME, 70).unwrap();
+        assert!(fake::with(|d| d.named("Flatline Game.exe").is_none()));
+        drs.uncap(GAME).unwrap();
+        assert_eq!(setting("Last", FRAME_CAP), None);
+        assert_eq!(std::fs::read_dir(&drs.data).unwrap().count(), 0);
+        fsx::remove_work_folder(&drs.data);
     }
 }

@@ -403,12 +403,24 @@ fn run(state: &RefCell<State>, owner: Option<HWND>) {
         )
     };
     let Ok(hwnd) = hwnd else { return };
+    // Without an owner the size is only known now: every screen can have a scale of its own.
+    let dpi = dpi_of(hwnd);
+    if dpi != state.borrow().dpi {
+        let (w, t) = {
+            let mut s = state.borrow_mut();
+            s.dpi = dpi;
+            s.layout(area);
+            outer(s.size, s.c.scale(), dpi)
+        };
+        let (x, y) = ((area.left + area.right - w) / 2, (area.top + area.bottom - t) / 2);
+        // SAFETY: our own window.
+        unsafe { _ = SetWindowPos(hwnd, None, x, y, w, t, SWP_NOZORDER | SWP_NOACTIVATE) };
+    }
     theme::apply_to_frame(hwnd);
     // SAFETY: our own windows. The owner is back on before the dialog goes, so Windows returns to it.
     unsafe {
-        if let Some(o) = owner {
-            _ = EnableWindow(o, false);
-        }
+        // One that is off already belongs to another question.
+        let owner = owner.filter(|&o| !EnableWindow(o, false).as_bool());
         _ = ShowWindow(hwnd, SW_SHOW);
         _ = SetForegroundWindow(hwnd);
         _ = SetFocus(Some(hwnd));

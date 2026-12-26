@@ -7,7 +7,9 @@ use crate::overlay_rows::{self, Here, Kind as RowKind};
 use crate::sensors::Values;
 use crate::shared::Config;
 use crate::win;
-use appkit::dialog;
+use appkit::dialog::{self, CANCEL, Dialog, OK};
+use appkit::fsx;
+use appkit::portable::Home;
 use appkit::sys::{self, Wide, from_wide, ticks};
 use appkit::ui::Kind;
 use appkit::window::Item;
@@ -65,6 +67,33 @@ pub fn save_as(
     ok.then(|| from_wide(&file).into())
 }
 
+fn folder(set: &Settings, home: &Home) -> PathBuf {
+    if set.report_folder.is_empty() { home.dir.join("Reports") } else { (&set.report_folder).into() }
+}
+
+/// At uninstall: saved reports are deleted only when the user says so here.
+pub fn ask_delete_all(home: &Home) {
+    let text = std::fs::read_to_string(home.data.join(home.info.settings_file)).unwrap_or_default();
+    let folder = folder(&Settings::read(&text), home);
+    let files = reports_in(&folder);
+    let heading = match files.len() {
+        0 => return,
+        1 => "Delete your saved report too?".into(),
+        n => format!("Delete your {n} saved reports too?"),
+    };
+    let delete = Dialog::new(home.info.name, &heading, &format!("In {}", folder.display()))
+        .button(CANCEL, "Keep", Kind::Normal)
+        .button(OK, "Delete", Kind::Danger)
+        .default(CANCEL)
+        .show(None);
+    if delete.id == OK {
+        files.iter().for_each(|f| _ = fsx::delete_file(f));
+        if folder == home.dir.join("Reports") {
+            fsx::remove_if_empty(&folder);
+        }
+    }
+}
+
 /// Flatline's own reports in a folder.
 fn reports_in(folder: &Path) -> Vec<PathBuf> {
     let Ok(files) = std::fs::read_dir(folder) else { return Vec::new() };
@@ -111,8 +140,7 @@ pub struct Reports {
 
 impl Flatline {
     pub fn report_folder(&self) -> PathBuf {
-        let folder = &self.shared.config().set.report_folder;
-        if folder.is_empty() { self.home.dir.join("Reports") } else { folder.into() }
+        folder(&self.shared.config().set, &self.home)
     }
 
     /// The button and the tray menu: what to do with the report, the last choice first in line for Enter.

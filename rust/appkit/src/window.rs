@@ -57,6 +57,8 @@ pub mod query {
 
 const TIMER_TIP: usize = 1;
 const TIMER_TIP_HIDE: usize = 2;
+/// Of the hidden window: the tray icon is tried again.
+const TIMER_ICON: usize = usize::MAX;
 const TIP_DELAY_MS: u32 = 500;
 const TIP_SHOW_MS: u32 = 8000;
 /// Number of the icon in the exe's resources.
@@ -419,9 +421,23 @@ impl Host {
             ..Default::default()
         };
         copy_wide(&mut n.szTip, tip);
-        let known = self.icon.replace(Some(n)).is_some();
-        // SAFETY: a filled-in structure of our own.
-        unsafe { _ = Shell_NotifyIconW(if known { NIM_MODIFY } else { NIM_ADD }, &n) };
+        self.icon.replace(Some(n));
+        self.put_icon();
+    }
+
+    /// Right after sign-in Windows can be too busy to take the icon: then it is tried again. Without a taskbar there is
+    /// nothing to wait for, Windows says when it comes.
+    fn put_icon(&self) {
+        let Some(n) = *self.icon.borrow() else { return };
+        // SAFETY: a filled-in structure of our own, and a timer on our own window.
+        unsafe {
+            let there = Shell_NotifyIconW(NIM_MODIFY, &n).as_bool() || Shell_NotifyIconW(NIM_ADD, &n).as_bool();
+            if there || sys::find_window("Shell_TrayWnd").is_none() {
+                _ = KillTimer(Some(self.tray.get()), TIMER_ICON);
+            } else {
+                SetTimer(Some(self.tray.get()), TIMER_ICON, 2000, None);
+            }
+        }
     }
 
     /// A Windows notification from the tray icon.
@@ -436,12 +452,6 @@ impl Host {
         }
     }
 
-    fn add_icon_again(&self) {
-        if let Some(n) = &*self.icon.borrow() {
-            // SAFETY: a filled-in structure of our own.
-            unsafe { _ = Shell_NotifyIconW(NIM_ADD, n) };
-        }
-    }
     fn remove_icon(&self) {
         if let Some(n) = self.icon.borrow_mut().take() {
             // SAFETY: a filled-in structure of our own.
@@ -726,6 +736,8 @@ impl<A: App> Shell<A> {
             }
             if let Some(id) = ask.focus {
                 self.with(|_, ui| ui.set_focus(id));
+                // The next frame scrolls to it.
+                host.repaint();
             }
             if ask.look {
                 self.apply_look();
@@ -1018,7 +1030,11 @@ impl<A: App> Shell<A> {
 
     fn tray_message(&'static self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<isize> {
         if msg == self.taskbar_created && msg != 0 {
-            self.host.add_icon_again();
+            self.host.put_icon();
+            return Some(0);
+        }
+        if msg == WM_TIMER && wp.0 == TIMER_ICON {
+            self.host.put_icon();
             return Some(0);
         }
         // While a dialog is open events wait, and one of each timer is enough.

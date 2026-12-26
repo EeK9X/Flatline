@@ -1,6 +1,7 @@
 //! One game's measurement, from its first frame until it closes: frame times, latency, generated frames, and the check
 //! against Intel PresentMon.
 
+use crate::gamestart;
 use crate::probe::{Phosphor, PhosphorStatus};
 use crate::trace::Batch;
 use crate::win::{self, Handle};
@@ -26,6 +27,7 @@ const LOGGED_SECONDS: f64 = 5.0;
 
 pub const LOG: &str = "sessions.csv";
 pub const VERIFY_FOLDER: &str = "Verify";
+const VERIFY_TRACE: &str = "FlatlineRustVerify";
 
 /// The before and after comparison. With Phosphor in the game, frames sort themselves by its filter being off or on;
 /// otherwise the user records 10 seconds of each.
@@ -145,7 +147,12 @@ struct Verify {
 impl Drop for Verify {
     fn drop(&mut self) {
         // SAFETY: our own program, by the handle from starting it; one that has ended stays as it is.
-        unsafe { _ = TerminateProcess(self.process.0, 1) };
+        unsafe {
+            _ = TerminateProcess(self.process.0, 1);
+            _ = WaitForSingleObject(self.process.0, 2000);
+        }
+        // It ends its trace itself only when it finishes.
+        gamestart::stop(VERIFY_TRACE);
     }
 }
 
@@ -429,7 +436,7 @@ impl Session {
         let csv = out.join(format!("presentmon-{}-{}.csv", file_part(&self.exe), win::file_time_stamp()));
         let command = format!(
             "\"{}\" --process_id {} --output_file \"{}\" --qpc_time --timed 60 --terminate_after_timed \
-             --no_console_stats --session_name FlatlineRustVerify --stop_existing_session",
+             --no_console_stats --session_name {VERIFY_TRACE} --stop_existing_session",
             tool.display(),
             self.pid,
             csv.display()
@@ -582,6 +589,18 @@ mod tests {
 
     fn tick() -> Tick {
         Tick { vrr_min_hz: 48, values: true, recent: true, second: true, in_front: true, ..Tick::default() }
+    }
+
+    /// Needs administrator rights and a trace to end: run on CI.
+    #[test]
+    #[ignore]
+    fn a_stopped_check_leaves_no_trace_running() {
+        let run = |args: &str| std::process::Command::new("logman").args(args.split(' ')).status().unwrap().success();
+        assert!(run(&format!("start {VERIFY_TRACE} -p Microsoft-Windows-Kernel-Process -rt -ets")));
+        assert!(run(&format!("query {VERIFY_TRACE} -ets")));
+        let process = run_hidden("ping -n 60 127.0.0.1", Path::new("C:\\")).unwrap();
+        drop(Verify { process, csv: PathBuf::new(), started: 0 });
+        assert!(!run(&format!("query {VERIFY_TRACE} -ets")));
     }
 
     #[test]

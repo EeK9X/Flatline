@@ -809,16 +809,6 @@ mod tests {
         // SAFETY: reads two pixels of our own bitmap.
         let (a, b) = unsafe { (GetPixel(g.dc(), 190, 90), GetPixel(g.dc(), 50, 60)) };
         assert_eq!((a.0, b.0), (0x302010, 0x0000FF));
-        // A long path breaks, a normal word that is too wide is reported.
-        g.begin(screen, 200, 100);
-        let mut wraps = |t: &str| {
-            let (tw, th) = g.wrapped(t, Font::Small, 90.0);
-            (tw <= 90.0, th, g.text(t, rect(0.0, 0.0, 90.0, th), Font::Small, crate::theme::rgb(0xFFFFFF), WRAP))
-        };
-        let path = wraps(r"See C:\Users\name\AppData\Local\Game\Saved\Config\Engine.ini");
-        assert!(path.0 && path.1 > 30.0 && path.2, "{path:?}");
-        assert!(!wraps("Uncopyrightableness").2);
-        g.end();
         // Only a part: the rest keeps the last frame, inside and outside a clip of the page.
         g.begin(screen, 200, 100);
         g.only(RECT { left: 180, top: 80, right: 200, bottom: 100 });
@@ -833,6 +823,15 @@ mod tests {
         g.begin(screen, 200, 100);
         let one = g.wrapped("word", Font::Body, 500.0).1;
         assert!(g.wrapped("word word word", Font::Body, 40.0).1 > one * 2.0);
+        // A long path breaks, a normal word that is too wide is reported.
+        let mut wraps = |t: &str| {
+            let (tw, th) = g.wrapped(t, Font::Small, 90.0);
+            (tw <= 90.0, th, g.text(t, rect(0.0, 0.0, 90.0, th), Font::Small, crate::theme::rgb(0xFFFFFF), WRAP))
+        };
+        let path = wraps(r"See C:\Users\name\AppData\Local\Game\Saved\Config\Engine.ini");
+        assert!(path.0 && path.1 > 30.0 && path.2, "{path:?}");
+        assert!(!wraps("Uncopyrightableness").2);
+        g.end();
         // SAFETY: gives the screen's DC back.
         unsafe { ReleaseDC(None, screen) };
     }

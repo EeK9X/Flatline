@@ -8,6 +8,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
 
 use crate::AppInfo;
+use crate::crash;
 use crate::dialog::{self, CANCEL, Dialog, OK};
 use crate::fsx;
 use crate::settings::{self, Loaded, SIDE_FILES, Store, side_name};
@@ -25,6 +26,12 @@ const COPY_NOTE: &str = "backup.txt";
 /// Shows that a folder named Data belongs to this app and not to another program.
 const OWNER_NOTE: &str = "about this folder.txt";
 const RUN_NOTE: &str = "startup.txt";
+// Texts only our files with these names have. Another program that shares the folder may use the names too.
+const OWNER_MARK: &str = "Uninstall in the app removes them.";
+/// In the same file until the first-run questions are answered.
+const FIRST_RUN: &str = "The questions of the first start are still to come.";
+const COPY_MARK: &str = "is kept in this folder each";
+const RUN_MARK: &str = "Start with Windows is on";
 /// Commands every app's hidden window understands.
 pub const CMD_EXIT: u32 = 105;
 
@@ -35,7 +42,8 @@ pub struct Hooks {
     pub valid: fn(&str) -> bool,
     /// Theme and text size in the settings, so the first question already has the right look.
     pub look: fn(&str) -> (Mode, u32),
-    /// Uninstall, after the user agreed: undo what the app changed outside its folder. An error text stops it.
+    /// Uninstall, after the user agreed: undo what the app changed outside its folder. An error text stops it. Not
+    /// called when `Data` is another program's: the app never ran in this folder then.
     pub revert: fn(&Home) -> Result<(), String>,
 }
 
@@ -74,7 +82,7 @@ pub fn start(info: &'static AppInfo, hooks: Hooks) -> Option<Started> {
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let has = |a: &str| args.iter().any(|x| x.eq_ignore_ascii_case(a));
     let mut home = Home::new(info, sys::exe_path(), hooks);
-    crate::crash::install(info.title(), home.data.clone());
+    crash::install(info.title(), home.data.clone());
     home.read_copy_note();
     let mut store = home.store();
     if let Loaded::Text(t) = store.load() {
@@ -105,6 +113,7 @@ pub fn start(info: &'static AppInfo, hooks: Hooks) -> Option<Started> {
     if let Some(t) = &settings {
         let (mode, size) = (hooks.look)(t);
         theme::set(mode, size);
+        home.update_copied_extras();
     }
     home.sync_autostart();
     let restored = home.restored.take();
@@ -134,7 +143,7 @@ impl Home {
     /// Makes `Data` and asks the first-run questions. False: the folder can't be used.
     fn prepare(&mut self, quiet: bool) -> bool {
         let there = self.data.is_dir();
-        let fresh = !there || fs::read_dir(&self.data).is_ok_and(|mut d| d.next().is_none());
+        let fresh = !there || self.data_holds_only(&[self.test_file().into()]);
         if !fresh && !self.is_our_data() {
             if !quiet {
                 let text = format!(
@@ -148,7 +157,7 @@ impl Home {
             }
             return false;
         }
-        if (!there && fs::create_dir(&self.data).is_err()) || !can_write(&self.data) {
+        if (!there && fs::create_dir(&self.data).is_err()) || !can_write(&self.data.join(self.test_file())) {
             if !there {
                 fsx::remove_if_empty(&self.data);
             }
@@ -162,58 +171,127 @@ impl Home {
             }
             return false;
         }
+        // A start by Windows asks nothing, and the PC can go off while a question is open: then the next start asks.
         let note = self.data.join(OWNER_NOTE);
-        if !note.exists() {
-            _ = fs::write(&note, self.owner_note());
+        let first = fresh || fsx::holds_text(&note, FIRST_RUN);
+        if fresh || !fsx::holds_text(&note, &self.owner_note()) {
+            self.write_owner_note(first);
         }
-        if fresh && !quiet {
+        if first && !quiet {
             let from_copy = self.ask_restore();
             if !from_copy {
                 self.ask_copy(None);
             }
+            self.write_owner_note(false);
         }
         true
     }
 
+    fn write_owner_note(&self, first: bool) {
+        let note = self.data.join(OWNER_NOTE);
+        let more = if first { format!("{FIRST_RUN}\r\n") } else { String::new() };
+        if fsx::is_own(&note, OWNER_MARK) {
+            _ = fsx::write_replace(&note, (self.owner_note() + &more).as_bytes());
+        }
+    }
+
+    /// Written and deleted at every start.
+    fn test_file(&self) -> String {
+        format!("{} write test.tmp", self.info.id)
+    }
     fn owner_note(&self) -> String {
-        format!("Settings and data of {}. Uninstall in the app removes them.\r\n", self.info.id)
+        format!("Settings and data of {}. {OWNER_MARK}\r\n", self.info.id)
     }
 
     /// Never use, change or later delete another program's files because its folder has the same name.
     fn is_our_data(&self) -> bool {
         // An app this one can take settings from has a Data folder that looks the same: when it lives here, it's its.
         let shared = self.info.import_from.iter().any(|n| self.dir.join(format!("{n}.exe")).is_file());
-        fsx::holds_text(&self.data.join(OWNER_NOTE), &self.owner_note())
-            || (!shared && self.good_settings(&self.data).is_some())
+        let note = self.data.join(OWNER_NOTE);
+        if fsx::holds_text(&note, &self.owner_note()) || self.noted_copy().is_some() {
+            return true;
+        }
+        // A preview writes the note before anything else, so without one these are the normal version's settings.
+        let preview = self.info.version.contains("-rust.") && !note.exists();
+        if shared || preview || fsx::holds_text(&note, OWNER_MARK) {
+            return false;
+        }
+        // Without good settings: ours when nothing is there that isn't.
+        self.good_settings(&self.data).is_some()
+            || (fsx::is_empty(&self.settings_file()).unwrap_or_else(|e| e.kind() == std::io::ErrorKind::NotFound) && {
+                let own = self.marked_data_files().into_iter().chain(update::work_folders(self.info, &self.data));
+                let mut own: Vec<_> = own.filter_map(|p| Some(p.file_name()?.to_os_string())).collect();
+                own.push(self.info.settings_file.into());
+                self.data_holds_only(&own)
+            })
     }
 
-    /// Loads the settings; offers the copy when the file is gone or damaged.
-    fn load_settings(&self, store: &mut Store, quiet: bool) -> Option<String> {
-        let problem = match store.load() {
-            Loaded::Text(t) => return Some(t),
-            Loaded::Missing => "The settings file is gone.",
-            Loaded::Damaged => {
-                "The settings file is empty or damaged. It is kept as a separate file in the Data folder."
-            }
-            Loaded::Unreadable => "Windows can't open the settings file. Another program may be using it.",
+    /// Whether nothing is in `Data` but these and what Explorer leaves in folders.
+    fn data_holds_only(&self, names: &[std::ffi::OsString]) -> bool {
+        let ours = |e: std::io::Result<fs::DirEntry>| {
+            e.is_ok_and(|e| {
+                let name = e.file_name();
+                ["desktop.ini", "Thumbs.db"].iter().any(|x| name.eq_ignore_ascii_case(x))
+                    || names.iter().any(|x| name.eq_ignore_ascii_case(x))
+            })
         };
-        let copy = store.from_copy()?;
-        // Unattended: use the copy's settings for now without asking. Nothing on the disk changes.
-        if !quiet {
-            let d = Dialog::new(self.info.name, "Use the saved copy of your settings?", problem)
-                .choice(OK, "Use the saved copy", &self.copy_text(), Kind::Normal)
-                .choice(CANCEL, "Start with default settings", "The copy is kept.", Kind::Normal)
-                .default(OK);
-            if d.show(None).id != OK {
-                // The defaults must not replace the only good copy.
-                if let Some(c) = store.file().file_name().and_then(|n| Some(self.copy.as_ref()?.join(n))) {
-                    _ = settings::set_aside(&c, "previous");
+        fs::read_dir(&self.data).is_ok_and(|mut d| d.all(ours))
+    }
+
+    /// Loads the settings. When the file is gone or can't be used, offers the copy or says what happened.
+    fn load_settings(&self, store: &mut Store, quiet: bool) -> Option<String> {
+        const AGAIN: i32 = 100;
+        loop {
+            let loaded = store.load();
+            let problem = match loaded {
+                Loaded::Text(t) => return Some(t),
+                Loaded::Missing => "The settings file is gone.",
+                Loaded::Damaged => {
+                    "The settings file is empty or damaged. It is kept as a separate file in the Data folder."
                 }
+                Loaded::Unreadable => "Windows can't open the settings file. Another program may be using it.",
+            };
+            let copy = store.from_copy();
+            if let Some(c) = &copy {
+                // Unattended: use the copy's settings for now without asking. Nothing on the disk changes.
+                if quiet {
+                    store.adopt(c);
+                    return copy;
+                }
+                let d = Dialog::new(self.info.name, "Use the saved copy of your settings?", problem)
+                    .choice(OK, "Use the saved copy", &self.copy_text(), Kind::Normal)
+                    // The store keeps it under another name when the first settings are saved.
+                    .choice(CANCEL, "Start with default settings", "The copy is kept.", Kind::Normal)
+                    .default(OK);
+                if d.show(None).id != OK {
+                    return None;
+                }
+                store.adopt(c);
+                _ = store.save(c);
+                if let Some(dir) = &self.copy {
+                    self.restore_extras(dir);
+                }
+                return copy;
+            }
+            if quiet || (matches!(loaded, Loaded::Missing) && self.copy.is_none()) {
                 return None;
             }
-            _ = store.save(&copy);
+            let mut text = problem.to_string();
+            if let Some(c) = &self.copy {
+                text += &format!(
+                    "\n\nThe copy can't be used either. If it is on another drive, connect it:\n{}",
+                    c.display()
+                );
+            }
+            let kept = if self.copy.is_some() { "What is in the copy is kept." } else { "" };
+            let d = Dialog::new(self.info.name, "Your settings can't be loaded", &text)
+                .choice(AGAIN, "Try again", "", Kind::Normal)
+                .choice(CANCEL, "Start with default settings", kept, Kind::Normal)
+                .default(AGAIN);
+            if d.show(None).id != AGAIN {
+                return None;
+            }
         }
-        Some(copy)
     }
 
     fn copy_text(&self) -> String {
@@ -222,12 +300,14 @@ impl Home {
 
     // ---- first run ----
 
-    /// Folders that may hold settings of this app, or of `import_from` apps (never written to).
+    /// Folders that may hold settings of this app, or of `import_from` apps (never written to). This app's own come
+    /// first, and of each kind the ones changed last.
     fn saved_places(&self) -> Vec<PathBuf> {
         let names = std::iter::once(self.info.id).chain(self.info.import_from.iter().copied());
+        let bases = [sys::appdata(), sys::documents()];
         let mut out = Vec::new();
         for n in names {
-            for base in [sys::appdata(), sys::documents()].into_iter().flatten() {
+            for base in bases.iter().flatten() {
                 out.push(base.join(format!("{n} Settings")));
             }
         }
@@ -238,7 +318,11 @@ impl Home {
             }
         }
         out.retain(|d| self.good_settings(d).is_some());
+        out.sort_by_key(|d| (!self.is_copy_folder(d), std::cmp::Reverse(self.changed_at(d))));
         out
+    }
+    fn changed_at(&self, dir: &Path) -> Option<std::time::SystemTime> {
+        fs::metadata(dir.join(self.info.settings_file)).and_then(|m| m.modified()).ok()
     }
 
     fn good_settings(&self, dir: &Path) -> Option<String> {
@@ -261,6 +345,14 @@ impl Home {
 
     /// True when settings were restored from this app's own copy, which then stays the copy.
     fn ask_restore(&mut self) -> bool {
+        // After a canceled or a wrong choice the question comes again.
+        loop {
+            if let Some(own) = self.ask_restore_once() {
+                return own;
+            }
+        }
+    }
+    fn ask_restore_once(&mut self) -> Option<bool> {
         let found = self.saved_places();
         let text = if found.is_empty() {
             "Restore settings from an earlier copy, or start fresh."
@@ -270,54 +362,69 @@ impl Home {
         let (browse, fresh) = (100 + found.len() as i32, 101 + found.len() as i32);
         let mut d = Dialog::new(self.info.name, "Restore saved settings?", text);
         for (i, dir) in found.iter().enumerate() {
-            let detail = format!("Saved earlier in {}", dir.display());
+            let detail = format!("{}, in {}", age(self.changed_at(dir)), dir.display());
             d = d.choice(100 + i as i32, "Restore my settings", &detail, Kind::Normal);
         }
         let file = self.info.settings_file;
+        // The app may have run without questions before, started by Windows.
+        let go_on = if self.good_settings(&self.data).is_some() {
+            ("Go on as it is", "Keep the settings in use now")
+        } else {
+            ("Start fresh", "Use the default settings")
+        };
         d = d
             .choice(browse, "Restore from a folder...", &format!("Choose the folder with {file}"), Kind::Normal)
-            .choice(fresh, "Start fresh", "Use the default settings", Kind::Normal)
+            .choice(fresh, go_on.0, go_on.1, Kind::Normal)
             .default(if found.is_empty() { fresh } else { 100 })
             .cancel(fresh);
         let id = d.show(None).id;
         if id == fresh {
-            return false;
+            return Some(false);
         }
         let picked = if id == browse {
             let title = format!("Choose the folder with {file}");
             sys::pick_folder(None, &title).and_then(|p| {
                 let f = self.find_settings(&p);
                 if f.is_none() {
-                    self.tell(None, "No saved settings found", &format!("No {file} there. Starting with defaults."));
+                    self.tell(None, "No saved settings found", &format!("There is no usable {file} there."));
                 }
                 f
             })
         } else {
             found.get((id - 100) as usize).and_then(|d| Some((d.clone(), self.good_settings(d)?)))
         };
-        let Some((dir, text)) = picked else {
-            return false;
-        };
-        if fsx::write_replace(&self.settings_file(), text.as_bytes()).is_err() {
-            return false;
+        let (dir, text) = picked?;
+        if let Err(e) = Store::new(self.settings_file(), None, self.hooks.valid).save(&text) {
+            self.tell(None, "The settings couldn't be restored", &format!("{e}"));
+            return None;
         }
-        if let Err(e) = self.copy_extras(&dir, &self.data) {
-            self.tell(
-                None,
-                "Not everything was restored",
-                &format!("Some files are still in:\n{}\n{e}", dir.display()),
-            );
-        }
+        self.restore_extras(&dir);
         self.restored = Some(dir.clone());
         // Only a folder this app made itself goes on as its copy.
         let own = self.is_copy_folder(&dir);
-        if own {
-            self.write_copy_note(Some(dir));
+        if own && !self.write_copy_note(Some(dir)) {
+            self.tell_copy_note(None, "The copy is only updated until the app closes");
         }
-        own
+        Some(own)
+    }
+    fn restore_extras(&self, dir: &Path) {
+        if let Err(e) = self.copy_extras(dir, &self.data, true, false) {
+            let text = format!("Some files are still in:\n{}\n{e}", dir.display());
+            self.tell(None, "Not everything was restored", &text);
+        }
+    }
+    fn tell_copy_note(&self, owner: Option<HWND>, heading: &str) {
+        self.tell(owner, heading, &format!("Couldn't change {}", self.data.join(COPY_NOTE).display()));
     }
 
-    /// Asks where to keep a copy of the settings. Also for a button in the app.
+    /// The same question for a button in the app: from then on `store` keeps its copy in the new place.
+    pub fn change_copy(&mut self, owner: Option<HWND>, store: &mut Store) {
+        self.ask_copy(owner);
+        store.copy_moved(self.copy.clone());
+    }
+
+    /// Asks where to keep a copy of the settings. With a [`Store`] open, use [`Home::change_copy`]: a store made before
+    /// goes on with the old place.
     pub fn ask_copy(&mut self, owner: Option<HWND>) {
         let own = sys::appdata().map(|a| a.join(self.info.copy_folder()));
         let mut d = Dialog::new(
@@ -343,7 +450,12 @@ impl Home {
             100 => own,
             101 => self.pick_copy_folder(owner, "Choose where to keep the copy. An app folder is created inside."),
             // What is in the old copy stays there; it is only no longer updated.
-            102 => return self.write_copy_note(None),
+            102 => {
+                if !self.write_copy_note(None) {
+                    self.tell_copy_note(owner, "The copy is only off until the app closes");
+                }
+                return;
+            }
             _ => None,
         };
         let Some(to) = to else { return };
@@ -355,7 +467,9 @@ impl Home {
                 if let Err(e) = self.start_extras(&to) {
                     self.tell(owner, "The copy isn't complete", &format!("{}\n{e}", to.display()));
                 }
-                self.write_copy_note(Some(to));
+                if !self.write_copy_note(Some(to)) {
+                    self.tell_copy_note(owner, "The copy is only updated until the app closes");
+                }
             }
             Err(_) => self.tell(owner, "Couldn't keep a copy there", &format!("{}", to.display())),
         }
@@ -373,7 +487,8 @@ impl Home {
         loop {
             let to = sys::pick_folder(owner, title)?;
             if !self.is_inside(&to) {
-                return Some(to.join(self.info.copy_folder()));
+                // The app's folder itself may be picked too.
+                return Some(if self.is_copy_folder(&to) { to } else { to.join(self.info.copy_folder()) });
             }
             let text = format!("{}\n\nIt is in the app's own folder and would be deleted with it.", to.display());
             let ask = Dialog::new(self.info.name, "Choose a folder outside the app's", &text)
@@ -392,28 +507,38 @@ impl Home {
 
     /// `backup.txt` is a text file anyone can change, so a folder with another name is not believed.
     fn read_copy_note(&mut self) {
-        let text = fsx::read_limited(&self.data.join(COPY_NOTE), 64 << 10).map(|b| fsx::decode_text(&b));
-        self.copy = text.ok().and_then(|t| {
-            let path = t.lines().filter_map(settings::split_line).find(|(k, _)| *k == "Path")?.1;
-            Some(PathBuf::from(path)).filter(|p| self.is_copy_folder(p))
-        });
+        self.copy = self.noted_copy();
+    }
+    fn noted_copy(&self) -> Option<PathBuf> {
+        let b = fsx::read_limited(&self.data.join(COPY_NOTE), 64 << 10).ok()?;
+        let t = fsx::decode_text(&b);
+        let path = t.lines().filter_map(settings::split_line).find(|(k, _)| *k == "Path")?.1;
+        Some(PathBuf::from(path)).filter(|p| self.is_copy_folder(p))
     }
 
-    fn write_copy_note(&mut self, dir: Option<PathBuf>) {
+    /// Ours too when someone shortened it to the line with our folder.
+    fn copy_note_is_own(&self) -> bool {
+        self.noted_copy().is_some() || fsx::is_own(&self.data.join(COPY_NOTE), COPY_MARK)
+    }
+
+    /// False when it couldn't be written: the next start then doesn't know about the copy.
+    fn write_copy_note(&mut self, dir: Option<PathBuf>) -> bool {
         let note = self.data.join(COPY_NOTE);
-        match &dir {
+        let own = self.copy_note_is_own();
+        let done = match &dir {
             Some(d) => {
                 let text = format!(
-                    "A copy of {} is kept in this folder each time settings change.\r\nDelete this file to stop that. \
+                    "A copy of {} {COPY_MARK} time settings change.\r\nDelete this file to stop that. \
                      Uninstall removes the copy if you pick \"delete everything\".\r\n\r\nPath = {}\r\n",
                     self.info.settings_file,
                     d.display()
                 );
-                _ = fsx::write_replace(&note, text.as_bytes());
+                own && fsx::write_replace(&note, text.as_bytes()).is_ok()
             }
-            None => _ = fsx::delete_file(&note),
-        }
+            None => !own || fsx::delete_file(&note).is_ok(),
+        };
         self.copy = dir;
+        done
     }
 
     // ---- Start with Windows ----
@@ -445,7 +570,7 @@ impl Home {
                 sys::reg_delete(RUN, self.info.id);
             }
             // Uninstall may run where Data is another program's.
-            if fsx::holds_text(&note, "Start with Windows is on") {
+            if fsx::holds_text(&note, RUN_MARK) {
                 _ = fsx::delete_file(&note);
             }
             return true;
@@ -455,12 +580,14 @@ impl Home {
             return false;
         }
         let text = format!(
-            "Start with Windows is on. This is the only change made outside this folder:\r\n  \
+            "{RUN_MARK}. This is the only change made outside this folder:\r\n  \
              Registry value: HKEY_CURRENT_USER\\{RUN}\\{}\r\n  Command: {command}\r\nTurn it off in the app, in \
              Windows Settings > Apps > Startup, or with Uninstall.\r\n",
             self.info.id
         );
-        _ = fsx::write_replace(&note, text.as_bytes());
+        if fsx::is_own(&note, RUN_MARK) {
+            _ = fsx::write_replace(&note, text.as_bytes());
+        }
         true
     }
 
@@ -507,7 +634,7 @@ impl Home {
 
     /// At every start: follows a moved folder and removes the entry of a deleted one.
     fn sync_autostart(&self) {
-        let noted = self.data.join(RUN_NOTE).is_file();
+        let noted = fsx::holds_text(&self.data.join(RUN_NOTE), RUN_MARK);
         match self.run_exe() {
             None if noted => _ = fsx::delete_file(&self.data.join(RUN_NOTE)),
             None => {}
@@ -520,7 +647,7 @@ impl Home {
                 }
             }
             // Noted here, but it points to a file that is gone: this folder was moved.
-            Some(e) if !e.exists() => {
+            Some(e) if is_gone(&e) => {
                 if noted {
                     self.set_autostart(true);
                 } else {
@@ -547,16 +674,36 @@ impl Home {
         out
     }
 
-    fn own_data_files(&self) -> Vec<PathBuf> {
+    /// Files the shared parts make besides the settings, known by their text or by a name nobody else gives.
+    fn marked_data_files(&self) -> Vec<PathBuf> {
         let file = self.settings_file();
-        let mut out = vec![file.clone(), fsx::with_suffix(&file, ".tmp")];
+        let mut out = vec![fsx::with_suffix(&file, ".tmp")];
         for what in ["unreadable", "previous"] {
             out.extend((1..=SIDE_FILES).map(|n| side_name(&file, what, n)));
         }
-        for f in [OWNER_NOTE, COPY_NOTE, RUN_NOTE, crate::crash::FILE, update::FILE, "write-test.tmp"] {
-            out.push(self.data.join(f));
-            out.push(self.data.join(format!("{f}.tmp")));
+        for (name, mark) in [
+            (OWNER_NOTE, OWNER_MARK),
+            (COPY_NOTE, COPY_MARK),
+            (RUN_NOTE, RUN_MARK),
+            (crash::FILE, crash::MARK),
+            (update::FILE, update::MARK),
+        ] {
+            let all = [self.data.join(name), self.data.join(format!("{name}.tmp"))];
+            out.extend(all.into_iter().filter(|p| fsx::is_own(p, mark)));
         }
+        if self.copy_note_is_own() && !out.contains(&self.data.join(COPY_NOTE)) {
+            out.push(self.data.join(COPY_NOTE));
+        }
+        if !update::is_own_file(&self.data) {
+            out.retain(|p| *p != self.data.join(update::FILE));
+        }
+        out.push(self.data.join(self.test_file()));
+        out
+    }
+
+    fn own_data_files(&self) -> Vec<PathBuf> {
+        let mut out = self.marked_data_files();
+        out.push(self.settings_file());
         for f in self.info.data_files.iter().map(|f| Pattern::new(f)) {
             out.extend(matching(&self.data, f.files));
             out.extend(matching(&self.data, &format!("{}.tmp", f.files)));
@@ -576,7 +723,8 @@ impl Home {
         // `--uninstall` can run in a folder where the app never started because Data is another program's.
         let our_data = self.is_our_data();
         let copy = self.copy.as_ref().filter(|_| our_data);
-        let have = our_data && self.settings_file().is_file();
+        let extra = |p: Pattern| matching(&self.data, p.files).iter().any(|f| f.is_file());
+        let have = our_data && (self.settings_file().is_file() || self.extras().any(extra));
         let text = format!("Removes {name}, its settings, its startup entry and its files.");
         let mut d = Dialog::new(name, "Uninstall?", &text);
         d = if have {
@@ -630,7 +778,8 @@ impl Home {
         if other_copy && !self.close_running(owner) {
             return false;
         }
-        if let Err(why) = (self.hooks.revert)(self) {
+        let others_data = !our_data && fs::read_dir(&self.data).is_ok_and(|mut d| d.next().is_some());
+        if !others_data && let Err(why) = (self.hooks.revert)(self) {
             self.tell(owner, "Nothing was removed", &why);
             return false;
         }
@@ -648,7 +797,10 @@ impl Home {
             None
         });
         // A download that still runs would write into the folder that is being removed.
-        update::stop();
+        // The tests of the updater run in the same program.
+        if !cfg!(test) {
+            update::stop();
+        }
         self.set_autostart(false);
         let mut left = Vec::new();
         // Files in the folder of the copy that aren't the app's.
@@ -688,16 +840,25 @@ impl Home {
         self.info.data_files.iter().map(|f| Pattern::new(f)).filter(|p| p.extra)
     }
 
-    /// Copies them from one folder to another. Files there that are the same or newer stay.
-    fn copy_extras(&self, from: &Path, to: &Path) -> std::io::Result<()> {
-        for f in self.extras() {
-            for p in matching(from, f.files) {
-                if let Ok(rel) = p.strip_prefix(from) {
-                    copy_if_newer(&p, &to.join(rel), false)?;
-                }
+    /// Copies them from one folder to another, see [`copy_file`]. An error doesn't stop the rest.
+    fn copy_extras(&self, from: &Path, to: &Path, leave_newer: bool, both: bool) -> std::io::Result<()> {
+        let mut done = Ok(());
+        for p in self.extras().flat_map(|f| matching(from, f.files)) {
+            // What was there before a copy started isn't restored.
+            if to == self.data && is_side_file(&p) {
+                continue;
+            }
+            if let Ok(rel) = p.strip_prefix(from) {
+                done = done.and(copy_file(&p, &to.join(rel), leave_newer, both));
             }
         }
-        Ok(())
+        done
+    }
+    /// At the start: files the copy missed, for example because its drive wasn't there or the app was closed.
+    fn update_copied_extras(&self) {
+        if let Some(c) = self.copy.as_ref().filter(|c| c.is_dir()) {
+            _ = self.copy_extras(&self.data, c, true, true);
+        }
     }
     /// The first time in a copy folder: files of this kind that are there already, from another time or another PC, are
     /// kept under another name, like the settings.
@@ -706,13 +867,12 @@ impl Home {
             for p in self.extras().flat_map(|f| matching(to, f.files)) {
                 let Ok(old) = fs::read(&p) else { continue };
                 let rel = p.strip_prefix(to).unwrap_or(&p);
-                let aside = p.file_stem().is_some_and(|n| n.to_string_lossy().contains(" (previous"));
-                if !aside && fs::read(self.data.join(rel)).ok() != Some(old) {
+                if !is_side_file(&p) && fs::read(self.data.join(rel)).ok() != Some(old) {
                     settings::set_aside(&p, "previous")?;
                 }
             }
         }
-        self.copy_extras(&self.data, to)
+        self.copy_extras(&self.data, to, true, false)
     }
     /// What the app changed since [`Home::keep_settings`], for example by its `revert`.
     fn keep_changes(&self, to: &Path) -> std::io::Result<()> {
@@ -722,7 +882,7 @@ impl Home {
                 fsx::write_replace(&file, &data)?;
             }
         }
-        self.copy_extras(&self.data, to)
+        self.copy_extras(&self.data, to, false, false)
     }
     /// Deletes the app's files in the settings copy. Returns the ones that couldn't be deleted.
     fn delete_copy(&self, c: &Path) -> Vec<PathBuf> {
@@ -731,6 +891,8 @@ impl Home {
         let side = |f: &PathBuf, what| (1..=SIDE_FILES).map(|n| side_name(f, what, n)).collect::<Vec<_>>();
         let mut all = [side(&f, "previous"), side(&f, "unreadable")].concat();
         extras.iter().for_each(|p| all.extend(side(p, "previous")));
+        all.push(fsx::with_suffix(&f, ".tmp"));
+        all.extend(self.extras().flat_map(|f| matching(c, &format!("{}.tmp", f.files))));
         all.push(f);
         all.extend(extras.iter().cloned());
         all.retain(|p| fsx::delete_file(p).is_err());
@@ -744,7 +906,7 @@ impl Home {
     /// failed.
     pub fn extra_changed(&self, name: &str) -> bool {
         let Some(c) = &self.copy else { return true };
-        copy_if_newer(&self.data.join(name), &c.join(name), false).is_ok()
+        copy_file(&self.data.join(name), &c.join(name), false, false).is_ok()
     }
     /// Deletes such a file (name relative to `Data`), also from the settings copy.
     pub fn delete_extra(&self, name: &str) -> std::io::Result<()> {
@@ -757,27 +919,25 @@ impl Home {
     /// Before the originals go: copies the settings file as it is, even one this version can't read. Files that are
     /// there already and differ stay too, under another name.
     fn keep_settings(&self, to: &Path) -> std::io::Result<()> {
-        let file = to.join(self.info.settings_file);
-        let data = fs::read(self.settings_file())?;
         fs::create_dir_all(to)?;
-        if self.good_settings(&self.data).is_none() && self.good_settings(to).is_some() {
+        let file = to.join(self.info.settings_file);
+        match fs::read(self.settings_file()) {
+            // Gone, but there are other files to keep.
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
             // Never put a damaged file in place of a good one.
-            let free = (1..=SIDE_FILES).map(|n| side_name(&file, "unreadable", n)).find(|p| !p.exists());
-            fsx::write_replace(&free.ok_or(std::io::ErrorKind::AlreadyExists)?, &data)?;
-        } else {
-            if fs::read(&file).is_ok_and(|old| old != data) {
-                settings::set_aside(&file, "previous")?;
+            Ok(data) if self.good_settings(&self.data).is_none() && self.good_settings(to).is_some() => {
+                let free = (1..=SIDE_FILES).map(|n| side_name(&file, "unreadable", n)).find(|p| !p.exists());
+                fsx::write_replace(&free.ok_or(std::io::ErrorKind::AlreadyExists)?, &data)?;
             }
-            fsx::write_replace(&file, &data)?;
-        }
-        for f in self.extras() {
-            for p in matching(&self.data, f.files) {
-                if let Ok(rel) = p.strip_prefix(&self.data) {
-                    copy_if_newer(&p, &to.join(rel), true)?;
+            Ok(data) => {
+                if fs::read(&file).is_ok_and(|old| old != data) {
+                    settings::set_aside(&file, "previous")?;
                 }
+                fsx::write_replace(&file, &data)?;
             }
         }
-        Ok(())
+        self.copy_extras(&self.data, to, false, true)
     }
 
     /// Files next to the exe that are ours by their name alone. Another program may still use one; what can't be
@@ -790,7 +950,9 @@ impl Home {
     fn delete_files(&self, owner: Option<HWND>, our_data: bool) -> Vec<PathBuf> {
         let mut left = Vec::new();
         if our_data {
-            fsx::remove_work_folder(&self.data.join(update::FOLDER));
+            for work in update::work_folders(self.info, &self.data) {
+                fsx::remove_work_folder(&work);
+            }
         }
         for p in self.own_files(our_data) {
             while fsx::delete_file(&p).is_err() {
@@ -925,29 +1087,49 @@ fn matching(base: &Path, pattern: &str) -> Vec<PathBuf> {
     fs::read_dir(&dir).into_iter().flatten().map_while(Result::ok).map(|e| e.path()).filter(of_kind).collect()
 }
 
-/// Copies one file as a whole: the new one is complete before it takes its place. A missing or empty source and a newer
-/// target are left alone; anything else that goes wrong is an error, because the original may be deleted next.
-/// `both`: a target with something else in it is kept under another name instead, so neither is lost.
-fn copy_if_newer(from: &Path, to: &Path, both: bool) -> std::io::Result<()> {
+/// Kept by [`settings::set_aside`] when a copy started where files were already.
+fn is_side_file(p: &Path) -> bool {
+    p.file_stem().is_some_and(|n| n.to_string_lossy().contains(" (previous"))
+}
+
+/// Whether a program was deleted or moved. On a drive that isn't there now, nobody knows.
+fn is_gone(exe: &Path) -> bool {
+    matches!(exe.try_exists(), Ok(false)) && exe.ancestors().last().is_some_and(Path::is_dir)
+}
+
+fn age(changed: Option<std::time::SystemTime>) -> String {
+    match changed.and_then(|t| t.elapsed().ok()).map_or(0, |d| d.as_secs() / 86_400) {
+        0 => "Saved in the last 24 hours".into(),
+        1 => "Saved 1 day ago".into(),
+        n => format!("Saved {n} days ago"),
+    }
+}
+
+/// Copies one file as a whole: the new one is complete before it takes its place. A missing or empty source is left
+/// alone (a file of only zeros, which a power cut can leave, is empty too); anything else that goes wrong is an error,
+/// because the original may be deleted next.
+/// `leave_newer`: a target with a later time stays. `both`: a target with something else in it is kept under another
+/// name, so neither is lost.
+fn copy_file(from: &Path, to: &Path, leave_newer: bool, both: bool) -> std::io::Result<()> {
     let info = match fs::metadata(from) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         r => r?,
     };
-    if info.len() == 0 {
+    if fsx::is_empty(from)? {
         return Ok(());
     }
-    if let Ok(old) = fs::metadata(to) {
+    if let Ok(old) = fs::metadata(to)
+        && !fsx::is_empty(to).unwrap_or(false)
+    {
         // Windows keeps the time of a copied file, so the same time and size is the same file.
         let (new_time, old_time) = (info.modified()?, old.modified()?);
         if old_time == new_time && old.len() == info.len() {
             return Ok(());
         }
-        if both {
-            if old.len() == info.len() && fs::read(to)? == fs::read(from)? {
-                return Ok(());
-            }
-            settings::set_aside(to, "previous")?;
-        } else if old_time > new_time {
+        if leave_newer && old_time > new_time {
+            return Ok(());
+        }
+        if old.len() == info.len() && fs::read(to)? == fs::read(from)? {
             return Ok(());
         }
     }
@@ -964,8 +1146,12 @@ fn copy_if_newer(from: &Path, to: &Path, both: bool) -> std::io::Result<()> {
         // The read-only mark is copied too.
         fsx::make_writable(&part)?;
         fs::OpenOptions::new().write(true).open(&part)?.sync_all()?;
+        // Not before the new one is complete. Here it differs, or is empty.
+        if both && !fsx::is_empty(to).unwrap_or(true) {
+            settings::set_aside(to, "previous")?;
+        }
         fsx::make_writable(to)?;
-        fs::rename(&part, to)
+        fsx::retry(5, || fs::rename(&part, to))
     });
     if done.is_err() {
         _ = fsx::delete_file(&part);
@@ -973,10 +1159,9 @@ fn copy_if_newer(from: &Path, to: &Path, both: bool) -> std::io::Result<()> {
     done
 }
 
-fn can_write(dir: &Path) -> bool {
-    let t = dir.join("write-test.tmp");
-    let ok = fs::write(&t, b"x").is_ok();
-    _ = fsx::delete_file(&t);
+fn can_write(test: &Path) -> bool {
+    let ok = fs::write(test, b"x").is_ok();
+    _ = fsx::delete_file(test);
     ok
 }
 
@@ -1011,13 +1196,13 @@ mod tests {
         let h = home(&d);
         let (data, app) = (h.data.clone(), h.dir.clone());
         fs::create_dir(data.join("profiles")).unwrap();
-        fs::create_dir_all(data.join("update").join("x")).unwrap();
+        fs::create_dir_all(data.join("Appkit-Test update").join("x")).unwrap();
         let own = [
             data.join("settings.ini"),
             data.join("settings (unreadable 2).ini"),
             data.join("cache.bin"),
             data.join("profiles\\a.json"),
-            data.join("update\\x\\new.exe"),
+            data.join("Appkit-Test update\\x\\new.exe"),
             app.join("LICENSE.txt"),
         ];
         let theirs = [
@@ -1059,34 +1244,305 @@ mod tests {
         fsx::remove_work_folder(&d);
     }
 
+    /// Tests that show a dialog or use the usual places of a copy run one after the other.
+    static DIALOGS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn dialog() -> Option<HWND> {
+        let (class, title) = (sys::Wide::new("TDialog"), sys::Wide::new(INFO.name));
+        // SAFETY: the texts outlive the call.
+        unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(class.p(), title.p()) }.ok()
+    }
+
+    /// Presses these buttons, one per dialog, as a user would.
+    fn answer(ids: &[i32]) -> std::thread::JoinHandle<()> {
+        use windows::Win32::UI::WindowsAndMessaging::WM_COMMAND;
+        let ids = ids.to_vec();
+        std::thread::spawn(move || {
+            let mut last = None;
+            for (n, id) in ids.iter().enumerate() {
+                let mut tries = 0..200;
+                let w = loop {
+                    assert!(tries.next().is_some(), "dialog {n} didn't come");
+                    std::thread::sleep(std::time::Duration::from_millis(50));
+                    match dialog() {
+                        Some(w) if Some(w) != last => break w,
+                        _ => {}
+                    }
+                };
+                std::thread::sleep(std::time::Duration::from_millis(200));
+                sys::post(w, WM_COMMAND, *id as usize, 0);
+                last = Some(w);
+            }
+        })
+    }
+    fn set_time(p: &Path, hours: i64) {
+        let by = std::time::Duration::from_secs(hours.unsigned_abs() * 3600);
+        let now = std::time::SystemTime::now();
+        let t = if hours < 0 { now - by } else { now + by };
+        fs::File::options().write(true).open(p).unwrap().set_modified(t).unwrap();
+    }
+
+    #[test]
+    fn questions_a_quiet_first_start_left_out_come_later() {
+        let _one = DIALOGS.lock();
+        let d = test_dir("first");
+        let mut h = home(&d);
+        let note = h.data.join(OWNER_NOTE);
+        assert!(h.prepare(true) && fsx::holds_text(&note, FIRST_RUN));
+        h.store().save("a = 1").unwrap();
+        let fresh = 101 + h.saved_places().len() as i32;
+        let user = answer(&[fresh, 102]);
+        assert!(h.prepare(false));
+        user.join().unwrap();
+        assert!(!fsx::holds_text(&note, FIRST_RUN) && fsx::holds_text(&note, OWNER_MARK));
+        assert_eq!(fs::read_to_string(h.settings_file()).unwrap(), "a = 1");
+        // Answered: nothing is asked any more, this would hang.
+        assert!(h.prepare(false));
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_wrong_folder_brings_the_first_question_back() {
+        let _one = DIALOGS.lock();
+        let d = test_dir("wrong");
+        let mut h = home(&d);
+        let copy = d.join("X").join(INFO.copy_folder());
+        fs::create_dir_all(d.join("empty")).unwrap();
+        fs::create_dir_all(copy.join("Apps")).unwrap();
+        for (n, t) in [("settings.ini", "a = 1"), ("Apps\\g.txt", "1"), ("Apps\\g (previous).txt", "old")] {
+            fs::write(copy.join(n), t).unwrap();
+        }
+        let browse = 100 + h.saved_places().len() as i32;
+        // SAFETY: only read by the folder question, which the lock above keeps to this test.
+        let pick = |p: &Path| unsafe { std::env::set_var("APPKIT_TEST_PICK", p) };
+        pick(&d.join("empty"));
+        let user = answer(&[browse, OK]);
+        assert_eq!(h.ask_restore_once(), None);
+        user.join().unwrap();
+        // The folder of the copy itself is fine too, for both questions.
+        pick(&copy);
+        assert_eq!(h.pick_copy_folder(None, "").as_ref(), Some(&copy));
+        let user = answer(&[browse]);
+        assert_eq!(h.ask_restore_once(), Some(true));
+        user.join().unwrap();
+        // SAFETY: as above.
+        unsafe { std::env::remove_var("APPKIT_TEST_PICK") };
+        assert_eq!(h.copy.as_ref(), Some(&copy));
+        assert_eq!(fs::read_to_string(h.settings_file()).unwrap(), "a = 1");
+        assert!(h.data.join("Apps\\g.txt").is_file());
+        assert!(!h.data.join("Apps\\g (previous).txt").exists(), "what was there before the copy isn't restored");
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn newer_saved_settings_come_first() {
+        let _one = DIALOGS.lock();
+        let d = test_dir("places");
+        let h = home(&d);
+        let own = [sys::appdata(), sys::documents()].map(|b| b.unwrap().join(INFO.copy_folder()));
+        let other = d.join("Old Test").join("Data");
+        for (dir, hours) in [(&own[0], -80), (&own[1], -30), (&other, 0)] {
+            fs::create_dir_all(dir).unwrap();
+            fs::write(dir.join("settings.ini"), "a = 1").unwrap();
+            set_time(&dir.join("settings.ini"), hours);
+        }
+        assert_eq!(h.saved_places(), [own[1].clone(), own[0].clone(), other]);
+        assert_eq!(age(h.changed_at(&own[1])), "Saved 1 day ago");
+        assert_eq!(age(h.changed_at(&own[0])), "Saved 3 days ago");
+        for o in &own {
+            fs::remove_file(o.join("settings.ini")).unwrap();
+            fs::remove_dir(o).unwrap();
+        }
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn lost_settings_are_told() {
+        let _one = DIALOGS.lock();
+        let d = test_dir("lost");
+        let mut h = home(&d);
+        // No copy: said once, then defaults.
+        fs::write(h.settings_file(), "\0\0").unwrap();
+        let user = answer(&[CANCEL]);
+        assert!(h.load_settings(&mut h.store(), false).is_none());
+        user.join().unwrap();
+        assert!(h.load_settings(&mut h.store(), true).is_none());
+        // The drive of the copy comes back while the question is open.
+        let (away, c) = (d.join("away"), d.join(INFO.copy_folder()));
+        fs::create_dir_all(away.join("Apps")).unwrap();
+        fs::write(away.join("settings.ini"), "a = 1").unwrap();
+        fs::write(away.join("Apps\\g.txt"), "1").unwrap();
+        h.copy = Some(c.clone());
+        let user = std::thread::spawn({
+            let c = c.clone();
+            move || {
+                while dialog().is_none() {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                fs::rename(away, c).unwrap();
+                answer(&[100, OK]).join().unwrap();
+            }
+        });
+        let got = h.load_settings(&mut h.store(), false);
+        user.join().unwrap();
+        assert_eq!(got.as_deref(), Some("a = 1"));
+        assert!(h.data.join("Apps\\g.txt").is_file(), "its other files come back too");
+        assert!(!c.join("settings (previous).ini").exists());
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_preview_leaves_the_data_of_the_normal_version_alone() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        static PREVIEW: AppInfo = AppInfo { version: "1.0.0-rust.1", import_from: &[], ..INFO };
+        static REVERTED: AtomicU32 = AtomicU32::new(0);
+        let _one = DIALOGS.lock();
+        let revert = |_: &Home| {
+            REVERTED.fetch_add(1, Ordering::Relaxed);
+            Ok(())
+        };
+        let d = test_dir("normal");
+        let mut h = Home { info: &PREVIEW, hooks: Hooks { revert, ..HOOKS }, ..home(&d) };
+        fs::write(h.settings_file(), "a = 1").unwrap();
+        fs::write(h.data.join("cache.bin"), "theirs").unwrap();
+        assert!(!h.prepare(true));
+        let user = answer(&[101, OK]);
+        assert!(h.remove(None, true));
+        user.join().unwrap();
+        assert_eq!(REVERTED.load(Ordering::Relaxed), 0);
+        assert_eq!(fs::read_dir(&h.data).unwrap().count(), 2, "nothing of theirs is deleted");
+        // A folder of its own is marked before anything else is in it.
+        fs::remove_dir_all(&h.data).unwrap();
+        assert!(h.prepare(true));
+        h.store().save("a = 1").unwrap();
+        assert!(h.prepare(true));
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_damaged_owner_note_is_written_again() {
+        let d = test_dir("note");
+        let mut h = home(&d);
+        fs::write(h.settings_file(), "a = 1").unwrap();
+        fs::write(h.data.join(OWNER_NOTE), [0; 40]).unwrap();
+        assert!(h.prepare(true) && fsx::holds_text(&h.data.join(OWNER_NOTE), &h.owner_note()));
+        assert!(!fsx::holds_text(&h.data.join(OWNER_NOTE), FIRST_RUN));
+        // Without the note and settings: ours as long as nothing else is there.
+        fs::remove_file(h.data.join(OWNER_NOTE)).unwrap();
+        fs::write(h.settings_file(), "\0\0").unwrap();
+        fs::write(h.data.join("desktop.ini"), "[ViewState]").unwrap();
+        fs::write(h.data.join("settings (previous).ini"), "a = 1").unwrap();
+        fs::write(h.data.join("someone's.txt"), "1").unwrap();
+        assert!(!h.prepare(true));
+        fs::remove_file(h.data.join("someone's.txt")).unwrap();
+        assert!(h.prepare(true));
+        // The note about the copy is a sign too.
+        h.write_copy_note(Some(d.join(INFO.copy_folder())));
+        fs::write(h.data.join(OWNER_NOTE), "").unwrap();
+        fs::write(h.settings_file(), "").unwrap();
+        assert!(h.prepare(true));
+        // Another app of the family.
+        fs::write(h.data.join(OWNER_NOTE), format!("Settings and data of Other. {OWNER_MARK}")).unwrap();
+        h.write_copy_note(None);
+        fs::write(h.settings_file(), "a = 1").unwrap();
+        assert!(!h.prepare(true));
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn files_the_copy_missed_are_copied_later() {
+        let d = test_dir("missed");
+        let mut h = home(&d);
+        let c = d.join(INFO.copy_folder());
+        h.copy = Some(c.clone());
+        fs::create_dir_all(h.data.join("Apps")).unwrap();
+        let (here, there) = (h.data.join("Apps\\g.txt"), c.join("Apps\\g.txt"));
+        fs::write(&here, "1").unwrap();
+        fs::write(&c, "in the way").unwrap();
+        assert!(!h.extra_changed("Apps\\g.txt"));
+        fs::remove_file(&c).unwrap();
+        fs::create_dir(&c).unwrap();
+        h.update_copied_extras();
+        assert_eq!(fs::read_to_string(&there).unwrap(), "1");
+        // One the copy has in another version: both stay. A newer one there wins until the app writes the file again.
+        fs::write(&here, "22").unwrap();
+        set_time(&here, 1);
+        h.update_copied_extras();
+        assert_eq!(fs::read_to_string(&there).unwrap(), "22");
+        assert_eq!(fs::read_to_string(c.join("Apps\\g (previous).txt")).unwrap(), "1");
+        fs::write(&here, "333").unwrap();
+        set_time(&here, -1);
+        h.update_copied_extras();
+        assert_eq!(fs::read_to_string(&there).unwrap(), "22");
+        assert!(h.extra_changed("Apps\\g.txt"));
+        assert_eq!(fs::read_to_string(&there).unwrap(), "333");
+        // One bad file doesn't stop the others.
+        for n in ["a", "b", "z"] {
+            fs::write(h.data.join(format!("Apps\\{n}.txt")), n).unwrap();
+        }
+        fs::create_dir_all(c.join("Apps\\b.txt.tmp")).unwrap();
+        assert!(h.copy_extras(&h.data, &c, true, true).is_err());
+        assert!(c.join("Apps\\a.txt").is_file() && c.join("Apps\\z.txt").is_file());
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_program_on_a_missing_drive_is_not_gone() {
+        let d = test_dir("gone");
+        fs::write(d.join("a.exe"), "").unwrap();
+        assert!(!is_gone(&d.join("a.exe")) && is_gone(&d.join("b.exe")) && is_gone(&d.join("no\\b.exe")));
+        assert!(!is_gone(Path::new("Q:\\App\\App.exe")));
+        fsx::remove_work_folder(&d);
+    }
+
     #[test]
     fn no_copy_turns_the_copy_off_and_esc_does_not() {
-        use windows::Win32::UI::WindowsAndMessaging::WM_COMMAND;
+        let _one = DIALOGS.lock();
         let d = test_dir("copy-off");
         let mut h = home(&d);
         fs::write(h.settings_file(), "a = 1").unwrap();
         let c = d.join(INFO.copy_folder());
         h.write_copy_note(Some(c.clone()));
-        for (answer, on) in [(CANCEL, true), (102, false)] {
-            let user = std::thread::spawn(move || {
-                let (class, title) = (crate::sys::Wide::new("TDialog"), crate::sys::Wide::new(INFO.name));
-                for _ in 0..200 {
-                    std::thread::sleep(std::time::Duration::from_millis(50));
-                    // SAFETY: the texts outlive the call.
-                    let w = unsafe { windows::Win32::UI::WindowsAndMessaging::FindWindowW(class.p(), title.p()) };
-                    if let Ok(w) = w {
-                        std::thread::sleep(std::time::Duration::from_millis(200));
-                        _ = sys::post(w, WM_COMMAND, answer as usize, 0);
-                        return;
-                    }
-                }
-            });
-            h.ask_copy(None);
+        let mut store = h.store();
+        store.load();
+        for (id, on) in [(CANCEL, true), (102, false)] {
+            let user = answer(&[id]);
+            h.change_copy(None, &mut store);
+            let text = format!("on = {on}");
+            store.save(&text).unwrap();
+            assert_eq!(fs::read_to_string(c.join(INFO.settings_file)).unwrap() == text, on);
             user.join().unwrap();
             assert_eq!((h.copy.is_some(), h.data.join(COPY_NOTE).exists()), (on, on));
         }
         assert!(h.is_inside(&h.dir) && h.is_inside(&h.data) && !h.is_inside(&d) && !h.is_inside(&c));
         assert!(!h.is_inside(&d.join("app two")), "a folder whose name only starts the same");
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_file_of_zeros_counts_as_empty() {
+        let d = test_dir("zeros");
+        let (a, b) = (d.join("a.txt"), d.join("b.txt"));
+        let time = std::time::SystemTime::now();
+        let write = |p: &Path, text: &[u8], add: u64| {
+            fs::write(p, text).unwrap();
+            let f = fs::File::options().write(true).open(p).unwrap();
+            f.set_modified(time + std::time::Duration::from_secs(add)).unwrap();
+        };
+        for both in [false, true] {
+            // The good file wins, also over an older one that looks the same from outside or a newer one.
+            for later in [0, 9] {
+                write(&a, b"good", 0);
+                write(&b, &[0; 4], later);
+                copy_file(&a, &b, !both, both).unwrap();
+                assert_eq!(fs::read(&b).unwrap(), b"good");
+            }
+            // And is never replaced by zeros.
+            write(&a, &[0; 4], 20);
+            copy_file(&a, &b, !both, both).unwrap();
+            assert_eq!(fs::read(&b).unwrap(), b"good");
+        }
+        assert!(!d.join("b (previous).txt").exists());
         fsx::remove_work_folder(&d);
     }
 
@@ -1157,6 +1613,34 @@ mod tests {
         // Damaged later: still ours.
         fs::write(h.data.join("settings.ini"), "").unwrap();
         assert!(h.prepare(true));
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn files_of_another_program_in_data_stay() {
+        let d = test_dir("shared-data");
+        let mut h = home(&d);
+        fs::write(h.settings_file(), "a = 1").unwrap();
+        assert!(h.prepare(true));
+        let theirs = [COPY_NOTE, RUN_NOTE, crash::FILE, update::FILE];
+        for n in theirs {
+            fs::write(h.data.join(n), "[Theirs]\r\nLastCheck = 1\r\n").unwrap();
+        }
+        assert!(!h.write_copy_note(Some(d.join(INFO.copy_folder()))) && h.write_copy_note(None));
+        assert!(h.own_files(true).iter().all(|p| !theirs.iter().any(|n| p.ends_with(n))));
+        for n in theirs {
+            assert!(fs::read_to_string(h.data.join(n)).unwrap().starts_with("[Theirs]"), "{n}");
+            fs::remove_file(h.data.join(n)).unwrap();
+        }
+        // Ours with these names go.
+        assert!(h.write_copy_note(Some(d.join(INFO.copy_folder()))));
+        fs::write(h.data.join(crash::FILE), format!("x\r\n{}y\r\n", crash::MARK)).unwrap();
+        fs::write(h.data.join(update::FILE), "AutoCheck=1\r\nLastCheck=5\r\n").unwrap();
+        fs::write(h.data.join("backup.txt.tmp"), [0; 5]).unwrap();
+        let own = h.own_files(true);
+        for n in [OWNER_NOTE, COPY_NOTE, "backup.txt.tmp", crash::FILE, update::FILE] {
+            assert!(own.contains(&h.data.join(n)), "{n}");
+        }
         fsx::remove_work_folder(&d);
     }
 
@@ -1241,6 +1725,10 @@ mod tests {
         fs::write(h.data.join("Apps\\g.txt"), "").unwrap();
         assert!(h.extra_changed("Apps\\g.txt"));
         assert_eq!(fs::read(copy.join("Apps\\g.txt")).unwrap(), b"1");
+        // Without a settings file the others are still kept.
+        fs::remove_file(h.settings_file()).unwrap();
+        h.keep_settings(&d.join("to")).unwrap();
+        assert_eq!(fs::read(d.join("to\\Apps\\h.txt")).unwrap(), b"2");
         h.delete_extra("Apps\\h.txt").unwrap();
         assert!(!copy.join("Apps\\h.txt").exists() && !h.data.join("Apps\\h.txt").exists());
     }

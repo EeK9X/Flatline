@@ -100,6 +100,7 @@ jobs:
         run: |
           mkdir alone\Data | Out-Null
           # As after the first questions. FlatlineTrace.dll loads once a game runs.
+          Set-Content "alone\Data\about this folder.txt" "Settings and data of Flatline-Rust. Uninstall in the app removes them."
           Set-Content alone\Data\Flatline.ini "overlayItemsVersion=4`r`nliveConsent=1"
           copy Flatline-Rust.exe, FlatlineTrace.dll, FlatlineRustPacer.dll alone
           function modules {

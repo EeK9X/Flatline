@@ -70,7 +70,7 @@ static INFO: AppInfo = AppInfo {
     ],
     shipped: &[
         ("LICENSE.txt", "GNU GENERAL PUBLIC LICENSE"),
-        ("README.txt", "Flatline"),
+        ("README.txt", "Flatline (Rust preview)"),
         ("THIRD-PARTY.txt", "Third-party software in this app"),
         ("FlatlineTrace.dll", ""),
         ("FlatlineRustPacer.dll", ""),
@@ -131,6 +131,7 @@ fn revert(home: &Home) -> Result<(), String> {
             Kind::Danger,
         )
     {
+        report::ask_delete_all(home);
         Ok(())
     } else {
         Err("Flatline stays, so you can try again.".into())

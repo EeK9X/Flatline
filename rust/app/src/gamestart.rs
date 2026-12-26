@@ -34,9 +34,9 @@ impl Properties {
     }
 }
 
-fn name() -> [u16; NAME_LEN] {
+fn wide(name: &str) -> [u16; NAME_LEN] {
     let mut out = [0; NAME_LEN];
-    out.iter_mut().zip(NAME.encode_utf16()).for_each(|(to, from)| *to = from);
+    out.iter_mut().zip(name.encode_utf16()).for_each(|(to, from)| *to = from);
     out
 }
 
@@ -67,10 +67,10 @@ unsafe extern "system" fn on_event(event: *mut EVENT_RECORD) {
     }
 }
 
-/// Ends a watch that a crash left behind.
-pub fn stop_leftover() {
+/// Ends a trace by its name, of fewer than 40 letters: one outlives the program that started it.
+pub fn stop(name: &str) {
     let mut p = Properties::new();
-    let mut name = name();
+    let mut name = wide(name);
     // SAFETY: both end in a zero and are as long as they say.
     unsafe {
         _ = ControlTraceW(CONTROLTRACE_HANDLE::default(), PWSTR(name.as_mut_ptr()), &mut p.p, EVENT_TRACE_CONTROL_STOP)
@@ -80,9 +80,10 @@ pub fn stop_leftover() {
 impl Watch {
     /// Posts `message` with the new program's number to `window`. None when Windows refuses (no administrator rights).
     pub fn start(window: HWND, message: u32) -> Option<Self> {
-        stop_leftover();
+        // One that a crash left behind.
+        stop(NAME);
         let mut session = CONTROLTRACE_HANDLE::default();
-        let mut name = name();
+        let mut name = wide(NAME);
         let mut p = Properties::new();
         p.p.Wnode.Flags = WNODE_FLAG_TRACED_GUID;
         p.p.Wnode.ClientContext = 1;

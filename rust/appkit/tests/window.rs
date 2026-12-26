@@ -8,7 +8,7 @@ use appkit::dialog::{Dialog, OK};
 use appkit::geom::rect;
 use appkit::sys::Wide;
 use appkit::theme::{self, DARK, LIGHT, Mode, Palette, rgb};
-use appkit::ui::{Kind, TextBox, Ui};
+use appkit::ui::{Drag, Kind, TextBox, Ui};
 use appkit::window::{self, App, Event, Host, Item, Options, Raw, WM_TEST_PRESS, WM_TEST_QUERY, query};
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{ClientToScreen, GetDC, GetPixel, ReleaseDC};
@@ -41,6 +41,10 @@ const MENU: u32 = 5;
 const TYPE: u32 = 6;
 const GREEN: u32 = 7;
 const STANDARD: u32 = 8;
+const PANEL: u32 = 9;
+const AREA: u32 = 300;
+const SLIDER: u32 = 301;
+const LIST: u32 = 400;
 /// Plus 1 for Ctrl and 2 for Shift.
 const HOLD: u32 = 10;
 
@@ -51,6 +55,10 @@ struct Page {
     timers: isize,
     f11: isize,
     alt_enter: isize,
+    panel: bool,
+    drags: isize,
+    value: f32,
+    picked: usize,
 }
 
 impl App for Page {
@@ -58,6 +66,7 @@ impl App for Page {
         if let Some(t) = ui.tabs(TABS, rect(0.0, 0.0, 600.0, 40.0), &["One", "Two", "Three"], self.tab, None) {
             self.tab = t;
         }
+        ui.block_page(self.panel);
         let view = rect(0.0, 40.0, ui.w, ui.h - 40.0);
         ui.scroll(1, view, |ui, v| {
             ui.click(BUTTON, rect(20.0, v.y + 20.0, 100.0, 32.0));
@@ -66,6 +75,24 @@ impl App for Page {
             ui.text_box(BOX, rect(260.0, v.y + 20.0, 200.0, 32.0), &mut self.typed, TextBox::default());
             2000.0
         });
+        if self.panel {
+            ui.panel(2, 400.0, 200.0, |ui, r| {
+                match ui.drag(AREA, rect(r.x + 20.0, r.y + 20.0, 100.0, 32.0)) {
+                    Some(Drag::Start) => self.drags += 1,
+                    Some(Drag::End) => self.drags += 100,
+                    _ => {}
+                }
+                let s = rect(r.x + 20.0, r.y + 60.0, 300.0, 32.0);
+                if let Some(v) = ui.slider(SLIDER, s, (0.0, 100.0), 1.0, self.value, "") {
+                    self.value = v;
+                }
+                let items: Vec<String> = (0..40).map(|i| i.to_string()).collect();
+                let items: Vec<&str> = items.iter().map(String::as_str).collect();
+                if let Some(i) = ui.dropdown(LIST, rect(r.x + 20.0, r.y + 100.0, 200.0, 32.0), &items, self.picked) {
+                    self.picked = i;
+                }
+            });
+        }
     }
     fn input(&mut self, _ui: &mut Ui, raw: Raw) -> bool {
         let mine = matches!(raw, Raw::Key { vk, alt: true, .. } if vk == VK_RETURN.0);
@@ -78,6 +105,10 @@ impl App for Page {
             Event::Command(HIDE) | Event::Close => host.hide(),
             Event::Command(EXIT) => host.exit(),
             Event::Command(TYPE) => host.focus(BOX),
+            Event::Command(PANEL) => {
+                (self.panel, self.drags, self.value, self.picked) = (!self.panel, 0, 50.0, 30);
+                host.focus(if self.panel { SLIDER } else { BOX });
+            }
             Event::Command(MENU) => _ = host.menu_at(&[Item::new(1, "One")], Some((50.0, 50.0))),
             Event::Command(n @ (GREEN | STANDARD)) => {
                 static OWN: (Palette, Palette) = (Palette { surface2: rgb(0x107C10), ..DARK }, LIGHT);
@@ -103,9 +134,10 @@ impl App for Page {
         }
     }
     fn query(&mut self, ui: &Ui, what: usize) -> Option<isize> {
-        [self.tab as isize, ui.w.round() as isize, ui.focus() as isize, self.timers, self.f11, self.alt_enter]
-            .get(what)
-            .copied()
+        let (value, picked) = (self.value.round() as isize, self.picked as isize);
+        let page =
+            [self.tab as isize, ui.w.round() as isize, ui.focus() as isize, self.timers, self.f11, self.alt_enter];
+        page.into_iter().chain([self.drags, value, picked, ui.h.round() as isize]).nth(what)
     }
 }
 
@@ -291,6 +323,53 @@ fn steps() {
     post(tray, WM_CANCELMODE, 0, 0);
     wait(200);
     assert_eq!(front(), h);
+
+    // SAFETY: the real pointer goes out of the way.
+    unsafe { _ = SetCursorPos(0, 0) };
+    wait(200);
+
+    // In a panel: a drag also ends, and Space leaves a slider where it is.
+    command(PANEL);
+    let (px, py) = ((own(1) as f32 - 400.0) / 2.0, (own(9) as f32 - 200.0) / 2.0);
+    let mouse = |msg: u32, x: f32, y: f32| {
+        let (x, y) = (((px + x) * s) as isize, ((py + y) * s) as isize);
+        // SAFETY: a message without pointers.
+        unsafe { SendMessageW(h, msg, None, Some(LPARAM(y << 16 | x))) };
+    };
+    mouse(WM_MOUSEMOVE, 40.0, 30.0);
+    mouse(WM_LBUTTONDOWN, 40.0, 30.0);
+    mouse(WM_LBUTTONUP, 60.0, 30.0);
+    assert_eq!(own(6), 101, "one start, one end");
+    command(HOLD);
+    command(PANEL);
+    command(PANEL);
+    key(VK_SPACE);
+    key(VK_RETURN);
+    assert_eq!((own(2), own(7)), (SLIDER as isize, 50));
+    key(VK_RIGHT);
+    assert_eq!(own(7), 51);
+    // A long list opens with the chosen line at its end, and the wheel moves it.
+    let click = |x: f32, y: f32| {
+        mouse(WM_MOUSEMOVE, x, y);
+        mouse(WM_LBUTTONDOWN, x, y);
+        mouse(WM_LBUTTONUP, x, y);
+        send(h, WM_TEST_PRESS, 9999); // draws
+    };
+    // Its 12 lines don't fit below, so they stand from 4 units over the top of the window or above the control.
+    let top = if py + 132.0 + 4.0 + 392.0 <= own(9) as f32 - 4.0 { 136.0 } else { (4.0 - py).max(100.0 - 4.0 - 392.0) };
+    click(40.0, 110.0);
+    click(40.0, top + 4.0 + 16.0);
+    assert_eq!(own(8), 19, "30 is the last of 12 lines");
+    click(40.0, 110.0);
+    mouse(WM_MOUSEMOVE, 40.0, top + 4.0 + 16.0);
+    for _ in 0..3 {
+        // SAFETY: a message without pointers.
+        unsafe { SendMessageW(h, WM_MOUSEWHEEL, Some(WPARAM(((-120i16) as u16 as usize) << 16)), None) };
+        send(h, WM_TEST_PRESS, 9999);
+    }
+    click(40.0, top + 4.0 + 16.0);
+    assert_eq!(own(8), 14, "8 at the top, then three turns of two lines");
+    command(PANEL);
 
     // Timers don't pile up while a question is open.
     post(tray, WM_COMMAND, ASK as usize, 0);

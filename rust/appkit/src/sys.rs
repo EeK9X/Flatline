@@ -452,7 +452,8 @@ pub fn copy_to_clipboard(owner: HWND, text: &str) {
         if !to.is_null() {
             std::ptr::copy_nonoverlapping(wide.p().0, to, bytes / 2);
             _ = GlobalUnlock(mem);
-            if OpenClipboard(Some(owner)).is_ok() {
+            // Another program may hold it for a moment.
+            if crate::fsx::retry(5, || Ok(OpenClipboard(Some(owner))?)).is_ok() {
                 _ = EmptyClipboard();
                 const CF_UNICODETEXT: u32 = 13;
                 let given = SetClipboardData(CF_UNICODETEXT, Some(HANDLE(mem.0))).is_ok();

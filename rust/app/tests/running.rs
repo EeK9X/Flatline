@@ -88,7 +88,7 @@ fn folder(name: &str) -> PathBuf {
     fs::copy(built(), dir.join("Flatline-Rust.exe")).unwrap();
     for (name, text) in [
         ("LICENSE.txt", "GNU GENERAL PUBLIC LICENSE"),
-        ("README.txt", "Flatline"),
+        ("README.txt", "Flatline (Rust preview)"),
         ("THIRD-PARTY.txt", "Third-party software in this app"),
     ] {
         fs::write(dir.join(name), text).unwrap();
@@ -310,6 +310,36 @@ fn settings_of_the_normal_version_come_in_and_its_folder_stays_as_it_is() {
 }
 
 #[test]
+fn settings_restored_at_the_first_start_bring_the_games_along() {
+    let _alone = alone();
+    let dir = folder("restore");
+    let normal = dir.with_file_name("Flatline");
+    fs::create_dir_all(normal.join("Data").join("Apps")).unwrap();
+    fs::write(
+        normal.join("Data").join("Flatline.ini"),
+        "overlayItemsVersion=4\r\ntextSize=125\r\nliveConsent=1\r\nreportFolder=\\\\server\\share\r\n",
+    )
+    .unwrap();
+    fs::write(normal.join("Data").join("Apps").join("game.exe.ini"), "exe=game.exe\r\nmode=manual\r\nfps=117\r\n")
+        .unwrap();
+    let before = files(&normal);
+    let pick = normal.to_string_lossy().into_owned();
+    let app = App { child: App::run(&dir, &[("APPKIT_TEST_PICK", &pick)]), dir: dir.clone() };
+    // From a folder, no copy elsewhere, and the report folder that was left out.
+    for id in [100, NO_COPY, OK] {
+        answer(wait("a first question", || window("TDialog")), id);
+    }
+    wait("the window", || window("Flatline-Rust.Main").filter(|h| shown(*h)));
+    assert_eq!(app.query(query::TEXT_SIZE), 125);
+    let settings = app.settings();
+    assert!(settings.contains("[game.exe]") && settings.contains("fps=117"), "{settings}");
+    assert!(!settings.contains("server"), "{settings}");
+    app.exit();
+    assert_eq!(files(&normal), before);
+    fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+#[test]
 fn uninstall_takes_only_its_own_files() {
     let _alone = alone();
     let dir = folder("uninstall");
@@ -379,7 +409,10 @@ fn uninstall_takes_only_its_own_files() {
     // The same with nothing of the user's: the folder goes too.
     let dir = folder("uninstall all");
     let mut app = App::start(&dir, &[("FLATLINE_TEST_OPEN", "settings/general")]);
+    fs::create_dir(dir.join("Reports")).unwrap();
+    fs::write(dir.join("Reports").join("Flatline-Rust-report-1.txt"), "x").unwrap();
     answer(app.ask(UNINSTALL), DELETE);
+    answer(wait("the question about the report", || window("TDialog")), OK);
     answer(wait("the last message", || window("TDialog")), OK);
     app.ended();
     wait("the folder to go", || (!dir.exists()).then_some(()));

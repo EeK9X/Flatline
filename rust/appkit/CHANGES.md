@@ -1,5 +1,74 @@
 # Changes
 
+## 0.4.10
+
+Take this one before you publish: several of the points below can lose settings or files in rare cases. Look at this in your app:
+
+- `Hooks::revert` isn't called when `Data` belongs to another program (uninstall started in a folder where the app never ran). If your hook deletes files in `Data`, nothing else is needed.
+- A start with a damaged settings file, or with one that is gone while a copy is noted, shows a question now, also without a copy. A test that starts the app that way has to answer it, or start with `/autostart`.
+
+- A preview doesn't start on a `Data` folder with settings but without "about this folder.txt": it is the normal version's. Tests that write a settings file before the first start have to write that file too: `Settings and data of <id>. Uninstall in the app removes them.`
+
+Settings and their copy:
+
+- The copy is never replaced by settings that didn't come from it. When it holds others than the ones last seen here, for example because its drive was away while the app started with defaults, they stay as "settings (previous)". A copy this version can't read stays as "settings (unreadable)". When the new file can't be written, the old one is put back.
+- Settings that changed outside the app a moment before it saves are kept the same way.
+- Files marked `+` that the copy missed are brought up to date at the next start. `extra_changed` copies the file whatever its time says. One file that can't be copied no longer stops the others.
+- "Use the saved copy" brings back the `+` files too. Files that were kept as "(previous)" in the copy are not restored.
+- `+` files in OneDrive folders are copied. They were taken for links.
+- Picking the "<id> Settings" folder itself no longer makes a second one inside it.
+- Changing the place of the copy while the settings file can't be read leaves the old copy as it is.
+
+First start:
+
+- After a first start by Windows, or one that ended while a question was open, the questions come at the next start. After Cancel in the folder picker, or a folder without settings, the question comes back.
+- The newest saved settings come first, and the question says how old they are.
+- When settings are lost, the app says so, and offers to try again when another program holds the file or the drive of the copy is missing.
+- A damaged "about this folder.txt" is written again. A preview (a version with "-rust.") unzipped next to the normal version doesn't take over its `Data`, whatever `import_from` says.
+- The app's own `Data` is accepted in more states: without "about this folder.txt" and with missing or empty settings, as long as nothing of someone else is in it. A folder with only Explorer's `desktop.ini` counts as empty.
+- The file every start writes to see whether the folder is writable has the app's name in it: "<id> write test.tmp".
+- The entry for Start with Windows stays when it leads to a drive that isn't connected now.
+
+Updates:
+
+- A new version that closes within a second of its start is undone, and the app says so.
+- An update whose exe disappeared before the restart (Cancel in the zip question, a virus scanner) is refused. The old version restarted and called itself updated.
+- Undoing an update deletes the files that were new in it.
+- An answer that comes late no longer replaces the state of a newer check or download.
+- When a network blocks one of GitHub's two addresses, the other one is tried.
+- Turning the daily check on or off no longer clears the other notes in `update.ini` when that can't be read.
+
+Uninstall:
+
+- Without a settings file but with `+` files, the question about keeping them comes too.
+
+Window and controls:
+
+- In a panel, letting go of a slider or of a `drag` area reaches the app (`Input::Drop`, `Drag::End`), and keys pressed quickly one after the other all arrive.
+- Space and Enter leave a slider where it is. It jumped to where the mouse pointer happened to be.
+- A long drop-down list opens with the chosen line on the screen, and the wheel scrolls it to its end. The click that opens it no longer picks another line under the pointer.
+- When Windows is too busy at sign-in to take the tray icon, it is tried again every 2 seconds.
+- A dialog without an owner has the right size on a screen with another scale, and one over another dialog no longer switches the window behind on.
+- `Host::focus` scrolls to the control at once. When only a part of the window was drawn again and the page scrolled, the rest follows.
+- Copying text waits a moment for a program that holds the clipboard.
+
+## 0.4.9
+
+Nothing to do in the app code.
+
+- When another program shares the `Data` folder, its `update.ini`, `backup.txt`, `startup.txt`, `crash.txt` and `update` folder are neither changed nor deleted. Uninstall deleted them, saving our own replaced them, and every start emptied the folder. The app tells its own files by their text, and its work folder in `Data` is now "<id> update": change that name in your tests if they look for it.
+- "Install from .zip file..." fits at 70% text size with Segoe UI.
+
+## 0.4.8
+
+Look at this in your app: a button that calls `Home::ask_copy` calls `Home::change_copy(owner, &mut store)` now. With `ask_copy` alone the open store went on updating the old place, unless the app called `store.set_copy` itself.
+
+- A `+` file of only zeros, which a power cut can leave, counts as empty: it never replaces a good one in the settings copy, and a good one replaces it there.
+
+## 0.4.7
+
+Only a test: `draws_and_measures` failed where the installed fonts are larger.
+
 ## 0.4.6
 
 Look at this in your app: load your own DLLs by their full path. By name alone they are no longer found.
