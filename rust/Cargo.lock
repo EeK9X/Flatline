@@ -11,7 +11,7 @@ dependencies = [
 
 [[package]]
 name = "flatline"
-version = "2.4.0-rust.1"
+version = "2.5.0-rust.1"
 dependencies = [
  "appkit",
  "flatline-core",
@@ -20,7 +20,7 @@ dependencies = [
 
 [[package]]
 name = "flatline-core"
-version = "2.4.0-rust.1"
+version = "2.5.0-rust.1"
 
 [[package]]
 name = "windows"
