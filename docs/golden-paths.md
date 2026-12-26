@@ -63,6 +63,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     The Analyzer, the report, the session log and Export CSV have the numbers too, with the overlay on or off (2.03).
     Unit: SessionAveragesCountOnlyTheTimeFramesWereGenerated, RealAndGeneratedFpsReachTheTableTheReportAndTheLog,
     FrameCsvGivesTheReadingOfTheFramesSecond, APauseAddsNoReadings. `--osd-preview` Analyzer pictures.
+    TOTAL FPS shows only while Fluid Motion Frames or Lossless Scaling add frames (2.07).
+    Unit: TheTotalRowShowsOnlyWhenFramesAreAddedOutsideTheGame. `--osd-preview` total-fps pictures.
 
 52. Settings are never lost to a restart, an empty file, a full disk or Start fresh: the file is replaced only by a whole one, an
     empty one comes back from the settings copy, earlier settings in a copy folder are set aside, and the game lists keep

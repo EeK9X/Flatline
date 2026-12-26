@@ -80,6 +80,10 @@ std::wstring GeneratedFpsText(const FrameGenRates& rates) {
     return generated ? L"+" + std::to_wstring(generated) + L" (" + MultiplierText(rates.Multiplier()) + L")" : L"0";
 }
 
+std::wstring TotalFpsText(const FrameGenRates& rates) {
+    return rates.Generating() && rates.addedOutside ? std::to_wstring(std::llround(rates.shownFps)) : std::wstring();
+}
+
 void FrameGenMeter::Reset() {
     m_newest = m_newestPresent = 0;
     m_presents.clear();
@@ -185,6 +189,7 @@ FrameGenRates FrameGenMeter::Rates(uint32_t tools) const {
         // Scaling alone presents each game frame once: no more frames than the game's.
         if (shown >= presented * kMinRatio && other.back() + stale >= end) rates.shownFps = shown;
     }
+    rates.addedOutside = rates.shownFps > presented;
     return rates;
 }
 
