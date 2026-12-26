@@ -240,6 +240,11 @@ fn off_timer(window: HWND, id: usize) {
     unsafe { _ = KillTimer(Some(window), id) };
 }
 
+/// How many games have a cap in the driver. A note that can't be read counts: "Remove all caps" then says so.
+fn capped_games(data: &std::path::Path) -> usize {
+    drs::capped_games(data).map_or(1, |games| games.len())
+}
+
 /// The normal Flatline runs: it would hold the same games.
 fn normal_flatline_runs() -> bool {
     // SAFETY: only asks whether it exists, and closes it at once (Handle).
@@ -315,7 +320,7 @@ impl Engine {
         let drs = drs::Worker::start(data.clone(), move || news.post_engine(WM_DRIVER, 0, 0));
         let ready = shared.clone();
         let pacer = Pacer::new(move || ready.post_engine(WM_PACER, 0, 0));
-        let live = Live { capped_games: drs::capped_games(&data).len(), ..Live::default() };
+        let live = Live { capped_games: capped_games(&data), ..Live::default() };
         Self {
             config: shared.config(),
             window,
@@ -721,6 +726,12 @@ impl Engine {
 
     fn tick(&mut self) {
         if self.live.paused {
+            // Caps stay on.
+            self.look_for_normal();
+            self.limit();
+            if self.shared.tab().is_some() {
+                self.publish();
+            }
             return;
         }
         let slow = self.tick_ms >= SLOW_TICK_MS;
@@ -779,12 +790,14 @@ impl Engine {
         }
     }
 
-    fn each_second(&mut self) {
+    fn look_for_normal(&mut self) {
         let normal = normal_flatline_runs();
-        if normal != self.live.normal_runs {
-            self.live.normal_runs = normal;
-            self.limiter.view.normal_runs = normal;
-        }
+        self.live.normal_runs = normal;
+        self.limiter.view.normal_runs = normal;
+    }
+
+    fn each_second(&mut self) {
+        self.look_for_normal();
         self.sync_watch();
         self.hold_keys();
         self.limit();
@@ -793,8 +806,8 @@ impl Engine {
         let fresh = |tick: u64| tick != 0 && ticks().saturating_sub(tick) < 2500;
         self.live.sensors = self.sensors.latest();
         let watts = self.live.sensors.power_w.filter(|_| fresh(self.live.sensors.tick));
-        let game = if self.limiter.view.running() { self.limiter.view.pid } else { 0 };
-        let game = if game == 0 { self.session.pid } else { game };
+        // The game that is measured draws the power, whichever app the limiter works on.
+        let game = if self.session.pid != 0 { self.session.pid } else { self.limiter.view.pid };
         for act in self.guard.tick(&c.set.power, watts, game, self.limiter.view.can_lower(&c), ticks()) {
             match act {
                 // SAFETY: plays Windows' own warning sound.
@@ -887,9 +900,6 @@ impl Engine {
     // ---- caps and HDR ----
 
     fn limit(&mut self) {
-        if self.live.paused {
-            return;
-        }
         let c = self.config.clone();
         let hdr = self.shared.tab() == Some(crate::app::Tab::Hdr);
         if self.display_stale && (hdr || self.limiter.view.running() && self.limiter.view.rule(&c).loads_features()) {
@@ -904,7 +914,10 @@ impl Engine {
             display: self.live.display.unwrap_or_default(),
             now: ticks(),
         };
-        self.limiter.tick(&c, &self.shared, &facts);
+        self.limiter.tick(&c, &facts);
+        if let Some(exe) = self.limiter.join_next.take() {
+            self.shared.edit(|c| limiter::change_rule(c, &exe, |rule| rule.join_at_start = true));
+        }
         let view = &self.limiter.view;
         self.live.hdr_compare = self.limiter.hdr_compare;
         self.live.hdr_game = view.running().then(|| {
@@ -981,7 +994,7 @@ impl Engine {
                 _ => (),
             }
             if ours {
-                self.live.capped_games = drs::capped_games(&data).len();
+                self.live.capped_games = capped_games(&data);
             }
         }
         self.limit();
@@ -1169,8 +1182,8 @@ impl Engine {
         self.leave_game();
         self.live.paused = true;
         self.watch = None;
-        self.limiter.let_go();
         self.guard = Guard::default();
+        self.power_cap();
         self.live.hdr_game = None;
         self.hold_keys();
     }
@@ -1191,9 +1204,9 @@ impl Engine {
         match ask {
             Ask::Pause(true) => {
                 off_timer(self.window, TIMER_SAMPLE);
-                off_timer(self.window, TIMER_TICK);
-                (self.sample_ms, self.tick_ms) = (0, 0);
+                self.sample_ms = 0;
                 self.pause();
+                self.set_tick();
             }
             Ask::Pause(false) => {
                 self.live.paused = false;
@@ -1213,6 +1226,7 @@ impl Engine {
             Ask::RemoveCaps => {
                 let exe = self.limiter.view.exe.clone();
                 self.change(|c| _ = limiter::remove_all_caps(c, &exe));
+                self.limiter.pacer.release_others();
                 self.limiter.drs.ask(Job::UncapAll);
             }
             Ask::Driver(job) => self.limiter.drs.ask(job),

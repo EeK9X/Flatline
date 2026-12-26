@@ -308,8 +308,7 @@ impl Flatline {
         let data = self.home.data.clone();
         self.work(Work::Change, move || {
             let kept = vrr::restore(&data).err().unwrap_or_default();
-            let tweaks = vrr::read().map(|v| v.tweaks).unwrap_or_default();
-            let left: Vec<_> = tweaks.iter().enumerate().filter(|(_, v)| v.is_some()).map(|(i, _)| (i, None)).collect();
+            let left: Vec<_> = vrr::changed_on_any_card().into_iter().map(|i| (i, None)).collect();
             let all = (0..TWEAKS.len()).map(|i| (i, None)).collect();
             match if left.is_empty() { Ok(()) } else { vrr::write(&data, &left) } {
                 Ok(()) => Outcome::Changed(all, kept),

@@ -5,7 +5,7 @@
 
 use crate::drs::{self, Driver, Job, Profile};
 use crate::pacer::{GpuCut, HdrFix, Hooks, Pacer, SdrHdr, State, Status, api};
-use crate::shared::{Config, Shared};
+use crate::shared::Config;
 use crate::win;
 use flatline_core::driver_pacing::{self, Situation, State as DriverPacing};
 use flatline_core::hdr;
@@ -305,7 +305,9 @@ impl View {
             if let Some(cap) = self.power_cap.filter(|_| self.live_cap_now(c) > 0) {
                 return say(&format!("Flatline · {cap} fps from the power guard"), "Until the game closes.");
             }
-            let line = if self.method(c) != Method::Driver {
+            let line = if !self.driver_error.is_empty() {
+                "Off · NVIDIA profile not restored"
+            } else if self.method(c) != Method::Driver {
                 "Off · drag Cap to set your own"
             } else if self.other_card.is_some() {
                 "Off"
@@ -591,6 +593,12 @@ pub struct Limiter {
     requested: i32,
     /// Flatline's own driver cap was looked at once for this run of the game, so it can't hold the game too.
     driver_cleared: bool,
+    /// The user has just picked another mode or method for this game.
+    picked_method: bool,
+    /// Games Flatline's own limiter couldn't hold, by lower case name: the driver's cap is for their next start too.
+    refused: BTreeSet<String>,
+    /// A game that Flatline has to join as it starts from now on: for its rule.
+    pub join_next: Option<String>,
     /// Joined as it started, and not in front yet: only its HDR features matter so far.
     joined: Option<(u32, String)>,
     cap_since: u64,
@@ -614,6 +622,9 @@ impl Limiter {
             seen: None,
             requested: 0,
             driver_cleared: false,
+            picked_method: false,
+            refused: BTreeSet::new(),
+            join_next: None,
             joined: None,
             cap_since: 0,
             over_since: 0,
@@ -669,12 +680,18 @@ impl Limiter {
         view.driver_error.clear();
         self.watch = TargetWatch::default();
         self.seen = None;
+        self.picked_method = false;
         self.requested = 0;
         self.cap_since = 0;
     }
 
     /// Once a second, and when something changed.
-    pub fn tick(&mut self, c: &Config, shared: &Shared, facts: &Facts) {
+    pub fn tick(&mut self, c: &Config, facts: &Facts) {
+        // A game that is starting needs its numbers before it makes its swap chain.
+        self.pacer.finish();
+        if self.view.normal_runs {
+            self.pacer.release_all();
+        }
         self.follow(c, facts);
         if self.picked.is_some() && self.view.max_hz <= 0.0
             || facts.session.is_some_and(|(pid, _)| pid == self.view.pid)
@@ -696,7 +713,7 @@ impl Limiter {
         if measured && facts.reflex.is_some() {
             self.view.reflex = facts.reflex;
         }
-        self.in_game(c, shared, facts);
+        self.in_game(c, facts);
         self.driver_side(c, facts.now);
     }
 
@@ -769,17 +786,18 @@ impl Limiter {
     }
 
     /// Flatline's own limiter and the HDR features.
-    fn in_game(&mut self, c: &Config, shared: &Shared, facts: &Facts) {
+    fn in_game(&mut self, c: &Config, facts: &Facts) {
         let rule = self.view.rule(c);
         let method = self.view.method(c);
         let capped = rule.mode != CapMode::Off || self.view.power_cap.is_some();
         // Never in a game before the user has read what that means.
         let wanted = c.set.limiter_notice_accepted && (method == Method::Flatline && capped || rule.loads_features());
         self.view.dll_here = Pacer::available();
-        if self.view.normal_runs {
-            self.pacer.detach(false);
-        } else if wanted && self.view.running() && self.view.dll_here {
+        if wanted && !self.view.normal_runs && self.view.running() && self.view.dll_here {
             self.pacer.attach(self.view.pid, rule.anti_cheat_override, false);
+        } else if self.pacer.pid() != self.view.pid {
+            // It may still have its cap from when it was in the background.
+            self.pacer.release(self.view.pid);
         }
         self.send_hdr(c, &facts.display);
         let status = self.pacer.status();
@@ -811,8 +829,7 @@ impl Limiter {
             // Another tool wraps this game's swap chains: join it as it starts from now on.
             let dxgi = matches!(live.present_api, api::D3D10 | api::D3D11 | api::D3D12);
             if (self.view.join_missed() || live.dxgi_join == join::FOUND && dxgi) && !rule.join_at_start {
-                let exe = self.view.exe.clone();
-                shared.edit(|c| change_rule(c, &exe, |rule| rule.join_at_start = true));
+                self.join_next = Some(self.view.exe.clone());
             }
         }
         self.send_cap(c);
@@ -836,6 +853,7 @@ impl Limiter {
         let method = self.view.method(c);
         if self.seen != Some((mode, method)) {
             // Also the way to try again after an error.
+            self.picked_method = self.seen.is_some();
             self.seen = Some((mode, method));
             self.requested = 0;
             self.driver_cleared = false;
@@ -844,15 +862,33 @@ impl Limiter {
             self.over_since = 0;
         }
         let Some(cap) = self.view.driver_cap().filter(|_| !self.view.normal_runs) else { return };
-        let elsewhere = mode == CapMode::Off || self.view.using_game(c) || self.view.using_live(c);
+        let live = self.view.using_live(c);
+        if live && mode != CapMode::Off {
+            // The driver reads its cap as a game starts, so it must not go before Flatline's limiter is known to work.
+            let works = self.view.ready() && self.view.live.presents > 0;
+            if works {
+                self.refused.remove(&lower(&self.view.exe));
+            } else if !self.picked_method || self.refused.contains(&lower(&self.view.exe)) {
+                self.view.needs_restart = false;
+                self.over_since = 0;
+                return;
+            }
+        } else if !live && method == Method::Flatline && self.view.running() {
+            self.refused.insert(lower(&self.view.exe));
+        }
+        let elsewhere = mode == CapMode::Off || self.view.using_game(c) || live;
         if elsewhere {
             self.view.needs_restart = false;
             self.over_since = 0;
             if !self.driver_cleared && cap > 0 {
                 self.driver_cleared = true;
-                if drs::capped_games(&self.data).iter().any(|game| lower(game) == lower(&self.view.exe)) {
-                    self.requested = 0;
-                    self.drs.ask(Job::Uncap { exe: self.view.exe.clone() });
+                match drs::capped_games(&self.data) {
+                    Ok(games) if games.contains(&lower(&self.view.exe)) => {
+                        self.requested = 0;
+                        self.drs.ask(Job::Uncap { exe: self.view.exe.clone() });
+                    }
+                    Ok(_) => (),
+                    Err(why) => self.view.driver_error = why,
                 }
             }
             if self.view.using_game(c) {
@@ -899,6 +935,8 @@ impl Limiter {
                     }
                     self.cap_since = now;
                     self.over_since = 0;
+                    // It may no longer be wanted.
+                    self.driver_cleared = false;
                     self.view.needs_restart = false;
                     self.view.driver_error.clear();
                 }
@@ -968,19 +1006,11 @@ impl Limiter {
         self.pick(None);
         self.pacer.detach(false);
         let exe = std::mem::take(&mut self.view.exe);
-        if drs::capped_games(&self.data).iter().any(|game| lower(game) == lower(&exe)) {
+        if drs::capped_games(&self.data).is_ok_and(|games| games.contains(&lower(&exe))) {
             self.drs.ask(Job::Uncap { exe });
         }
         self.view.pid = 0;
         self.new_game("");
-        self.new_run();
-    }
-
-    /// Monitoring is paused: no game is held until it goes on.
-    pub fn let_go(&mut self) {
-        self.pacer.release_all();
-        self.view.pid = 0;
-        self.view.recent_fps = 0.0;
         self.new_run();
     }
 
@@ -1046,11 +1076,16 @@ pub fn report(view: &View, c: &Config) -> String {
 mod tests {
     use super::*;
 
-    fn game() -> (View, Config) {
+    fn game_config() -> Config {
         let mut c = Config::default();
         c.set.cap_new_games = true;
         c.set.default_method = Method::Flatline;
         c.set.anti_cheat_method = Method::Driver;
+        c
+    }
+
+    fn game() -> (View, Config) {
+        let c = game_config();
         let view = View { exe: "Game.exe".into(), pid: 7, max_hz: 144.0, dll_here: true, ..View::default() };
         (view, c)
     }
@@ -1136,5 +1171,137 @@ mod tests {
         assert_eq!((plain.on, plain.peak, plain.white, plain.full_frame), (true, 200, 200, 0));
         let bright = sdr_hdr_for(&Rule { sdr_hdr_highlights: Highlights::Normal, ..rule }, &display);
         assert_eq!((bright.peak, bright.full_frame, bright.highlights), (500, 200, 1));
+    }
+
+    /// A limiter with a made-up driver, and a program that stands in for a game.
+    struct Bench {
+        limiter: Limiter,
+        news: std::sync::mpsc::Receiver<Option<u32>>,
+        game: std::process::Child,
+        c: Config,
+        data: PathBuf,
+        now: u64,
+    }
+
+    impl Bench {
+        fn new(name: &str, own_cap: u32) -> Self {
+            let data = std::env::temp_dir().join(format!("flatline-limiter-{name}-{}", std::process::id()));
+            _ = std::fs::remove_dir_all(&data);
+            let (worker, news) = drs::made_up(data.clone(), own_cap);
+            let game = std::process::Command::new("cmd")
+                .stdin(std::process::Stdio::piped())
+                .stdout(std::process::Stdio::null())
+                .spawn()
+                .unwrap();
+            let mut c = game_config();
+            c.set.limiter_notice_accepted = true;
+            Self { limiter: Limiter::new(data.clone(), Pacer::new(|| ()), worker), news, game, c, data, now: 10_000 }
+        }
+
+        fn tick(&mut self, in_front: bool) {
+            let facts = Facts {
+                session: in_front.then(|| (self.game.id(), "Game.exe")),
+                max_hz: 144.0,
+                recent_fps: 0.0,
+                reflex: None,
+                display: hdr::Display::default(),
+                now: self.now,
+            };
+            self.limiter.tick(&self.c, &facts);
+            self.now += 1000;
+        }
+
+        /// Ticks until the driver has nothing more to answer.
+        fn settle(&mut self, in_front: bool) {
+            while self.news.recv_timeout(std::time::Duration::from_millis(300)).is_ok() {
+                self.answers();
+                self.tick(in_front);
+            }
+        }
+
+        fn answers(&mut self) {
+            for done in self.limiter.drs.take() {
+                self.limiter.answer(&done, self.now);
+            }
+        }
+
+        fn capped(&self) -> usize {
+            drs::capped_games(&self.data).unwrap().len()
+        }
+    }
+
+    impl Drop for Bench {
+        fn drop(&mut self) {
+            _ = self.game.kill();
+            _ = self.game.wait();
+            _ = std::fs::remove_dir_all(&self.data);
+        }
+    }
+
+    #[test]
+    fn a_driver_cap_stays_for_the_next_start_of_a_game_with_anti_cheat() {
+        let mut b = Bench::new("anti-cheat", 0);
+        b.tick(true);
+        for _ in 0..4 {
+            b.limiter.pacer.block_for_test(b.game.id());
+            b.settle(true);
+            b.tick(true);
+        }
+        assert_eq!(b.capped(), 1);
+        _ = b.game.kill();
+        _ = b.game.wait();
+        for _ in 0..4 {
+            b.tick(false);
+            b.settle(false);
+        }
+        assert_eq!((b.limiter.view.pid, b.capped()), (0, 1));
+    }
+
+    #[test]
+    fn a_driver_cap_goes_when_turned_off_while_it_is_written() {
+        let mut b = Bench::new("off", 200);
+        b.c.set.default_method = Method::Driver;
+        while b.limiter.requested == 0 {
+            b.tick(true);
+            b.answers();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let view = b.limiter.view.clone();
+        set_mode(&mut b.c, &view, CapMode::Off);
+        b.tick(true);
+        b.settle(true);
+        assert_eq!((b.capped(), b.limiter.view.driver_cap()), (0, Some(200)));
+    }
+
+    #[test]
+    fn a_game_that_is_starting_gets_its_answer_without_being_in_front() {
+        let mut b = Bench::new("starting", 0);
+        let path = win::process_path(b.game.id()).unwrap();
+        change_rule(&mut b.c, flatline_core::text::file_name(&path), |rule| rule.sdr_hdr = true);
+        b.limiter.started(&b.c, b.game.id(), &hdr::Display::default());
+        assert_eq!(b.limiter.pacer.pid(), b.game.id());
+        for _ in 0..100 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            b.tick(false);
+            if b.limiter.pacer.state_for_test() == State::Failed {
+                return;
+            }
+        }
+        panic!("no answer");
+    }
+
+    #[test]
+    fn a_background_cap_goes_with_the_rule_and_when_the_normal_flatline_runs() {
+        let mut b = Bench::new("background", 0);
+        let pid = b.game.id();
+        b.limiter.pacer.hold_for_test(pid);
+        b.limiter.view.normal_runs = true;
+        b.tick(false);
+        assert_eq!(b.limiter.pacer.holds_for_test(), 0);
+        b.limiter.view.normal_runs = false;
+        b.limiter.pacer.hold_for_test(pid);
+        remove_all_caps(&mut b.c, "Game.exe");
+        b.tick(true);
+        assert_eq!(b.limiter.pacer.holds_for_test(), 0);
     }
 }

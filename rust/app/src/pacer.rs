@@ -415,7 +415,7 @@ impl Pacer {
     }
 
     pub fn available() -> bool {
-        folder().join(DLL).exists()
+        cfg!(test) || folder().join(DLL).exists()
     }
 
     /// The game it is in or on its way into; 0: none.
@@ -488,6 +488,41 @@ impl Pacer {
         self.holds.retain(|(p, _)| *p != pid);
     }
 
+    #[cfg(test)]
+    pub fn block_for_test(&mut self, pid: u32) {
+        self.status = Status { state: State::Blocked, pid, anti_cheat: "Some".into(), ..Status::default() };
+    }
+
+    #[cfg(test)]
+    pub fn state_for_test(&self) -> State {
+        self.status.state
+    }
+
+    #[cfg(test)]
+    pub fn holds_for_test(&self) -> usize {
+        self.holds.len()
+    }
+
+    /// Holds `pid` with what the DLL makes in a game. Both stay open until the test ends.
+    #[cfg(test)]
+    pub fn hold_for_test(&mut self, pid: u32) {
+        use windows::Win32::System::Threading::{CreateEventW, CreateMutexW};
+        let lock = Wide::new(format!("Local\\FlatlineRustPacerLock.{pid}"));
+        let held = Wide::new(format!("Local\\FlatlineRustPacerHeld.{pid}"));
+        // SAFETY: plain calls with names that live through them.
+        unsafe {
+            CreateMutexW(None, false, lock.p()).unwrap();
+            CreateEventW(None, false, false, held.p()).unwrap();
+        }
+        self.holds.push((pid, Hold::take(pid).unwrap()));
+    }
+
+    /// Every game but the one in use.
+    pub fn release_others(&mut self) {
+        let pid = self.status.pid;
+        self.holds.retain(|(p, _)| *p == pid);
+    }
+
     /// Every game, whether or not it is the one in use.
     pub fn release_all(&mut self) {
         self.detach(false);
@@ -524,23 +559,32 @@ impl Pacer {
 
     pub fn hdr_fix(&self, fix: HdrFix) {
         let Some(b) = &self.block else { return };
+        if !fix.on {
+            // The rest stays: a frame could still use it.
+            b.set(at::HDR_FIX_ON, 0);
+            return;
+        }
         b.set(at::HDR_FIX_BLACK, i32::from(fix.black_floor));
         b.set(at::HDR_FIX_TARGET, fix.target);
         b.set(at::HDR_FIX_BRIGHTNESS, fix.brightness);
         b.set(at::HDR_FIX_WHITE, fix.white);
         b.set(at::HDR_FIX_GAME_PEAK, fix.game_peak);
         b.set(at::HDR_FIX_COMPARE, i32::from(fix.compare));
-        b.set(at::HDR_FIX_ON, i32::from(fix.on));
+        b.set(at::HDR_FIX_ON, 1);
     }
 
     pub fn sdr_hdr(&self, to: SdrHdr) {
         let Some(b) = &self.block else { return };
+        if !to.on {
+            b.set(at::SDR_HDR_ON, 0);
+            return;
+        }
         b.set(at::SDR_HDR_PEAK, to.peak);
         b.set(at::SDR_HDR_WHITE, to.white);
         b.set(at::SDR_HDR_FULL_FRAME, to.full_frame);
         b.set(at::SDR_HDR_SRGB, i32::from(to.srgb));
         b.set(at::SDR_HDR_HIGHLIGHTS, to.highlights);
-        if b.set(at::SDR_HDR_ON, i32::from(to.on)) && to.on {
+        if b.set(at::SDR_HDR_ON, 1) {
             // Its thread in the game puts the hooks for this in once it is woken.
             let name = Wide::new(format!("Local\\FlatlineRustPacerWake.{}", self.status.pid));
             // SAFETY: the DLL made the event; without it there is nothing to wake.

@@ -510,8 +510,8 @@ fn fixed_key(exe: &str, value: usize) -> String {
 }
 
 /// Programs with a cap from Flatline in the driver, by lower case name.
-pub fn capped_games(data: &Path) -> Vec<String> {
-    read_backup(data, CAPS_NOTE).unwrap_or_default().iter().map(|(exe, _)| exe.to_owned()).collect()
+pub fn capped_games(data: &Path) -> Result<Vec<String>, String> {
+    Ok(read_backup(data, CAPS_NOTE)?.iter().map(|(exe, _)| lower(exe)).collect())
 }
 
 /// Apps Flatline set to fixed refresh, by lower case name.
@@ -851,8 +851,10 @@ fn change(
     let no_profile = |e| Refused::Flatline(format!("Could not find or create the driver profile for {exe}: {e}"));
     let (profile, made) = s.profile_for(exe).map_err(no_profile)?;
     let name = profile_name(s, profile).map_err(no_profile)?;
-    // A note from before the first change stays. One for a profile that is gone has nothing left to undo.
-    let fresh = made || notes.get(exe).is_none();
+    // A note from before the first change stays. One for a profile of Flatline's that is gone has nothing left to undo.
+    let gone =
+        |note: &DriverValue| Ok(note.created && note.profile != name && s.profile_named(&note.profile)?.is_none());
+    let fresh = made || notes.get(exe).map_or(Ok(true), gone).map_err(no_profile)?;
     if fresh {
         // The last of the two changes to be undone takes Flatline's own profile with it.
         let created = made || others.get(exe).is_some_and(|note| note.created && note.profile == name);
@@ -1083,6 +1085,23 @@ impl Drop for Worker {
             _ = thread.join();
         }
     }
+}
+
+/// A worker with a made-up driver that has a profile for "Game.exe", with the user's own cap if not 0. The other end
+/// gets the cap the driver has after each answer.
+#[cfg(test)]
+pub fn made_up(data: PathBuf, own_cap: u32) -> (Worker, std::sync::mpsc::Receiver<Option<u32>>) {
+    let (send, news) = std::sync::mpsc::channel();
+    let first = std::cell::Cell::new(true);
+    let worker = Worker::with(Drs { data, api: Api::load(fake::query) }, move || {
+        if first.replace(false) {
+            let own = [(FRAME_CAP, own_cap, false)];
+            fake::add("Base", &[], &[]);
+            fake::add("Some Game", &["game.exe"], &own[..usize::from(own_cap > 0)]);
+        }
+        _ = send.send(fake::with(|d| d.named("Some Game").and_then(|p| p.settings.get(&FRAME_CAP).map(|v| v.0))));
+    });
+    (worker, news)
 }
 
 /// A made-up driver behind the same function numbers, one for each test thread.
@@ -1365,7 +1384,7 @@ mod tests {
             assert_eq!(drs.cap(GAME, 5000).unwrap().fps, 1023);
             assert_eq!(setting("Some Game", FRAME_CAP), Some((1023, false)));
             assert_eq!(drs.profile(GAME).unwrap().cap, 1023);
-            assert_eq!(capped_games(&drs.data), ["game.exe"]);
+            assert_eq!(capped_games(&drs.data).unwrap(), ["game.exe"]);
             assert_eq!(drs.uncap("GAME.EXE"), Ok(()));
             assert_eq!(setting("Some Game", FRAME_CAP), after);
             assert!(!drs.data.join(CAPS_NOTE).exists());
@@ -1453,7 +1472,7 @@ mod tests {
         fake::with(|d| d.refuse_saving = true);
         assert!(drs.uncap(GAME).unwrap_err().contains("did not save"));
         assert!(drs.fixed_refresh_off().is_err());
-        assert_eq!((capped_games(&drs.data).len(), fixed_refresh_apps(&drs.data).len()), (1, 1));
+        assert_eq!((capped_games(&drs.data).unwrap().len(), fixed_refresh_apps(&drs.data).len()), (1, 1));
         fake::with(|d| d.refuse_saving = false);
         assert_eq!((drs.uncap(GAME), drs.fixed_refresh_off()), (Ok(()), Ok(1)));
         assert_eq!(fake::with(|d| d.saved.iter().flatten().count()), 1);
@@ -1574,7 +1593,7 @@ mod tests {
             });
             drop(worker);
         });
-        assert!(capped_games(&data).is_empty(), "the undo ran and the cap didn't");
+        assert!(capped_games(&data).unwrap().is_empty(), "the undo ran and the cap didn't");
         fsx::remove_work_folder(&data);
     }
 
@@ -1593,5 +1612,19 @@ mod tests {
         assert_eq!(answers[0], Done::Driver);
         assert!(matches!(&answers[1], Done::PresentMethod { asked: false, result: Err(_) }), "{answers:?}");
         assert_eq!(worker.driver(), Driver::Here("581.05".into()));
+    }
+
+    #[test]
+    fn a_profile_that_replaced_flatlines_own_is_noted_anew() {
+        let mut drs = drs("replaced");
+        drs.cap(GAME, 141).unwrap();
+        // A driver update removed Flatline's profile and brought one for the game.
+        fake::with(|d| d.saved.truncate(1));
+        fake::add("Some Game", &["game.exe"], &[]);
+        drs.cap(GAME, 120).unwrap();
+        assert_eq!(setting("Some Game", FRAME_CAP), Some((120, false)));
+        drs.uncap(GAME).unwrap();
+        assert_eq!(setting("Some Game", FRAME_CAP), None);
+        assert!(capped_games(&drs.data).unwrap().is_empty());
     }
 }

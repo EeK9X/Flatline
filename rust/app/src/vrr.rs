@@ -182,6 +182,12 @@ pub fn read() -> Option<Values> {
     cards().first().map(read_card)
 }
 
+/// The tweaks that have a value on any NVIDIA card, by their place in `core::gsync::TWEAKS`.
+pub fn changed_on_any_card() -> Vec<usize> {
+    let all: Vec<_> = cards().iter().map(|card| read_card(card).tweaks).collect();
+    (0..TWEAKS.len()).filter(|i| all.iter().any(|tweaks| tweaks[*i].is_some())).collect()
+}
+
 fn read_card(card: &Card) -> Values {
     let key = card.open(KEY_QUERY_VALUE);
     let value = |name| read_value(key.as_ref()?, name);
