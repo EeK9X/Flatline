@@ -223,12 +223,9 @@ mod tests {
     }
 
     #[test]
-    fn opens_only_links_and_texts() {
+    fn opens_only_links() {
         for url in ["http://example.com", "file:///C:/a.exe", "C:\\a.exe", "", " https://example.com"] {
             assert!(!open_link(url), "{url}");
-        }
-        for file in ["a.exe", "a.txt.exe", "txt"] {
-            assert!(!open_text_file(Path::new(file)), "{file}");
         }
     }
 

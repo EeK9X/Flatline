@@ -258,7 +258,7 @@ impl Block {
     }
 
     fn u32(&self, offset: usize) -> u32 {
-        debug_assert!(offset + 4 <= at::SIZE && offset % 4 == 0);
+        debug_assert!(offset + 4 <= at::SIZE && offset.is_multiple_of(4));
         // SAFETY: `open` checked the block's size, and the numbers above are inside it and aligned. The game may
         // write it at any moment, so every read is volatile.
         unsafe { self.0.at().cast::<u32>().add(offset / 4).read_volatile() }
@@ -355,8 +355,8 @@ struct Hold(Handle);
 
 impl Hold {
     fn take(pid: u32) -> Option<Self> {
-        let lock = Wide::new(&format!("Local\\FlatlineRustPacerLock.{pid}"));
-        let held = Wide::new(&format!("Local\\FlatlineRustPacerHeld.{pid}"));
+        let lock = Wide::new(format!("Local\\FlatlineRustPacerLock.{pid}"));
+        let held = Wide::new(format!("Local\\FlatlineRustPacerHeld.{pid}"));
         // SAFETY: the DLL made both. The guard thread holds the lock only for the moment it turns things off.
         unsafe {
             let lock = Handle(OpenMutexW(SYNCHRONIZATION_ACCESS_RIGHTS(0x0010_0001), false, lock.p()).ok()?);
@@ -542,7 +542,7 @@ impl Pacer {
         b.set(at::SDR_HDR_HIGHLIGHTS, to.highlights);
         if b.set(at::SDR_HDR_ON, i32::from(to.on)) && to.on {
             // Its thread in the game puts the hooks for this in once it is woken.
-            let name = Wide::new(&format!("Local\\FlatlineRustPacerWake.{}", self.status.pid));
+            let name = Wide::new(format!("Local\\FlatlineRustPacerWake.{}", self.status.pid));
             // SAFETY: the DLL made the event; without it there is nothing to wake.
             unsafe {
                 if let Ok(wake) = OpenEventW(EVENT_MODIFY_STATE, false, name.p()).map(Handle) {

@@ -1216,6 +1216,11 @@ impl<A: App> Shell<A> {
                 self.event(Event::Activated);
                 return None;
             }
+            // Windows gives the window the keyboard when it comes back to the front; the text box had it.
+            WM_SETFOCUS => {
+                self.with(|_, ui| ui.focus_text_box());
+                return None;
+            }
             WM_ACTIVATE => {
                 self.act(|ui| Todo { repaint: ui.close_popup(), ..Todo::default() });
                 self.event(Event::Deactivated);

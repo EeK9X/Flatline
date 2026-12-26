@@ -22,7 +22,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 const SCROLL: Id = 1599;
-const LISTS: Id = 1400;
+// A list takes as many numbers as it has lines.
+const LISTS: Id = 1500;
 const APPLY_AGAIN: Id = 1410;
 const RESTART: Id = 1411;
 const DEFAULTS: Id = 1412;
@@ -334,7 +335,7 @@ impl Flatline {
             let on = has && (indent(i) == 0.0 || smoothing);
             let r = Label { text: tweak.label, indent: indent(i), column, on }.place(ui, f, list_w);
             let r = Rect { w: r.w.min(list_w), ..r };
-            let picked = ui.enabled(on, |ui| ui.dropdown(LISTS + i as Id, r, &names, now));
+            let picked = ui.enabled(on, |ui| ui.dropdown(LISTS + 10 * i as Id, r, &names, now));
             ui.tip(tweak.tip);
             if let Some((_, value)) = picked.filter(|_| idle).and_then(|to| tweak.choices.get(to)) {
                 self.write(tweaks, vec![(i, *value)]);

@@ -93,7 +93,7 @@ pub fn environment(pid: u32) -> Option<String> {
     if !read_memory(process.0, block, &mut bytes) {
         return None;
     }
-    let units: Vec<u16> = bytes.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+    let units: Vec<u16> = bytes.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
     Some(String::from_utf16_lossy(&units))
 }
 
@@ -233,7 +233,7 @@ impl Phosphor {
             std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
             let words: [u32; PHOSPHOR_BLOCK / 4] = std::array::from_fn(|i| self.word(i));
             std::sync::atomic::fence(std::sync::atomic::Ordering::SeqCst);
-            if before % 2 != 0 || self.word(8) != before {
+            if !before.is_multiple_of(2) || self.word(8) != before {
                 return None;
             }
             let version = words[9..].iter().flat_map(|w| w.to_le_bytes()).take_while(|b| *b != 0);

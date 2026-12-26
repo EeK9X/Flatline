@@ -225,6 +225,23 @@ fn steps() {
     post(edit, WM_CHAR, b'b' as usize, 0);
     assert_eq!(send(edit, WM_GETTEXTLENGTH, 0), 2);
 
+    // After a look at another window the text box has the keyboard again, and what is selected stays.
+    let focus = || {
+        let mut g = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+        // SAFETY: a structure of our own.
+        unsafe { GetGUIThreadInfo(GetWindowThreadProcessId(h, None), &mut g) }.unwrap();
+        g.hwndFocus
+    };
+    assert_eq!(focus(), edit);
+    for w in [tray, h] {
+        // SAFETY: windows of this program.
+        unsafe { _ = SetForegroundWindow(w) };
+        wait(200);
+    }
+    assert_eq!(focus(), edit);
+    post(edit, WM_CHAR, b'c' as usize, 0);
+    assert_eq!(send(edit, WM_GETTEXTLENGTH, 0), 3);
+
     // A control that is off still says why.
     let s = home_scale(h);
     let (x, y) = ((190.0 * s) as i32, (76.0 * s) as i32);
@@ -265,6 +282,11 @@ fn a_window_from_start_to_end() {
     // SAFETY: what an app's manifest asks for.
     unsafe { _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     theme::set(Mode::Dark, 150);
+    std::thread::spawn(|| {
+        sleep(Duration::from_secs(90));
+        eprintln!("no end after 90 seconds. Is there a desktop? On Linux: start Xvfb and set DISPLAY.");
+        std::process::exit(1);
+    });
     let user = std::thread::spawn(|| {
         let done = std::panic::catch_unwind(steps);
         send(find("appkit-window-test.Tray"), WM_COMMAND, EXIT as usize);

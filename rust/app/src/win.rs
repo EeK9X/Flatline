@@ -381,7 +381,7 @@ pub fn file_product(path: &Path) -> Option<String> {
         else {
             continue;
         };
-        let units: Vec<u16> = text.chunks_exact(2).map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
+        let units: Vec<u16> = text.as_chunks::<2>().0.iter().map(|b| u16::from_le_bytes([b[0], b[1]])).collect();
         out += &from_wide(&units);
         out.push(' ');
     }

@@ -26,15 +26,16 @@ use std::path::Path;
 const SCROLL: Id = 1799;
 const CALIBRATE: Id = 1600;
 const WINDOWS: Id = 1601;
+// A list takes as many numbers as it has lines.
 const FIX: Id = 1610;
 const FIX_BLACK: Id = 1611;
 const FIX_FIT: Id = 1612;
-const FIX_GAME_PEAK: Id = 1613;
+const FIX_GAME_PEAK: Id = 1660;
 const FIX_PEAK: Id = 1614;
 const FIX_GAIN: Id = 1615;
 const FIX_COMPARE: Id = 1616;
 const SDR: Id = 1630;
-const SDR_HIGHLIGHTS: Id = 1631;
+const SDR_HIGHLIGHTS: Id = 1680;
 const SDR_PEAK: Id = 1632;
 const SDR_LIMIT: Id = 1633;
 const SDR_SRGB: Id = 1634;

@@ -1,5 +1,16 @@
 # Changes
 
+## 0.4.4
+
+Nothing to do in the apps.
+
+- A new settings copy in a folder that already holds such files (`+` in `data_files`) keeps the ones that differ as "name (previous)". They were replaced without a word.
+- "Uninstall and keep": what `revert` changes in the settings and the `+` files is in the kept copy too.
+- "Delete everything" also deletes the app's "(previous)" and "(unreadable)" files in the settings copy, and says when other files are left there.
+- `--uninstall` waits about two minutes for a running copy that is still finishing its work, and offers to try again.
+- After a look at another window the text box that had the keyboard has it again.
+- `tests/window.rs` ends with a message when there is no desktop.
+
 ## 0.4.3
 
 Look at these two in your app:

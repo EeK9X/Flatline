@@ -351,7 +351,7 @@ impl Home {
         s.load();
         match s.set_copy(Some(to.clone())) {
             Ok(()) => {
-                if let Err(e) = self.copy_extras(&self.data, &to) {
+                if let Err(e) = self.start_extras(&to) {
                     self.tell(owner, "The copy isn't complete", &format!("{}\n{e}", to.display()));
                 }
                 self.write_copy_note(Some(to));
@@ -633,6 +633,13 @@ impl Home {
             self.tell(owner, "Nothing was removed", &why);
             return false;
         }
+        if let Some(to) = &kept
+            && let Err(e) = self.keep_changes(to)
+        {
+            let text = format!("Couldn't save the settings to:\n{}\n{e}\n\nNothing was removed.", to.display());
+            self.tell(owner, "Saving settings failed", &text);
+            return false;
+        }
         // Nothing to click any more while the files go and the last message shows.
         let owner = owner.and_then(|w| {
             // SAFETY: the app's own window.
@@ -643,27 +650,23 @@ impl Home {
         update::stop();
         self.set_autostart(false);
         let mut left = Vec::new();
+        // Files in the folder of the copy that aren't the app's.
+        let mut others = false;
         // Without settings here there was no question about the copy, which may be the only good one: it stays.
         if !have {
             kept = copy.filter(|c| self.good_settings(c).is_some()).cloned();
         } else if !keep && let Some(c) = copy {
-            let f = c.join(self.info.settings_file);
-            let side = (1..=SIDE_FILES).map(|n| side_name(&f, "previous", n));
-            let extras: Vec<PathBuf> = self.extras().flat_map(|f| matching(c, f.files)).collect();
-            for p in std::iter::once(f.clone()).chain(side).chain(extras.iter().cloned()) {
-                if fsx::delete_file(&p).is_err() {
-                    left.push(p);
-                }
-            }
-            for p in &extras {
-                p.parent().map(fsx::remove_if_empty);
-            }
-            fsx::remove_if_empty(c);
+            left = self.delete_copy(c);
+            others = c.is_dir();
         }
         left.extend(self.delete_files(owner, our_data));
 
         let mut text = match &kept {
             Some(k) => format!("Your settings are kept in:\n{}", k.display()),
+            None if others => {
+                let c = copy.map(|c| c.display().to_string()).unwrap_or_default();
+                format!("Your settings are deleted. Other files are still in the folder of the copy:\n{c}")
+            }
             None => "Nothing was kept.".to_string(),
         };
         let heading = if left.is_empty() {
@@ -694,6 +697,47 @@ impl Home {
             }
         }
         Ok(())
+    }
+    /// The first time in a copy folder: files of this kind that are there already, from another time or another PC, are
+    /// kept under another name, like the settings.
+    fn start_extras(&self, to: &Path) -> std::io::Result<()> {
+        if self.copy.as_deref() != Some(to) {
+            for p in self.extras().flat_map(|f| matching(to, f.files)) {
+                let Ok(old) = fs::read(&p) else { continue };
+                let rel = p.strip_prefix(to).unwrap_or(&p);
+                let aside = p.file_stem().is_some_and(|n| n.to_string_lossy().contains(" (previous"));
+                if !aside && fs::read(self.data.join(rel)).ok() != Some(old) {
+                    settings::set_aside(&p, "previous")?;
+                }
+            }
+        }
+        self.copy_extras(&self.data, to)
+    }
+    /// What the app changed since [`Home::keep_settings`], for example by its `revert`.
+    fn keep_changes(&self, to: &Path) -> std::io::Result<()> {
+        if self.good_settings(&self.data).is_some() {
+            let (data, file) = (fs::read(self.settings_file())?, to.join(self.info.settings_file));
+            if fs::read(&file).ok().as_ref() != Some(&data) {
+                fsx::write_replace(&file, &data)?;
+            }
+        }
+        self.copy_extras(&self.data, to)
+    }
+    /// Deletes the app's files in the settings copy. Returns the ones that couldn't be deleted.
+    fn delete_copy(&self, c: &Path) -> Vec<PathBuf> {
+        let f = c.join(self.info.settings_file);
+        let extras: Vec<PathBuf> = self.extras().flat_map(|f| matching(c, f.files)).collect();
+        let side = |f: &PathBuf, what| (1..=SIDE_FILES).map(|n| side_name(f, what, n)).collect::<Vec<_>>();
+        let mut all = [side(&f, "previous"), side(&f, "unreadable")].concat();
+        extras.iter().for_each(|p| all.extend(side(p, "previous")));
+        all.push(f);
+        all.extend(extras.iter().cloned());
+        all.retain(|p| fsx::delete_file(p).is_err());
+        for p in &extras {
+            p.parent().map(fsx::remove_if_empty);
+        }
+        fsx::remove_if_empty(c);
+        all
     }
     /// Call after writing such a file (name relative to `Data`), so the settings copy has it too. False when that
     /// failed.
@@ -779,18 +823,30 @@ impl Home {
         if let Some(h) = sys::find_window(&class) {
             sys::post(h, windows::Win32::UI::WindowsAndMessaging::WM_COMMAND, CMD_EXIT as usize, 0);
         }
-        for _ in 0..50 {
-            if sys::find_window(&class).is_none() {
-                return true;
+        loop {
+            // One that doesn't answer is still finishing its work, which may take a while. One that answers and stays
+            // has a question open.
+            let (mut idle, mut busy) = (0, 0);
+            while idle < 50 && busy < 240 {
+                let Some(h) = sys::find_window(&class) else { return true };
+                if sys::answers(h, 500) {
+                    idle += 1
+                } else {
+                    busy += 1
+                }
+                std::thread::sleep(std::time::Duration::from_millis(100));
             }
-            std::thread::sleep(std::time::Duration::from_millis(100));
+            let text = format!(
+                "Close {} first. If you don't see its window, look for its icon next to the clock.",
+                self.info.name
+            );
+            let ask = Dialog::new(self.info.name, "Still running", &text)
+                .button(CANCEL, "Don't uninstall", Kind::Normal)
+                .button(100, "Try again", Kind::Primary);
+            if ask.show(owner).id != 100 {
+                return false;
+            }
         }
-        let text = format!(
-            "Close {} first, then uninstall again. If you don't see its window, look for its icon next to the clock. Nothing was removed.",
-            self.info.name
-        );
-        self.tell(owner, "Still running", &text);
-        false
     }
 
     /// A program can't delete itself while it runs: a hidden command line waits for it to end, deletes the exe and
@@ -1030,6 +1086,53 @@ mod tests {
         }
         assert!(h.is_inside(&h.dir) && h.is_inside(&h.data) && !h.is_inside(&d) && !h.is_inside(&c));
         assert!(!h.is_inside(&d.join("app two")), "a folder whose name only starts the same");
+        fsx::remove_work_folder(&d);
+    }
+
+    #[test]
+    fn a_new_copy_folder_keeps_files_that_were_there() {
+        let d = test_dir("copy-extras");
+        let mut h = home(&d);
+        let c = d.join(INFO.copy_folder());
+        for (base, name, text) in [
+            (&h.data, "a", "mine"),
+            (&h.data, "same", "both"),
+            (&c, "a", "theirs"),
+            (&c, "same", "both"),
+            (&c, "b", "only theirs"),
+        ] {
+            fs::create_dir_all(base.join("Apps")).unwrap();
+            fs::write(base.join("Apps").join(format!("{name}.txt")), text).unwrap();
+        }
+        let read = |n: &str| fs::read_to_string(c.join("Apps").join(n)).unwrap_or_default();
+        h.start_extras(&c).unwrap();
+        assert_eq!((read("a.txt"), read("a (previous).txt")), ("mine".into(), "theirs".into()));
+        assert_eq!((read("same.txt"), read("same (previous).txt")), ("both".into(), "".into()));
+        // One the app writes later doesn't replace theirs either.
+        h.copy = Some(c.clone());
+        fs::write(h.data.join("Apps\\b.txt"), "mine").unwrap();
+        assert!(h.extra_changed("Apps\\b.txt"));
+        assert_eq!((read("b.txt"), read("b (previous).txt")), ("mine".into(), "only theirs".into()));
+        // The same folder again: these are ours now.
+        h.start_extras(&c).unwrap();
+        assert_eq!(fs::read_dir(c.join("Apps")).unwrap().count(), 5);
+        // What `revert` changes after the settings were kept goes along, without another copy of what was there.
+        fs::write(h.settings_file(), "a = 1").unwrap();
+        h.keep_settings(&c).unwrap();
+        fs::write(h.settings_file(), "a = 2").unwrap();
+        let past = std::time::SystemTime::now() + std::time::Duration::from_secs(5);
+        fs::write(h.data.join("Apps\\a.txt"), "put back").unwrap();
+        fs::File::options().write(true).open(h.data.join("Apps\\a.txt")).unwrap().set_modified(past).unwrap();
+        h.keep_changes(&c).unwrap();
+        assert_eq!(read("a.txt"), "put back");
+        assert_eq!(fs::read_to_string(c.join("settings.ini")).unwrap(), "a = 2");
+        assert!(!c.join("settings (previous).ini").exists());
+        // Delete everything: all of the app's, also files kept under another name; nothing else.
+        fs::write(c.join("settings (unreadable).ini"), "x").unwrap();
+        fs::write(c.join("notes.txt"), "mine").unwrap();
+        assert!(h.delete_copy(&c).is_empty());
+        let left: Vec<_> = fs::read_dir(&c).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(left, ["notes.txt"]);
         fsx::remove_work_folder(&d);
     }
 

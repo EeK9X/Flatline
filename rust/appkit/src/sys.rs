@@ -496,6 +496,12 @@ pub fn find_window(class: &str) -> Option<HWND> {
     unsafe { FindWindowW(c.p(), None) }.ok().filter(|h| !h.is_invalid())
 }
 
+/// Whether the program of this window handles messages now.
+pub fn answers(hwnd: HWND, within_ms: u32) -> bool {
+    // SAFETY: an empty message; Windows gives up after the time.
+    unsafe { SendMessageTimeoutW(hwnd, WM_NULL, WPARAM(0), LPARAM(0), SMTO_NORMAL, within_ms, None).0 != 0 }
+}
+
 pub fn post(hwnd: HWND, msg: u32, wp: usize, lp: isize) -> bool {
     // SAFETY: only numbers are passed, so nothing can dangle.
     unsafe { PostMessageW(Some(hwnd), msg, WPARAM(wp), LPARAM(lp)) }.is_ok()

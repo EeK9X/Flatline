@@ -25,10 +25,11 @@ const IMPORT: Id = 723;
 const OPEN_DATA: Id = 724;
 const UNINSTALL: Id = 725;
 const KEYS: Id = 730;
-const REPORT_ACTION: Id = 740;
+// A list takes as many numbers as it has lines.
+const REPORT_ACTION: Id = 820;
 const GAME_KEYS: Id = 741;
 const VRR: Id = 742;
-const RENDER_SCALE: Id = 743;
+const RENDER_SCALE: Id = 830;
 const LISTS: Id = 745;
 const BUILT_IN: Id = 747;
 const ADD_APP: Id = 748;
@@ -37,9 +38,9 @@ const REPORT_OPEN: Id = 751;
 const REPORT_DELETE: Id = 752;
 const CAP_NEW: Id = 753;
 const GPU_CUT: Id = 754;
-const ANTI_CHEAT: Id = 755;
+const ANTI_CHEAT: Id = 840;
 const REMOVE_CAPS: Id = 756;
-const POWER: Id = 760;
+const POWER: Id = 2000;
 const SUPPORT: Id = 780;
 const FEEDBACK: Id = 781;
 const LICENSE: Id = 782;
@@ -538,7 +539,7 @@ fn power(ui: &mut Ui, f: &mut Form, set: &mut Settings) {
             "The overlay's POWER value turns yellow at or above this. Color only, no alert.",
         ),
         (
-            POWER + 1,
+            POWER + 20,
             "Red from",
             &mut p.red_w,
             "The overlay's POWER value turns red at or above this. Color only, no alert.",
@@ -554,7 +555,7 @@ fn power(ui: &mut Ui, f: &mut Form, set: &mut Settings) {
     ui.text("Alert at", name, Font::Body, ink, LEFT);
     list(
         ui,
-        POWER + 2,
+        POWER + 40,
         r,
         &WATTS,
         &watts,
@@ -563,42 +564,42 @@ fn power(ui: &mut Ui, f: &mut Form, set: &mut Settings) {
     );
     let on = p.alert_w > 0;
     ui.enabled(on, |ui| {
-        delay(ui, POWER + 3, after, wait, &ALERT_DELAYS, &mut p.alert_delay, how_long);
-        if f.check(ui, POWER + 4, "Alert in the overlay", p.overlay_alert) {
+        delay(ui, POWER + 60, after, wait, &ALERT_DELAYS, &mut p.alert_delay, how_long);
+        if f.check(ui, POWER + 80, "Alert in the overlay", p.overlay_alert) {
             p.overlay_alert ^= true;
         }
         ui.tip("Red line in the overlay while power is over the alert.");
-        if f.check(ui, POWER + 5, "Alert sound", p.sound) {
+        if f.check(ui, POWER + 100, "Alert sound", p.sound) {
             p.sound ^= true;
         }
         ui.tip("Plays the Windows warning sound once when the alert starts.");
 
         let (name, r, after, wait) = row(f);
-        if ui.check(POWER + 6, name, "Lower FPS cap to", Some(p.cap)) {
+        if ui.check(POWER + 120, name, "Lower FPS cap to", Some(p.cap)) {
             p.cap ^= true;
         }
         ui.tip("Caps the game until it exits.\nNeeds the frame limiter on for this game.");
         ui.enabled(on && p.cap, |ui| {
             let names = CAPS.map(|c| format!("{c} FPS"));
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
-            list(ui, POWER + 7, r, &CAPS, &names, &mut p.cap_fps, "");
-            delay(ui, POWER + 8, after, wait, &CAP_DELAYS, &mut p.cap_delay, how_long);
+            list(ui, POWER + 140, r, &CAPS, &names, &mut p.cap_fps, "");
+            delay(ui, POWER + 160, after, wait, &CAP_DELAYS, &mut p.cap_delay, how_long);
         });
 
         let (name, _, after, wait) = row(f);
-        if ui.check(POWER + 9, name, "Close the game", Some(p.close)) {
+        if ui.check(POWER + 180, name, "Close the game", Some(p.close)) {
             p.close ^= true;
         }
         ui.tip("Asks the game to close. Unsaved progress may be lost.");
         ui.enabled(on && p.close, |ui| {
             let long = "How long power must stay at or above the alert before the countdown starts.";
-            delay(ui, POWER + 10, after, wait, &CLOSE_DELAYS, &mut p.close_delay, long);
+            delay(ui, POWER + 200, after, wait, &CLOSE_DELAYS, &mut p.close_delay, long);
             let (name, r, _, _) = row(f);
             ui.text("Close countdown", rect(name.x + 28.0, name.y, name.w - 28.0, name.h), Font::Body, ink, LEFT);
             let names = seconds(&COUNTDOWNS);
             let names: Vec<&str> = names.iter().map(String::as_str).collect();
             let tip = "Warning in the overlay after the delay, before the game is asked to close.\nThe overlay shortcut cancels it.";
-            list(ui, POWER + 11, r, &COUNTDOWNS, &names, &mut p.countdown, tip);
+            list(ui, POWER + 220, r, &COUNTDOWNS, &names, &mut p.countdown, tip);
         });
     });
     let hint = power_hint(p, &set.overlay_key);

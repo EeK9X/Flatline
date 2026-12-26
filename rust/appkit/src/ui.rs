@@ -1422,6 +1422,13 @@ impl Ui {
         }
     }
 
+    /// The window got Windows' focus: hands it on when a text box has ours.
+    pub(crate) fn focus_text_box(&self) {
+        if let Some(e) = self.edits.iter().find(|e| e.id == self.focus && e.seen) {
+            focus_edit(e.hwnd, false);
+        }
+    }
+
     /// The id of a text box, from its window.
     pub(crate) fn edit_id(&self, hwnd: HWND) -> Option<Id> {
         self.edits.iter().find(|e| e.hwnd == hwnd).map(|e| e.id)

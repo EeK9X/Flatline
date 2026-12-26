@@ -702,8 +702,8 @@ impl Engine {
             looked_inside: self.others.pid() == self.session.pid && self.session.pid != 0,
             show_rates: Item::RealFps.shown_in(self.config.set.items),
             in_front: self.live.in_front,
-            values: slow || self.ticks % 2 == 0,
-            recent: slow || self.ticks % 5 == 0,
+            values: slow || self.ticks.is_multiple_of(2),
+            recent: slow || self.ticks.is_multiple_of(5),
             second,
         };
         if self.others.note_markers(batch.reflex) {
@@ -725,8 +725,8 @@ impl Engine {
         }
         let slow = self.tick_ms >= SLOW_TICK_MS;
         let next = self.ticks.wrapping_add(1);
-        let second = slow || next % 10 == 0;
-        let values = slow || next % 2 == 0;
+        let second = slow || next.is_multiple_of(10);
+        let values = slow || next.is_multiple_of(2);
         let batch = self.trace.take();
         self.take_in(batch, second);
         let finished = self.session.check_verification();
@@ -735,7 +735,7 @@ impl Engine {
         }
         let graph = Item::Graph.shown_in(self.config.set.items);
         let every = osd::RATES.get(self.config.set.rate).map_or(1, |r| r.1);
-        let due = if slow || every <= 1 { values || graph } else { self.ticks % every == 0 };
+        let due = if slow || every <= 1 { values || graph } else { self.ticks.is_multiple_of(every) };
         let shown = self.shared.tab().is_some();
         if due || shown || finished {
             self.measured(values || finished);

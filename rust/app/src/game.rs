@@ -560,7 +560,7 @@ mod tests {
         let inside = InGame {
             hooked: true,
             recent: true,
-            upscaler: UPSCALER_DLSS,
+            upscaler: 1,
             quality: 5,
             preset: 11,
             render: (2227, 1253),
