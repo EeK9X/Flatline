@@ -5,6 +5,15 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.07
+### Stable
+- With AMD Fluid Motion Frames and Lossless Scaling, the overlay now has a TOTAL FPS row: real and generated frames together. The FPS row only counts the game's own frames there
+- It comes with Real and generated FPS (Overlay tab) and shows while those two add frames. With DLSS, XeSS and FSR the FPS row already is the total
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.07
+
 ## 2.06
 ### Stable
 - The overlay's GENERATED row now reads +78 (2x) instead of 78 · 2x, so it's clear that these frames come on top of the real ones

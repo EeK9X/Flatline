@@ -243,6 +243,35 @@ TEST(RealAndGeneratedAddUpToTheTotal) {
     CHECK_EQ(GeneratedFpsText(rates), std::wstring(L"+127 (4x)"));   // 43 + 127 = 170.
 }
 
+TEST(TheTotalRowShowsOnlyWhenFramesAreAddedOutsideTheGame) {
+    // Fluid Motion Frames and Lossless Scaling: the FPS row stays at the game's own rate.
+    FrameGenMeter fluid;
+    Presents(fluid, 72);
+    Stream(72, 2, 0, [&](uint64_t qpc, int) { fluid.AddEvent({qpc, 100, FrameGenEventKind::DriverFrame}); });
+    CHECK_EQ(TotalFpsText(fluid.Rates(kFrameGenAmdDriver)), std::wstring(L"144"));
+    FrameGenMeter lossless;
+    Presents(lossless, 48);
+    Events(lossless, FrameGenEventKind::OtherPresent, 144);
+    CHECK_EQ(TotalFpsText(lossless.Rates(kFrameGenLossless)), std::wstring(L"144"));
+    FrameGenMeter both;   // On top of the game's own DLSS: 40 real, 80 on the FPS row, 160 shown.
+    Events(both, FrameGenEventKind::MarkerPresent, 40);
+    Presents(both, 80);
+    Events(both, FrameGenEventKind::OtherPresent, 160);
+    CHECK_EQ(TotalFpsText(both.Rates(kFrameGenDlss | kFrameGenLossless)), std::wstring(L"160"));
+
+    // DLSS, XeSS and FSR add theirs inside the game, so the FPS row is the total, also with Lossless Scaling only scaling.
+    FrameGenMeter dlss;
+    Events(dlss, FrameGenEventKind::MarkerPresent, 40);
+    Presents(dlss, 80);
+    Events(dlss, FrameGenEventKind::OtherPresent, 80);
+    CHECK(dlss.Rates(kFrameGenDlss | kFrameGenLossless).Generating());
+    CHECK_EQ(TotalFpsText(dlss.Rates(kFrameGenDlss | kFrameGenLossless)), std::wstring());
+    FrameGenMeter off;
+    Presents(off, 60);
+    CHECK_EQ(TotalFpsText(off.Rates(kFrameGenAmdDriver)), std::wstring());
+    CHECK_EQ(TotalFpsText(FrameGenRates{}), std::wstring());   // Unknown.
+}
+
 TEST(FrameGenerationIsFoundFromTheGamesDlls) {
     CHECK_EQ(FrameGenToolsFromModules({L"C:\\Game\\game.exe", L"C:\\Game\\nvngx_dlss.dll", L"C:\\Game\\amd_fidelityfx_upscaler_dx12.dll", L"C:\\Game\\libxess.dll"}), 0u);
     CHECK_EQ(FrameGenToolsFromModules({L"C:\\Game\\NVNGX_DLSSG.dll"}), static_cast<uint32_t>(kFrameGenDlss));

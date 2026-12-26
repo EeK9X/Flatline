@@ -1719,6 +1719,7 @@ bool FrameGenMissing() { return g_overlays.pid && !FrameGenTools(); }
 std::wstring FrameGenTip() {
     if (FrameGenMissing()) return L"Nothing that generates frames was found in this game, so there's nothing to tell apart.";
     return L"Two rows: the frames the game draws, and the ones added by DLSS, FSR, XeSS, Fluid Motion Frames, Smooth Motion or Lossless Scaling.\n"
+           L"With Fluid Motion Frames and Lossless Scaling a third row, TOTAL FPS, shows both together. The FPS row doesn't count the frames those two add.\n"
            L"A dash means this game gives no way to tell them apart. That can happen with FSR 3 and Smooth Motion.";
 }
 
@@ -2447,6 +2448,9 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
         const COLORREF color = known && g_frameGen.Generating() ? kOsdText : kOsdLabel;
         add(block, OsdItem::RealFps, known ? FormatNumber(g_frameGen.realFps, 0) : none, color);
         if (auto* row = add(block, OsdItem::RealFps, known ? core::GeneratedFpsText(g_frameGen) : none, color)) row->label = L"GENERATED";
+        // 2.07: the FPS row counts what the game presents, so frames added outside the game need a total of their own.
+        if (const auto total = known ? core::TotalFpsText(g_frameGen) : std::wstring(); !total.empty())
+            if (auto* row = add(block, OsdItem::RealFps, total)) row->label = L"TOTAL FPS";
     }
     add(block, OsdItem::Low1, frames && st.low1Fps > 0 ? FormatNumber(st.low1Fps, 0) : none);
     add(block, OsdItem::FrameTime, fast ? FormatNumber(g_fastStats.avgFrameTimeMs, 1) + L" ms" : none);
@@ -15917,8 +15921,9 @@ int RunOsdPreview(const std::wstring& folder) {
     std::filesystem::create_directories(folder, ec);
     FillPreviewData();
     // 1.22 extras: Classic colors, cards only, vendor colors, the FRAMES group's size.
+    // 2.07: `outsideGame` has Lossless Scaling add the frames, for the TOTAL FPS row.
     // 1.63: `motion` draws the MOTION row: 1 showing, 2 picked but not showing, 3 can't run.
-    struct Shot { const wchar_t* name; int design, theme, layout, opacity; core::OsdMask items; int classicTheme = 0; bool cardsOnly = false; bool brand = false; int framesScale = 100; int hwTitle = 0; int motion = 0; };
+    struct Shot { const wchar_t* name; int design, theme, layout, opacity; core::OsdMask items; int classicTheme = 0; bool cardsOnly = false; bool brand = false; int framesScale = 100; int hwTitle = 0; int motion = 0; bool outsideGame = false; };
     const core::OsdMask everything = core::kOsdAllItems & ~(core::OsdBit(OsdItem::GpuPower) | core::OsdBit(OsdItem::GpuVoltage));
     const Shot shots[] = {
         {L"classic-standard", 0, 0, 0, 0, core::kOsdPresetStandard},
@@ -15942,6 +15947,9 @@ int RunOsdPreview(const std::wstring& folder) {
         {L"classic-standard-real-fps", 0, 0, 0, 70, core::kOsdPresetStandard | core::OsdBit(OsdItem::RealFps)},
         {L"classic-detailed-two-columns-real-fps", 0, 0, 1, 70, core::kOsdPresetDetailed | core::OsdBit(OsdItem::RealFps)},
         {L"tiles-standard-real-fps", 1, 0, 0, 70, core::kOsdPresetStandard | core::OsdBit(OsdItem::RealFps)},
+        {L"classic-standard-total-fps", 0, 0, 0, 70, core::kOsdPresetStandard | core::OsdBit(OsdItem::RealFps), 0, false, false, 100, 0, 0, true},
+        {L"classic-detailed-two-columns-total-fps", 0, 0, 1, 70, core::kOsdPresetDetailed | core::OsdBit(OsdItem::RealFps), 0, false, false, 100, 0, 0, true},
+        {L"tiles-standard-total-fps", 1, 0, 0, 70, core::kOsdPresetStandard | core::OsdBit(OsdItem::RealFps), 0, false, false, 100, 0, 0, true},
         {L"classic-standard-motion-showing", 0, 0, 0, 70, core::kOsdPresetStandard, 0, false, false, 100, 0, 1},
         {L"classic-detailed-motion-not-showing", 0, 0, 0, 70, core::kOsdPresetDetailed, 0, false, false, 100, 0, 2},
         {L"tiles-standard-motion-cant-run", 1, 0, 0, 70, core::kOsdPresetStandard, 0, false, false, 100, 0, 3},
@@ -15954,6 +15962,12 @@ int RunOsdPreview(const std::wstring& folder) {
             g_settings.classicTheme = shot.classicTheme; g_settings.cardsOnly = shot.cardsOnly; g_settings.brandColors = shot.brand; g_settings.hwTitle = shot.hwTitle;
             g_settings.groupScale = {100, 100, 100, 100, 100};
             g_settings.groupScale[static_cast<size_t>(core::OsdGroup::Frames)] = shot.framesScale;
+            const auto gameFrameGen = g_frameGen;
+            const auto gameStats = g_fastStats;
+            if (shot.outsideGame) {
+                g_frameGen.addedOutside = true;
+                g_fastStats.avgFps = g_frameGen.realFps; g_fastStats.avgFrameTimeMs = 1000 / g_frameGen.realFps;
+            }
             const auto running = static_cast<int32_t>(core::MotionState::Running);
             g_previewMotionRow = shot.motion == 1 ? core::MotionOsdRowFor(core::MotionMode::CrtBeam, 60000, true, running)
                                : shot.motion == 2 ? core::MotionOsdRowFor(core::MotionMode::BlackFrames, 60000, true, static_cast<int32_t>(core::MotionState::Paused))
@@ -15963,6 +15977,7 @@ int RunOsdPreview(const std::wstring& folder) {
             ReleaseOsdCanvas();
             RenderOverlayNow();
             SaveOverlayPreview(std::filesystem::path(folder) / (std::wstring(shot.name) + L"-" + std::to_wstring(dpi * 100 / 96) + L"pct.bmp"));
+            g_frameGen = gameFrameGen; g_fastStats = gameStats;
         }
     }
     g_previewDpi = 0;

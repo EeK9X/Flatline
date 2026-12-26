@@ -67,6 +67,7 @@ struct FrameGenRates {
     bool known = false;        // False: nothing in the game tells its real frames apart, or too little was measured yet.
     double realFps = 0;        // Frames the game drew.
     double shownFps = 0;       // Frames sent to the display, real and generated.
+    bool addedOutside = false; // Some were added outside the game (Fluid Motion Frames, Lossless Scaling), where the FPS row doesn't count them.
     bool Generating() const { return known && shownFps > realFps; }
     double GeneratedFps() const { return Generating() ? shownFps - realFps : 0; }
     double Multiplier() const { return known && realFps > 0 ? shownFps / realFps : 0; }
@@ -76,6 +77,9 @@ struct FrameGenRates {
 // 2.06: up to 2.05 "128 · 4x", which reads as 128 times 4.
 // The number is what is left of the rounded total, so real and generated add up. Empty when unknown.
 std::wstring GeneratedFpsText(const FrameGenRates& rates);
+// The overlay's TOTAL FPS row (2.07): real and generated together, as rounded for the rows above it.
+// Empty where the FPS row already is that total.
+std::wstring TotalFpsText(const FrameGenRates& rates);
 
 // Keeps the last seconds of presents and events and works out the rates.
 class FrameGenMeter {
