@@ -74,8 +74,20 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     checked in Apps that flicker (bug fixed in 2.05). Unit: MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile.
     UI: Settings that come back after a restart (Stable build). The driver change itself: EeK's PC (no NVIDIA card on CI).
 
+55. Starting Flatline again from the same folder shows the one that is open and ends, so two never write over each other's
+    settings (bug fixed in 2.06). UI: Settings that come back after a restart.
+56. When Windows shuts down, the last change and the running session's log entry are saved; a canceled shutdown changes nothing
+    (bug fixed in 2.06). UI: Settings that come back after a restart (the settings).
+
+57. Flatline's icon next to the clock comes back when Explorer restarts (bug fixed in 2.06). UI: Settings that come back after a
+    restart.
+58. Stable takes Alt+M as a shortcut, Experimental keeps it for motion clarity, and only whole key names count (bugs fixed in
+    2.06). Unit: OnlyWholeFunctionKeyNamesAreShortcuts. UI: Settings (Shortcuts).
+
 ## Updates
 
+59. The update button says whether Flatline is checking or downloading (bug fixed in 2.06). Unit:
+    UpdateButtonSaysWhatFlatlineIsDoing.
 18. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of
     zip. Unit: update_tests, PropertyStableUpdateOffersExactlyNewerVersions, PropertyVersionOrderIsATotalOrder.
 19. Check at startup is on by default, runs at most once a day, never downloads, and off is saved.
@@ -207,4 +219,6 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     folder, and shows no console window (bug fixed in 1.74). UI: Uninstall and delete everything.
     Files that aren't Flatline's survive a start, the settings copy and both uninstall choices, wherever Flatline was
     unzipped (2.04). UI: Uninstall in a folder with other files. Unit: `tests/own_files_tests.cpp`.
+    A driver backup that couldn't be put back stays, and the summary says where (bug fixed in 2.06). Unit:
+    UninstallKeepsABackupItCouldntPutBack. UI: Uninstall in a folder with other files.
     Every license file in the zip is on the uninstall lists (1.90). Lint: uninstall removes every license file.

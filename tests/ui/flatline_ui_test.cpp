@@ -851,9 +851,15 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         Check(waitFor([&] { return chillIs(1, 100, 100); }, 12000), L"AMD cap: Radeon Chill holds the game's 100 fps");
         Check(Contains(ReadFileText(note), L"chill|PCI_TEST_CARD|0|60|120|100"), L"AMD cap: the user's values are noted");
         Check(Contains(ReportText(main), L"Radeon Chill cap on, holding 100 fps"), L"AMD cap: the report says so");
-        {   // A second Flatline from the same folder, opened and closed.
-            HANDLE second = nullptr;
-            HWND window = open(second);
+        {   // A second Flatline, from another folder, opened and closed.
+            const fs::path other = g_out / L"other-copy";
+            fs::create_directories(other, ec);
+            for (const wchar_t* name : {L"Flatline.exe", L"FlatlinePacer.dll"}) fs::copy_file(folder / name, other / name, ec);
+            std::ofstream(other / L"Flatline-portable.ini", std::ios::binary) << "profiles=folder\ncopy=none\n";
+            fs::create_directories(other / L"Profiles", ec);
+            fs::copy_file(folder / L"Profiles" / L"Flatline.ini", other / L"Profiles" / L"Flatline.ini", ec);   // Closing quits there too.
+            HANDLE second = Start(other / L"Flatline.exe", L"");
+            HWND window = WaitWindow(Pid(second), L"Flatline.Settings", 30000);
             Pause(1500);
             if (window) close(second, window); else Kill(second);
             Check(window && chillIs(1, 100, 100) && fs::exists(note), L"AMD cap: a second Flatline leaves the first one's cap alone");
@@ -1375,6 +1381,38 @@ int wmain(int argc, wchar_t** argv) {
         if (reportFree) UnregisterHotKey(nullptr, 0x4D34);
         Check(overlayFree && motionFree, L"Shortcuts: Alt+F and Alt+M stay free for other apps while no game is in front");
         Check(!reportFree, L"Shortcuts: the report shortcut (Ctrl+Alt+D) is held everywhere");
+        // Alt+M is motion clarity's, which only the Experimental build has: Stable takes it for something else (2.06).
+        const auto press = [&](WORD key) {
+            ToFront(main);
+            const DWORD theirs = GetWindowThreadProcessId(keys, nullptr), mine = GetCurrentThreadId();
+            AttachThreadInput(mine, theirs, TRUE);   // Only so the focus can be put on another program's field.
+            SetFocus(keys);
+            AttachThreadInput(mine, theirs, FALSE);
+            Pause(300);
+            INPUT in[4]{};
+            for (int i = 0; i < 4; ++i) {   // Alt down, key down, key up, Alt up.
+                in[i].type = INPUT_KEYBOARD;
+                in[i].ki.wVk = i == 0 || i == 3 ? static_cast<WORD>(VK_MENU) : key;
+                in[i].ki.dwFlags = i >= 2 ? KEYEVENTF_KEYUP : 0;
+            }
+            SendInput(4, in, sizeof(INPUT));
+            Pause(500);
+        };
+        const auto typed = [&] {   // GetWindowText doesn't read another program's text fields.
+            wchar_t text[100]{};
+            SendMessageW(keys, WM_GETTEXT, std::size(text), reinterpret_cast<LPARAM>(text));
+            return std::wstring(text);
+        };
+        press('M');
+        HWND refused = WaitWindow(Pid(process), L"Flatline.Dialog", 1000);
+        if (Contains(version, L"Experimental")) {
+            Check(refused && Contains(DialogText(refused), L"motion clarity shortcut") && typed() == L"Alt+F", L"Shortcuts: Experimental keeps Alt+M for motion clarity");
+        } else {
+            Check(!refused && typed() == L"Alt+M", L"Shortcuts: Stable takes Alt+M (is \"" + typed() + L"\"" + (refused ? L", asked: " + DialogText(refused) : L"") + L")");
+        }
+        if (refused) Press(refused, IDOK);
+        press('F');
+        Check(typed() == L"Alt+F", L"Shortcuts: and Alt+F again");
     }
 
     // 1.81: in-game shortcuts for the cap and pacing, off by default; in both builds since 1.88.
@@ -1829,6 +1867,47 @@ int wmain(int argc, wchar_t** argv) {
         Check(field(win, kIdAllow) == L"one.exe, two.exe", L"Always treat as games keeps every line after a restart");
         close(proc, win);
         CloseHandle(proc);
+        // Explorer restarted: the icon next to the clock is gone until Flatline puts it back (2.06).
+        // The test takes the icon away itself, then sends what Explorer sends.
+        proc = Start(program, L"");
+        win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        Pause(1000);
+        const auto icon = [&](DWORD action) {
+            NOTIFYICONDATAW data{};
+            data.cbSize = sizeof(data); data.hWnd = win; data.uID = 1;
+            return Shell_NotifyIconW(action, &data) != FALSE;
+        };
+        if (icon(NIM_MODIFY)) {
+            Check(icon(NIM_DELETE) && !icon(NIM_MODIFY), L"the icon next to the clock is gone, as after an Explorer restart");
+            SendMessageW(win, RegisterWindowMessageW(L"TaskbarCreated"), 0, 0);
+            Check(icon(NIM_MODIFY), L"and Flatline puts it back when Explorer is there again");
+        } else {
+            Check(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr, L"Flatline has an icon next to the clock");
+        }
+        close(proc, win);
+        CloseHandle(proc);
+        // Started twice (2.06): the open one comes to the front, and the second ends without touching the settings.
+        proc = Start(program, L"");
+        win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        ShowWindow(win, SW_MINIMIZE);
+        HANDLE again = Start(program, L"");
+        Check(WaitExit(again, 15000), L"a second start from the same folder ends by itself");
+        Kill(again);
+        CloseHandle(again);
+        Pause(1000);
+        Check(IsWindow(win) && !IsIconic(win), L"and brings the open Flatline back");
+        again = Start(program, L"--startup");
+        Check(WaitExit(again, 15000), L"Start with Windows opens no second Flatline either");
+        Kill(again);
+        CloseHandle(again);
+        // Windows shuts down with a list still being typed: it is saved before Windows ends Flatline (2.06).
+        SendMessageW(Control(win, kIdExclusions), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"typed.exe"));
+        SendMessageW(win, WM_ENDSESSION, FALSE, 0);
+        Check(!Contains(ReadFileText(ini), L"typed.exe"), L"a canceled shutdown saves nothing early");
+        SendMessageW(win, WM_ENDSESSION, TRUE, 0);
+        Check(Contains(ReadFileText(ini), L"exclusions=typed.exe"), L"Windows shutting down saves the last change");
+        Kill(proc);
+        CloseHandle(proc);
         // Start fresh, then keep a copy where the earlier settings are: they are set aside, not written over.
         if (!fs::exists(copyFolder)) {
             fs::create_directories(copyFolder, ec);
@@ -1986,6 +2065,8 @@ int wmain(int argc, wchar_t** argv) {
         for (const auto& file : others) put(file, "mine");
         put(picked / L"Flatline.ini", "shortcutDefaults=1\n");
         put(busy / L"Data" / L"sessions.csv", "x");
+        const fs::path needed = busy / L"Data" / L"fixed-refresh-backup.ini";   // No NVIDIA card here, so it can't be put back.
+        put(needed, "chrome.exe|Google Chrome|0|0|0|0\n");
         put(busy / L"Flatline.exe.old", "x");
         put(busy / L"Flatline-portable.ini", ("profiles=folder\ncopy=" + picked.string() + "\n").c_str());
         HANDLE proc = Start(busy / L"Flatline.exe", L"");
@@ -1996,9 +2077,12 @@ int wmain(int argc, wchar_t** argv) {
         Kill(proc);
         CloseHandle(proc);
         proc = Start(busy / L"Flatline.exe", L"--uninstall");
+        bool told = false;
         for (int i = 0; i < 4 && WaitForSingleObject(proc, 0) == WAIT_TIMEOUT; ++i) {
             HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 15000);
             if (!asked) break;
+            const std::wstring said = DialogText(asked);
+            told |= Contains(said, L"It needs what is left in ") && Contains(said, L"\\Data, so don't delete that") && !Contains(said, L"delete anything left");
             Press(asked, i == 0 ? choice : IDOK);
             Pause(500);
         }
@@ -2007,12 +2091,14 @@ int wmain(int argc, wchar_t** argv) {
         CloseHandle(proc);
         for (int waited = 0; waited < 20000 && fs::exists(busy / L"Flatline.exe"); waited += 500) Sleep(500);
         Pause(2000);
+        Check(told, how + L": uninstall says where the old driver values are");
+        Check(Contains(ReadFileText(needed), L"chrome.exe"), how + L": a driver backup that couldn't be put back stays (2.06)");
         std::wstring lost, left;
         for (const auto& file : others) if (ReadFileText(file) != L"mine") lost += L" " + file.lexically_relative(used).wstring();
         Check(lost.empty(), how + L": the other files in the folder are untouched" + lost);
         for (const auto& entry : fs::recursive_directory_iterator(used, ec)) {
             const bool copy = choice == 200 && entry.path().wstring().find(L"Flatline Settings") != std::wstring::npos;
-            if (entry.is_regular_file(ec) && !copy && std::find(others.begin(), others.end(), entry.path()) == others.end()) left += L" " + entry.path().lexically_relative(used).wstring();
+            if (entry.is_regular_file(ec) && !copy && entry.path() != needed && std::find(others.begin(), others.end(), entry.path()) == others.end()) left += L" " + entry.path().lexically_relative(used).wstring();
         }
         Check(left.empty(), how + L": nothing of Flatline's is left there" + left);
         Check(fs::exists(picked / L"Flatline Settings" / L"Flatline.ini") == (choice == 200), how + L": the settings copy is in its own folder, or gone");

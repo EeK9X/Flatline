@@ -5,6 +5,21 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.06
+### Stable
+- The overlay's GENERATED row now reads +78 (2x) instead of 78 · 2x, so it's clear that these frames come on top of the real ones
+- Fixed: starting Flatline twice opened a second one, and the last one closed wrote over the other's settings. Now the open one comes to the front
+- Fixed: what you changed just before Windows shut down could be lost, and so could the log of the game session still running
+- Fixed: when Uninstall couldn't put a graphics driver setting back, it also deleted the note of the old value. The note now stays, and Uninstall says where it is
+- Fixed: Flatline's icon next to the clock didn't come back after Windows Explorer restarted
+- Fixed: Stable refused Alt+M as a shortcut, keeping it for motion clarity, which only Experimental has
+- Fixed: the update button said Checking while an update was downloading
+- Fixed: a shortcut mistyped in the settings file, such as F1x, counted as F1
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.06
+
 ## 2.05
 ### Stable
 - Fixed: "Never treat as games" and "Always treat as games" kept only their first line after a restart. If you had more than one app there, check that your list is complete

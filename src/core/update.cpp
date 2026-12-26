@@ -10,6 +10,10 @@ bool AutoCheckDue(bool enabled, long long lastCheck, long long now) {
     return lastCheck <= 0 || lastCheck > now || now - lastCheck >= kAutoCheckIntervalSeconds;
 }
 
+const wchar_t* UpdateButtonText(UpdateWork work) {
+    return work == UpdateWork::Checking ? L"Checking\u2026" : work == UpdateWork::Downloading ? L"Downloading\u2026" : L"Check for updates";
+}
+
 bool AutoNoticeWanted(UpdateOffer offer) { return offer == UpdateOffer::Newer; }
 
 namespace {
