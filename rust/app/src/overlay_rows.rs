@@ -206,6 +206,10 @@ fn status(live: &Live, config: &Config, here: &Here) -> Filling {
                 warn("Window size mismatch");
             }
         }
+        let (text, until) = live.limiter.anti_cheat_notice;
+        if here.now < until {
+            warn(text);
+        }
         let others = &live.limiter.conflicts.short;
         if !others.is_empty() && here.now < live.others.notice_until {
             warn(&format!("{others} running"));
@@ -843,6 +847,7 @@ pub mod tests {
         Arc::make_mut(live.game.as_mut().unwrap()).mismatch = true;
         live.limiter = View::default();
         live.limiter.conflicts.short = "RTSS".into();
+        live.limiter.anti_cheat_notice = ("Anti-cheat found · using driver cap", HERE.now + 1);
         live.others.notice_until = HERE.now + 1;
         let mut c = config(Preset::Standard);
         c.set.items |= Item::GpuPower.bit();
@@ -854,6 +859,7 @@ pub mod tests {
             ("⚠ GPU power high: 512\u{a0}W", DANGER),
             ("⚠ FPS capped to 60 (GPU power)", WARNING),
             ("⚠ Window size mismatch", WARNING),
+            ("⚠ Anti-cheat found · using driver cap", WARNING),
             ("⚠ RTSS running", WARNING),
         ];
         assert_eq!(status, expected);

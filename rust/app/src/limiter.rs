@@ -50,6 +50,8 @@ pub struct View {
     pub max_hz: f64,
     /// The slider's value while it moves; 0: it doesn't.
     pub drag: i32,
+    /// What Flatline does about this game's anti-cheat, for the overlay, and until when (`appkit::sys::ticks`).
+    pub anti_cheat_notice: (&'static str, u64),
     /// The power guard's lower cap for this run of the game.
     pub power_cap: Option<i32>,
     /// Average over the last 2 seconds; 0: not measured.
@@ -597,8 +599,6 @@ pub struct Limiter {
     looked_at: u64,
     /// Games the user was told about anti-cheat in.
     told: BTreeSet<String>,
-    /// Said on the overlay until then.
-    pub notice: (String, u64),
 }
 
 impl Limiter {
@@ -620,7 +620,6 @@ impl Limiter {
             ready_since: None,
             looked_at: 0,
             told: BTreeSet::new(),
-            notice: Default::default(),
         }
     }
 
@@ -663,6 +662,7 @@ impl Limiter {
         view.exe = exe.to_owned();
         view.max_hz = 0.0;
         view.drag = 0;
+        view.anti_cheat_notice.1 = 0;
         view.recent_fps = 0.0;
         view.fit = Fit::Unknown;
         view.profile = None;
@@ -796,7 +796,7 @@ impl Limiter {
             } else {
                 "Anti-cheat found · using driver cap"
             };
-            self.notice = (text.to_owned(), facts.now + 10_000);
+            self.view.anti_cheat_notice = (text, facts.now + 10_000);
         }
         if self.view.ready() {
             let live = &self.view.live;

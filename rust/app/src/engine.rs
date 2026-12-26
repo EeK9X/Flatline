@@ -926,12 +926,6 @@ impl Engine {
                 auto_hdr: self.auto_hdr.1,
             }
         });
-        let (text, until) = &self.limiter.notice;
-        if *until > facts.now && self.live.notice != *text {
-            let (text, ms) = (text.clone(), until - facts.now);
-            self.limiter.notice.1 = 0;
-            self.say_for(text, ms, 0);
-        }
     }
 
     fn read_display(&mut self) {
