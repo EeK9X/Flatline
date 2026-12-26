@@ -1,6 +1,6 @@
 {
-  "version": "2.6.0-rust.1",
-  "zip": "Flatline-Rust-2.6.0-rust.1-portable.zip",
-  "sha256": "133828f3fac4f97ac013c9b2462b4687b0ff0515d21217c00098da9e9a30e342",
-  "notes": "- First preview of Flatline rewritten in Rust. It does what Stable 2.06 does and runs next to it\n- Opens about five times faster than 2.05 on the test machine, and uses less memory and processor time\n- Not tried on a real PC with a real game yet"
+  "version": "2.6.0-rust.2",
+  "zip": "Flatline-Rust-2.6.0-rust.2-portable.zip",
+  "sha256": "b322ade990492653dc1efefb0b5f5bf03618972dae8e571ea1b1e70d9f62be2b",
+  "notes": "- Restoring settings from a folder at the first start now brings every game's cap along\n- The first start and the settings copy handle more cases safely: a missing drive, a damaged file, the normal Flatline in the same folder\n- Uninstall asks whether to delete your saved reports too\n- An update that doesn't start is undone\n- Still matches Stable 2.06, and hasn't been tried on a real PC with a real game yet"
 }
