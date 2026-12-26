@@ -2,7 +2,10 @@
 
 #include "core/frame_analysis.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <random>
 #include <sstream>
 
 using namespace spikebuster::core;
@@ -190,6 +193,71 @@ TEST(TruncationKeepsNewestFrames) {
     CHECK(analyzer.Truncated());
     CHECK(analyzer.Frames().size() <= 100);
     CHECK_EQ(analyzer.Frames().back().presentQpc, qpc);
+}
+
+// 2.10: the session's statistics are added up as frames arrive. They must be the ones a pass over every frame
+// gives (StatsBetween still does that), and must not take longer the longer the game runs.
+TEST(SessionStatsMatchAPassOverEveryFrame) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    analyzer.SetMaxFrames(20'000);   // Reached twice below: the dropped frames leave the statistics too.
+    std::mt19937 random(210);
+    uint64_t qpc = 0;
+    auto check = [&] {
+        const auto kept = analyzer.Stats(), pass = analyzer.StatsBetween(0, UINT64_MAX);
+        CHECK_EQ(kept.swapChain, pass.swapChain);
+        CHECK_EQ(kept.frames, pass.frames);
+        CHECK_EQ(kept.seconds, pass.seconds);
+        CHECK_EQ(kept.p50FrameTimeMs, pass.p50FrameTimeMs);
+        CHECK_EQ(kept.p99FrameTimeMs, pass.p99FrameTimeMs);
+        CHECK_EQ(kept.p999FrameTimeMs, pass.p999FrameTimeMs);
+        CHECK_EQ(kept.medianDisplayIntervalMs, pass.medianDisplayIntervalMs);
+        CHECK_EQ(kept.p99DisplayIntervalMs, pass.p99DisplayIntervalMs);
+        CHECK_EQ(kept.stdDevDisplayMs, pass.stdDevDisplayMs);
+        CHECK_EQ(kept.pauses, pass.pauses);
+        CHECK_EQ(kept.dropped, pass.dropped);
+        CHECK_EQ(kept.flickerScore, pass.flickerScore);
+        CHECK_EQ(SessionLogRow({}, kept), SessionLogRow({}, pass));
+        CHECK_EQ(FrameStatsReport(kept, L"Session"), FrameStatsReport(pass, L"Session"));
+    };
+    check();
+    for (int i = 0; i < 42'000; ++i) {
+        const auto ticks = 60'000 + random() % 40'000 + (random() % 100 == 0 ? 200'000 : 0) + (random() % 9'000 == 0 ? 25'000'000 : 0);
+        qpc += ticks;
+        FrameRecord f;
+        f.presentQpc = qpc;
+        f.swapChain = i < 200 ? i % 2 : random() % 5 ? 7 : 3;   // First as many of one as of the other.
+        f.msBetweenPresents = static_cast<float>(ticks / 10'000.0);
+        const bool shown = random() % 50 != 0;
+        f.msBetweenDisplayChange = shown ? static_cast<float>((60'000 + random() % 40'000) / 10'000.0) : 0;
+        f.msUntilDisplayed = shown ? 5.0f : 0;
+        analyzer.Add(f);
+        if (i < 12 || i % 6'000 == 199) check();
+    }
+    CHECK(analyzer.Truncated());
+    check();
+}
+
+TEST(SessionStatsStayQuickInALongSession) {
+    FrameAnalyzer analyzer;
+    analyzer.SetQpcFrequency(kFrequency);
+    std::mt19937 random(210);
+    uint64_t qpc = 0;
+    std::vector<double> intervals(400'000);   // Almost an hour at 120 fps.
+    for (double& ms : intervals) ms = 7.0 + (random() % 20'000) / 10'000.0;
+    Feed(analyzer, qpc, intervals);
+    auto quickest = [](auto stats) {
+        double best = 1e9;
+        for (int i = 0; i < 3; ++i) {
+            const auto start = std::chrono::steady_clock::now();
+            CHECK_EQ(stats().frames, size_t(400'000));
+            best = std::min(best, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count());
+        }
+        return best;
+    };
+    const double kept = quickest([&] { return analyzer.Stats(); });
+    const double pass = quickest([&] { return analyzer.StatsBetween(0, UINT64_MAX); });
+    CHECK(kept * 4 < pass);
 }
 
 TEST(SummaryLineAndReport) {

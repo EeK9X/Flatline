@@ -98,6 +98,23 @@ std::wstring PauseCount(const FrameStats& s) {
     return text;
 }
 
+// Percentile() of `total` values given as how often each occurs.
+double CountedPercentile(const std::map<float, size_t>& counts, size_t total, double p) {
+    if (total == 0) return 0;
+    const double position = p * static_cast<double>(total - 1);
+    const size_t lowIndex = static_cast<size_t>(std::floor(position));
+    const double fraction = position - static_cast<double>(lowIndex);
+    // The low percentiles from the front, the high ones (few frames above them) from the back.
+    auto at = p < 0.9 ? counts.begin() : std::prev(counts.end());
+    size_t end = p < 0.9 ? at->second : total;   // Frames up to and including this value.
+    if (p < 0.9) while (end <= lowIndex) end += (++at)->second;
+    else while (end - at->second > lowIndex) { end -= at->second; --at; }
+    const double low = at->first;
+    if (fraction == 0 || lowIndex + 1 >= total) return low;
+    const double high = lowIndex + 1 < end ? low : std::next(at)->first;
+    return low + (high - low) * fraction;
+}
+
 } // namespace
 
 const wchar_t* FlickerRiskName(FlickerRisk risk) {
@@ -135,6 +152,7 @@ FrameAnalyzer::FrameAnalyzer(AnalyzerConfig config) : m_config(config) {}
 void FrameAnalyzer::Reset() {
     m_frames.clear();
     m_chains.clear();
+    m_session.clear();
     m_truncated = false;
 }
 
@@ -234,8 +252,11 @@ void FrameAnalyzer::Add(FrameRecord frame) {
         const size_t drop = std::max<size_t>(1, m_maxFrames / 10);
         m_frames.erase(m_frames.begin(), m_frames.begin() + static_cast<std::ptrdiff_t>(std::min(drop, m_frames.size())));
         m_truncated = true;
+        m_session.clear();
+        for (const auto& kept : m_frames) m_session[kept.swapChain].Add(kept);
     }
     m_frames.push_back(frame);
+    m_session[frame.swapChain].Add(frame);
 }
 
 double FrameAnalyzer::SessionSeconds() const {
@@ -245,126 +266,145 @@ double FrameAnalyzer::SessionSeconds() const {
     return static_cast<double>(hi - lo) / static_cast<double>(m_qpcFrequency);
 }
 
-size_t FrameAnalyzer::FirstIndexAfter(uint64_t qpc) const {
+size_t FrameAnalyzer::RecentBegin(double seconds, uint64_t& cutoffQpc) const {
+    uint64_t newest = 0;
+    for (size_t i = m_frames.size(); i > 0 && i + 512 > m_frames.size(); --i) newest = std::max(newest, m_frames[i - 1].presentQpc);
+    const uint64_t span = static_cast<uint64_t>(std::max(0.0, seconds) * static_cast<double>(m_qpcFrequency));
+    cutoffQpc = newest > span ? newest - span : 0;
     // Frames arrive almost in present order; V2 metrics hold a displayed frame back
     // until the next one is displayed, and swap chains interleave. Walk back past the
     // cutoff by a full second of slack so no in-range frame is missed.
-    const uint64_t slack = m_qpcFrequency;
-    const uint64_t stop = qpc > slack ? qpc - slack : 0;
+    const uint64_t stop = cutoffQpc > m_qpcFrequency ? cutoffQpc - m_qpcFrequency : 0;
     size_t index = m_frames.size();
     while (index > 0 && m_frames[index - 1].presentQpc >= stop) --index;
     return index;
 }
 
+uint64_t FrameAnalyzer::BusiestChain(size_t begin, uint64_t beginQpc, uint64_t endQpc) const {
+    std::unordered_map<uint64_t, size_t> counts;
+    for (size_t i = begin; i < m_frames.size(); ++i)
+        if (const auto& f = m_frames[i]; f.presentQpc >= beginQpc && f.presentQpc <= endQpc) ++counts[f.swapChain];
+    uint64_t busiest = 0;
+    size_t best = 0;
+    for (const auto& [chain, count] : counts)
+        if (count > best || (count == best && chain < busiest)) { best = count; busiest = chain; }
+    return busiest;
+}
+
 FrameStats FrameAnalyzer::Stats() const {
-    return Summarize(0, m_frames.size(), 0, UINT64_MAX, 0);
+    const SessionTotals* busiest = nullptr;
+    for (const auto& [chain, totals] : m_session)
+        if (!busiest || totals.counts.frames > busiest->counts.frames ||
+            (totals.counts.frames == busiest->counts.frames && chain < busiest->counts.swapChain)) busiest = &totals;
+    if (!busiest) return {};
+    return Finish(*busiest, [&](bool display, double p) { return CountedPercentile(display ? busiest->displayIntervals : busiest->frameTimes, display ? busiest->counts.displayIntervals : busiest->counts.presentIntervals, p); });
 }
 
 FrameStats FrameAnalyzer::RecentStats(double seconds) const {
-    if (m_frames.empty()) return {};
-    uint64_t newest = 0;
-    for (size_t i = m_frames.size(); i > 0 && i + 512 > m_frames.size(); --i) newest = std::max(newest, m_frames[i - 1].presentQpc);
-    const uint64_t span = static_cast<uint64_t>(std::max(0.0, seconds) * static_cast<double>(m_qpcFrequency));
-    const uint64_t cutoff = newest > span ? newest - span : 0;
-    return Summarize(FirstIndexAfter(cutoff), m_frames.size(), cutoff, UINT64_MAX, 0);
+    uint64_t cutoff = 0;
+    const size_t begin = RecentBegin(seconds, cutoff);
+    return Summarize(begin, cutoff, UINT64_MAX, 0);
 }
 
 FrameStats FrameAnalyzer::StatsBetween(uint64_t beginQpc, uint64_t endQpc, uint64_t swapChain) const {
-    return Summarize(0, m_frames.size(), beginQpc, endQpc, swapChain);
+    return Summarize(0, beginQpc, endQpc, swapChain);
 }
 
 std::vector<FrameRecord> FrameAnalyzer::RecentFrames(double seconds) const {
-    const auto stats = RecentStats(seconds);
+    uint64_t cutoff = 0;
+    const size_t begin = RecentBegin(seconds, cutoff);
+    const uint64_t chain = BusiestChain(begin, cutoff, UINT64_MAX);
     std::vector<FrameRecord> out;
-    if (stats.frames == 0) return out;
-    uint64_t newest = 0;
-    for (size_t i = m_frames.size(); i > 0 && i + 512 > m_frames.size(); --i) newest = std::max(newest, m_frames[i - 1].presentQpc);
-    const uint64_t span = static_cast<uint64_t>(std::max(0.0, seconds) * static_cast<double>(m_qpcFrequency));
-    const uint64_t cutoff = newest > span ? newest - span : 0;
-    for (size_t i = FirstIndexAfter(cutoff); i < m_frames.size(); ++i) {
-        const auto& f = m_frames[i];
-        if (f.swapChain == stats.swapChain && f.presentQpc >= cutoff) out.push_back(f);
-    }
+    out.reserve(m_frames.size() - begin);
+    for (size_t i = begin; i < m_frames.size(); ++i)
+        if (const auto& f = m_frames[i]; f.swapChain == chain && f.presentQpc >= cutoff) out.push_back(f);
     return out;
 }
 
-FrameStats FrameAnalyzer::Summarize(size_t begin, size_t end, uint64_t beginQpc, uint64_t endQpc, uint64_t swapChain) const {
-    FrameStats s;
-    auto inRange = [&](const FrameRecord& f) { return f.presentQpc >= beginQpc && f.presentQpc <= endQpc; };
-    if (swapChain == 0) {
-        std::unordered_map<uint64_t, size_t> counts;
-        for (size_t i = begin; i < end; ++i) if (inRange(m_frames[i])) ++counts[m_frames[i].swapChain];
-        size_t best = 0;
-        for (const auto& [chain, count] : counts) {
-            if (count > best || (count == best && chain < swapChain)) { best = count; swapChain = chain; }
-        }
-        if (best == 0) return s;
+void FrameAnalyzer::Totals::Add(const FrameRecord& f) {
+    auto& s = counts;
+    s.swapChain = f.swapChain;
+    ++s.frames;
+    firstQpc = std::min(firstQpc, f.presentQpc);
+    lastQpc = std::max(lastQpc, f.presentQpc);
+    if (f.flags & kFrameCovered) ++s.covered;
+    else if (f.Displayed()) ++s.displayed;
+    else ++s.dropped;
+    if (f.flags & kFramePause) {
+        ++s.pauses;
+        s.pauseSeconds += std::max(f.msBetweenPresents, f.msBetweenDisplayChange) / 1000.0;
+        return;
     }
-    s.swapChain = swapChain;
+    if (f.flags & kFrameUnevenEntry) ++s.unevenEpisodes;
+    if (f.msBetweenPresents > 0) {
+        ++s.presentIntervals;
+        frameTimeSum += f.msBetweenPresents;
+        s.maxFrameTimeMs = std::max(s.maxFrameTimeMs, static_cast<double>(f.msBetweenPresents));
+    }
+    const double d = f.msBetweenDisplayChange;
+    if (d > 0) {
+        ++s.displayIntervals;
+        displaySum += d;
+        displaySquares += d * d;
+        if (f.flags & kFrameLfc) lfcTime += d;
+        if (f.flags & kFrameLowRate) lowRateTime += d;
+    }
+    if (f.flags & kFrameRated) {
+        ++s.rated;
+        if (f.flags & kFrameFlat) ++s.flat;
+        if (f.flags & kFrameSpike) ++s.spikes;
+        if (f.flags & kFrameSwing) ++s.swings;
+    }
+    if (f.flags & kFrameLfcEntry) ++s.lfcCrossings;
+}
 
+void FrameAnalyzer::SessionTotals::Add(const FrameRecord& f) {
+    Totals::Add(f);
+    if (f.flags & kFramePause) return;
+    if (f.msBetweenPresents > 0) ++frameTimes[f.msBetweenPresents];
+    if (f.msBetweenDisplayChange > 0) ++displayIntervals[f.msBetweenDisplayChange];
+}
+
+FrameStats FrameAnalyzer::Summarize(size_t begin, uint64_t beginQpc, uint64_t endQpc, uint64_t swapChain) const {
+    if (swapChain == 0) swapChain = BusiestChain(begin, beginQpc, endQpc);
+    Totals totals;
+    totals.counts.swapChain = swapChain;
     std::vector<float> frameTimes, displayIntervals;
-    double frameTimeSum = 0, displaySum = 0, displaySquares = 0, lfcTime = 0, lowRateTime = 0;
-    uint64_t firstQpc = UINT64_MAX, lastQpc = 0;
-    for (size_t i = begin; i < end; ++i) {
+    for (size_t i = begin; i < m_frames.size(); ++i) {
         const auto& f = m_frames[i];
-        if (f.swapChain != swapChain || !inRange(f)) continue;
-        ++s.frames;
-        firstQpc = std::min(firstQpc, f.presentQpc);
-        lastQpc = std::max(lastQpc, f.presentQpc);
-        if (f.flags & kFrameCovered) ++s.covered;
-        else if (f.Displayed()) ++s.displayed;
-        else ++s.dropped;
-        if (f.flags & kFramePause) {
-            ++s.pauses;
-            s.pauseSeconds += std::max(f.msBetweenPresents, f.msBetweenDisplayChange) / 1000.0;
-            continue;
-        }
-        if (f.flags & kFrameUnevenEntry) ++s.unevenEpisodes;
-        if (f.msBetweenPresents > 0) {
-            frameTimes.push_back(f.msBetweenPresents);
-            frameTimeSum += f.msBetweenPresents;
-            s.maxFrameTimeMs = std::max(s.maxFrameTimeMs, static_cast<double>(f.msBetweenPresents));
-        }
-        const double d = f.msBetweenDisplayChange;
-        if (d > 0) {
-            displayIntervals.push_back(f.msBetweenDisplayChange);
-            displaySum += d;
-            displaySquares += d * d;
-            if (f.flags & kFrameLfc) lfcTime += d;
-            if (f.flags & kFrameLowRate) lowRateTime += d;
-        }
-        if (f.flags & kFrameRated) {
-            ++s.rated;
-            if (f.flags & kFrameFlat) ++s.flat;
-            if (f.flags & kFrameSpike) ++s.spikes;
-            if (f.flags & kFrameSwing) ++s.swings;
-        }
-        if (f.flags & kFrameLfcEntry) ++s.lfcCrossings;
+        if (f.swapChain != swapChain || f.presentQpc < beginQpc || f.presentQpc > endQpc) continue;
+        totals.Add(f);
+        if (f.flags & kFramePause) continue;
+        if (f.msBetweenPresents > 0) frameTimes.push_back(f.msBetweenPresents);
+        if (f.msBetweenDisplayChange > 0) displayIntervals.push_back(f.msBetweenDisplayChange);
     }
-    if (s.frames == 0) return s;
-    if (m_qpcFrequency > 0 && lastQpc > firstQpc) s.seconds = static_cast<double>(lastQpc - firstQpc) / static_cast<double>(m_qpcFrequency);
+    return Finish(totals, [&](bool display, double p) { return Percentile(display ? displayIntervals : frameTimes, p); });
+}
 
-    s.presentIntervals = frameTimes.size();
-    if (!frameTimes.empty()) {
-        s.avgFrameTimeMs = frameTimeSum / static_cast<double>(frameTimes.size());
+// percentile(display, p): of the display intervals, or of the frame times.
+template <typename PercentileOf> FrameStats FrameAnalyzer::Finish(const Totals& t, PercentileOf percentile) const {
+    FrameStats s = t.counts;
+    if (s.frames == 0) return s;
+    if (m_qpcFrequency > 0 && t.lastQpc > t.firstQpc) s.seconds = static_cast<double>(t.lastQpc - t.firstQpc) / static_cast<double>(m_qpcFrequency);
+    if (s.presentIntervals > 0) {
+        s.avgFrameTimeMs = t.frameTimeSum / static_cast<double>(s.presentIntervals);
         s.avgFps = s.avgFrameTimeMs > 0 ? 1000.0 / s.avgFrameTimeMs : 0;
-        s.p50FrameTimeMs = Percentile(frameTimes, 0.50);
-        s.p99FrameTimeMs = Percentile(frameTimes, 0.99);
-        s.p999FrameTimeMs = Percentile(frameTimes, 0.999);
+        s.p50FrameTimeMs = percentile(false, 0.50);
+        s.p99FrameTimeMs = percentile(false, 0.99);
+        s.p999FrameTimeMs = percentile(false, 0.999);
         s.low1Fps = s.p99FrameTimeMs > 0 ? 1000.0 / s.p99FrameTimeMs : 0;
         s.low01Fps = s.p999FrameTimeMs > 0 ? 1000.0 / s.p999FrameTimeMs : 0;
     }
-    s.displayIntervals = displayIntervals.size();
-    if (!displayIntervals.empty()) {
-        const double n = static_cast<double>(displayIntervals.size());
-        s.avgDisplayIntervalMs = displaySum / n;
+    if (s.displayIntervals > 0) {
+        const double n = static_cast<double>(s.displayIntervals);
+        s.avgDisplayIntervalMs = t.displaySum / n;
         s.avgDisplayFps = s.avgDisplayIntervalMs > 0 ? 1000.0 / s.avgDisplayIntervalMs : 0;
-        s.stdDevDisplayMs = std::sqrt(std::max(0.0, displaySquares / n - s.avgDisplayIntervalMs * s.avgDisplayIntervalMs));
-        s.medianDisplayIntervalMs = Percentile(displayIntervals, 0.50);
-        s.p99DisplayIntervalMs = Percentile(displayIntervals, 0.99);
+        s.stdDevDisplayMs = std::sqrt(std::max(0.0, t.displaySquares / n - s.avgDisplayIntervalMs * s.avgDisplayIntervalMs));
+        s.medianDisplayIntervalMs = percentile(true, 0.50);
+        s.p99DisplayIntervalMs = percentile(true, 0.99);
         s.displayLow1Fps = s.p99DisplayIntervalMs > 0 ? 1000.0 / s.p99DisplayIntervalMs : 0;
-        s.lfcTimePct = displaySum > 0 ? lfcTime / displaySum * 100.0 : 0;
-        s.lowRateTimePct = displaySum > 0 ? lowRateTime / displaySum * 100.0 : 0;
+        s.lfcTimePct = t.displaySum > 0 ? t.lfcTime / t.displaySum * 100.0 : 0;
+        s.lowRateTimePct = t.displaySum > 0 ? t.lowRateTime / t.displaySum * 100.0 : 0;
     }
     if (s.rated > 0) s.flatnessPct = static_cast<double>(s.flat) / static_cast<double>(s.rated) * 100.0;
 
@@ -375,7 +415,7 @@ FrameStats FrameAnalyzer::Summarize(size_t begin, size_t end, uint64_t beginQpc,
     // Until 1.1 every frame that differed 10% from the previous one counted, so
     // ordinary ±1 ms jitter at 120 fps read as constant swinging (user report, 2026-11-05).
     if (s.displayIntervals > 0) {
-        const double minutes = displaySum / 60000.0;
+        const double minutes = t.displaySum / 60000.0;
         s.swingsPerMinute = minutes > 0 ? static_cast<double>(s.swings) / minutes : 0;
         s.unevenPerMinute = minutes > 0 ? static_cast<double>(s.unevenEpisodes) / minutes : 0;
         const double swing = std::min(1.0, s.swingsPerMinute / 30.0);

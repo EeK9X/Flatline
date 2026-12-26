@@ -97,6 +97,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 63. The CPU clock shows only once it covers a full reading, never a sample taken twice in a row (bug fixed in 2.09). Lint:
     the CPU clock is sampled in one place.
 
+64. The Analyzer's whole-session numbers stay quick however long the game runs, and match a pass over every frame (2.10).
+    Unit: SessionStatsMatchAPassOverEveryFrame, SessionStatsStayQuickInALongSession.
+
 ## Updates
 
 59. The update button says whether Flatline is checking or downloading (bug fixed in 2.06). Unit:

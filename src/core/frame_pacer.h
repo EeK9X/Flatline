@@ -4,7 +4,7 @@
 // game's Present), waits until the time it returns, then calls Release() with
 // the time it actually let the frame go.
 //
-// Rules, from docs/PLAN.md section 5 and 6:
+// Rules:
 //   - One fixed interval: frame N+1 is due exactly one interval after frame N.
 //   - No catch-up after a stall. A frame that is later than a small tolerance
 //     restarts the schedule from itself, so the refresh rate moves once (the

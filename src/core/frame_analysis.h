@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <iosfwd>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -63,8 +64,8 @@ struct AnalyzerConfig {
     // (52.5 FPS at 144 Hz by default), not only below vrrMinHz.
     double lfcMaxHz = 0;
     uint32_t lfcFrameSplit = 0x80000055;   // vrrFrameSplitBehavior in effect.
-    double lowRateHz = 80.0;         // Below this, QD-OLED gamma spikes become frequent (PLAN.md section 6).
-    double flatToleranceMs = 0.5;    // Layer A flatness tolerance (PLAN.md section 7).
+    double lowRateHz = 80.0;         // Below this, QD-OLED gamma spikes become frequent.
+    double flatToleranceMs = 0.5;    // How far from the median still counts as flat.
     double spikeRatio = 1.5;         // Spike: interval > ratio x recent median ...
     double spikeMinExtraMs = 2.0;    // ... and at least this much longer than it.
     // Swing: the average of the last swingFrames intervals moves more than 10%
@@ -202,13 +203,31 @@ private:
         double sinceFlipMs = 0;       // Display time since the last flip, while in an episode.
     };
 
-    size_t FirstIndexAfter(uint64_t qpc) const;
-    FrameStats Summarize(size_t begin, size_t end, uint64_t beginQpc, uint64_t endQpc, uint64_t swapChain) const;
+    // What the statistics of one swap chain are made of, added up frame by frame.
+    struct Totals {
+        FrameStats counts;            // Its counters, the longest frame and the pauses; the rest is worked out at the end.
+        double frameTimeSum = 0, displaySum = 0, displaySquares = 0, lfcTime = 0, lowRateTime = 0;
+        uint64_t firstQpc = UINT64_MAX, lastQpc = 0;
+        void Add(const FrameRecord& frame);
+    };
+    // The whole session's, kept up to date by Add, so Stats() costs the same after hours as after a minute.
+    // Times are whole clock ticks, so a session has few different ones and counting them keeps the percentiles exact.
+    struct SessionTotals : Totals {
+        std::map<float, size_t> frameTimes, displayIntervals;   // How many frames had each time.
+        void Add(const FrameRecord& frame);
+    };
+
+    // The last `seconds` before the newest frame: from the returned index on, frames presented at or after cutoffQpc.
+    size_t RecentBegin(double seconds, uint64_t& cutoffQpc) const;
+    uint64_t BusiestChain(size_t begin, uint64_t beginQpc, uint64_t endQpc) const;   // 0 when there are no frames.
+    FrameStats Summarize(size_t begin, uint64_t beginQpc, uint64_t endQpc, uint64_t swapChain) const;
+    template <typename PercentileOf> FrameStats Finish(const Totals& totals, PercentileOf percentile) const;
 
     AnalyzerConfig m_config;
     uint64_t m_qpcFrequency = 10'000'000;
     std::vector<FrameRecord> m_frames;
     std::unordered_map<uint64_t, ChainState> m_chains;
+    std::unordered_map<uint64_t, SessionTotals> m_session;   // By swap chain.
     size_t m_maxFrames = 4'000'000;   // About 8 hours at 138 fps, 128 MB.
     bool m_truncated = false;
 };
