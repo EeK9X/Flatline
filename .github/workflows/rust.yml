@@ -99,7 +99,7 @@ jobs:
         working-directory: test
         run: |
           mkdir alone\Data | Out-Null
-          # As after the first questions.
+          # As after the first questions. FlatlineTrace.dll loads once a game runs.
           Set-Content alone\Data\Flatline.ini "overlayItemsVersion=4`r`nliveConsent=1"
           copy Flatline-Rust.exe, FlatlineTrace.dll, FlatlineRustPacer.dll alone
           function modules {
@@ -116,7 +116,6 @@ jobs:
           copy $windows alone -ErrorAction SilentlyContinue
           $own = modules | where { $_ -like "$pwd\alone\*" } | Split-Path -Leaf
           "$((ls alone\*.dll).Count) DLLs next to it, loaded from there: $($own -join ', ')"
-          if ($own -notcontains 'FlatlineTrace.dll') { throw 'The engine did not start' }
           if ($windows.Count -lt 30 -or ($own | where { $_ -notlike 'Flatline*' })) { exit 1 }
       # The program itself, on a real desktop.
       - name: Start
