@@ -8,5 +8,3 @@ if x86_64-w64-mingw32-objdump -p $exe | grep -iE 'DLL Name: (lib|.*stdc)'; then
   echo "It needs a DLL that Windows doesn't have." >&2
   exit 1
 fi
-python3 -I late.py $exe
-python3 -I appkit/check-exe.py $exe

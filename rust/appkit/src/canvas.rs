@@ -529,6 +529,20 @@ impl Gdi {
         r
     }
 
+    /// The room wrapped text takes, and how to break it. A long path or address that is wider than a line breaks at a
+    /// letter. A shorter word doesn't: that is a layout that needs more room, and `text` says so.
+    fn lines(&self, w: &mut [u16], r: RECT) -> (RECT, DRAW_TEXT_FORMAT) {
+        let long = w.split(|&c| c <= 32).any(|word| word.len() > 24);
+        let mut measure = |how| {
+            let mut m = r;
+            // SAFETY: DT_CALCRECT only changes m.
+            unsafe { DrawTextW(self.dc, w, &mut m, DT_NOPREFIX | how | DT_CALCRECT) };
+            (m, how)
+        };
+        let m = measure(DT_WORDBREAK);
+        if long && m.0.right > r.right { measure(DT_WORDBREAK | DT_EDITCONTROL) } else { m }
+    }
+
     fn extent(&self, w: &[u16]) -> i32 {
         let mut sz = SIZE::default();
         // SAFETY: measures a slice with its length.
@@ -676,13 +690,15 @@ impl Canvas for Gdi {
                 unsafe { DrawTextW(self.dc, w, &mut b, f) };
                 return fits;
             }
-            f |= DT_WORDBREAK;
-            let mut m = b;
-            // SAFETY: as above; DT_CALCRECT only changes m.
-            unsafe { DrawTextW(self.dc, w, &mut m, f | DT_CALCRECT) };
+            let (m, breaks) = self.lines(w, b);
+            f |= breaks;
             let fits = m.bottom - m.top <= b.bottom - b.top + 1 && m.right - m.left <= b.right - b.left + 1;
             if !style.top {
                 b.top += ((b.bottom - b.top) - (m.bottom - m.top)).max(0) / 2;
+            }
+            if fits {
+                // With DT_EDITCONTROL a last line that misses one pixel isn't drawn at all.
+                b.bottom = b.bottom.max(b.top + m.bottom - m.top);
             }
             // SAFETY: as above.
             unsafe { DrawTextW(self.dc, w, &mut b, f) };
@@ -699,9 +715,7 @@ impl Canvas for Gdi {
             return (0.0, 0.0);
         }
         self.with_text(s, font, |w| {
-            let mut m = RECT { right: (width * self.scale) as i32, ..Default::default() };
-            // SAFETY: DT_CALCRECT only measures.
-            unsafe { DrawTextW(self.dc, w, &mut m, DT_NOPREFIX | DT_WORDBREAK | DT_CALCRECT) };
+            let m = self.lines(w, RECT { right: (width * self.scale) as i32, ..Default::default() }).0;
             (m.right as f32 / self.scale, m.bottom as f32 / self.scale)
         })
     }
@@ -795,6 +809,16 @@ mod tests {
         // SAFETY: reads two pixels of our own bitmap.
         let (a, b) = unsafe { (GetPixel(g.dc(), 190, 90), GetPixel(g.dc(), 50, 60)) };
         assert_eq!((a.0, b.0), (0x302010, 0x0000FF));
+        // A long path breaks, a normal word that is too wide is reported.
+        g.begin(screen, 200, 100);
+        let mut wraps = |t: &str| {
+            let (tw, th) = g.wrapped(t, Font::Small, 90.0);
+            (tw <= 90.0, th, g.text(t, rect(0.0, 0.0, 90.0, th), Font::Small, crate::theme::rgb(0xFFFFFF), WRAP))
+        };
+        let path = wraps(r"See C:\Users\name\AppData\Local\Game\Saved\Config\Engine.ini");
+        assert!(path.0 && path.1 > 30.0 && path.2, "{path:?}");
+        assert!(!wraps("Uncopyrightableness").2);
+        g.end();
         // Only a part: the rest keeps the last frame, inside and outside a clip of the page.
         g.begin(screen, 200, 100);
         g.only(RECT { left: 180, top: 80, right: 200, bottom: 100 });

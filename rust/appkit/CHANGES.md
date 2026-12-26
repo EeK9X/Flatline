@@ -1,5 +1,14 @@
 # Changes
 
+## 0.4.6
+
+Look at this in your app: load your own DLLs by their full path. By name alone they are no longer found.
+
+- DLLs come from Windows' System folder only, never from the app's folder, where a file with the name of one of Windows' DLLs could have been put. `portable::start` sees to the ones loaded while the app runs, `kit.sh build` to the ones in the import list of every 64-bit exe it builds (Windows 10 1607 and later). Programs that don't call `portable::start` can call `sys::only_windows_dlls` first thing.
+- A long path or address in wrapped text breaks at a letter when it is wider than a line, in dialogs and pages. It ran out of the dialog.
+- `Store::trouble` is also true when the last `changed` found the file in use and it is free again since. A change could be missed at that moment.
+- An update download that the server cuts off says that the connection was lost, not that the file is damaged.
+
 ## 0.4.5
 
 Nothing to do in the apps.

@@ -27,6 +27,8 @@ pub struct Store {
     copy: Option<PathBuf>,
     valid: fn(&str) -> bool,
     last: String,
+    /// The last look for changes found a file that can't be used.
+    seen_trouble: bool,
     copy_failed: bool,
 }
 
@@ -34,7 +36,7 @@ impl Store {
     /// `copy`: folder that holds a copy, or None. `valid`: whether a text can be this app's settings; blank texts
     /// never are.
     pub fn new(file: PathBuf, copy: Option<PathBuf>, valid: fn(&str) -> bool) -> Store {
-        Store { file, copy, valid, last: String::new(), copy_failed: false }
+        Store { file, copy, valid, last: String::new(), copy_failed: false, seen_trouble: false }
     }
 
     pub fn file(&self) -> &Path {
@@ -64,6 +66,7 @@ impl Store {
             std::thread::sleep(Duration::from_millis(100));
             l = self.read(&self.file);
         }
+        self.seen_trouble = false;
         if let Loaded::Text(t) = &l {
             self.last.clone_from(t);
             _ = self.update_copy(false);
@@ -74,18 +77,23 @@ impl Store {
     /// The text of the file when it changed since the last load or save, for example in Notepad.
     pub fn changed(&mut self) -> Option<Loaded> {
         let l = self.read(&self.file);
-        match &l {
-            Loaded::Text(t) if *t == self.last => None,
-            // An editor that is still writing: nothing to do yet, another change follows.
-            Loaded::Missing | Loaded::Unreadable | Loaded::Damaged => None,
-            Loaded::Text(_) => Some(self.load()),
+        self.seen_trouble = matches!(l, Loaded::Unreadable | Loaded::Damaged);
+        match l {
+            Loaded::Text(t) if t != self.last => {
+                self.last.clone_from(&t);
+                _ = self.update_copy(false);
+                Some(Loaded::Text(t))
+            }
+            // The same, or an editor that is still writing.
+            _ => None,
         }
     }
 
     /// Whether the file is there but can't be used: another program holds it, or it isn't a settings file (any more).
     /// The settings in use stay. An editor can cause this for a moment, so tell the user only when it lasts.
+    /// Also true when that was so in the last [`Store::changed`] and is over now: ask that one again a moment later.
     pub fn trouble(&self) -> bool {
-        matches!(self.read(&self.file), Loaded::Unreadable | Loaded::Damaged)
+        self.seen_trouble || matches!(self.read(&self.file), Loaded::Unreadable | Loaded::Damaged)
     }
 
     pub fn save(&mut self, text: &str) -> io::Result<()> {
@@ -104,6 +112,7 @@ impl Store {
         }
         fsx::write_replace(&self.file, text.as_bytes())?;
         self.last = text.into();
+        self.seen_trouble = false;
         // The settings are saved; `copy_failed` tells about the copy.
         _ = self.update_copy(true);
         Ok(())
@@ -345,6 +354,11 @@ mod tests {
         assert!(s.changed().is_none());
         fs::write(&f, "").unwrap();
         assert!(s.changed().is_none());
+        // The editor finishes between the two questions: the app is told to look again.
+        fs::write(&f, "a = 3\n").unwrap();
+        assert!(s.trouble());
+        assert_eq!(s.changed().and_then(text).as_deref(), Some("a = 3\n"));
+        assert!(!s.trouble());
         fsx::remove_work_folder(&d);
     }
 

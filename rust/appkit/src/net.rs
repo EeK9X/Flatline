@@ -94,6 +94,9 @@ pub fn get(
             let mut n = 0;
             WinHttpReadData(r.0, part.as_mut_ptr().cast(), part.len() as u32, &mut n).map_err(|_| last())?;
             if n == 0 {
+                if size.is_some_and(|s| out.len() < s) {
+                    return Err(NetError::NoAnswer(ERROR_WINHTTP_CONNECTION_ERROR));
+                }
                 return Ok(out);
             }
             if out.len() + n as usize > max {
@@ -121,7 +124,7 @@ fn number(r: &Handle, what: u32) -> Option<u32> {
     ok.ok().map(|_| n)
 }
 
-/// One answer per request for tests: `answer(path)` gives status and body. Returns the address.
+/// One answer per request for tests: `answer(path)` gives status and body; "/cut" ends one byte early. Returns the address.
 #[cfg(test)]
 pub fn test_server(answer: impl Fn(&str) -> (u32, Vec<u8>) + Send + 'static) -> String {
     use std::io::{Read, Write};
@@ -136,8 +139,10 @@ pub fn test_server(answer: impl Fn(&str) -> (u32, Vec<u8>) + Send + 'static) -> 
                 head.push(b[0]);
             }
             let line = String::from_utf8_lossy(&head).into_owned();
-            let (status, body) = answer(line.split(' ').nth(1).unwrap_or(""));
-            let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+            let path = line.split(' ').nth(1).unwrap_or("");
+            let (status, body) = answer(path);
+            let size = body.len() + (path == "/cut") as usize;
+            let head = format!("HTTP/1.1 {status} X\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n");
             _ = s.write_all(head.as_bytes()).and_then(|_| s.write_all(&body));
         }
     });
@@ -162,12 +167,13 @@ mod tests {
     #[test]
     fn gets_files_and_says_what_went_wrong() {
         let at = test_server(|p| match p {
-            "/file" => (200, vec![7; 200_000]),
+            "/file" | "/cut" => (200, vec![7; 200_000]),
             _ => (404, b"no".to_vec()),
         });
         let stop = AtomicBool::new(false);
         let get = |p: &str, max| super::get("t/1", &format!("{at}{p}"), "X-A: b\r\n", max, &stop, &mut |_, _| {});
         assert_eq!(get("/file", 1 << 20).unwrap(), vec![7; 200_000]);
+        assert_eq!(get("/cut", 1 << 20), Err(NetError::NoAnswer(12030)));
         assert_eq!(get("/file", 1000), Err(NetError::TooLarge));
         assert_eq!(get("/other", 1000), Err(NetError::Status(404)));
         stop.store(true, Relaxed);

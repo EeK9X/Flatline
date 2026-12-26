@@ -18,7 +18,6 @@ mod hdr_mods;
 mod hdr_tab;
 mod hotkey;
 mod import;
-mod late;
 mod limiter;
 mod live;
 mod other_gpu;
@@ -164,7 +163,6 @@ fn keep_notes() {
 }
 
 fn main() {
-    late::load();
     // Start with Windows opens no window when Flatline is open already.
     let quiet = std::env::args_os().any(|arg| arg.eq_ignore_ascii_case("/autostart"));
     if quiet && appkit::sys::find_window(&INFO.tray_class()).is_some() {
