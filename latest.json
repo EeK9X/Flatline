@@ -1,0 +1,6 @@
+{
+  "version": "2.6.0-rust.1",
+  "zip": "Flatline-Rust-2.6.0-rust.1-portable.zip",
+  "sha256": "133828f3fac4f97ac013c9b2462b4687b0ff0515d21217c00098da9e9a30e342",
+  "notes": "- First preview of Flatline rewritten in Rust. It does what Stable 2.06 does and runs next to it\n- Opens about five times faster than 2.05 on the test machine, and uses less memory and processor time\n- Not tried on a real PC with a real game yet"
+}
