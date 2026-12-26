@@ -16,7 +16,7 @@ mkdir -p "$work" "$out" && rm -f "$out"/results.txt
 version=$(sed -nE 's/^project\(Flatline VERSION ([0-9]+)\.([0-9]+).*/\1 \2/p' CMakeLists.txt)
 read -r major minor <<<"$version"
 flags=(-std=c++20 -O2 -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -DNOMINMAX -Isrc -Ithird_party/minhook/include
-       -Ithird_party/vulkan/include -Ithird_party/nvapi -DFLATLINE_VERSION_MAJOR="$major" -DFLATLINE_VERSION_MINOR="$minor" -w)
+       -Ithird_party/vulkan/include -Ithird_party/nvapi -DFLATLINE_VERSION_MAJOR="$major" -DFLATLINE_VERSION_MINOR="$((10#$minor))" -w)
 for c in buffer hook trampoline hde/hde64; do
   x86_64-w64-mingw32-gcc -O2 -w -c "third_party/minhook/src/$c.c" -o "$work/$(basename $c).o" || exit 100
 done
