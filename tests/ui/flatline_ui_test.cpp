@@ -1381,6 +1381,29 @@ int wmain(int argc, wchar_t** argv) {
         if (reportFree) UnregisterHotKey(nullptr, 0x4D34);
         Check(overlayFree && motionFree, L"Shortcuts: Alt+F and Alt+M stay free for other apps while no game is in front");
         Check(!reportFree, L"Shortcuts: the report shortcut (Ctrl+Alt+D) is held everywhere");
+        // Alt+M is motion clarity's, which only the Experimental build has: Stable takes it for something else (2.06).
+        const auto press = [&](WORD key) {
+            const DWORD theirs = GetWindowThreadProcessId(keys, nullptr), mine = GetCurrentThreadId();
+            BYTE before[256]{}, alt[256]{};
+            AttachThreadInput(mine, theirs, TRUE);   // Shares the key state, so Alt counts as held there too.
+            GetKeyboardState(before);
+            alt[VK_MENU] = 0x80;
+            SetKeyboardState(alt);
+            PostMessageW(keys, WM_SYSKEYDOWN, key, 0);
+            Pause(500);
+            SetKeyboardState(before);
+            AttachThreadInput(mine, theirs, FALSE);
+        };
+        press('M');
+        HWND refused = WaitWindow(Pid(process), L"Flatline.Dialog", 1000);
+        if (Contains(version, L"Experimental")) {
+            Check(refused && Contains(DialogText(refused), L"motion clarity shortcut") && Text(keys) == L"Alt+F", L"Shortcuts: Experimental keeps Alt+M for motion clarity");
+        } else {
+            Check(!refused && Text(keys) == L"Alt+M", L"Shortcuts: Stable takes Alt+M");
+        }
+        if (refused) Press(refused, IDOK);
+        press('F');
+        Check(Text(keys) == L"Alt+F", L"Shortcuts: and Alt+F again");
     }
 
     // 1.81: in-game shortcuts for the cap and pacing, off by default; in both builds since 1.88.
@@ -1833,6 +1856,25 @@ int wmain(int argc, wchar_t** argv) {
         win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
         Check(field(win, kIdExclusions) == L"first.exe, ForzaHorizon6.exe, \x0438\x0433\x0440\x0430.exe", L"Never treat as games keeps every line after a restart");
         Check(field(win, kIdAllow) == L"one.exe, two.exe", L"Always treat as games keeps every line after a restart");
+        close(proc, win);
+        CloseHandle(proc);
+        // Explorer restarted: the icon next to the clock is gone until Flatline puts it back (2.06).
+        // The test takes the icon away itself, then sends what Explorer sends.
+        proc = Start(program, L"");
+        win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        Pause(1000);
+        const auto icon = [&](DWORD action) {
+            NOTIFYICONDATAW data{};
+            data.cbSize = sizeof(data); data.hWnd = win; data.uID = 1;
+            return Shell_NotifyIconW(action, &data) != FALSE;
+        };
+        if (icon(NIM_MODIFY)) {
+            Check(icon(NIM_DELETE) && !icon(NIM_MODIFY), L"the icon next to the clock is gone, as after an Explorer restart");
+            SendMessageW(win, RegisterWindowMessageW(L"TaskbarCreated"), 0, 0);
+            Check(icon(NIM_MODIFY), L"and Flatline puts it back when Explorer is there again");
+        } else {
+            Check(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr, L"Flatline has an icon next to the clock");
+        }
         close(proc, win);
         CloseHandle(proc);
         // Started twice (2.06): the open one comes to the front, and the second ends without touching the settings.

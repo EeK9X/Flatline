@@ -50,7 +50,7 @@ TEST(DlssFrameGenerationIsCountedFromTheGamesOwnFrameNumbers) {
         CHECK(rates.Generating());
         CHECK_NEAR(rates.realFps, 40.0, 0.5);
         CHECK_NEAR(rates.shownFps, 40.0 * multiplier, 0.5);
-        CHECK_EQ(GeneratedFpsText(rates), std::to_wstring(40 * (multiplier - 1)) + L" \u00B7 " + std::to_wstring(multiplier) + L"x");
+        CHECK_EQ(GeneratedFpsText(rates), L"+" + std::to_wstring(40 * (multiplier - 1)) + L" (" + std::to_wstring(multiplier) + L"x)");
     }
 }
 
@@ -124,7 +124,7 @@ TEST(NamedFrameTypesTellRealFromGenerated) {
         const auto rates = meter.Rates(kFrameGenFsr);
         CHECK(rates.known);
         CHECK_NEAR(rates.realFps, 60.0, 0.5);
-        CHECK_EQ(GeneratedFpsText(rates), std::wstring(L"60 \u00B7 2x"));
+        CHECK_EQ(GeneratedFpsText(rates), std::wstring(L"+60 (2x)"));
     }
     FrameGenMeter off;   // Types named, but every frame is the game's.
     TypedPresents(off, 120, 1, 101);
@@ -177,12 +177,12 @@ TEST(LosslessScalingIsMeasuredFromItsOwnWindow) {
     Events(meter, FrameGenEventKind::OtherPresent, 144);
     const auto rates = meter.Rates(kFrameGenLossless);
     CHECK_NEAR(rates.realFps, 48.0, 0.5);
-    CHECK_EQ(GeneratedFpsText(rates), std::wstring(L"96 \u00B7 3x"));
+    CHECK_EQ(GeneratedFpsText(rates), std::wstring(L"+96 (3x)"));
 
     FrameGenMeter adaptive;   // Its adaptive mode aims at a frame rate, so the step isn't whole.
     Presents(adaptive, 80);
     Events(adaptive, FrameGenEventKind::OtherPresent, 120);
-    CHECK_EQ(GeneratedFpsText(adaptive.Rates(kFrameGenLossless)), std::wstring(L"40 \u00B7 1.5x"));
+    CHECK_EQ(GeneratedFpsText(adaptive.Rates(kFrameGenLossless)), std::wstring(L"+40 (1.5x)"));
 
     FrameGenMeter scaling;   // Only scaling: as many frames as the game.
     Presents(scaling, 60);
@@ -240,7 +240,7 @@ TEST(NothingIsShownBeforeThereIsEnoughToMeasure) {
 TEST(RealAndGeneratedAddUpToTheTotal) {
     FrameGenRates rates;
     rates.known = true; rates.realFps = 42.6; rates.shownFps = 170.4;
-    CHECK_EQ(GeneratedFpsText(rates), std::wstring(L"127 \u00B7 4x"));   // 43 + 127 = 170.
+    CHECK_EQ(GeneratedFpsText(rates), std::wstring(L"+127 (4x)"));   // 43 + 127 = 170.
 }
 
 TEST(FrameGenerationIsFoundFromTheGamesDlls) {

@@ -60,3 +60,10 @@ TEST(InGameShortcutDefaultsAreFreeKeys) {
         for (const auto* b : mine) if (a != b) CHECK(ShortcutKey(a) != ShortcutKey(b));
     }
 }
+
+TEST(OnlyWholeFunctionKeyNamesAreShortcuts) {
+    CHECK_EQ(FunctionKeyNumber(L"f1"), 1);
+    CHECK_EQ(FunctionKeyNumber(L"f12"), 12);
+    CHECK_EQ(FunctionKeyNumber(L"f24"), 24);
+    for (const wchar_t* wrong : {L"f1x", L"f", L"f0", L"f25", L"fx1", L"f 1", L"f-1", L"f111", L"g1", L""}) CHECK_EQ(FunctionKeyNumber(wrong), 0);
+}

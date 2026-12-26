@@ -59,17 +59,25 @@ uint32_t FrameGenToolsFromModules(const std::vector<std::wstring>& modules) {
     return tools;
 }
 
-std::wstring GeneratedFpsText(const FrameGenRates& rates) {
-    if (!rates.known) return {};
-    const long long generated = std::llround(rates.shownFps) - std::llround(rates.realFps);
-    if (!rates.Generating() || generated <= 0) return L"0";
-    const double multiplier = rates.Multiplier();
+namespace {
+long long GeneratedWhole(const FrameGenRates& rates) {
+    return rates.Generating() ? std::max(0LL, std::llround(rates.shownFps) - std::llround(rates.realFps)) : 0;
+}
+
+std::wstring MultiplierText(double multiplier) {
     std::wstring step = std::to_wstring(std::llround(multiplier));
     if (std::abs(multiplier - std::round(multiplier)) > 0.12) {
         const long long tenths = std::llround(multiplier * 10);
         step = std::to_wstring(tenths / 10) + L"." + std::to_wstring(tenths % 10);
     }
-    return std::to_wstring(generated) + L" \u00B7 " + step + L"x";
+    return step + L"x";
+}
+} // namespace
+
+std::wstring GeneratedFpsText(const FrameGenRates& rates) {
+    if (!rates.known) return {};
+    const long long generated = GeneratedWhole(rates);
+    return generated ? L"+" + std::to_wstring(generated) + L" (" + MultiplierText(rates.Multiplier()) + L")" : L"0";
 }
 
 void FrameGenMeter::Reset() {
@@ -184,7 +192,10 @@ std::wstring FrameGenSummaryText(const FrameGenSummary& summary) {
     if (summary.samples && !summary.found) return L"None found";
     if (!summary.known) return L"\u2014";
     if (summary.generatingPct <= 0) return L"Not used";
-    return std::to_wstring(std::llround(summary.realFps)) + L" / " + GeneratedFpsText(summary.Rates());
+    const auto rates = summary.Rates();
+    const long long generated = GeneratedWhole(rates);
+    return std::to_wstring(std::llround(rates.realFps)) + L" / " + std::to_wstring(generated) +
+           (generated ? L" \u00B7 " + MultiplierText(rates.Multiplier()) : L"");
 }
 
 void FrameGenHistory::Add(uint64_t qpc, FrameGenRates rates, uint32_t tools) {

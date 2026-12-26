@@ -4238,10 +4238,8 @@ bool ParseHotkey(const std::wstring& text, UINT& modifiers, UINT& virtualKey) {
             virtualKey = static_cast<UINT>(towupper(token[0]));
         else if (token == L"plus") virtualKey = VK_OEM_PLUS;     // 1.81: the = / + key (cap up).
         else if (token == L"minus") virtualKey = VK_OEM_MINUS;
-        else if (token.size() >= 2 && token[0] == L'f') {
-            try { const int number = std::stoi(token.substr(1)); if (number >= 1 && number <= 24) virtualKey = VK_F1 + number - 1; else return false; }
-            catch (...) { return false; }
-        } else return false;
+        else if (const int number = core::FunctionKeyNumber(token)) virtualKey = VK_F1 + number - 1;
+        else return false;
     }
     return virtualKey != 0;
 }
@@ -4899,7 +4897,7 @@ const wchar_t* ShortcutTakenBy(HWND field, const std::wstring& text) {
     if (uses(g_controls.hotkey, g_settings.hotkey)) return L"That's the overlay shortcut. Pick another.";
     if (uses(g_controls.reportHotkey, g_settings.reportHotkey)) return L"That's the report shortcut. Pick another.";
     if (uses(g_controls.notGameHotkey, g_settings.notGameHotkey)) return L"That's the Not a game shortcut. Pick another.";
-    if (uses(g_controls.motionHotkey, g_settings.motionHotkey)) return L"That's the motion clarity shortcut. Pick another.";
+    if (kExperimentalBuild && uses(g_controls.motionHotkey, g_settings.motionHotkey)) return L"That's the motion clarity shortcut. Pick another.";
     if (InGameKeysOn())
         for (size_t i = 0; i < std::size(kInGameKeys); ++i)
             if (uses(g_controls.inGameKeys[i], InGameKeyText(i))) return L"That's one of the in-game shortcuts. Pick another.";
@@ -9127,7 +9125,8 @@ namespace updater = spikebuster::updater;
 
 constexpr UINT kUpdateCheckedMessage = WM_APP + 7;     // lParam: new updater::CheckResult, owned by the receiver.
 constexpr UINT kUpdateInstalledMessage = WM_APP + 8;   // wParam: 1 = installed; lParam: new std::wstring error.
-bool g_updateBusy = false;
+core::UpdateWork g_updateWork = core::UpdateWork::None;
+bool UpdateBusy() { return g_updateWork != core::UpdateWork::None; }
 core::UpdateInfo g_updateOffer;
 
 // 1.48: the update channel the user chose; until then, the channel of this build.
@@ -9187,7 +9186,7 @@ void RunAutoUpdateCheck() {
     KillTimer(g_settingsWindow, kAutoCheckTimer);
     if (!core::AutoCheckDue(g_settings.autoUpdateCheck, g_settings.lastUpdateCheck, UnixNow())) return;
     // A game is in front, or the person is already using the update button: look again in a minute.
-    if (g_updateBusy || (g_monitoring && g_gameForeground)) {
+    if (UpdateBusy() || (g_monitoring && g_gameForeground)) {
         SetTimer(g_settingsWindow, kAutoCheckTimer, core::kAutoCheckBusyRetryMs, nullptr);
         return;
     }
@@ -9212,14 +9211,14 @@ void SetAboutStatus(const std::wstring& text) {
 void SyncAboutControls() {
     auto& c = g_controls;
     if (!c.aboutCheck) return;
-    SetWindowTextW(c.aboutCheck, g_updateBusy ? L"Checking…" : L"Check for updates");
-    EnableWindow(c.aboutCheck, !g_updateBusy);
+    SetWindowTextW(c.aboutCheck, core::UpdateButtonText(g_updateWork));
+    EnableWindow(c.aboutCheck, !UpdateBusy());
     if (g_sectionOpen[kAboutSection]) LayoutScrollPage(kSettingsTab);
 }
 
 void CheckForUpdates() {
-    if (g_updateBusy) return;
-    g_updateBusy = true;
+    if (UpdateBusy()) return;
+    g_updateWork = core::UpdateWork::Checking;
     SyncAboutControls();
     SetAboutStatus(L"Checking GitHub for a newer Flatline…");
     HWND target = g_settingsWindow;
@@ -9238,7 +9237,7 @@ void OnAutoUpdateChecked(LPARAM lParam) {
     ScheduleSave();
     const auto offer = result->state == State::Newer ? core::UpdateOffer::Newer
                      : result->state == State::SwitchChannel ? core::UpdateOffer::SwitchChannel : core::UpdateOffer::None;
-    if (!core::AutoNoticeWanted(offer) || g_updateBusy) return;
+    if (!core::AutoNoticeWanted(offer) || UpdateBusy()) return;
     g_updateNoticeVersion = Widen(result->info.version) + (ChosenChannel() == core::UpdateChannel::Experimental ? L" Experimental" : L"");
     SetAboutStatus(L"Flatline " + g_updateNoticeVersion + L" is available. Click Check for updates to see what's new and install it.");
     SetTrayTip();
@@ -9253,7 +9252,7 @@ void ToggleAutoUpdateCheck() {
 }
 
 void InstallUpdate(const core::UpdateInfo& info) {
-    g_updateBusy = true;
+    g_updateWork = core::UpdateWork::Downloading;
     SyncAboutControls();
     SetAboutStatus(L"Downloading Flatline " + Widen(info.version) + L"…");
     SaveSettings();   // The update backs up the settings as they are now.
@@ -9269,7 +9268,7 @@ void InstallUpdate(const core::UpdateInfo& info) {
 
 void OnUpdateChecked(LPARAM lParam) {
     std::unique_ptr<updater::CheckResult> result(reinterpret_cast<updater::CheckResult*>(lParam));
-    g_updateBusy = false;
+    g_updateWork = core::UpdateWork::None;
     SyncAboutControls();
     TASKDIALOGCONFIG config{sizeof(config)};
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
@@ -9386,7 +9385,7 @@ void ChangeUpdateChannel(int index) {
 
 void OnUpdateInstalled(WPARAM wParam, LPARAM lParam) {
     std::unique_ptr<std::wstring> error(reinterpret_cast<std::wstring*>(lParam));
-    g_updateBusy = false;
+    g_updateWork = core::UpdateWork::None;
     std::wstring problem = *error;
     if (wParam == 1) {
         // Start the new Flatline: it waits for this one to close, then removes the old files.
@@ -14235,6 +14234,15 @@ void RemoveTrayIcon() {
     Shell_NotifyIconW(NIM_DELETE, &data); g_trayAdded = false;
 }
 
+// Explorer sends this to every window when it starts, so also after a crash: the icons next to the clock are gone then (2.06).
+// It sends it for a new display scale too, with the icon still there: that is why the old one is removed first.
+const UINT kTaskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
+void PutTrayIconBack() {
+    g_trayAdded = true;
+    RemoveTrayIcon();
+    AddTrayIcon();
+}
+
 void ShowSettings() {
     PostMessageW(g_settingsWindow, kStartupPlaceMessage, 0, 0);
     ShowWindow(g_settingsWindow, SW_RESTORE);
@@ -14258,7 +14266,7 @@ void ShowTrayMenu() {
         for (size_t at = text.find(L'&'); at != std::wstring::npos; at = text.find(L'&', at + 2)) text.insert(at, 1, L'&');
         AppendMenuW(menu, MF_STRING | (target.empty() ? MF_GRAYED : 0), 2007, text.c_str());
     }
-    AppendMenuW(menu, MF_STRING | (g_updateBusy ? MF_GRAYED : 0), 2006, L"Check for updates");
+    AppendMenuW(menu, MF_STRING | (UpdateBusy() ? MF_GRAYED : 0), 2006, L"Check for updates");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, 2003, L"Exit Flatline");
     POINT point{}; GetCursorPos(&point); SetForegroundWindow(g_settingsWindow);
@@ -14745,7 +14753,8 @@ bool RegisterNotGameHotkey(bool showError) {
     UnregisterHotKey(g_settingsWindow, kNotGameHotkeyId);
     if (Trim(g_settings.notGameHotkey).empty()) return true;
     const auto key = Lower(Trim(g_settings.notGameHotkey));
-    if (key == Lower(Trim(g_settings.hotkey)) || key == Lower(Trim(g_settings.reportHotkey)) || key == Lower(Trim(g_settings.motionHotkey))) {
+    if (key == Lower(Trim(g_settings.hotkey)) || key == Lower(Trim(g_settings.reportHotkey)) ||
+        (kExperimentalBuild && key == Lower(Trim(g_settings.motionHotkey)))) {   // Stable has no motion clarity (2.06).
         if (showError) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"Another Flatline shortcut uses these keys. Pick another.", L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
         return false;
     }
@@ -15223,7 +15232,7 @@ bool MoveToProgramFiles(std::wstring& problem) {
     std::error_code ec;
     if (target.empty()) { problem = L"Windows didn't say where Program Files is."; return false; }
     if (LimiterGameRunning()) { problem = L"Close your game first, then try again."; return false; }
-    if (g_updateBusy) { problem = L"Flatline is checking for or installing an update. Try again when it's done."; return false; }
+    if (UpdateBusy()) { problem = L"Flatline is checking for or installing an update. Try again when it's done."; return false; }
     if (fs::exists(target, ec) && !(fs::is_directory(target, ec) && fs::is_empty(target, ec))) {
         problem = L"There is already a Flatline folder there:\n" + target.wstring() + L"\n\nIf you don't need it, uninstall that copy or delete the folder, then try again.";
         return false;
@@ -17288,6 +17297,7 @@ void EndSessionWithLastFrames() {
 }
 
 LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+    if (kTaskbarCreated && message == kTaskbarCreated && !g_osdPreviewMode) { PutTrayIconBack(); return 0; }
     switch (message) {
     case WM_CREATE:
         // 1.65: the driver backup files must be known before the pages read them (Apps that flicker showed every
@@ -17296,6 +17306,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         CreateSettingsControls(window);
         if (g_osdPreviewMode) return 0;   // Pictures only: no driver, tray, sensors or monitoring.
         spikebuster::nvidia::StartDrsWorker(window, kDrsResultMessage, DriverBackupPath());
+        ChangeWindowMessageFilterEx(window, kTaskbarCreated, MSGFLT_ALLOW, nullptr);   // Explorer isn't an administrator.
         AddTrayIcon();
         spikebuster::sensors::Start();
         StartMonitoring();

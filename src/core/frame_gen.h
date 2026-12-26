@@ -72,7 +72,8 @@ struct FrameGenRates {
     double Multiplier() const { return known && realFps > 0 ? shownFps / realFps : 0; }
 };
 
-// "128 · 4x" while frames are generated ("1.5x" between whole steps), "0" while none are.
+// The overlay's GENERATED row: "+128 (4x)" while frames are generated ("1.5x" between whole steps), "0" while none are.
+// 2.06: up to 2.05 "128 · 4x", which reads as 128 times 4.
 // The number is what is left of the rounded total, so real and generated add up. Empty when unknown.
 std::wstring GeneratedFpsText(const FrameGenRates& rates);
 

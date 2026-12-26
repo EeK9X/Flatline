@@ -79,8 +79,15 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 56. When Windows shuts down, the last change and the running session's log entry are saved; a canceled shutdown changes nothing
     (bug fixed in 2.06). UI: Settings that come back after a restart (the settings).
 
+57. Flatline's icon next to the clock comes back when Explorer restarts (bug fixed in 2.06). UI: Settings that come back after a
+    restart.
+58. Stable takes Alt+M as a shortcut, Experimental keeps it for motion clarity, and only whole key names count (bugs fixed in
+    2.06). Unit: OnlyWholeFunctionKeyNamesAreShortcuts. UI: Settings (Shortcuts).
+
 ## Updates
 
+59. The update button says whether Flatline is checking or downloading (bug fixed in 2.06). Unit:
+    UpdateButtonSaysWhatFlatlineIsDoing.
 18. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of
     zip. Unit: update_tests, PropertyStableUpdateOffersExactlyNewerVersions, PropertyVersionOrderIsATotalOrder.
 19. Check at startup is on by default, runs at most once a day, never downloads, and off is saved.
