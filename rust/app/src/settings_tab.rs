@@ -416,7 +416,7 @@ impl Flatline {
         ui.text(&info.title(), line, Font::Bold, p.text, LEFT);
         f.y -= 6.0;
         f.colored(ui, "Developed by EeK9X\nLicense: GPL-3.0 \u{B7} \u{A9} 2026 EeK9X", p.text);
-        f.note(ui, "A preview of Flatline rewritten in Rust. It runs next to the normal Flatline, with its own folder and settings.");
+        f.note(ui, "A preview of Flatline rewritten in Rust. It runs next to the normal Flatline, with its own folder and settings. The Experimental features, such as motion clarity, aren't in it.");
         for (id, text, tip, url) in [
             (SUPPORT, "Support me on Ko-fi: ko-fi.com/eek9x", "Opens ko-fi.com/eek9x in your browser.", None),
             (

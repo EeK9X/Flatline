@@ -60,7 +60,10 @@ impl Flatline {
         // The graph leaves room for the driver pacing row, so nothing moves when it comes.
         let pacing_row = if nvidia || offered { 24.0 } else { 0.0 };
         let fixed = ROW + GAP + 56.0 + GAP + 16.0 + 4.0 * (ROW + GAP) + 24.0 + GAP + pacing_row + 12.0 + ROW;
-        ui.scroll(SCROLL, area, |ui, mut page| {
+        // Room for the outlines of the buttons at the edges.
+        const EDGE: f32 = 2.0;
+        ui.scroll(SCROLL, area.inset(-EDGE), |ui, page| {
+            let mut page = page.inset(EDGE);
             if page.h < fixed + GRAPH_MIN {
                 page.w -= 12.0;
             }
@@ -83,7 +86,7 @@ impl Flatline {
             }
             row(0.0, 12.0);
             self.bottom(ui, row(ROW, 0.0), &config);
-            fixed + graph
+            fixed + graph + 2.0 * EDGE
         });
     }
 
