@@ -1,6 +1,6 @@
 Flatline (Rust preview)
 
-A preview of Flatline rewritten in Rust. It's unfinished and hasn't been tried on a real PC with a real game yet. It does what the Stable version 2.05 does, except for what is listed under "Not in this preview".
+A preview of Flatline rewritten in Rust. It's unfinished and hasn't been tried on a real PC with a real game yet. It does what the Stable version 2.06 does, except for what is listed under "Not in this preview".
 
 It runs next to the normal Flatline and doesn't touch it: it has its own folder, settings and startup entry.
 
@@ -18,6 +18,7 @@ Updates
 It asks GitHub once a day, when it starts, whether there is a newer preview. It never downloads or installs one by itself. You can turn that off in Settings > About.
 
 Not in this preview
+- Anything newer than 2.06
 - The Experimental features: motion clarity, FreeSync and Radeon Chill switches, blocking overlays, stopping background apps
 - Moving itself to Program Files for Start with Windows
 - Settings from Flatline 1.8 or older. Open them once in a current Flatline, then import

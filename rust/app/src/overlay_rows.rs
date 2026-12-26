@@ -783,7 +783,7 @@ pub mod tests {
             "USAGE · MAX CORE: 23% · 71%",
             "GAME RAM: 8.4 GB",
             "REAL FPS: 69",
-            "GENERATED: 69 · 2x",
+            "GENERATED: +69 (2x)",
             "API: DX12",
             "PATH: Best",
             "CAP: Off",

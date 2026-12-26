@@ -16,7 +16,7 @@ pub fn parse(text: &str) -> Option<(HOT_KEY_MODIFIERS, u32)> {
             "plus" => key = Some(VK_OEM_PLUS.0),
             "minus" => key = Some(VK_OEM_MINUS.0),
             _ => {
-                let number = part.strip_prefix('f').and_then(|n| n.parse::<u16>().ok());
+                let number = part.strip_prefix('f').filter(|n| n.len() < 3).and_then(|n| n.parse::<u16>().ok());
                 key = Some(match (part.as_bytes(), number) {
                     (&[c], _) if c.is_ascii_alphanumeric() => c.to_ascii_uppercase().into(),
                     (_, Some(n @ 1..=24)) => VK_F1.0 + n - 1,
@@ -91,7 +91,8 @@ mod tests {
         assert_eq!(parse("Alt+F"), Some((MOD_NOREPEAT | MOD_ALT, b'F'.into())));
         assert_eq!(parse("ctrl + alt + 0").map(|k| k.1), Some(b'0'.into()));
         assert_eq!(parse("Alt+Plus").map(|k| k.1), Some(VK_OEM_PLUS.0.into()));
-        for bad in ["", "Alt", "Alt+", "Alt+F25", "Alt+F0", "Alt+é", "Alt+Home", "+"] {
+        for bad in ["", "Alt", "Alt+", "Alt+F25", "Alt+F0", "Alt+F1x", "Alt+F111", "Alt+F001", "Alt+é", "Alt+Home", "+"]
+        {
             assert_eq!(parse(bad), None, "{bad}");
         }
         assert_eq!(pressed(b'F'.into(), false, false, true, false), Pressed::Refused);

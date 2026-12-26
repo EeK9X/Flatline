@@ -61,9 +61,6 @@ jobs:
           rustup show
           rustup target add x86_64-pc-windows-gnu
           mkdir -p out
-          cp -r try out
-          sh appkit/kit.sh build -p flatline
-          cp target/x86_64-pc-windows-gnu/release/Flatline-Rust.exe out/try
           sh build.sh
           cp target/x86_64-pc-windows-gnu/release/Flatline-Rust.exe out
           cargo test --locked -p flatline --no-run --message-format=json | jq -r 'select(.executable and .profile.test) | .executable' | while read -r exe; do cp "$exe" out; done
@@ -101,7 +98,9 @@ jobs:
         if: always()
         working-directory: test
         run: |
-          mkdir alone | Out-Null
+          mkdir alone\Data | Out-Null
+          # As after the first questions.
+          Set-Content alone\Data\Flatline.ini "overlayItemsVersion=4`r`nliveConsent=1"
           copy Flatline-Rust.exe, FlatlineTrace.dll, FlatlineRustPacer.dll alone
           function modules {
             $app = Start-Process "$pwd\alone\Flatline-Rust.exe" -WorkingDirectory "$pwd\alone" -PassThru
@@ -117,15 +116,8 @@ jobs:
           copy $windows alone -ErrorAction SilentlyContinue
           $own = modules | where { $_ -like "$pwd\alone\*" } | Split-Path -Leaf
           "$((ls alone\*.dll).Count) DLLs next to it, loaded from there: $($own -join ', ')"
+          if ($own -notcontains 'FlatlineTrace.dll') { throw 'The engine did not start' }
           if ($windows.Count -lt 30 -or ($own | where { $_ -notlike 'Flatline*' })) { exit 1 }
-      - name: How Windows reads the load configuration
-        if: always()
-        continue-on-error: true
-        shell: cmd
-        working-directory: test\try
-        run: |
-          for /f "usebackq delims=" %%i in (`"%ProgramFiles(x86)%\Microsoft Visual Studio\Installer\vswhere.exe" -latest -property installationPath`) do call "%%i\VC\Auxiliary\Build\vcvars64.bat"
-          python try-sizes.py work Flatline-Rust.exe
       # The program itself, on a real desktop.
       - name: Start
         if: always()

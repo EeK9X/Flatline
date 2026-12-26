@@ -1283,7 +1283,8 @@ mod tests {
         for _ in 0..100 {
             std::thread::sleep(std::time::Duration::from_millis(50));
             b.tick(false);
-            if b.limiter.pacer.state_for_test() == State::Failed {
+            // Failed without the DLL, running with it.
+            if matches!(b.limiter.pacer.state_for_test(), State::Failed | State::Running) {
                 return;
             }
         }

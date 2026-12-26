@@ -101,19 +101,27 @@ impl Rates {
         (self.shown_fps - self.real_fps).max(0.0)
     }
 
-    /// "128 · 4x" while frames are generated ("1.5x" between whole steps), "0" while none are. The number is what is
-    /// left of the rounded total, so real and generated add up.
-    pub fn generated_text(&self) -> String {
-        let generated = self.shown_fps.round() - self.real_fps.round();
-        if !self.generating() || generated <= 0.0 {
-            return "0".into();
-        }
+    /// What is left of the rounded total, so real and generated add up; 0 while none are generated.
+    fn generated_whole(&self) -> f64 {
+        if self.generating() { (self.shown_fps.round() - self.real_fps.round()).max(0.0) } else { 0.0 }
+    }
+
+    /// "4x", or "1.5x" between whole steps.
+    fn multiplier_text(&self) -> String {
         let multiplier = self.shown_fps / self.real_fps;
         let whole = multiplier.round();
         if (multiplier - whole).abs() <= 0.12 {
-            format!("{generated} · {whole}x")
+            format!("{whole}x")
         } else {
-            format!("{generated} · {:.1}x", (multiplier * 10.0).round() / 10.0)
+            format!("{:.1}x", (multiplier * 10.0).round() / 10.0)
+        }
+    }
+
+    /// The overlay's row: "+128 (4x)" while frames are generated, "0" while none are.
+    pub fn generated_text(&self) -> String {
+        match self.generated_whole() {
+            0.0 => "0".into(),
+            generated => format!("+{generated} ({})", self.multiplier_text()),
         }
     }
 }
@@ -337,7 +345,11 @@ impl Summary {
             _ if self.samples > 0 && !self.found => "None found".into(),
             None => "—".into(),
             Some(_) if self.generating_pct <= 0.0 => "Not used".into(),
-            Some(rates) => format!("{:.0} / {}", rates.real_fps.round(), rates.generated_text()),
+            Some(rates) => {
+                let (real, generated) = (rates.real_fps.round(), rates.generated_whole());
+                let step = if generated > 0.0 { format!(" · {}", rates.multiplier_text()) } else { String::new() };
+                format!("{real} / {generated}{step}")
+            }
         }
     }
 }

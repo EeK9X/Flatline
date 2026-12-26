@@ -359,7 +359,7 @@ fn real_and_generated_frames_are_told_apart() {
         }
     }
     let text = |real_fps, shown_fps| Rates { real_fps, shown_fps }.generated_text();
-    assert_eq!([text(42.6, 170.4), text(60.0, 90.0), text(60.0, 60.0)], ["127 · 4x", "30 · 1.5x", "0"]);
+    assert_eq!([text(42.6, 170.4), text(60.0, 90.0), text(60.0, 60.0)], ["+127 (4x)", "+30 (1.5x)", "0"]);
 
     // One broken time far ahead doesn't make it keep everything.
     let mut meter = Meter::new(TICKS);

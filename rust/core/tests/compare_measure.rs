@@ -649,7 +649,9 @@ fn hdr_facts(cases: &mut Cases, r: &mut Random) {
         auto_hdr: global || forced,
     };
     let (d, g) = (known.then_some(&display), running.then_some(&game));
-    let mut f = Fields::new().text(hdr::display_summary(d)).text(hdr::game_summary(g)).text(hdr::fix_idle_text(&game));
+    // Motion clarity is an Experimental feature, which this version leaves out.
+    let about_game = hdr::game_summary(g).replace("limiter runs", "limiter or motion clarity runs");
+    let mut f = Fields::new().text(hdr::display_summary(d)).text(about_game).text(hdr::fix_idle_text(&game));
     for note in hdr::notes(d, g) {
         f = f.flag(note.kind == hdr::NoteKind::Warning).flag(note.kind == hdr::NoteKind::Game).text(note.text);
     }

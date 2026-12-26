@@ -2,7 +2,7 @@
 
 A checklist for the Rust rebuild, taken from the C++ code of the **Stable** edition. Each row is one behavior.
 
-- `Status`: `done`, with what is different on purpose, or `left out` (on purpose). Read against the Rust code on 2026-12-26, version 2.05 included; the tests cover part of it. What real NVIDIA, AMD and Intel cards, games and HDR displays do with it is not tested yet.
+- `Status`: `done`, with what is different on purpose, or `left out` (on purpose). Read against the Rust code on 2026-12-26, version 2.06 included; the tests cover part of it. What real NVIDIA, AMD and Intel cards, games and HDR displays do with it is not tested yet.
 - `main.cpp` is `src/app/main.cpp`. Other files are in `src/app` unless a folder is given (`core/` is `src/core`).
 - Line numbers are from the code this list was made from; the function name is the better anchor once lines move.
 - "DIP" is a pixel at 100% scaling. "Admin" is Windows administrator rights.
@@ -1136,6 +1136,20 @@ Items are 35 readings, each on or off, in five groups. A group with no rows is l
 | UNI-14 | Portable: a hidden command removes Flatline's own files, their `.old` leftovers and `Data` a few seconds after closing; the folder itself only when empty. | ScheduleFolderRemoval main.cpp:15097, kPortableFiles main.cpp:15090 | done |
 | UNI-15 | Copying the settings failed: they stay where they are and the summary says so. | main.cpp:15380 | done |
 | UNI-16 | Summary `Flatline is uninstalled` or `Flatline is uninstalled, with problems`: one line per thing, then `Not finished:`. Installed: only with problems. | main.cpp:15408 | done: asks when something can't be put back |
+
+### New in 2.06
+
+| ID | Behavior | Where | Status |
+|---|---|---|---|
+| NEW-01 | A second start with the same settings shows the open window and ends; with Start with Windows it shows nothing. | ClaimSettings main.cpp | done: one Flatline (Rust preview) at a time, whatever its folder |
+| NEW-02 | When Windows shuts down, the last change and the running session's log entry are saved. A canceled shutdown does nothing. | WM_ENDSESSION main.cpp | done |
+| NEW-03 | Uninstall keeps the notes of driver values it couldn't put back and says where they are. | RunUninstall main.cpp, core/own_files.h | done: says so before it goes on |
+| NEW-04 | The icon next to the clock comes back when Explorer restarts. | PutTrayIconBack main.cpp | done |
+| NEW-05 | Stable takes Alt+M as a shortcut. | ShortcutTakenBy main.cpp | done |
+| NEW-06 | Only whole names of function keys count as shortcuts. | core/ingame_keys.h FunctionKeyNumber | done |
+| NEW-07 | The update button says `Checking…` or `Downloading…`. | core/update.h UpdateButtonText | done |
+| NEW-08 | The GENERATED row reads `+78 (2x)`; the Analyzer keeps `78 · 2x`. | core/frame_gen.cpp | done |
+| NEW-09 | Rows that come after 2.06, such as TOTAL FPS on the overlay. | | left out: newer than this preview |
 
 ## 11. Test switches
 

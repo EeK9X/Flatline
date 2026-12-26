@@ -251,7 +251,22 @@ fn every_tab_at_every_text_size_and_what_is_changed_stays() {
     let mut second = App::run(&dir, &[]);
     assert!(wait("the second start to end", || second.try_wait().unwrap()).success());
     wait("the window", || shown(app.main()).then_some(()));
+    // Start with Windows doesn't.
+    send(app.main(), WM_CLOSE, 0);
+    let mut second = Command::new(dir.join("Flatline-Rust.exe")).arg("/autostart").spawn().unwrap();
+    assert!(wait("the start with Windows to end", || second.try_wait().unwrap()).success());
+    sleep(Duration::from_millis(500));
+    assert!(!shown(app.main()));
+    app.exit();
+
+    // Windows shuts down right after a change.
+    let app = App::start(&dir, &[]);
+    app.press(SETTINGS);
+    app.press(SECTION);
+    let before = app.settings();
     app.press(TO_TRAY);
+    send(window("Flatline-Rust.Tray").unwrap(), WM_ENDSESSION, 1);
+    assert_ne!(app.settings(), before);
     let mut app = app;
     post(app.main(), WM_CLOSE, 0);
     app.ended();
@@ -341,8 +356,27 @@ fn uninstall_takes_only_its_own_files() {
     let more: Vec<_> = left.keys().filter(|p| p.starts_with(&dir) && !mine.contains(p)).collect();
     assert!(more.is_empty(), "left behind: {more:?}");
 
-    // The same with nothing of the user's: the folder goes too.
+    // Driver values that can't be put back, here for want of an NVIDIA card: their note stays, and works later.
     fs::remove_dir_all(&dir).unwrap();
+    let dir = folder("uninstall later");
+    for _ in 0..2 {
+        let note = dir.join("Data").join("fixed-refresh-backup.ini");
+        let text = "chrome.exe|Google Chrome|0|0|0|0\n";
+        let mut app = App::start(&dir, &[("FLATLINE_TEST_OPEN", "settings/general")]);
+        fs::write(&note, text).unwrap();
+        answer(app.ask(UNINSTALL), DELETE);
+        answer(wait("the question about the driver", || window("TDialog")), OK);
+        answer(wait("the last message", || window("TDialog")), OK);
+        app.ended();
+        wait("the program's file to go", || (!dir.join("Flatline-Rust.exe").exists()).then_some(()));
+        let left: Vec<_> = files(&dir).into_keys().map(|p| p.file_name().unwrap().to_owned()).collect();
+        assert_eq!(left, ["about this folder.txt", "fixed-refresh-backup.ini"]);
+        assert_eq!(fs::read_to_string(&note).unwrap(), text);
+        fs::copy(built(), dir.join("Flatline-Rust.exe")).unwrap();
+    }
+    _ = fs::remove_dir_all(dir.parent().unwrap());
+
+    // The same with nothing of the user's: the folder goes too.
     let dir = folder("uninstall all");
     let mut app = App::start(&dir, &[("FLATLINE_TEST_OPEN", "settings/general")]);
     answer(app.ask(UNINSTALL), DELETE);

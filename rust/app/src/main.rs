@@ -50,6 +50,10 @@ use appkit::ui::Kind;
 use appkit::window::{self, Options};
 use flatline_core::file;
 use flatline_core::settings::Settings;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
+use windows::Win32::UI::WindowsAndMessaging::{ChangeWindowMessageFilter, MSGFLT_ADD, RegisterWindowMessageW};
+use windows::core::w;
 
 static INFO: AppInfo = AppInfo {
     name: "Flatline (Rust preview)",
@@ -108,7 +112,15 @@ fn revert(home: &Home) -> Result<(), String> {
         ),
         Ok(()) => (),
     }
-    let text = failed.iter().map(|why| format!("\u{2022} {why}")).collect::<Vec<_>>().join("\n");
+    let mut text = failed.iter().map(|why| format!("\u{2022} {why}")).collect::<Vec<_>>().join("\n");
+    hold_notes(&home.data);
+    if !NEEDED.lock().unwrap_or_else(PoisonError::into_inner).is_empty() {
+        text += &format!(
+            "\n\nIf you uninstall anyway, the old driver values stay noted in this folder, so don't delete it:\n{}\nTo put \
+             them back later, put Flatline back where it was and uninstall it once more.",
+            home.data.display()
+        );
+    }
     let ask = "Some changes couldn't be put back";
     if failed.is_empty()
         || dialog::confirm(
@@ -126,10 +138,43 @@ fn revert(home: &Home) -> Result<(), String> {
     }
 }
 
+/// Undo notes that uninstalling must not take along, with the texts to put them back.
+static NEEDED: Mutex<Vec<(PathBuf, Vec<u8>)>> = Mutex::new(Vec::new());
+
+/// What names the Data folder as this app's: without it Flatline would refuse the folder when it is put back there.
+const FOLDER_NOTE: &str = "about this folder.txt";
+
+/// The notes of driver values that are still changed, before their files go.
+fn hold_notes(data: &Path) {
+    let read = |name| std::fs::read(data.join(name)).ok().map(|text| (data.join(name), text));
+    let mut notes: Vec<_> =
+        [drs::CAPS_NOTE, drs::FIXED_NOTE, drs::PRESENT_NOTE, vrr::NOTE].into_iter().filter_map(read).collect();
+    if !notes.is_empty() {
+        notes.extend(read(FOLDER_NOTE));
+    }
+    *NEEDED.lock().unwrap_or_else(PoisonError::into_inner) = notes;
+}
+
+/// Once the app's files are gone: nobody could put the driver's old values back without the notes.
+fn keep_notes() {
+    for (file, text) in NEEDED.lock().unwrap_or_else(PoisonError::into_inner).drain(..) {
+        _ = file.parent().map(std::fs::create_dir_all);
+        _ = std::fs::write(file, text);
+    }
+}
+
 fn main() {
     late::load();
+    // Start with Windows opens no window when Flatline is open already.
+    let quiet = std::env::args_os().any(|arg| arg.eq_ignore_ascii_case("/autostart"));
+    if quiet && appkit::sys::find_window(&INFO.tray_class()).is_some() {
+        return;
+    }
+    // Explorer isn't an administrator: without this its news that the icons next to the clock are gone doesn't come in.
+    // SAFETY: names one harmless message for this program's windows.
+    unsafe { _ = ChangeWindowMessageFilter(RegisterWindowMessageW(w!("TaskbarCreated")), MSGFLT_ADD) };
     let hooks = Hooks { valid: file::is_ours, look: |text| app::look(&Settings::read(text)), revert };
-    let Some(started) = portable::start(&INFO, hooks) else { return };
+    let Some(started) = portable::start(&INFO, hooks) else { return keep_notes() };
     let options = Options { design: app::DESIGN, ..Options::default() };
     window::run(&INFO, options, |host| Flatline::new(host, started));
 }

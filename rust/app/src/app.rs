@@ -168,6 +168,7 @@ impl Flatline {
         self.save_now();
         if self.home.uninstall(ui.host().main_window()) {
             self.gone = true;
+            crate::keep_notes();
             ui.host().exit();
         } else {
             // It ends before anything is put back.

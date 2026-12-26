@@ -21,7 +21,7 @@ What this version protects, from whom, and what it doesn't try to. Update this p
 | RenoDX and Luma lists | Read when you press the button, for names and links only. Links open only on known sites |
 | ReShade presets | Read as text, 1 MB at most. Nothing in them is run |
 | Window names, frame events, memory shared with the part in the game | Numbers and text with limits. The Rust code can't read past the end of what it was given |
-| DLLs | Windows' own from System32. Flatline's three from its own folder, by full path |
+| DLLs | Windows' own from System32, also when a file with the same name is next to the exe (`late.py`). Flatline's three from its own folder, by full path |
 | Test switches (environment variables) | They choose a tab, name a file to log links to, or point the update check at this same PC. The program that starts Flatline has to set them |
 
 ## What it trusts

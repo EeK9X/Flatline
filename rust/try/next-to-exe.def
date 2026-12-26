@@ -1,4 +1,0 @@
-EXPORTS
-GetFileVersionInfoSizeW=DllMain
-GetFileVersionInfoW=DllMain
-VerQueryValueW=DllMain
