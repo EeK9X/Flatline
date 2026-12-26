@@ -1,7 +1,7 @@
 {
-  "version": "2.05.461",
-  "zip": "Flatline-2.05.461-experimental-portable.zip",
-  "sha256": "90350d5fb8d7b898dbdb8545df0fd5a4554990c658a85fa2ce4c35197b8a3fbe",
+  "version": "2.06.468",
+  "zip": "Flatline-2.06.468-experimental-portable.zip",
+  "sha256": "b64d00e04d83aa6ea2d83332757ba400872e7bbf1620d00e3d09f92852b631cd",
   "channel": "experimental",
-  "notes": "- Going back to Stable now also turns motion clarity off\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.05"
+  "notes": "- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.06"
 }

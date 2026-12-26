@@ -1,6 +1,6 @@
 {
-  "version": "2.05.461",
-  "zip": "Flatline-2.05.461-portable.zip",
-  "sha256": "764345af13c261cfc83f5ecf08da1b6a1adcbda3a4bb6b04a4b6c285dde667e2",
-  "notes": "- Fixed: \"Never treat as games\" and \"Always treat as games\" kept only their first line after a restart. If you had more than one app there, check that your list is complete\n- Fixed: an empty settings file or a full disk could wipe your settings and their copy. Settings are now replaced only once the new file is complete, and an empty file comes back from the copy\n- Fixed: choosing Start fresh and then keeping a copy wrote over the earlier settings. They now move to a folder named Earlier settings inside the copy\n- Fixed: folder and app names with letters such as Cyrillic or Japanese weren't saved, nor were the settings after them\n- Fixed: a game you had switched away from kept its frame cap after Flatline closed. Caps set in the NVIDIA driver still stay, as before\n- Fixed: after going back to Stable, G-SYNC stayed off in games that had used motion clarity. Restart the game to get it back"
+  "version": "2.06.468",
+  "zip": "Flatline-2.06.468-portable.zip",
+  "sha256": "c371169901a3287a908908d03e27a07a567847eedda77ed5ac4e206aa5588fe5",
+  "notes": "- The overlay's GENERATED row now reads +78 (2x) instead of 78 · 2x, so it's clear that these frames come on top of the real ones\n- Fixed: starting Flatline twice opened a second one, and the last one closed wrote over the other's settings. Now the open one comes to the front\n- Fixed: what you changed just before Windows shut down could be lost, and so could the log of the game session still running\n- Fixed: when Uninstall couldn't put a graphics driver setting back, it also deleted the note of the old value. The note now stays, and Uninstall says where it is\n- Fixed: Flatline's icon next to the clock didn't come back after Windows Explorer restarted\n- Fixed: Stable refused Alt+M as a shortcut, keeping it for motion clarity, which only Experimental has\n- Fixed: the update button said Checking while an update was downloading\n- Fixed: a shortcut mistyped in the settings file, such as F1x, counted as F1"
 }
