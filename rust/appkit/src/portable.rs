@@ -70,7 +70,6 @@ pub struct Started {
 /// First thing in `main`: handles the command line, a second start, the first-run questions and the settings file.
 /// None: nothing more to do, end the program.
 pub fn start(info: &'static AppInfo, hooks: Hooks) -> Option<Started> {
-    sys::only_windows_dlls();
     let args: Vec<String> = std::env::args_os().skip(1).map(|a| a.to_string_lossy().into_owned()).collect();
     let has = |a: &str| args.iter().any(|x| x.eq_ignore_ascii_case(a));
     let mut home = Home::new(info, sys::exe_path(), hooks);

@@ -66,13 +66,6 @@ pub fn exe_path() -> PathBuf {
     std::env::current_exe().unwrap_or_default()
 }
 
-/// From here on a DLL asked for by name comes from the System folder only, also when a part of Windows asks: never one
-/// that someone put next to the exe. `kit.sh build` does the same for the DLLs in the exe's import list.
-pub fn only_windows_dlls() {
-    // SAFETY: sets one option of this process.
-    unsafe { _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32) };
-}
-
 /// Loads a function that older Windows versions don't have, or that has no name.
 pub fn system_proc(dll: PCWSTR, name: PCSTR) -> Option<unsafe extern "system" fn() -> isize> {
     // SAFETY: only loads from the System folder; the result is checked by GetProcAddress.

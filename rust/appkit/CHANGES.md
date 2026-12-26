@@ -1,11 +1,5 @@
 # Changes
 
-## 0.4.6
-
-Look at this in your app: load your own DLLs by their full path. By name alone they are no longer found.
-
-- DLLs come from Windows' System folder only, never from the app's folder, where a file with the name of one of Windows' DLLs could have been put. `portable::start` sees to the ones loaded while the app runs, `kit.sh build` to the ones in the import list of every exe and DLL it builds (Windows 10 1607 and later). Programs that don't call `portable::start` can call `sys::only_windows_dlls` first thing.
-
 ## 0.4.5
 
 Nothing to do in the apps.

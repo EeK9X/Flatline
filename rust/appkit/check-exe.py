@@ -2,9 +2,6 @@
 """Checks a finished exe or DLL before it is published, without running it.
 
   python3 check-exe.py <file>...              thread-local offsets and build paths; exit code 1 when something is wrong
-  python3 check-exe.py --protect <file>...    makes Windows 10 and 11 load the DLLs in the file's import list only from
-                                              the System folder (what Microsoft's linker does for
-                                              /DEPENDENTLOADFLAG:0x800; MinGW's can't)
   python3 check-exe.py --move <file> <new>    writes the file as Windows loads it at another address, to test that one
 
 Windows loads programs at an address of its choice and corrects the addresses inside them from a list in the file. Rust
@@ -70,40 +67,6 @@ def check(path):
     return not wrong
 
 
-def protect(path):
-    """Without this a version.dll or the like next to the exe, say in Downloads, is loaded instead of Windows' own."""
-    pe = Pe(path)
-    d, opt = pe.d, pe.opt
-    # The size of the load configuration (as in older compilers' files) and where its DependentLoadFlags are.
-    size, flags = (0x70, 0x4E) if pe.is64 else (0x40, 0x36)
-    entry = opt + (112 if pe.is64 else 96) + 10 * 8
-    rva = struct.unpack_from("<I", d, entry)[0]
-    if rva:
-        at = pe.offset(rva)
-        if struct.unpack_from("<I", d, at)[0] < flags + 2:
-            sys.exit(f"{path}: its load configuration is too old")
-    else:
-        # A section of its own at the end, all zero but for the size and the flags.
-        section_align, file_align = struct.unpack_from("<II", d, opt + 32)
-        count, opt_size = struct.unpack_from("<H", d, opt - 18)[0], struct.unpack_from("<H", d, opt - 4)[0]
-        image, headers = struct.unpack_from("<II", d, opt + 56)
-        head = opt + opt_size + 40 * count
-        if head + 40 > headers or any(d[head:head + 40]):
-            sys.exit(f"{path}: no room for another section")
-        up = lambda n, to: (n + to - 1) // to * to
-        rva, at = up(image, section_align), up(len(d), file_align)
-        d.extend(bytes(at + up(size, file_align) - len(d)))
-        struct.pack_into("<I", d, at, size)
-        struct.pack_into("<8sIIIIIIHHI", d, head, b".loadcfg", size, rva, up(size, file_align), at, 0, 0, 0, 0, 0x40000040)
-        struct.pack_into("<H", d, opt - 18, count + 1)
-        struct.pack_into("<I", d, opt + 56, rva + up(size, section_align))
-        struct.pack_into("<II", d, entry, rva, size)
-    struct.pack_into("<H", d, at + flags, 0x800)
-    # The checksum isn't checked for programs; 0 means there is none.
-    struct.pack_into("<I", d, opt + 64, 0)
-    open(path, "wb").write(d)
-
-
 def move(path, new):
     pe = Pe(path)
     if not pe.is64:
@@ -120,9 +83,6 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     if len(a) == 3 and a[0] == "--move":
         move(a[1], a[2])
-    elif len(a) > 1 and a[0] == "--protect":
-        for p in a[1:]:
-            protect(p)
     elif a and not a[0].startswith("-"):
         sys.exit(0 if all([check(p) for p in a]) else 1)
     else:

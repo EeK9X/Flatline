@@ -18,6 +18,7 @@ mod hdr_mods;
 mod hdr_tab;
 mod hotkey;
 mod import;
+mod late;
 mod limiter;
 mod live;
 mod other_gpu;
@@ -126,6 +127,7 @@ fn revert(home: &Home) -> Result<(), String> {
 }
 
 fn main() {
+    late::load();
     let hooks = Hooks { valid: file::is_ours, look: |text| app::look(&Settings::read(text)), revert };
     let Some(started) = portable::start(&INFO, hooks) else { return };
     let options = Options { design: app::DESIGN, ..Options::default() };
