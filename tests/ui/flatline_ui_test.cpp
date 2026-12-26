@@ -2031,7 +2031,7 @@ int wmain(int argc, wchar_t** argv) {
             HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 15000);
             if (!asked) break;
             const std::wstring said = DialogText(asked);
-            told |= Contains(said, L"It needs what is left in ") && Contains(said, L"\\Data, so don't delete that");
+            told |= Contains(said, L"It needs what is left in ") && Contains(said, L"\\Data, so don't delete that") && !Contains(said, L"delete anything left");
             Press(asked, i == 0 ? choice : IDOK);
             Pause(500);
         }

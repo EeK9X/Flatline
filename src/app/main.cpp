@@ -15505,7 +15505,8 @@ int RunUninstall(bool fromSetup, bool silent) {
                                                : L"G-SYNC is back on for the " + std::to_wstring(fixedApps) + L" apps you fixed for flicker.");
         if (portable && choice == kKeep && !reports.empty() && ReportFolder() == ExeFolder() / L"Reports")
             line(L"Your reports stay in " + ReportFolder().wstring() + L".");
-        if (portable) line(L"If a game that used Flatline's limiter is still open, close it, then delete anything left in the folder.");
+        if (portable) line(L"If a game that used Flatline's limiter is still open, close it, then delete " +
+            std::wstring(needed.empty() && !keepNotes ? L"anything left in the folder." : L"the program files left in the folder."));
         if (!problems.empty()) {
             std::wstring list;
             size_t start = 0;
@@ -17484,9 +17485,9 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     case WM_ENDSESSION:
         if (!wParam) return 0;
         // Windows is closing: WM_DESTROY never comes.
+        if (std::wstring error; g_firstCopy) RestoreAmd(error);   // First: a settings copy on a slow drive could use up the time.
         SaveOpenEdits(window);   // 2.06.
         EndSessionWithLastFrames();
-        if (std::wstring error; g_firstCopy) RestoreAmd(error);
         return 0;
     case WM_DISPLAYCHANGE:
         if (g_monitoring) SampleForeground();
