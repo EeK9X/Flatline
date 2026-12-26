@@ -69,6 +69,12 @@ int main(int argc, char**) {
     first.block->loadCapLowMilliFps = 40000;
     first.block->hdrFixOn = 1;
     Check(third.Play(30) && second.block->targetMilliFps == 90000, "two games in the background keep theirs");
+    pc::UncapKept();
+    Check(first.block->targetMilliFps == 0 && second.block->targetMilliFps == 0 && first.block->loadCapLowMilliFps == 0, "Remove all caps: the games in the background run free");
+    Check(first.block->hdrFixOn == 1 && third.block->targetMilliFps == 30000, "and nothing else changes");
+    first.block->targetMilliFps = 60000;
+    second.block->targetMilliFps = 90000;
+    first.block->loadCapLowMilliFps = 40000;
     pc::ReleaseAll();
     Check(third.block->targetMilliFps == 0, "Flatline closes: the game in front runs free");
     Check(first.block->targetMilliFps == 0 && second.block->targetMilliFps == 0, "and so do the games in the background");

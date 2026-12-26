@@ -309,12 +309,16 @@ void CloseOsdShareLocked() {
     g_osdShare = OsdShare{};
 }
 
+void Uncap(core::PacerBlock* b) {
+    b->targetMilliFps = 0;
+    if (b->dllVersion >= core::kLoadCapDll) b->loadCapLowMilliFps = 0;
+}
+
 // The game's own frames and picture; the DLL stays until the game closes.
 void PassThrough(core::PacerBlock* b) {
-    b->targetMilliFps = 0;
+    Uncap(b);
     if (b->dllVersion >= 12400 && b->motionMode) { b->motionMode = 0; b->motionSequence = b->motionSequence + 1; }
     if (b->dllVersion >= 14200) { b->hdrFixOn = 0; b->hdrFixCompare = 0; }   // 1.42: the game's picture as it is.
-    if (b->dllVersion >= core::kLoadCapDll) b->loadCapLowMilliFps = 0;
     if (b->dllVersion >= 14300) b->sdrHdrOn = 0;   // 1.43: a converted game shows plain SDR again.
 }
 
@@ -369,18 +373,30 @@ void Detach(bool keepCap) {
     g_status = HostStatus{};
 }
 
-void ReleaseAll() {
-    Detach();
-    std::lock_guard lock(g_mutex);
+namespace {
+// Call with g_mutex held.
+void ChangeKeptLocked(void (*change)(core::PacerBlock*)) {
     for (const DWORD processId : g_kept) {
         HANDLE mapping{};
         core::PacerBlock* block{};
         if (!OpenBlock(processId, mapping, block)) continue;   // That game has closed.
-        PassThrough(block);
+        change(block);
         block->appSequence = block->appSequence + 1;
         UnmapViewOfFile(block);
         CloseHandle(mapping);
     }
+}
+} // namespace
+
+void UncapKept() {
+    std::lock_guard lock(g_mutex);
+    ChangeKeptLocked(Uncap);
+}
+
+void ReleaseAll() {
+    Detach();
+    std::lock_guard lock(g_mutex);
+    ChangeKeptLocked(PassThrough);
     g_kept.clear();
 }
 

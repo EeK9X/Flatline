@@ -159,6 +159,11 @@ private:
     std::map<std::wstring, DriverBackupEntry> m_entries;
 };
 
+// What Flatline's own limiter means for the driver cap Flatline set (2.08). The driver reads a cap only when a game starts,
+// so a game the limiter can't run in (anti-cheat) has to keep its cap after it closes.
+enum class DriverCapStep { Hold, Leave, Remove };   // Hold: the driver caps this game. Remove: Flatline's limiter does.
+DriverCapStep StepForDriverCap(bool limiterCanRun, bool limiterRuns, bool gameRunning, bool driverHasCap);
+
 // The game the GPU power safeguard may close (process ids, 0 = none): the one being measured (2.08). With nothing measured,
 // the limiter's game, but never an app picked by hand for the limiter.
 uint32_t PowerCloseTarget(uint32_t measured, uint32_t limited, bool pickedByHand);

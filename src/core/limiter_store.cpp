@@ -189,6 +189,12 @@ bool DriverBackup::Outdated(const std::wstring& exe, const std::wstring& current
     return entry.createdProfile && !currentProfile.empty() && entry.profileName != Clean(currentProfile);
 }
 
+DriverCapStep StepForDriverCap(bool limiterCanRun, bool limiterRuns, bool gameRunning, bool driverHasCap) {
+    if (!limiterCanRun) return DriverCapStep::Hold;
+    if (!gameRunning) return driverHasCap ? DriverCapStep::Hold : DriverCapStep::Leave;
+    return limiterRuns ? DriverCapStep::Remove : DriverCapStep::Leave;
+}
+
 uint32_t PowerCloseTarget(uint32_t measured, uint32_t limited, bool pickedByHand) {
     return measured ? measured : pickedByHand ? 0 : limited;
 }

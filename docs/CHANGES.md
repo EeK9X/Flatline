@@ -7,6 +7,8 @@ Say what changed for people using Flatline, one short line each. "none" under St
 
 ## 2.08
 ### Stable
+- Fixed: games with anti-cheat lost their NVIDIA driver cap each time they closed, so the next start had none. After this update, start such a game once and restart it; the cap then stays
+- Fixed: Remove all caps left the cap on games in the background until they closed
 - Fixed: if an NVIDIA driver installation replaced the profile Flatline had made for a game, a driver cap set after that stayed when you removed it or uninstalled Flatline. If a game still has one, turn off Max Frame Rate for it in the NVIDIA Control Panel
 - Fixed: with Close the game on for the GPU power alert and another app picked by hand in the limiter, Flatline asked that app to close instead of your game
 

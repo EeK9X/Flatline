@@ -89,6 +89,11 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 60. The GPU power safeguard closes the game being measured, never another app picked by hand for the limiter (bug fixed in
     2.08). Unit: PowerSafeguardClosesOnlyTheMeasuredGame.
 
+61. A game Flatline's limiter can't run in (anti-cheat) keeps its driver cap after it closes (bug fixed in 2.08). Unit:
+    ADriverCapOutlivesAGameTheLimiterCantRunIn. The driver change itself: no NVIDIA card on CI.
+62. Remove all caps also frees games in the background, and leaves their other features on (bug fixed in 2.08). Test:
+    pacer_host_test (Windows, or under Wine).
+
 ## Updates
 
 59. The update button says whether Flatline is checking or downloading (bug fixed in 2.06). Unit:

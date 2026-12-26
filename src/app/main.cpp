@@ -7069,7 +7069,15 @@ void LimiterStep() {
         UpdateLimiterUi();
         return;
     }
-    if (useLive) {
+    const bool liveRuns = LiveReady(live) && live.processId == g_limiterPid && live.presents > 0;
+    const auto capStep = core::StepForDriverCap(useLive, liveRuns, LimiterGameRunning(), g_driverCapFps > 0 && DriverHasFlatlineCap(g_limiterExe));
+    if (capStep == core::DriverCapStep::Leave) {
+        g_limiterOverSince = 0;
+        g_limiterNeedsRestart = false;
+        UpdateLimiterUi();
+        return;
+    }
+    if (capStep == core::DriverCapStep::Remove) {
         // Remove Flatline's own driver cap so it can't hold the game below the live cap.
         if (g_limiterReadDone && g_driverCapFps > 0 && !g_liveDriverCleared && DriverHasFlatlineCap(g_limiterExe)) {
             nv::RequestRestore(g_limiterExe);
@@ -7470,6 +7478,8 @@ void SetLimiterEngine(core::LimiterEngine engine) {
     g_limiterRequestedFps = 0;
     if (engine == core::LimiterEngine::Driver) pc::SetCap(0, static_cast<core::PacingPoint>(EffectivePacing()), true);
     if (engine == core::LimiterEngine::Game) { pc::Detach(); ResetLiveState(); }
+    // Picked while the game is closed: its next start is without the driver cap.
+    if (engine == core::LimiterEngine::Live && !LimiterGameRunning() && DriverHasFlatlineCap(g_limiterExe)) nv::RequestRestore(g_limiterExe);
     LimiterTick();
     RenderOverlay();
 }
@@ -7528,6 +7538,7 @@ void RestoreDriverSettings() {
     SaveGameRules();
     g_limiterRequestedFps = 0;
     g_limiterNeedsRestart = false;
+    pc::UncapKept();   // Games in the background; the next tick frees the one in front.
     nv::RequestRestoreAll();
     UpdateLimiterUi();
 }

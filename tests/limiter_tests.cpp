@@ -87,6 +87,18 @@ TEST(ACapInANewDriverProfileGetsItsOwnNote) {
     CHECK(!backup.Outdated(L"game.exe", L"Some Game, renamed"));   // The old value still has to come back.
 }
 
+TEST(ADriverCapOutlivesAGameTheLimiterCantRunIn) {
+    // An anti-cheat game: capped by the driver while it runs. Closed, nothing says the limiter can't run any more.
+    CHECK(StepForDriverCap(false, false, true, true) == DriverCapStep::Hold);
+    CHECK(StepForDriverCap(true, false, false, true) == DriverCapStep::Hold);
+    // The next start, until the game is checked again.
+    CHECK(StepForDriverCap(true, false, true, true) == DriverCapStep::Leave);
+    // Flatline's limiter really runs: the driver cap goes.
+    CHECK(StepForDriverCap(true, true, true, true) == DriverCapStep::Remove);
+    // A closed game without a driver cap doesn't get one.
+    CHECK(StepForDriverCap(true, false, false, false) == DriverCapStep::Leave);
+}
+
 TEST(PowerSafeguardClosesOnlyTheMeasuredGame) {
     CHECK_EQ(PowerCloseTarget(10, 10, false), 10u);
     CHECK_EQ(PowerCloseTarget(10, 20, true), 10u);   // Another app is picked by hand in the limiter.
