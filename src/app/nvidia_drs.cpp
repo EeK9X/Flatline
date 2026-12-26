@@ -229,6 +229,8 @@ DrsResult ApplyNow(const std::wstring& exe, int fps) {
         // Undo what is left of Flatline's own profile, then note the profile the game uses now.
         std::wstring message;
         if (!RestoreLocked(session.Handle(), exe, backup.Get(exe), message)) { r.message = L"Could not remove Flatline's earlier driver profile: " + message; return r; }
+        status = NvAPI_DRS_SaveSettings(session.Handle());   // Before its note goes, or a failure below would leave it behind.
+        if (status != NVAPI_OK) { r.message = L"The driver did not save the removal of Flatline's earlier profile: " + StatusText(status); return r; }
         backup.Remove(exe);
         status = FindOrCreateProfile(session.Handle(), exe, true, profile, created);   // The handle may have moved.
         if (status != NVAPI_OK) { r.message = L"Could not find the driver profile for " + exe + L": " + StatusText(status); return r; }
