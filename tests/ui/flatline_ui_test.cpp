@@ -1383,27 +1383,36 @@ int wmain(int argc, wchar_t** argv) {
         Check(!reportFree, L"Shortcuts: the report shortcut (Ctrl+Alt+D) is held everywhere");
         // Alt+M is motion clarity's, which only the Experimental build has: Stable takes it for something else (2.06).
         const auto press = [&](WORD key) {
+            ToFront(main);
             const DWORD theirs = GetWindowThreadProcessId(keys, nullptr), mine = GetCurrentThreadId();
-            BYTE before[256]{}, alt[256]{};
-            AttachThreadInput(mine, theirs, TRUE);   // Shares the key state, so Alt counts as held there too.
-            GetKeyboardState(before);
-            alt[VK_MENU] = 0x80;
-            SetKeyboardState(alt);
-            PostMessageW(keys, WM_SYSKEYDOWN, key, 0);
-            Pause(500);
-            SetKeyboardState(before);
+            AttachThreadInput(mine, theirs, TRUE);   // Only so the focus can be put on another program's field.
+            SetFocus(keys);
             AttachThreadInput(mine, theirs, FALSE);
+            Pause(300);
+            INPUT in[4]{};
+            for (int i = 0; i < 4; ++i) {   // Alt down, key down, key up, Alt up.
+                in[i].type = INPUT_KEYBOARD;
+                in[i].ki.wVk = i == 0 || i == 3 ? static_cast<WORD>(VK_MENU) : key;
+                in[i].ki.dwFlags = i >= 2 ? KEYEVENTF_KEYUP : 0;
+            }
+            SendInput(4, in, sizeof(INPUT));
+            Pause(500);
+        };
+        const auto typed = [&] {   // GetWindowText doesn't read another program's text fields.
+            wchar_t text[100]{};
+            SendMessageW(keys, WM_GETTEXT, std::size(text), reinterpret_cast<LPARAM>(text));
+            return std::wstring(text);
         };
         press('M');
         HWND refused = WaitWindow(Pid(process), L"Flatline.Dialog", 1000);
         if (Contains(version, L"Experimental")) {
-            Check(refused && Contains(DialogText(refused), L"motion clarity shortcut") && Text(keys) == L"Alt+F", L"Shortcuts: Experimental keeps Alt+M for motion clarity");
+            Check(refused && Contains(DialogText(refused), L"motion clarity shortcut") && typed() == L"Alt+F", L"Shortcuts: Experimental keeps Alt+M for motion clarity");
         } else {
-            Check(!refused && Text(keys) == L"Alt+M", L"Shortcuts: Stable takes Alt+M");
+            Check(!refused && typed() == L"Alt+M", L"Shortcuts: Stable takes Alt+M (is \"" + typed() + L"\"" + (refused ? L", asked: " + DialogText(refused) : L"") + L")");
         }
         if (refused) Press(refused, IDOK);
         press('F');
-        Check(Text(keys) == L"Alt+F", L"Shortcuts: and Alt+F again");
+        Check(typed() == L"Alt+F", L"Shortcuts: and Alt+F again");
     }
 
     // 1.81: in-game shortcuts for the cap and pacing, off by default; in both builds since 1.88.
