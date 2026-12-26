@@ -466,6 +466,8 @@ impl Settings {
             s.report_folder.clear();
         }
         s.other.clear();
+        // What that copy did to the driver is not this one's doing.
+        s.gsync = None;
         (s, left_out)
     }
 

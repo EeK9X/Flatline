@@ -9,11 +9,13 @@ use flatline_core::frames::Frame;
 use flatline_core::latency::{METRICS, Metric, Sample};
 use flatline_core::trace_loss::Loss;
 use std::marker::PhantomData;
+use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HMODULE;
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW};
 use windows::core::s;
 
 pub const FILE: &str = "FlatlineTrace.dll";
+const REVIVE_EVERY: Duration = Duration::from_secs(10);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum State {
@@ -144,6 +146,7 @@ struct Api {
     target: extern "C" fn(u32),
     companion: extern "C" fn(u32),
     input: extern "C" fn(i32),
+    ended: extern "C" fn() -> i32,
     cpu: extern "C" fn() -> u64,
     path: unsafe extern "C" fn(*mut raw::Path),
     take: unsafe extern "C" fn(*mut raw::Batch),
@@ -167,6 +170,7 @@ impl Api {
                 target: f!("flatline_trace_target"),
                 companion: f!("flatline_trace_companion"),
                 input: f!("flatline_trace_input"),
+                ended: f!("flatline_trace_ended"),
                 cpu: f!("flatline_trace_cpu"),
                 path: f!("flatline_trace_path"),
                 take: f!("flatline_trace_take"),
@@ -191,6 +195,8 @@ pub struct Trace {
     target: u32,
     companion: u32,
     input: bool,
+    /// When it last had to be started again.
+    revived: Option<Instant>,
     /// Stays on the engine's thread: the DLL hands out lists that the next call changes.
     _one_thread: PhantomData<*const ()>,
 }
@@ -264,6 +270,12 @@ impl Trace {
 
     pub fn take(&mut self) -> Batch {
         let Some(api) = &self.api else { return Batch::default() };
+        // Another program can end any trace. Not over and over, in case it keeps doing that.
+        if (api.ended)() != 0 && self.revived.is_none_or(|at| at.elapsed() > REVIVE_EVERY) {
+            self.revived = Some(Instant::now());
+            (api.target)(0);
+            (api.target)(self.target);
+        }
         let mut raw = std::mem::MaybeUninit::<raw::Batch>::zeroed();
         // SAFETY: all zeros is a valid value, the function fills it, and its lists are copied before any other call.
         let (raw, frames, latency, gen_events, system) = unsafe {
@@ -345,14 +357,14 @@ impl Drop for Trace {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::{Duration, Instant};
+    use std::process::Command;
 
     /// Needs Windows' own event trace, administrator rights, the DLL and `play_game`: run on CI.
     #[test]
     #[ignore]
     fn measures_a_program_that_presents_120_times_a_second() {
         let game = sys::exe_path().with_file_name("play_game.exe");
-        let mut game = std::process::Command::new(game).arg("x").spawn().expect("play_game");
+        let mut game = Command::new(game).arg("x").spawn().expect("play_game");
         let mut trace = Trace::default();
         trace.set_target(game.id());
         let mut frames = Vec::new();
@@ -365,13 +377,21 @@ mod tests {
             frames.extend(batch.frames);
         }
         let path = trace.path();
+        // Another program ends the trace: it comes back.
+        let ended = Command::new("logman").args(["stop", "FlatlineRust.Presentation.v1", "-ets"]).status();
+        assert!(ended.is_ok_and(|s| s.success()));
+        std::thread::sleep(Duration::from_secs(1));
+        trace.take();
+        std::thread::sleep(Duration::from_secs(3));
+        let again = trace.take().frames.len();
         let system = {
             trace.set_target(0);
             trace.path().state
         };
         game.kill().expect("stop play_game");
         _ = game.wait();
-        println!("{} frames, {path:?}", frames.len());
+        println!("{} frames, then {again}, {path:?}", frames.len());
+        assert!(again > 60);
         assert_eq!(path.state, State::Running);
         assert_eq!(system, State::Stopped);
         // Which way its frames take isn't known there: without a graphics card, Windows doesn't say.

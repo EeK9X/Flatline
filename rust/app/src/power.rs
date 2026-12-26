@@ -166,6 +166,10 @@ impl Guard {
             self.alerting = false;
             self.alert_until = now + SHOWN_AFTER_MS;
         }
+        // The danger is over before the countdown is: the game stays open.
+        if self.below >= FALL {
+            (self.closing, self.close_at) = (0, 0);
+        }
         let due = set.cap && self.above >= after(set.cap_delay) && game != 0 && self.capped != game;
         if due && can_cap {
             self.capped = game;
@@ -263,6 +267,27 @@ mod tests {
         assert!(g.cancel() && g.view(9000).closing.is_none() && g.view(9000).capped);
         assert!(g.cancel() && !g.view(9000).capped);
         assert!(!g.cancel());
+    }
+
+    #[test]
+    fn the_game_stays_open_when_power_drops_during_the_countdown() {
+        let (mut g, set) = (Guard::default(), set());
+        let mut now = 0;
+        let mut feed = |g: &mut Guard, w: f64, n: usize| {
+            let acts: Vec<Act> = (0..n)
+                .flat_map(|_| {
+                    now += 1000;
+                    g.tick(&set, Some(w), 7, true, now)
+                })
+                .collect();
+            (acts.contains(&Act::Close(7)), g.view(now).closing)
+        };
+        assert_eq!(feed(&mut g, 500.0, 8), (false, Some(10)));
+        assert_eq!(feed(&mut g, 200.0, 4), (false, Some(6)));
+        assert_eq!(feed(&mut g, 200.0, 10), (false, None));
+        // The next time it lasts, it counts down again.
+        assert_eq!(feed(&mut g, 500.0, 8), (false, Some(10)));
+        assert!(feed(&mut g, 500.0, 10).0);
     }
 
     #[test]

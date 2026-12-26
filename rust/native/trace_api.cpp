@@ -7,6 +7,8 @@
 
 using namespace spikebuster;
 
+namespace spikebuster { bool PresentationEtwEnded(); }   // Added by CMakeLists.txt.
+
 extern "C" {
 
 struct FlatlinePath {
@@ -39,6 +41,8 @@ API void flatline_trace_stop() noexcept { try { StopPresentationEtw(); } catch (
 API void flatline_trace_target(uint32_t pid) noexcept { try { SetPresentationEtwTarget(pid); } catch (...) {} }
 API void flatline_trace_companion(uint32_t pid) noexcept { try { SetPresentationEtwCompanion(pid); } catch (...) {} }
 API void flatline_trace_input(int on) noexcept { try { SetPresentationEtwInputTracking(on != 0); } catch (...) {} }
+// The trace should be running, but another program ended it.
+API int flatline_trace_ended() noexcept { try { return PresentationEtwEnded() && ReadPresentationEtw().state == EtwCollectorState::Running; } catch (...) { return 0; } }
 API uint64_t flatline_trace_cpu() noexcept { try { return PresentationEtwCpuTime(); } catch (...) { return 0; } }
 
 API void flatline_trace_path(FlatlinePath* out) noexcept {
