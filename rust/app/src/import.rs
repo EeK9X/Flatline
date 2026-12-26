@@ -65,7 +65,13 @@ pub fn read(picked: &Path, report_folder: &str) -> Option<Imported> {
 }
 
 fn text_of(path: &Path) -> Option<String> {
-    fsx::read_limited(path, MAX_FILE).ok().map(|b| fsx::decode_text(&b))
+    let bytes = fsx::read_limited(path, MAX_FILE).ok()?;
+    // Up to 2.04 a letter was one byte and 2.05 writes UTF-8, so a file can have lines of both.
+    Some(if bytes.starts_with(&[0xFF, 0xFE]) || bytes.starts_with(&[0xFE, 0xFF]) {
+        fsx::decode_text(&bytes)
+    } else {
+        bytes.split_inclusive(|b| *b == b'\n').map(fsx::decode_text).collect()
+    })
 }
 
 #[cfg(test)]
@@ -92,6 +98,12 @@ mod tests {
             all.sort();
             all
         };
+        let old = [&b"overlayItems=1\nreportFolder=C:\\Jo\xE3o\nhotkey=\xC3\xA7\nexclusions=a.exe\r\nb.exe\n\nc.exe\nalwaysGames=d.exe\n"[..], b"e.exe\n"].concat();
+        fs::write(apps.join("Flatline.ini"), &old).unwrap();
+        let lists = read(&apps, "").unwrap().set;
+        assert_eq!((lists.report_folder.as_str(), lists.overlay_key.as_str()), ("C:\\Jo\u{e3}o", "\u{e7}"));
+        assert_eq!((lists.exclusions.as_str(), lists.always_games.as_str()), ("a.exe, b.exe, c.exe", "d.exe, e.exe"));
+        fs::remove_file(apps.join("Flatline.ini")).unwrap();
         let before = shot();
         let got = read(&dir, "").unwrap();
         assert_eq!(got.rules.iter().count(), 1);

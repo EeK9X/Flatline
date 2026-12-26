@@ -839,12 +839,34 @@ mod tests {
         let cap_left = pacer.block.as_ref().map(|b| b.i32(at::TARGET_MILLI_FPS));
         // And it can be taken back.
         let back = Hold::take(game.id()).is_some();
+        // In the background it keeps its cap until the app ends.
+        let mut pacer = Pacer::new(|| ());
+        pacer.attach(game.id(), false, false);
+        for _ in 0..50 {
+            if pacer.status().state == State::Running {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        pacer.cap(60.0, Pacing::Smooth, false);
+        pacer.detach(true);
+        let block = Block::open(game.id()).unwrap();
+        let count = || {
+            std::thread::sleep(Duration::from_millis(500));
+            let (from, start) = (block.u64(at::PRESENTS), Instant::now());
+            std::thread::sleep(Duration::from_secs(2));
+            (block.u64(at::PRESENTS) - from) as f64 / start.elapsed().as_secs_f64()
+        };
+        let behind = count();
+        pacer.release_all();
+        let closed = count();
         game.kill().expect("stop play_game");
         _ = game.wait();
-        println!("{joined:?}\nown {own:.1}, capped {capped:.1}, let go {free:.1}");
+        println!("{joined:?}\nown {own:.1}, capped {capped:.1}, let go {free:.1}, behind {behind:.1}, closed {closed:.1}");
         assert_eq!((joined.state, joined.hooks), (State::Running, Hooks::Ready));
         assert!((own - 120.0).abs() < 8.0 && (capped - 60.0).abs() < 2.0 && (free - 120.0).abs() < 8.0);
         assert_eq!(cap_left, Some(0));
         assert!(back);
+        assert!((behind - 60.0).abs() < 2.0 && (closed - 120.0).abs() < 8.0);
     }
 }

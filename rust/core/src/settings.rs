@@ -297,9 +297,27 @@ impl Settings {
         let (mut items_version, mut gsync_list) = (0, 0);
         let mut window = WindowPlace { x: 0, y: 0, w: 0, h: 0 };
         let mut window_seen = false;
+        // Up to 2.04 the two app lists could go on over the next lines.
+        let mut list = None;
         for line in text.split(['\n', '\r']) {
-            let Some((name, text)) = line.split_once('=') else { continue };
+            let Some((name, text)) = line.split_once('=') else {
+                let more: Option<&mut String> = match list {
+                    Some(false) => Some(&mut s.exclusions),
+                    Some(true) => Some(&mut s.always_games),
+                    None => None,
+                };
+                if let Some(more) = more.filter(|_| !line.trim().is_empty()) {
+                    *more += ", ";
+                    *more += line.trim();
+                }
+                continue;
+            };
             let (key, text) = (lower(name.trim()), text.trim());
+            list = match key.as_str() {
+                "exclusions" => Some(false),
+                "alwaysgames" => Some(true),
+                _ => None,
+            };
             let v = Value(text);
             match key.as_str() {
                 "corner" => v.into_choice(&mut s.corner, &CORNERS),
