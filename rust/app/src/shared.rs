@@ -18,6 +18,8 @@ use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, IsIconic, IsW
 /// Told to the window: the settings changed, or the engine has news.
 pub const SETTINGS: u32 = 1;
 pub const NEWS: u32 = 2;
+/// Whether Start with Windows is on.
+pub const AUTOSTART: u32 = 3;
 /// Told to the engine: the same, or a request is waiting.
 pub const WM_SETTINGS: u32 = WM_APP + 1;
 pub const WM_ASK: u32 = WM_APP + 2;

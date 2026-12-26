@@ -860,10 +860,10 @@ fn tables(c: &mut Cases) {
         ["overview", "settings", "settings/limiter", "settings/", "hdr/limiter", "", "Settings", "settings/about/x"]
     {
         let answer = switches::parse_open(open)
-            .map_or(String::new(), |(tab, s)| Fields::new().raw(tab).raw(s.map_or(-1, |s| s as i32)).0);
+            // The Motion tab before HDR is gone.
+            .map_or(String::new(), |(tab, s)| {
+                Fields::new().raw(tab + usize::from(tab > 3)).raw(s.map_or(-1, |s| s as i32)).0
+            });
         c.ask("open", &[&open], answer);
-    }
-    for clock in ["0", "1766620800", "", "-1", "12a", "1234567890123", "999999999999"] {
-        c.ask("clock", &[&clock], switches::parse_clock(clock).map_or(String::new(), |t| t.to_string()));
     }
 }

@@ -3,7 +3,7 @@
 
 use appkit::sys::exe_path;
 use flatline_core::paths;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND};
 use windows::Win32::System::Com::*;
 use windows::Win32::System::TaskScheduler::*;
@@ -45,12 +45,27 @@ pub fn is_protected(path: &Path) -> bool {
 
 /// Whether there is a task and this copy may change it: a copy in Program Files keeps its task when another starts.
 pub fn is_on() -> bool {
+    task_program().is_some()
+}
+
+/// The same, and the task follows when Flatline was moved.
+pub fn check() -> bool {
+    let program = task_program();
+    if program.as_ref().is_some_and(|p| *p != exe_path()) {
+        _ = turn_on();
+    }
+    program.is_some()
+}
+
+/// What the task starts, if it is this copy's.
+fn task_program() -> Option<PathBuf> {
     // SAFETY: reads one task's text.
     let xml = with_tasks(|folder| unsafe { folder.GetTask(&BSTR::from(TASK))?.Xml() });
-    let Ok(xml) = xml else { return false };
+    let xml = xml.ok()?;
     let program = paths::task_command(&String::from_utf16_lossy(&xml));
-    let program = Path::new(&program);
-    paths::task_follows_this_copy(is_protected(program), program.exists(), is_protected(&exe_path()))
+    let program = PathBuf::from(program);
+    paths::task_follows_this_copy(is_protected(&program), program.exists(), is_protected(&exe_path()))
+        .then_some(program)
 }
 
 /// Makes the task, or brings its path up to date.

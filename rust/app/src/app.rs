@@ -18,6 +18,7 @@ use appkit::ui::{Id, Kind, Ui};
 use appkit::update::{self, State, Updater};
 use appkit::window::{App, Event, Host, Item, Raw};
 use flatline_core::file;
+use flatline_core::other_gpu::tab_label;
 use flatline_core::rules::Method;
 use flatline_core::settings::ThemeMode;
 use std::sync::Arc;
@@ -80,6 +81,8 @@ pub struct Flatline {
     pub hdr: Hdr,
     /// Uninstalled: nothing may be written any more.
     gone: bool,
+    /// The text of the tray icon.
+    tip: String,
 }
 
 impl Flatline {
@@ -105,6 +108,7 @@ impl Flatline {
             gsync: Gsync::default(),
             hdr: Hdr::default(),
             gone: false,
+            tip: String::new(),
             home: s.home,
             store: s.store,
         };
@@ -113,7 +117,14 @@ impl Flatline {
         }
         app.open_for_test();
         engine::start(&app.shared, app.home.data.clone());
-        host.tray_icon("Flatline (Rust preview)");
+        app.tray_tip();
+        app.look_at_autostart();
+        if s.updated {
+            host.notify(
+                "Flatline is updated",
+                &format!("You have version {} now. Your settings are kept.", app.home.info.version),
+            );
+        }
         if !s.autostart {
             host.show();
         }
@@ -206,6 +217,24 @@ impl Flatline {
         }
     }
 
+    fn tray_tip(&mut self) {
+        let doing = if self.shared.live().paused { "paused" } else { "monitoring" };
+        let mut tip = format!("Flatline (Rust preview): {doing}");
+        if let Some(version) = self.updater.news() {
+            tip += &format!(". Update {version} available (Settings > About)");
+        }
+        if tip != self.tip {
+            self.host.tray_icon(&tip);
+            self.tip = tip;
+        }
+    }
+
+    /// Asks Windows about the startup task, which can take a while.
+    fn look_at_autostart(&self) {
+        let sender = self.host.sender();
+        std::thread::spawn(move || sender.send(shared::AUTOSTART, autostart::check().into()));
+    }
+
     /// The engine measures only what the open tab shows.
     fn say_tab(&self, again: bool) {
         if let Some(window) = self.host.main_window() {
@@ -263,7 +292,10 @@ impl Flatline {
         }
         self.host.hide();
         if !set.tray_reminder_shown {
-            self.host.notify("Flatline is still running", "Open it or exit from its icon next to the clock.");
+            self.host.notify(
+                "Flatline is still running",
+                "Open it or exit from its icon next to the clock. You can change this in Settings > General.",
+            );
             self.change(|c| c.set.tray_reminder_shown = true);
         }
     }
@@ -285,7 +317,8 @@ impl App for Flatline {
         let mut page = ui.bounds().inset_xy(PAD, 0.0);
         page.y = 8.0;
         let tabs = page.take_top(44.0);
-        let names = ["Overview", "Overlay", "Analyzer", "G-SYNC", "HDR", "Settings"];
+        let sync = tab_label(self.shared.live().limiter.other_card);
+        let names = ["Overview", "Overlay", "Analyzer", sync, "HDR", "Settings"];
         let dot = self.updater.news().is_some().then_some(Tab::Settings as usize);
         // The first tab's text starts where the page does.
         let tabs = rect(tabs.x - 12.0, tabs.y, tabs.w + 24.0, tabs.h);
@@ -317,6 +350,7 @@ impl App for Flatline {
             }
             Event::Posted(shared::NEWS, _) => {
                 host.repaint();
+                self.tray_tip();
                 self.show_check();
                 self.show_verified();
                 self.report_ready();
@@ -326,6 +360,11 @@ impl App for Flatline {
                     self.save_now();
                     self.updater.restart(host);
                 }
+                self.tray_tip();
+            }
+            Event::Posted(shared::AUTOSTART, on) => {
+                self.autostart = on != 0;
+                host.repaint();
             }
             Event::Timer(TIMER_SAVE) => self.save_now(),
             Event::Timer(TIMER_SAID) => {
@@ -339,7 +378,7 @@ impl App for Flatline {
                 host.repaint();
             }
             Event::Activated => {
-                self.autostart = autostart::is_on();
+                self.look_at_autostart();
                 self.say_tab(true);
                 let set = &self.shared.config().set;
                 if set.default_method == Method::Flatline && !set.limiter_notice_accepted {

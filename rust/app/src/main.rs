@@ -85,7 +85,9 @@ fn revert(home: &Home) -> Result<(), String> {
     // A game that still runs would get its cap right back.
     engine::stop();
     let mut failed = Vec::new();
-    if let Err(e) = autostart::turn_off() {
+    if autostart::is_on()
+        && let Err(e) = autostart::turn_off()
+    {
         failed.push(format!("Windows kept the Start with Windows task: {}", e.message()));
     }
     let mut driver = drs::Drs::new(home.data.clone());
@@ -108,7 +110,14 @@ fn revert(home: &Home) -> Result<(), String> {
     let text = failed.iter().map(|why| format!("\u{2022} {why}")).collect::<Vec<_>>().join("\n");
     let ask = "Some changes couldn't be put back";
     if failed.is_empty()
-        || dialog::confirm(None, INFO.name, ask, &format!("{text}\n\nWithout Flatline they stay as they are."), "Uninstall anyway", Kind::Danger)
+        || dialog::confirm(
+            None,
+            INFO.name,
+            ask,
+            &format!("{text}\n\nWithout Flatline they stay as they are."),
+            "Uninstall anyway",
+            Kind::Danger,
+        )
     {
         Ok(())
     } else {
