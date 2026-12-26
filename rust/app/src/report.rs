@@ -173,8 +173,9 @@ impl Flatline {
         let action = chosen.unwrap_or(config.set.report_action);
         let text = self.report_text(&live, &config);
         let copy = action != ReportAction::Save;
-        if copy && let Some(window) = self.host.main_window() {
-            sys::copy_to_clipboard(window, &text);
+        if copy {
+            // There is no main window while Flatline has only been in the tray.
+            sys::copy_to_clipboard(self.host.hidden_window(), &text);
         }
         let name = format!("{PREFIX}{}.txt", win::file_time_stamp());
         let folder = self.report_folder();

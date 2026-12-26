@@ -301,10 +301,9 @@ impl Others {
         self.closable = conflicts()
             .filter(|f| f.closable)
             .flat_map(|f| {
-                let own = self.programs.tools.iter().filter(|(_, t)| **t == f.overlay);
-                let own = own.map(|(pid, t)| (t.name(), *pid));
+                let own = self.programs.tools.iter().filter(|(_, t)| **t == f.overlay).map(|(pid, _)| pid);
                 let loaders = self.programs.rtss_loaders.iter().filter(|_| f.overlay == Overlay::Rtss);
-                own.chain(loaders.map(|pid| ("", *pid)))
+                own.chain(loaders).map(|pid| (f.overlay.name(), *pid))
             })
             .collect();
         let names: Vec<_> = conflicts().map(|f| f.overlay.name()).collect();
@@ -337,15 +336,46 @@ pub fn quit(pid: u32) -> bool {
     let Some(process) = win::open_process(pid, PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION) else {
         return !win::is_running(pid);
     };
-    // The number could be another program's by now.
-    let still = win::process_path(pid).is_some_and(|p| overlays::from_process(&lower(file_name(&p))).is_some());
+    let still = win::process_path(pid).is_some_and(|p| may_quit(&p));
     // SAFETY: the handle is open and may do this.
-    still && unsafe { TerminateProcess(process.0, 0) }.is_ok()
+    let ended = still && unsafe { TerminateProcess(process.0, 0) }.is_ok();
+    // RTSS's loaders can end by themselves once it is gone.
+    ended || !win::is_running(pid)
+}
+
+/// A number could be another program's by now.
+fn may_quit(path: &str) -> bool {
+    let exe = lower(file_name(path));
+    overlays::from_process(&exe).is_some() || RTSS_LOADERS.contains(&exe.as_str())
 }
 
 /// Asks a program's windows to close, like Alt+F4.
 pub fn close_windows(pid: u32) {
     for w in win::windows_of(pid) {
         sys::post(w, windows::Win32::UI::WindowsAndMessaging::WM_CLOSE, 0, 0);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quitting_rtss_takes_its_loaders_along() {
+        let mut others = Others { pid: 7, ..Others::default() };
+        for (pid, exe) in [(10, "RTSS.exe"), (11, "RTSSHooksLoader64.exe"), (12, "RTSSHooksLoader.exe"), (13, "a.exe")]
+        {
+            others.programs.add(pid, exe);
+        }
+        others.state.modules_readable = true;
+        others.state.modules.insert(Overlay::Rtss);
+        others.state.rtss_limit = Some(60);
+        others.assess(true);
+        // Every one has the name that the question and its answer use.
+        assert_eq!(others.closable, [("RTSS", 10), ("RTSS", 11), ("RTSS", 12)]);
+        for (path, may) in [("C:\\R\\RTSS.exe", true), ("C:\\R\\RTSSHooksLoader64.exe", true), ("C:\\R\\a.exe", false)]
+        {
+            assert_eq!(may_quit(path), may, "{path}");
+        }
     }
 }

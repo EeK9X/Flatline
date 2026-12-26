@@ -15,6 +15,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+use windows::Win32::System::Memory::{GlobalLock, GlobalUnlock};
 use windows::Win32::UI::Input::KeyboardAndMouse::VK_NEXT;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -336,6 +338,49 @@ fn settings_restored_at_the_first_start_bring_the_games_along() {
     assert!(!settings.contains("server"), "{settings}");
     app.exit();
     assert_eq!(files(&normal), before);
+    fs::remove_dir_all(dir.parent().unwrap()).unwrap();
+}
+
+/// The text on the clipboard; None: none, or another program holds it.
+fn clipboard() -> Option<String> {
+    const TEXT: u32 = 13;
+    // SAFETY: the text ends in a zero and stays while the clipboard is open.
+    unsafe {
+        OpenClipboard(None).ok()?;
+        let text = GetClipboardData(TEXT).ok().and_then(|data| {
+            let data = windows::Win32::Foundation::HGLOBAL(data.0);
+            let text = windows::core::PCWSTR(GlobalLock(data) as *const u16);
+            let read = (!text.is_null()).then(|| text.to_string().ok()).flatten();
+            _ = GlobalUnlock(data);
+            read
+        });
+        _ = CloseClipboard();
+        text
+    }
+}
+
+#[test]
+fn a_report_from_the_tray_reaches_the_clipboard() {
+    const REPORT_KEY: usize = 5;
+    let _alone = alone();
+    let dir = folder("tray");
+    App::start(&dir, &[]).exit();
+    // As Windows starts it at sign-in: no window yet.
+    let child = Command::new(dir.join("Flatline-Rust.exe"))
+        .arg("/autostart")
+        .current_dir(&dir)
+        .env("APPKIT_TEST_NO_AUTO_CHECK", "1")
+        .spawn()
+        .unwrap();
+    let app = App { child, dir: dir.clone() };
+    let engine = wait("the engine", || window("FlatlineRustEngine"));
+    wait("the icon", || window("Flatline-Rust.Tray"));
+    assert!(window("Flatline-Rust.Main").is_none());
+    appkit::sys::copy_to_clipboard(engine, "before");
+    wait("the clipboard", || clipboard().filter(|text| text == "before"));
+    post(engine, WM_HOTKEY, REPORT_KEY);
+    wait("the report", || clipboard().filter(|text| text.starts_with("Flatline report")));
+    app.exit();
     fs::remove_dir_all(dir.parent().unwrap()).unwrap();
 }
 

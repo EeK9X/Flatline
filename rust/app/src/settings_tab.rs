@@ -337,10 +337,10 @@ impl Flatline {
                         && let Some(name) = path.file_name()
                     {
                         let name = text::lower(&name.to_string_lossy());
-                        if !text::items(list).any(|item| text::lower(item) == name) {
-                            *list += if list.is_empty() { "" } else { ", " };
-                            *list += &name;
-                        }
+                        // Not in `set`: a shortcut can have changed the lists while the question was open.
+                        self.change(|c| {
+                            add_item(if i == 0 { &mut c.set.exclusions } else { &mut c.set.always_games }, &name)
+                        });
                     }
                 }
                 None => {}
@@ -448,6 +448,14 @@ impl Flatline {
         }
         f.space(4.0);
         f.note(ui, CREDITS);
+    }
+}
+
+/// Adds a program to a list that doesn't have it yet.
+fn add_item(list: &mut String, name: &str) {
+    if !text::items(list).any(|item| text::lower(item) == name) {
+        *list += if list.is_empty() { "" } else { ", " };
+        *list += name;
     }
 }
 
@@ -634,3 +642,20 @@ Check other apps: ideas from ZeroHook.\n\
 HDR ideas: Luma by Filippo Tarpini.\n\n\
 NVIDIA and Reflex are trademarks of NVIDIA Corporation. Flatline isn't made or endorsed by NVIDIA.\n\n\
 The license files are in the Flatline folder.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_program_is_added_to_a_list_once() {
+        let mut list = String::new();
+        for name in ["a.exe", "b.exe", "a.exe"] {
+            add_item(&mut list, name);
+        }
+        assert_eq!(list, "a.exe, b.exe");
+        let mut typed = "A.exe\nc.exe".to_owned();
+        add_item(&mut typed, "a.exe");
+        assert_eq!(typed, "A.exe\nc.exe");
+    }
+}
