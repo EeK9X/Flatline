@@ -1,6 +1,7 @@
 #include "core/safe_paths.h"
 
 #include "core/overlay_block.h"
+#include "core/settings_file.h"
 #include "core/text.h"
 
 #include <cwctype>
@@ -31,19 +32,6 @@ bool IsFull(const std::wstring& plain) {
     return (plain.size() >= 2 && plain[1] == L':' && (plain.size() == 2 || plain[2] == L'\\')) || plain.rfind(L"\\\\", 0) == 0;
 }
 
-// Flatline.ini holds one byte per letter (LoadSettings and SaveSettings read and write it that way).
-std::wstring Wide(const std::string& bytes) {
-    std::wstring text;
-    for (const char c : bytes) text += static_cast<wchar_t>(static_cast<unsigned char>(c));
-    return text;
-}
-
-std::string Bytes(const std::wstring& text) {
-    std::string bytes;
-    for (const wchar_t c : text) bytes += static_cast<char>(c);
-    return bytes;
-}
-
 } // namespace
 
 bool PathInside(const std::wstring& folder, const std::wstring& path) {
@@ -67,13 +55,13 @@ std::string RestoredSettings(const std::string& ini, const std::wstring& current
         start = end;
         const size_t equals = line.find('=');
         if (equals == std::string::npos) { out += line; continue; }
-        const std::wstring key = Lower(Trim(Wide(line.substr(0, equals)))), value = Trim(Wide(line.substr(equals + 1)));
+        const std::wstring key = Lower(Trim(SettingsText(line.substr(0, equals)))), value = Trim(SettingsText(line.substr(equals + 1)));
         if (key == L"reportfolder") {
             if (value.empty() || IsLocalPath(value) || Plain(value) == Plain(currentReportFolder)) out += line;
         } else if (key == L"exp.overlayblock.files") {
             auto files = ParseBlockedFiles(value);
             if (!std::erase_if(files, [](const std::wstring& file) { return !IsLocalPath(file); })) out += line;
-            else if (!files.empty()) out += line.substr(0, equals + 1) + Bytes(FormatBlockedFiles(files)) + "\n";
+            else if (!files.empty()) out += line.substr(0, equals + 1) + SettingsBytes(FormatBlockedFiles(files)) + "\n";
         } else out += line;
     }
     return out;

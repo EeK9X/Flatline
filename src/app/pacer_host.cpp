@@ -23,6 +23,7 @@ HostStatus g_status;
 HANDLE g_mapping{};
 core::PacerBlock* g_block{};
 uint64_t g_generation = 0;
+std::vector<DWORD> g_kept;   // Games in the background that kept their cap (Detach).
 bool g_allowAntiCheat = false;
 // Motion clarity settings for a game Flatline loads into as it starts (1.25):
 // written as soon as the block opens, before the game sets up its graphics.
@@ -308,16 +309,21 @@ void CloseOsdShareLocked() {
     g_osdShare = OsdShare{};
 }
 
+// The game's own frames and picture; the DLL stays until the game closes.
+void PassThrough(core::PacerBlock* b) {
+    b->targetMilliFps = 0;
+    if (b->dllVersion >= 12400 && b->motionMode) { b->motionMode = 0; b->motionSequence = b->motionSequence + 1; }
+    if (b->dllVersion >= 14200) { b->hdrFixOn = 0; b->hdrFixCompare = 0; }   // 1.42: the game's picture as it is.
+    if (b->dllVersion >= core::kLoadCapDll) b->loadCapLowMilliFps = 0;
+    if (b->dllVersion >= 14300) b->sdrHdrOn = 0;   // 1.43: a converted game shows plain SDR again.
+}
+
 void CloseLocked(bool keepCap = false) {
     CloseOsdShareLocked();
     if (g_block) {
-        if (!keepCap) {
-            g_block->targetMilliFps = 0;   // Pass frames through; the DLL stays until the game closes.
-            if (g_block->dllVersion >= 12400 && g_block->motionMode) { g_block->motionMode = 0; g_block->motionSequence = g_block->motionSequence + 1; }
-            if (g_block->dllVersion >= 14200) { g_block->hdrFixOn = 0; g_block->hdrFixCompare = 0; }   // 1.42: the game's picture as it is.
-            if (g_block->dllVersion >= core::kLoadCapDll) g_block->loadCapLowMilliFps = 0;
-            if (g_block->dllVersion >= 14300) g_block->sdrHdrOn = 0;   // 1.43: a converted game shows plain SDR again.
-        }
+        std::erase(g_kept, g_status.processId);
+        if (keepCap) g_kept.push_back(g_status.processId);
+        else PassThrough(g_block);
         g_block->appSequence = g_block->appSequence + 1;
         UnmapViewOfFile(g_block);
         g_block = nullptr;
@@ -361,6 +367,21 @@ void Detach(bool keepCap) {
     CloseLocked(keepCap);
     ++g_generation;
     g_status = HostStatus{};
+}
+
+void ReleaseAll() {
+    Detach();
+    std::lock_guard lock(g_mutex);
+    for (const DWORD processId : g_kept) {
+        HANDLE mapping{};
+        core::PacerBlock* block{};
+        if (!OpenBlock(processId, mapping, block)) continue;   // That game has closed.
+        PassThrough(block);
+        block->appSequence = block->appSequence + 1;
+        UnmapViewOfFile(block);
+        CloseHandle(mapping);
+    }
+    g_kept.clear();
 }
 
 DWORD AttachedProcess() {
