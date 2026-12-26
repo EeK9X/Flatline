@@ -195,10 +195,16 @@ TEST(TruncationKeepsNewestFrames) {
     CHECK_EQ(analyzer.Frames().back().presentQpc, qpc);
 }
 
+AnalyzerConfig KeepsSessionStats() {
+    AnalyzerConfig config;
+    config.keepSessionStats = true;
+    return config;
+}
+
 // 2.10: the session's statistics are added up as frames arrive. They must be the ones a pass over every frame
 // gives (StatsBetween still does that), and must not take longer the longer the game runs.
 TEST(SessionStatsMatchAPassOverEveryFrame) {
-    FrameAnalyzer analyzer;
+    FrameAnalyzer analyzer(KeepsSessionStats());
     analyzer.SetQpcFrequency(kFrequency);
     analyzer.SetMaxFrames(20'000);   // Reached twice below: the dropped frames leave the statistics too.
     std::mt19937 random(210);
@@ -239,7 +245,7 @@ TEST(SessionStatsMatchAPassOverEveryFrame) {
 }
 
 TEST(SessionStatsStayQuickInALongSession) {
-    FrameAnalyzer analyzer;
+    FrameAnalyzer analyzer(KeepsSessionStats());
     analyzer.SetQpcFrequency(kFrequency);
     std::mt19937 random(210);
     uint64_t qpc = 0;
@@ -258,6 +264,14 @@ TEST(SessionStatsStayQuickInALongSession) {
     const double kept = quickest([&] { return analyzer.Stats(); });
     const double pass = quickest([&] { return analyzer.StatsBetween(0, UINT64_MAX); });
     CHECK(kept * 4 < pass);
+    // Nor may the frame that reaches the limit, where the oldest ones go: counting all the others again took over a
+    // second in a session of eight hours.
+    analyzer.SetMaxFrames(400'000);
+    const auto start = std::chrono::steady_clock::now();
+    Feed(analyzer, qpc, {8.0});
+    CHECK(analyzer.Truncated());
+    const std::chrono::duration<double, std::milli> atTheLimit = std::chrono::steady_clock::now() - start;
+    CHECK(atTheLimit.count() < pass * 4);
 }
 
 TEST(SummaryLineAndReport) {

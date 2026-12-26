@@ -86,6 +86,9 @@ struct AnalyzerConfig {
     double unevenSwingRatio = 0.5;
     int unevenMinFlips = 3;
     double unevenGapMs = 500.0;
+    // Stats() is asked for again and again while frames arrive: keep the session's statistics up to date in Add,
+    // which costs it some time and memory. Off: Stats() goes through every frame.
+    bool keepSessionStats = false;
 };
 
 // 1.72: while Flatline's motion clarity window covers the game, the game's own frames are handed to
@@ -210,13 +213,15 @@ private:
         uint64_t firstQpc = UINT64_MAX, lastQpc = 0;
         void Add(const FrameRecord& frame);
     };
-    // The whole session's, kept up to date by Add, so Stats() costs the same after hours as after a minute.
-    // Times are whole clock ticks, so a session has few different ones and counting them keeps the percentiles exact.
+    // The whole session's, kept up to date by Add (AnalyzerConfig::keepSessionStats), so Stats() costs the same
+    // after hours as after a minute. Times are whole clock ticks, so a session has few different ones and counting them keeps the percentiles exact.
     struct SessionTotals : Totals {
         std::map<float, size_t> frameTimes, displayIntervals;   // How many frames had each time.
         void Add(const FrameRecord& frame);
+        void ForgetTimes(const FrameRecord& frame);
     };
 
+    void DropOldest(size_t count);
     // The last `seconds` before the newest frame: from the returned index on, frames presented at or after cutoffQpc.
     size_t RecentBegin(double seconds, uint64_t& cutoffQpc) const;
     uint64_t BusiestChain(size_t begin, uint64_t beginQpc, uint64_t endQpc) const;   // 0 when there are no frames.

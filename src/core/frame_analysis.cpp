@@ -249,14 +249,24 @@ void FrameAnalyzer::Add(FrameRecord frame) {
         chain.previous = interval;
     }
     if (m_maxFrames > 0 && m_frames.size() >= m_maxFrames) {
-        const size_t drop = std::max<size_t>(1, m_maxFrames / 10);
-        m_frames.erase(m_frames.begin(), m_frames.begin() + static_cast<std::ptrdiff_t>(std::min(drop, m_frames.size())));
+        DropOldest(std::min(std::max<size_t>(1, m_maxFrames / 10), m_frames.size()));
         m_truncated = true;
-        m_session.clear();
-        for (const auto& kept : m_frames) m_session[kept.swapChain].Add(kept);
     }
     m_frames.push_back(frame);
-    m_session[frame.swapChain].Add(frame);
+    if (m_config.keepSessionStats) m_session[frame.swapChain].Add(frame);
+}
+
+void FrameAnalyzer::DropOldest(size_t count) {
+    const auto end = m_frames.begin() + static_cast<std::ptrdiff_t>(count);
+    if (m_config.keepSessionStats) {
+        // Only the dropped frames are looked up in the counted times, the slow part; the sums are added up again,
+        // which is quick and leaves no rounding behind.
+        for (auto dropped = m_frames.begin(); dropped != end; ++dropped) m_session[dropped->swapChain].ForgetTimes(*dropped);
+        for (auto& [chain, session] : m_session) static_cast<Totals&>(session) = {};
+        for (auto kept = end; kept != m_frames.end(); ++kept) m_session[kept->swapChain].Totals::Add(*kept);
+        std::erase_if(m_session, [](const auto& session) { return session.second.counts.frames == 0; });
+    }
+    m_frames.erase(m_frames.begin(), end);
 }
 
 double FrameAnalyzer::SessionSeconds() const {
@@ -292,6 +302,7 @@ uint64_t FrameAnalyzer::BusiestChain(size_t begin, uint64_t beginQpc, uint64_t e
 }
 
 FrameStats FrameAnalyzer::Stats() const {
+    if (!m_config.keepSessionStats) return StatsBetween(0, UINT64_MAX);
     const SessionTotals* busiest = nullptr;
     for (const auto& [chain, totals] : m_session)
         if (!busiest || totals.counts.frames > busiest->counts.frames ||
@@ -363,6 +374,15 @@ void FrameAnalyzer::SessionTotals::Add(const FrameRecord& f) {
     if (f.flags & kFramePause) return;
     if (f.msBetweenPresents > 0) ++frameTimes[f.msBetweenPresents];
     if (f.msBetweenDisplayChange > 0) ++displayIntervals[f.msBetweenDisplayChange];
+}
+
+void FrameAnalyzer::SessionTotals::ForgetTimes(const FrameRecord& f) {
+    if (f.flags & kFramePause) return;
+    const auto forget = [](std::map<float, size_t>& counts, float ms) {
+        if (const auto time = counts.find(ms); time != counts.end() && --time->second == 0) counts.erase(time);
+    };
+    forget(frameTimes, f.msBetweenPresents);
+    forget(displayIntervals, f.msBetweenDisplayChange);
 }
 
 FrameStats FrameAnalyzer::Summarize(size_t begin, uint64_t beginQpc, uint64_t endQpc, uint64_t swapChain) const {

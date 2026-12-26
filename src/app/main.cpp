@@ -883,7 +883,7 @@ constexpr SavedText kSavedTexts[]{
 
 // False: not a setting of these tables.
 bool LoadPlainSetting(const std::wstring& key, const std::wstring& value) {
-    const auto named = [&](const auto& saved) { return Lower(saved.key) == key; };
+    const auto named = [&](const auto& saved) { return _wcsicmp(saved.key, key.c_str()) == 0; };
     if (const auto flag = std::ranges::find_if(kSavedFlags, named); flag != std::end(kSavedFlags)) g_settings.*flag->field = std::stoi(value) != 0;
     else if (const auto number = std::ranges::find_if(kSavedNumbers, named); number != std::end(kSavedNumbers))
         g_settings.*number->field = std::clamp(std::stoi(value), number->low, number->high);
@@ -3793,7 +3793,7 @@ void RenderOverlayNow() {
         // Taller than the screen: say so on the Overlay tab.
         MONITORINFO info{sizeof(info)};
         const bool tall = GetMonitorInfoW(monitor, &info) && height + px(g_settings.overlayMargin) * 2 > info.rcMonitor.bottom - info.rcMonitor.top;
-        if (tall != g_overlayTooTall && !g_osdPreviewMode) { g_overlayTooTall = tall; if (g_activeTab == kOverlayTab) LayoutScrollPage(kOverlayTab); }
+        if (tall != g_overlayTooTall && !g_osdPreviewMode) { g_overlayTooTall = tall; LayoutScrollPage(kOverlayTab); }
     }
     auto& canvas = g_osdCanvas;
     bool full = false;
@@ -5376,6 +5376,7 @@ std::filesystem::path ExecutableFolder() {
 core::AnalyzerConfig AnalyzerConfigFromSettings() {
     core::AnalyzerConfig config;
     config.vrrMinHz = g_settings.vrrMinHz;
+    config.keepSessionStats = true;   // The Analyzer asks for them several times a second.
     return config;
 }
 
@@ -12370,11 +12371,12 @@ int LayoutScrollContent(int tab, int w) {
     }
 }
 
-// Lays a scrolling page out, then sets its scroll bar. A second pass runs when
+// Lays a scrolling page out if it is the one on screen (ShowActiveTab does it for the others when they open), then
+// sets its scroll bar. A second pass runs when
 // the scroll bar appeared or disappeared or the position was clamped.
 void LayoutScrollPage(int tab) {
     HWND page = g_controls.pages[static_cast<size_t>(tab)];
-    if (!page) return;
+    if (!page || tab != g_activeTab) return;
     auto& scroll = g_scroll[static_cast<size_t>(tab)];
     for (int pass = 0; pass < 3; ++pass) {
         RECT before{}, whole{};
@@ -13985,7 +13987,6 @@ void CreateSettingsControls(HWND window) {
     // Focus rings only after keyboard use, not after mouse clicks.
     SendMessageW(window, WM_CHANGEUISTATE, MAKEWPARAM(UIS_INITIALIZE, UISF_HIDEFOCUS), 0);
     ApplyDarkMode();
-    LayoutSettingsControls(window);
     ShowActiveTab();
     UpdateHeader();
     UpdatePresentationPage();
@@ -15656,7 +15657,6 @@ void ResizeRepaintCheck(const std::wstring& folder, DWORD style) {
         SetWindowPos(window, HWND_TOPMOST, 0, 0, test.shrink ? wide : 10, tall, SWP_SHOWWINDOW);
         ApplyDarkMode();
         ShowActiveTab();
-        LayoutSettingsControls(window);
         RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
         pump();
         // Window width in steps of 48 DIP (a quick drag), each step painted before the next.
@@ -15857,7 +15857,6 @@ void ShowScreenshotDemo(int tab) {
     g_activeTab = tab;
     g_scroll = {};
     ShowActiveTab();
-    LayoutSettingsControls(g_settingsWindow);
     UpdateLimiterUi();
     UpdateHeader();
     UpdatePresentationPage();
@@ -15983,9 +15982,8 @@ int RunOsdPreview(const std::wstring& folder) {
             g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark; ApplyDarkMode();
             UpdateLatencyPage();
         }
-        ShowActiveTab();
         SyncOverlayStyleControls();
-        LayoutSettingsControls(window);
+        ShowActiveTab();
         if (shot >= 6) scrollTo(kAnalyzerTab, g_controls.latencyHeader);
         const std::array<const wchar_t*, 8> names{L"app-overlay-tab-classic-100pct.bmp", L"app-overlay-tab-tiles-100pct.bmp", L"app-settings-tab-100pct.bmp", L"app-settings-gsync-100pct.bmp",
             L"app-settings-about-100pct.bmp", L"app-settings-general-light-100pct.bmp", L"app-analyzer-latency-100pct.bmp", L"app-analyzer-latency-light-100pct.bmp"};
@@ -16289,30 +16287,29 @@ int RunOsdPreview(const std::wstring& folder) {
                 ShowWindow(sized, SW_SHOWNORMAL);
                 ApplyDarkMode();
                 ShowActiveTab();
-                auto pumpAll = [] { HandleWaitingMessages(200); };
                 auto report = [&](const wchar_t* step, int expected) {
                     RECT c{}; GetClientRect(sized, &c);
                     const bool ok = std::abs(g_uiZoom - expected) <= 1;
                     log << (ok ? L"PASS " : L"FAIL ") << step << L": zoom " << g_uiZoom << L"% (expected " << expected << L"%), client "
                         << c.right << L"x" << c.bottom << L" px, max zoom here " << MaxUiZoom(sized) << L"%\n";
                 };
-                ApplyDefaultWindowSize(sized, false); pumpAll();
+                ApplyDefaultWindowSize(sized, false); HandleWaitingMessages(200);
                 report(L"opens at 100%", std::min(100, MaxUiZoom(sized)));
                 RECT c{}; GetClientRect(sized, &c);
                 RECT wr{}; GetWindowRect(sized, &wr);
                 const int extraW = (wr.right - wr.left) - c.right;
                 const int target = std::min(MaxUiZoom(sized), 130);
                 SetWindowPos(sized, nullptr, 0, 0, MulDiv(c.right, target, 100) + extraW, wr.bottom - wr.top, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
-                pumpAll();
+                HandleWaitingMessages(200);
                 report(L"wider window: everything larger", target);
                 RECT dragged{}; GetClientRect(sized, &dragged);
-                SendMessageW(sized, WM_COMMAND, MAKEWPARAM(kIdResetWindowSize, BN_CLICKED), 0); pumpAll();
+                SendMessageW(sized, WM_COMMAND, MAKEWPARAM(kIdResetWindowSize, BN_CLICKED), 0); HandleWaitingMessages(200);
                 RECT reset{}; GetClientRect(sized, &reset);
                 report(L"Reset window size: back to the text size", std::min(100, MaxUiZoom(sized)));
                 log << (reset.right < dragged.right && reset.right == c.right ? L"PASS" : L"FAIL") << L" Reset window size: width "
                     << dragged.right << L" -> " << reset.right << L" px (default " << c.right << L" px)\n";
                 g_settings.textSize = 125;
-                ApplyDefaultWindowSize(sized, false); pumpAll();
+                ApplyDefaultWindowSize(sized, false); HandleWaitingMessages(200);
                 report(L"text size 125%", std::min(125, MaxUiZoom(sized)));
                 DestroyWindow(sized);
             } else log << L"FAIL no window\n";
