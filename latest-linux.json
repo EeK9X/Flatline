@@ -1,6 +1,6 @@
 {
-  "version": "2.09.478",
-  "zip": "Flatline-2.09.478-linux-preview.tar.gz",
-  "sha256": "abeecb3694b3f1a4baa9a2d10d09ab7a93bc71bfa5b36c4ed791ad1e35918cdf",
-  "notes": "- Fixed: the CPU clock could show a wrong number for the first second. It now stays blank until there is a real reading\n- Removed: the \"Window size mismatch\" warning, which could almost never show"
+  "version": "2.10.482",
+  "zip": "Flatline-2.10.482-linux-preview.tar.gz",
+  "sha256": "13bbd9ea51820bd3336bd6755527a06ebfd19ae2a3a5a5e9403d3e9039c95d37",
+  "notes": "- The Analyzer tab no longer stutters more the longer you play: its whole-session numbers now take about as long after hours as after a minute\n- Flatline opens faster, and switching tabs and resizing the window are quicker\n- With no game running, an open Flatline window uses less CPU"
 }
