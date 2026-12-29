@@ -57,7 +57,7 @@ They apply to every game, after **Restart graphics driver** or a restart of Wind
 
 **Apps that flicker** turns G-SYNC off for the desktop apps you check, such as a browser or the Xbox app. Games keep it. An app picks the change up the next time it starts.
 
-**Vulkan and OpenGL games**: with *Prefer layered on DXGI swapchain*, the driver shows these games the way DirectX games are shown. That means less latency, and G-SYNC in borderless windows.
+**Vulkan and OpenGL games**: with *Prefer layered on DXGI swapchain*, the driver shows these games the way DirectX games are shown. That means less latency, and G-SYNC in borderless windows. By hand, it is in NVIDIA Control Panel > Manage 3D settings.
 
 On AMD and Intel cards this tab is called FreeSync or VRR and shows what the driver reports. AMD has no settings for doubling or smoothing. If one game still flickers, turn FreeSync off for that game in AMD Software, or variable refresh off in Intel Graphics Software.
 

@@ -147,9 +147,9 @@ const wchar_t* PresentMethodName(int value) {
 std::wstring PresentMethodStatus(int value) {
     if (value < 0) return L"Vulkan/OpenGL present method: needs an NVIDIA driver.";
     if (value == static_cast<int>(PresentMethod::Layered))
-        return L"Vulkan/OpenGL present method: \u2713 Already set to Prefer layered on DXGI swapchain, the best setting, so there's no button here.";
+        return L"Vulkan/OpenGL present method: \u2713 Already set: Prefer layered, the best setting, so there's no button.";
     return std::wstring(L"Vulkan/OpenGL present method: ") + PresentMethodName(value) +
-           L". Prefer layered on DXGI swapchain is better (NVIDIA Control Panel > Manage 3D settings).";
+           L". Prefer layered is better: check the box below.";
 }
 
 const wchar_t* PresentMethodTip() {

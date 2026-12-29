@@ -9056,11 +9056,10 @@ void SyncPresentControls() {
     const bool read = g_presentMethod >= 0;
     std::wstring status = read ? core::PresentMethodStatus(g_presentMethod)
                                : (nv::Driver().checked && !nv::Driver().available ? core::PresentMethodStatus(-1) : L"Vulkan/OpenGL present method: checking\u2026");
-    if (read && g_presentMethod != static_cast<int>(core::PresentMethod::Layered))
-        status += L" The box below sets it for you.";
     if (nv::PresentMethodChanged() && g_presentMethod == static_cast<int>(core::PresentMethod::Layered))
-        status = L"Vulkan/OpenGL present method: Prefer layered on DXGI swapchain, set by Flatline. Uncheck to undo.";
-    if (!g_presentError.empty()) status += L"\n" + g_presentError;
+        status = L"Vulkan/OpenGL present method: Prefer layered, set by Flatline. Uncheck to undo.";
+    // Without a driver the line already says so.
+    if (!g_presentError.empty() && nv::Driver().available) status += L"\n" + g_presentError;
     SetTextIfChanged(c.presentStatus, status);
     EnableWindow(c.presentLayered, !g_presentBusy && read);
     InvalidateRect(c.presentLayered, nullptr, FALSE);
@@ -9443,7 +9442,7 @@ void ChangeUpdateChannel(int index) {
         config.pszWindowTitle = L"Flatline updates";
         config.pszMainIcon = TD_WARNING_ICON;
         config.pszMainInstruction = L"Switch to Experimental builds?";
-        config.pszContent = L"New features come here first, and some may not work. You can go back to Stable at any time.\n\nAfter switching, click Check for updates on the Overview.";
+        config.pszContent = L"You get new features before they are widely tested, and some may not work. You can go back to Stable at any time.\n\nAfter switching, click Check for updates on the Overview.";
         enum { kUse = 100, kStay = 101 };
         TASKDIALOG_BUTTON buttons[] = {{kUse, L"Use Experimental"}, {kStay, L"Stay on Stable"}};
         config.pButtons = buttons; config.cButtons = 2; config.nDefaultButton = kStay;
