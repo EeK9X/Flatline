@@ -1,6 +1,6 @@
 {
-  "version": "2.10.482",
-  "zip": "Flatline-2.10.482-portable.zip",
-  "sha256": "5bbb4644c8b2a90b849b1e9c4b12d54e48b373feb89d7205cc923edcf440fbc3",
-  "notes": "- The Analyzer tab no longer stutters more the longer you play: its whole-session numbers now take about as long after hours as after a minute\n- Flatline opens faster, and switching tabs and resizing the window are quicker\n- With no game running, an open Flatline window uses less CPU"
+  "version": "2.11.486",
+  "zip": "Flatline-2.11.486-portable.zip",
+  "sha256": "2eae3ae58e6a905d2280fdc6b1fbfd34a90810da8d512aeef16f13bf1907805f",
+  "notes": "- The text in the app is much shorter. Longer explanations moved to a guide on GitHub, and a Guide link opens the right part of it\n- New: turn Windows HDR on or off from the HDR tab\n- Check for updates is now at the bottom of the Overview, where Flatline also tells you about a newer version\n- NVIDIA driver pacing is now a third choice under Pacing, for each game. If you used the old check box, your games keep it\n- About is shorter, and all license texts are in one file, THIRD-PARTY-NOTICES.txt\n- Fixed: Uninstall and Apps that flicker could misread the list of NVIDIA settings to put back"
 }
