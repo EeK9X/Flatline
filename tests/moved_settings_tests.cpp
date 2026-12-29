@@ -41,3 +41,28 @@ TEST(MovedFeaturesAreOffByDefaultAndTheNewNameWins) {
     CHECK(IsMovedSetting(L"driverpacing.on") && IsMovedSetting(L"ingamekeys.captoggle"));
     CHECK(!IsMovedSetting(L"exp.driverpacing.on") && !IsMovedSetting(L"hotkey"));
 }
+
+// 2.11: the driver pacing switch for every game became a choice per game.
+TEST(DriverPacingSwitchMovesToTheGamesOnLowLatency) {
+    GameRules rules;
+    GameRule rule;
+    for (const auto& [exe, pacing] : std::map<std::wstring, int>{{L"low.exe", 1}, {L"smooth.exe", 0}, {L"default.exe", -1}}) {
+        rule.pacing = pacing;
+        rules.Set(exe, rule);
+    }
+    auto off = rules;
+    std::map<std::wstring, std::wstring> s{{L"driverpacing.on", L"1"}, {L"ingamekeys.on", L"1"}};
+    int pacing = 1;
+    CHECK(MoveDriverPacing(s, rules, pacing));
+    CHECK_EQ(pacing, 2);
+    CHECK_EQ(rules.Get(L"low.exe").pacing, 2);
+    CHECK_EQ(rules.Get(L"smooth.exe").pacing, 0);
+    CHECK_EQ(rules.Get(L"default.exe").pacing, -1);
+    CHECK(s.size() == 1 && !MoveDriverPacing(s, rules, pacing));   // Once.
+
+    s[L"driverpacing.on"] = L"";   // Turned off by hand: nothing moves.
+    pacing = 1;
+    CHECK(MoveDriverPacing(s, off, pacing));
+    CHECK_EQ(pacing, 1);
+    CHECK_EQ(off.Get(L"low.exe").pacing, 1);
+}

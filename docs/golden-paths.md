@@ -100,10 +100,18 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 64. The Analyzer's whole-session numbers stay quick however long the game runs, and match a pass over every frame (2.10).
     Unit: SessionStatsMatchAPassOverEveryFrame, SessionStatsStayQuickInALongSession.
 
+65. Windows HDR on the HDR tab turns HDR on or off for the display, and leaves it that way when Flatline closes. While Phosphor
+    shows the game in HDR it is gray and says so (2.11). Unit: hdr_tests. UI: Every tab (HDR switch, on a test display). A
+    real HDR display: EeK's PC.
+66. Each Guide link opens its own section of docs/GUIDE.md, and the section exists (2.11). UI: Every tab (Guide links). Lint:
+    every Guide link has its section.
+67. The download's THIRD-PARTY-NOTICES.txt has the license of everything Flatline includes, and an update removes the seven
+    files it replaces (2.11). Lint: THIRD-PARTY-NOTICES.txt names every vendored license.
+
 ## Updates
 
-59. The update button says whether Flatline is checking or downloading (bug fixed in 2.06). Unit:
-    UpdateButtonSaysWhatFlatlineIsDoing.
+59. The update link at the bottom of the Overview says whether Flatline is checking or downloading (bug fixed in 2.06), and
+    names a newer version when there is one (2.11). Unit: UpdateLinkSaysWhatFlatlineIsDoing. UI: Check at start, on a test clock.
 18. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of
     zip. Unit: update_tests, PropertyStableUpdateOffersExactlyNewerVersions, PropertyVersionOrderIsATotalOrder.
 19. Check at startup is on by default, runs at most once a day, never downloads, and off is saved.
@@ -160,7 +168,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     in (1.84). Unit: MotionTabSaysWhatFlatlineChangedInTheDriver. UI: Experimental section (Motion checks).
 28. The overlay never costs motion clarity a refresh: it is raised only when something covers it, and drawn inside
     motion clarity's picture when it fits (1.84, 1.85). Unit: OsdIsRaisedOnlyWhenSomethingCoversIt,
-    OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly, MotionTabTalliesTheLockWhileYouPlay.
+    OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly.
     Nothing strobes without the display's own proof, and one miss ends it with the next picture (1.89). A frozen PC
     shows a steady picture, and strobing starts gently.
     Unit: strobe_guard_tests. Self-test: `--motion-selftest` (freeze and ease runs).
@@ -196,11 +204,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     without sync objects keeps the normal cap. A Direct3D 9 Reset still works, and the game's device is freed.
     Self-test: `--latency-selftest` (Direct3D 9, old OpenGL), `tools/wine-loadcap.sh` (Vulkan, OpenGL; in the session,
     the runner has no driver for them): run it when `src/pacer/gpu_fence.cpp` or the load-based cap changes.
-36. "Let the NVIDIA driver pace Low latency" is on the Overview under Pacing, only where it can work: Low latency,
-    Flatline's limiter, an NVIDIA card, and a running 64-bit DirectX 11 or 12 game without its own Reflex. While
-    it is on, it can be turned off without a game. Off by default, and a saved setting carries over (1.91).
-    Unit: DriverPacingIsOfferedOnlyWhereItWorks, DriverPacingThatIsOnCanBeTurnedOffWithoutAGame.
-    UI: Experimental section (Overview checks); Close (saved settings carry over). Self-test: `--osd-preview` pictures.
+36. NVIDIA is the third choice under Pacing, saved for each game, and shown only where it can work: Flatline's limiter, an
+    NVIDIA card, and a 64-bit DirectX 11 or 12 game without its own Reflex. It never moves another row. The check box from
+    before 2.11 carries over (2.11). Unit: driver_pacing_tests, moved_settings_tests. UI: Experimental section (Overview
+    checks); Close (saved settings carry over).
 
 38. On an AMD or Intel card the G-SYNC tab (named FreeSync or VRR there) shows what the driver says, with nothing
     that needs NVIDIA, the report has the same values, and the Stable build writes nothing to the driver (1.93).

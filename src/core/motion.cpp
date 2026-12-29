@@ -68,11 +68,11 @@ MotionRate PickMotionRate(MotionMode mode, double refreshHz, int contentFps, int
 std::wstring MotionHealthText(bool hold, uint64_t holds, uint64_t missed, bool selfPaced) {
     std::wstring text;
     if (hold)
-        text += L" \u00B7 held steady: the display skipped refreshes, so Flatline shows the game evenly lit (no strobing) until it is safe again";
+        text += L" \u00B7 held steady until the display stops skipping refreshes";
     else if (holds)
         text += L" \u00B7 held steady " + std::to_wstring(holds) + (holds == 1 ? L" time" : L" times");
     if (missed) text += L" \u00B7 display skipped " + std::to_wstring(missed) + (missed == 1 ? L" refresh" : L" refreshes");
-    if (selfPaced && !hold) text += L" \u00B7 the game runs below this rate, so some frames show twice";
+    if (selfPaced && !hold) text += L" \u00B7 some frames show twice: the game runs below this rate";
     return text;
 }
 
@@ -154,10 +154,9 @@ std::wstring MotionHaveText(uint32_t have) {
 }
 
 std::wstring MotionReadyText(bool reasons, uint64_t gameFrames, uint32_t waitSeen) {
-    std::wstring text = L"Ready. It shows while the game's window is in front and the game is drawing.";   // 1.85: one colon after "Status:" (EeK).
-    if (!reasons) return text;
-    if (gameFrames > 0) return text + L" In this game it has shown " + std::to_wstring(gameFrames) + (gameFrames == 1 ? L" frame so far." : L" frames so far.");
-    text += L" It has not shown in this game yet.";
+    std::wstring text = L"Ready. It shows while the game's window is in front.";
+    if (!reasons || gameFrames > 0) return text;
+    text += L" Not shown in this game yet.";
     // Reasons that are no surprise while Flatline's own window is in front say nothing.
     const uint32_t expected = (1u << static_cast<uint32_t>(MotionWait::Starting)) | (1u << static_cast<uint32_t>(MotionWait::OtherApp)) |
                               (1u << static_cast<uint32_t>(MotionWait::FirstFrame));
@@ -214,18 +213,6 @@ std::wstring MotionLockVerdict(bool locked, uint64_t pictures, uint64_t fast, ui
     return locked ? L"proven: one picture per refresh" : L"not proven yet";
 }
 
-std::wstring MotionLockTallyText(uint64_t landPictures, uint64_t slips, uint64_t longest, double hz) {
-    if (!landPictures || hz <= 0) return {};
-    const auto span = [&](uint64_t pictures) {
-        const double seconds = static_cast<double>(pictures) / hz;
-        return seconds < 90 ? Number(std::round(seconds)) + L" s" : Number(std::round(seconds / 60)) + L" min";
-    };
-    std::wstring text = L"So far in this game: " + (slips ? std::to_wstring(slips) + (slips == 1 ? L" slip" : L" slips") : std::wstring(L"no slips")) +
-                        L" in " + span(landPictures);
-    if (slips) text += L"; the longest clean stretch was " + span(std::min(longest, landPictures));
-    return text + L".";
-}
-
 MotionStage MotionStageOf(const MotionProof& p) {
     if (p.checkOnly) return MotionStage::NotAllowed;
     if (p.strobing) return MotionStage::Strobing;
@@ -234,29 +221,18 @@ MotionStage MotionStageOf(const MotionProof& p) {
     return p.last == StrobeFault::NoTiming && !p.clean ? MotionStage::NoTiming : MotionStage::Checking;
 }
 
-std::wstring MotionStageText(MotionStage stage, const MotionProof& p, bool anyRate, const std::wstring& tally) {
-    const std::wstring stays = anyRate ? L"The picture stays at its normal brightness, with movement as in Steady motion." : L"The picture stays as the game draws it.";
-    std::wstring text;
+std::wstring MotionStageText(MotionStage stage, const MotionProof& p) {
     switch (stage) {
     case MotionStage::Checking:
-        text = p.failures ? L"Stopped: your display missed a refresh, which would have flickered. Checking again while you play: "
-                          : L"Checking your display while you play: ";
-        text += std::to_wstring(p.clean) + L" of " + std::to_wstring(p.needed) + L" seconds without a miss. After that it starts by itself. " + stays;
-        break;
+        return std::wstring(p.failures ? L"Your display missed a refresh, so it is checked again" : L"Checking your display") +
+               L": flashing starts after " + std::to_wstring((p.needed + 59) / 60) + L" minutes without a missed refresh (" + std::to_wstring(p.clean) + L" of " +
+               std::to_wstring(p.needed) + L" s).";
     case MotionStage::Starting: return L"The check has passed. It starts now.";
-    case MotionStage::NoTiming: text = L"Not possible on this display: it doesn't report when it shows each picture, so Flatline can't check that it is safe. " + stays; break;
-    case MotionStage::NoStandby: text = L"Not possible on this display: Flatline can't keep a normal picture ready behind each one, in case the PC stops for a moment. " + stays; break;
-    case MotionStage::GaveUp: text = L"Off until the game restarts: your display missed a refresh three times. " + stays; break;
+    case MotionStage::NoTiming: return L"Not possible on this display: it doesn't report when it shows each picture.";
+    case MotionStage::NoStandby: return L"Not possible on this display: Flatline can't keep a normal picture ready in case the PC stops for a moment.";
+    case MotionStage::GaveUp: return L"Off until the game restarts: your display missed a refresh three times.";
     default: return {};
     }
-    return tally.empty() ? text : text + L" " + tally;
-}
-
-std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes, const std::wstring& tally) {
-    std::wstring text = L"Check only. Flatline shows the game's picture unchanged and measures whether the display takes one picture per refresh, "
-                        L"while you play. Nothing is darkened until you accept the flicker warning: pick Off, then the mode again.";
-    if (!tally.empty()) return text + L" " + tally;
-    return text + L" Lock: " + MotionLockVerdict(locked, pictures, fast, statPresents, statRefreshes) + L".";
 }
 
 std::wstring PresentModeVrrText(const std::wstring& ownModel, const std::wstring& gameModel) {
@@ -434,17 +410,14 @@ std::wstring MotionReportText(const MotionReport& r) {
     return out;
 }
 
-std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool needsRestart, const std::wstring& exe) {
+std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool needsRestart) {
     if (!nvidia) return L"";
-    const std::wstring where = L" in the NVIDIA driver (Monitor Technology: Fixed Refresh, in the profile for " + exe + L")";
     if (fixed && byMotion)
-        return L"NVIDIA driver: Flatline turned G-SYNC off for this game" + where + L". Turning motion clarity off for this game puts it back." +
+        return std::wstring(L"G-SYNC is off in this game's NVIDIA profile (Monitor Technology: Fixed Refresh). It comes back when you pick Off.") +
                (needsRestart ? L" Restart the game once so it applies." : L"");
-    if (fixed) return L"NVIDIA driver: G-SYNC is off for this game" + where + L", from G-SYNC > Apps that flicker.";
-    if (on) return L"NVIDIA driver: G-SYNC is still on for this game (it was unchecked in G-SYNC > Apps that flicker), so the display may change its refresh. "
-                   L"Turn motion clarity off and on again to turn G-SYNC off for it.";
-    return L"NVIDIA driver: nothing changed for this game. When you turn motion clarity on, Flatline turns G-SYNC off for it" + where +
-           L", and puts it back when you turn it off.";
+    if (fixed) return L"G-SYNC is off in this game's NVIDIA profile, from G-SYNC > Apps that flicker.";
+    if (on) return L"G-SYNC is still on for this game. Turn motion clarity off and on again to turn it off.";
+    return L"Turns G-SYNC off in this game's NVIDIA profile, and back on when you pick Off.";
 }
 
 std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstring>>& gameAndMode) {

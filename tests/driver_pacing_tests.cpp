@@ -6,47 +6,42 @@
 
 using namespace spikebuster::core;
 
-TEST(DriverPacingOnlyInLowLatencyWithACap) {
-    CHECK(DriverPacingFor(true, true, 120, ReflexSupport::No) == DriverPacingRequest::On);
-    CHECK(DriverPacingFor(true, true, 120, ReflexSupport::Unknown) == DriverPacingRequest::On);
-    CHECK(DriverPacingFor(false, true, 120, ReflexSupport::No) == DriverPacingRequest::Off);   // Setting off (default).
-    CHECK(DriverPacingFor(true, false, 120, ReflexSupport::No) == DriverPacingRequest::Off);   // Smooth pacing.
-    CHECK(DriverPacingFor(true, true, 0, ReflexSupport::No) == DriverPacingRequest::Off);      // No cap.
+TEST(TheDriverPacesOnlyWithNvidiaPickedAndACap) {
+    CHECK(DriverPacingFor(kPacingNvidia, 120, ReflexSupport::No) == DriverPacingRequest::On);
+    CHECK(DriverPacingFor(kPacingNvidia, 120, ReflexSupport::Unknown) == DriverPacingRequest::On);
+    CHECK(DriverPacingFor(kPacingLowLatency, 120, ReflexSupport::No) == DriverPacingRequest::Off);
+    CHECK(DriverPacingFor(kPacingSmooth, 120, ReflexSupport::No) == DriverPacingRequest::Off);
+    CHECK(DriverPacingFor(kPacingNvidia, 0, ReflexSupport::No) == DriverPacingRequest::Off);      // No cap.
 }
 
 TEST(DriverPacingLeavesGamesWithTheirOwnReflexAlone) {
-    CHECK(DriverPacingFor(true, true, 120, ReflexSupport::Yes) == DriverPacingRequest::LeaveAlone);
-    // Off still wins: the setting off never touches the driver for any game.
-    CHECK(DriverPacingFor(false, true, 120, ReflexSupport::Yes) == DriverPacingRequest::Off);
+    CHECK(DriverPacingFor(kPacingNvidia, 120, ReflexSupport::Yes) == DriverPacingRequest::LeaveAlone);
+    // Not picked still wins: the driver is never touched for any other game.
+    CHECK(DriverPacingFor(kPacingLowLatency, 120, ReflexSupport::Yes) == DriverPacingRequest::Off);
 }
 
-// 1.91: the check box on the Overview.
-TEST(DriverPacingIsOfferedOnlyWhereItWorks) {
-    const DriverPacingSituation works{false, true, true, true, true, 11, ReflexSupport::No};
-    const auto offered = [&](auto&& change) { auto s = works; change(s); return DriverPacingOffered(s); };
-    CHECK(DriverPacingOffered(works));
-    CHECK(offered([](auto& s) { s.presentApi = 12; }));
-    CHECK(offered([](auto& s) { s.reflex = ReflexSupport::Unknown; }));   // As in DriverPacingFor.
-    CHECK(!DriverPacingOffered({}));
-    CHECK(!offered([](auto& s) { s.flatlinePaces = false; }));   // Limiter off, or the Driver or Game method.
-    CHECK(!offered([](auto& s) { s.lowLatency = false; }));
-    CHECK(!offered([](auto& s) { s.nvidia = false; }));
-    CHECK(!offered([](auto& s) { s.game64 = false; }));
-    CHECK(!offered([](auto& s) { s.reflex = ReflexSupport::Yes; }));
-    for (uint32_t api : {0u, 9u, 10u, 20u, 30u}) CHECK(!offered([api](auto& s) { s.presentApi = api; }));
+// NVIDIA is Flatline's Low latency with the driver on top, so a game the driver can't pace still gets Low latency.
+TEST(NvidiaPacingIsLowLatencyForTheGame) {
+    CHECK(PointOf(kPacingSmooth) == PacingPoint::Smooth);
+    CHECK(PointOf(kPacingLowLatency) == PacingPoint::LowLatency);
+    CHECK(PointOf(kPacingNvidia) == PacingPoint::LowLatency);
 }
 
-// A game that misbehaves with it is closed by then: the box must still be there to uncheck.
-TEST(DriverPacingThatIsOnCanBeTurnedOffWithoutAGame) {
-    DriverPacingSituation s;
-    s.settingOn = s.lowLatency = s.nvidia = true;
-    CHECK(DriverPacingOffered(s));
-    s.reflex = ReflexSupport::Yes;
-    CHECK(DriverPacingOffered(s));
-    s.lowLatency = false;
-    CHECK(!DriverPacingOffered(s));
-    s.lowLatency = true; s.nvidia = false;
-    CHECK(!DriverPacingOffered(s));
+// 2.11: NVIDIA in the Pacing row is gray only where the driver is known not to work.
+TEST(NvidiaCanBePickedUnlessTheGameRulesItOut) {
+    CHECK(DriverPacingPossible({}));   // Nothing known yet.
+    for (uint32_t api : {11u, 12u}) CHECK(DriverPacingPossible({false, api, ReflexSupport::No}));
+    for (uint32_t api : {9u, 10u, 20u, 30u}) CHECK(!DriverPacingPossible({false, api, ReflexSupport::No}));
+    CHECK(!DriverPacingPossible({true, 11, ReflexSupport::No}));
+    CHECK(!DriverPacingPossible({false, 11, ReflexSupport::Yes}));
+}
+
+TEST(ThePacingShortcutSkipsNvidiaWhereItCantWork) {
+    CHECK_EQ(NextPacing(kPacingSmooth, true), kPacingLowLatency);
+    CHECK_EQ(NextPacing(kPacingLowLatency, true), kPacingNvidia);
+    CHECK_EQ(NextPacing(kPacingNvidia, true), kPacingSmooth);
+    CHECK_EQ(NextPacing(kPacingLowLatency, false), kPacingSmooth);
+    CHECK_EQ(NextPacing(kPacingNvidia, false), kPacingSmooth);
 }
 
 TEST(DriverIntervalIsTheCapInMicroseconds) {

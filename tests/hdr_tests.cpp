@@ -65,17 +65,17 @@ TEST(HdrNotesWarnAboutStackedConversions) {
     auto notes = HdrNotes(display, game);
     CHECK(notes.size() == 1);
     CHECK(notes[0].warning);
-    CHECK(notes[0].text.find(L"RTX HDR is on") != std::wstring::npos);
+    CHECK(notes[0].text.find(L"Turn RTX HDR off") != std::wstring::npos);
     game.rtxHdr = 0;
     CHECK(HdrNotes(display, game).empty());
     game.autoHdrGlobal = true;
     notes = HdrNotes(display, game);
-    CHECK(notes.size() == 1 && notes[0].text.find(L"Windows Auto HDR is on") != std::wstring::npos);
+    CHECK(notes.size() == 1 && notes[0].text.find(L"Turn Windows Auto HDR off") != std::wstring::npos);
     // HDR off on the display with a mod loaded.
     game.autoHdrGlobal = false;
     display.hdrOn = false;
     notes = HdrNotes(display, game);
-    CHECK(notes.size() == 1 && notes[0].text.find(L"Windows HDR is off") != std::wstring::npos);
+    CHECK(notes.size() == 1 && notes[0].text.find(L"Turn Windows HDR on") != std::wstring::npos);
 }
 
 TEST(HdrNotesAskForCalibration) {
@@ -97,14 +97,16 @@ TEST(HdrNotesAskForCalibration) {
 
 TEST(HdrSummariesReadWell) {
     HdrDisplayFacts display;
-    CHECK(HdrDisplaySummary(display) == L"Not read yet.");
+    CHECK(HdrDisplaySummary(display).empty());
     display.known = true;
     display.hdrOn = true;
     display.peakNits = 1000;
     display.fullFrameNits = 250;
     display.sdrWhiteNits = 240;
     display.calibrated = 1;
-    CHECK(HdrDisplaySummary(display) == L"HDR on\nPeak brightness: 1000 nits\nFull-screen brightness: 250 nits\nSDR content brightness: 240 nits\nCalibrated: yes");
+    CHECK(HdrDisplaySummary(display) == L"Peak 1000 nits, full screen 250 nits, SDR content 240 nits, calibrated.");
+    display.hdrOn = false;   // The switch says it.
+    CHECK(HdrDisplaySummary(display).empty());
     HdrGameFacts game;
     CHECK(HdrGameSummary(game) == L"No game running.");
     game.running = true;
@@ -280,9 +282,9 @@ TEST(HdrFixSaysWhyItIsIdle) {
     HdrGameFacts game;
     game.running = true;
     game.signal = HdrSignal::Sdr;
-    CHECK(HdrFixIdleText(game).find(L"Make this game HDR below") != std::wstring::npos);
+    CHECK(HdrFixIdleText(game).find(L"use Make this game HDR") != std::wstring::npos);
     game.autoHdrGlobal = true;
-    CHECK(HdrFixIdleText(game).find(L"Windows Auto HDR turns it into HDR after the game") != std::wstring::npos);
+    CHECK(HdrFixIdleText(game).find(L"Windows Auto HDR makes this game's HDR") != std::wstring::npos);
     game.autoHdrGlobal = false;
     game.rtxHdr = 1;
     CHECK(HdrFixIdleText(game).find(L"RTX HDR") != std::wstring::npos);
@@ -305,6 +307,24 @@ TEST(HdrSummaryNamesWhoMadeTheHdr) {
     CHECK(HdrGameSummary(game).find(L"made by Flatline") != std::wstring::npos);
 }
 
+// 2.11: the Windows HDR switch.
+TEST(HdrSwitchFollowsWindowsAndStaysOutOfPhosphorsWay) {
+    HdrDisplayFacts display;
+    CHECK(!HdrSwitchFor(display, false).enabled);   // Nothing read yet.
+    display.known = true;
+    auto s = HdrSwitchFor(display, false);
+    CHECK(!s.on && !s.enabled && s.note.find(L"no HDR") != std::wstring::npos);
+    display.hdrSupported = true;
+    s = HdrSwitchFor(display, false);
+    CHECK(!s.on && s.enabled && s.note.empty());
+    CHECK(HdrSwitchFor(display, true).enabled);   // Phosphor waits for HDR: turning it on helps.
+    display.hdrOn = true;
+    s = HdrSwitchFor(display, false);
+    CHECK(s.on && s.enabled && s.note.empty());
+    s = HdrSwitchFor(display, true);
+    CHECK(s.on && !s.enabled && s.note == L"Phosphor has HDR on for this game.");
+}
+
 TEST(SdrGameOnHdrDisplayGetsANote) {
     HdrDisplayFacts display;
     display.known = true;
@@ -317,7 +337,7 @@ TEST(SdrGameOnHdrDisplayGetsANote) {
     CHECK(notes.size() == 1 && notes[0].game && notes[0].text.find(L"Make this game HDR") != std::wstring::npos);
     game.autoHdrForced = true;
     notes = HdrNotes(display, game);
-    CHECK(notes.size() == 1 && notes[0].text.find(L"Windows Auto HDR turns this SDR game") != std::wstring::npos);
+    CHECK(notes.size() == 1 && notes[0].text.find(L"Windows Auto HDR makes this game's HDR") != std::wstring::npos);
     display.hdrOn = false;
     CHECK(HdrNotes(display, game).empty());
 }

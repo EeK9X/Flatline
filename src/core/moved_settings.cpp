@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <iterator>
 
+#include "core/driver_pacing.h"
+
 namespace spikebuster::core {
 
 namespace {
@@ -25,6 +27,19 @@ void MoveTestedSettings(std::map<std::wstring, std::wstring>& settings, bool wen
         if (!(moved.isSwitch && wentBackToStable)) settings.emplace(moved.name, old->second);
         settings.erase(old);
     }
+}
+
+bool MoveDriverPacing(std::map<std::wstring, std::wstring>& settings, GameRules& rules, int& pacing) {
+    const auto found = settings.find(kDriverPacingSetting);
+    if (found == settings.end()) return false;
+    const bool on = found->second == L"1";
+    settings.erase(found);
+    if (!on) return true;
+    if (pacing == kPacingLowLatency) pacing = kPacingNvidia;
+    const auto all = rules.All();
+    for (auto [exe, rule] : all)
+        if (rule.pacing == kPacingLowLatency) { rule.pacing = kPacingNvidia; rules.Set(exe, rule); }
+    return true;
 }
 
 } // namespace spikebuster::core

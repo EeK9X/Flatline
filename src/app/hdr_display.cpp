@@ -1,4 +1,5 @@
 #include "app/hdr_display.h"
+#include "app/updater.h"
 
 #include <dxgi1_6.h>
 #include <exdisp.h>
@@ -8,6 +9,7 @@
 #include <shobjidl.h>
 
 #include <cmath>
+#include <fstream>
 #include <vector>
 
 namespace spikebuster::hdr {
@@ -50,17 +52,23 @@ DisplayPath PathOf(HMONITOR monitor) {
     return out;
 }
 
+template <typename T> T DisplayPacket(const DisplayPath& path, int type) {
+    T packet{};
+    packet.header.type = static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(type);
+    packet.header.size = sizeof(packet);
+    packet.header.adapterId = path.adapter;
+    packet.header.id = path.targetId;
+    return packet;
+}
+
 // Windows' "SDR content brightness", in nits (0: unknown).
 int SdrWhiteNits(const DisplayPath& path) {
     if (!path.found) return 0;
     struct SdrWhiteLevel {
         DISPLAYCONFIG_DEVICE_INFO_HEADER header;
         ULONG level;   // 1000 = 80 nits.
-    } white{};
-    white.header.type = static_cast<DISPLAYCONFIG_DEVICE_INFO_TYPE>(11);   // DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL
-    white.header.size = sizeof(white);
-    white.header.adapterId = path.adapter;
-    white.header.id = path.targetId;
+    };
+    auto white = DisplayPacket<SdrWhiteLevel>(path, 11);   // DISPLAYCONFIG_DEVICE_INFO_GET_SDR_WHITE_LEVEL
     if (DisplayConfigGetDeviceInfo(&white.header) != ERROR_SUCCESS || white.level == 0) return 0;
     return static_cast<int>(std::lround(white.level / 1000.0 * 80.0));
 }
@@ -94,11 +102,76 @@ std::wstring ReadRegString(HKEY root, const wchar_t* key, const wchar_t* value) 
     return buffer;
 }
 
+// Windows 11 24H2 (build 26100) names, not in every SDK's wingdi.h yet.
+constexpr int kGetAdvancedColorInfo2 = 15;   // DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2
+constexpr int kSetHdrState = 16;             // DISPLAYCONFIG_DEVICE_INFO_SET_HDR_STATE
+struct AdvancedColorInfo2 {
+    DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+    UINT32 value;   // Bit 0 advanced color supported, 1 active, 3 limited by policy, 4 HDR supported, 5 HDR turned on by the user.
+    UINT32 colorEncoding, bitsPerColorChannel, activeColorMode;
+};
+struct SetHdrStateInfo {
+    DISPLAYCONFIG_DEVICE_INFO_HEADER header;
+    UINT32 value;   // Bit 0: HDR on.
+};
+
+DWORD WindowsBuild() {
+    static const DWORD build = [] {
+        using RtlGetVersionFn = LONG(WINAPI*)(OSVERSIONINFOW*);
+        OSVERSIONINFOW v{sizeof(v)};
+        const auto fn = reinterpret_cast<RtlGetVersionFn>(reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion")));
+        return fn && fn(&v) == 0 ? v.dwBuildNumber : 0ul;
+    }();
+    return build;
+}
+
+bool HdrSupported(const DisplayPath& path) {
+    if (!path.found) return false;
+    if (WindowsBuild() >= 26100) {
+        auto info = DisplayPacket<AdvancedColorInfo2>(path, kGetAdvancedColorInfo2);
+        if (DisplayConfigGetDeviceInfo(&info.header) == ERROR_SUCCESS) return (info.value >> 4) & 1;
+    }
+    auto info = DisplayPacket<DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO>(path, DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO);
+    // Wide color enforced: automatic color management on a display without HDR.
+    return DisplayConfigGetDeviceInfo(&info.header) == ERROR_SUCCESS && info.advancedColorSupported && !info.wideColorEnforced && !info.advancedColorForceDisabled;
+}
+
+// FLATLINE_TEST_HDR (tests only, core/test_switches.h): a file with "on" or "off" in it stands in for the display.
+std::wstring TestDisplay() { return updater::TestSwitchPath(L"FLATLINE_TEST_HDR"); }
+
+HMONITOR OrPrimary(HMONITOR monitor) { return monitor ? monitor : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY); }
+
 } // namespace
+
+bool SetWindowsHdr(HMONITOR monitor, bool on) {
+    if (const auto test = TestDisplay(); !test.empty()) {
+        std::ofstream out(std::filesystem::path(test), std::ios::trunc);
+        out << (on ? "on" : "off");
+        return out.good();
+    }
+    const DisplayPath path = PathOf(OrPrimary(monitor));
+    if (!path.found) return false;
+    if (WindowsBuild() >= 26100) {
+        // The older call switches "advanced color", which isn't HDR while automatic color management is on.
+        auto state = DisplayPacket<SetHdrStateInfo>(path, kSetHdrState);
+        state.value = on ? 1u : 0u;
+        return DisplayConfigSetDeviceInfo(&state.header) == ERROR_SUCCESS;
+    }
+    auto state = DisplayPacket<DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>(path, DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE);
+    state.enableAdvancedColor = on ? 1u : 0u;
+    return DisplayConfigSetDeviceInfo(&state.header) == ERROR_SUCCESS;
+}
 
 core::HdrDisplayFacts ReadDisplay(HMONITOR monitor) {
     core::HdrDisplayFacts facts;
-    if (!monitor) monitor = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    if (const auto test = TestDisplay(); !test.empty()) {
+        std::string state;
+        std::ifstream(std::filesystem::path(test)) >> state;
+        facts.known = facts.hdrSupported = true;
+        facts.hdrOn = state == "on";
+        return facts;
+    }
+    monitor = OrPrimary(monitor);
     IDXGIFactory1* factory = nullptr;
     // dxgi.dll is loaded on first use, as the motion test pattern does: Flatline doesn't link it.
     using CreateFactoryFn = HRESULT(WINAPI*)(REFIID, void**);
@@ -129,6 +202,7 @@ core::HdrDisplayFacts ReadDisplay(HMONITOR monitor) {
     factory->Release();
     if (!facts.known) return facts;
     const DisplayPath path = PathOf(monitor);
+    facts.hdrSupported = facts.hdrOn || HdrSupported(path);
     facts.sdrWhiteNits = facts.hdrOn ? SdrWhiteNits(path) : 0;
     facts.calibrated = facts.hdrOn ? Calibrated(path) : -1;
     return facts;

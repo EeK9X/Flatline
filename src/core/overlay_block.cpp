@@ -12,15 +12,15 @@ bool Has(const std::wstring& text, const wchar_t* part) { return text.find(part)
 
 const std::vector<BlockableOverlay>& BlockableOverlays() {
     static const std::vector<BlockableOverlay> list{
-        {OverlayId::SteamOverlay, L"The Steam overlay, Steam's FPS counter and Steam Input controller settings stop working in games."},
-        {OverlayId::DiscordOverlay, L"Discord's in-game overlay stops. Voice chat still works."},
-        {OverlayId::Rtss, L"RTSS's on-screen display and frame limiter stop working in games, and so does MSI Afterburner's overlay."},
-        {OverlayId::ObsCapture, L"OBS Game Capture stops. Window Capture and Display Capture still work."},
-        {OverlayId::EpicOverlay, L"The Epic overlay stops. A few Epic games may not start without it: allow it again if one doesn't."},
-        {OverlayId::EaOverlay, L"The EA app overlay stops. A few EA games may not start without it: allow it again if one doesn't."},
-        {OverlayId::UbisoftOverlay, L"The Ubisoft Connect overlay stops. A few Ubisoft games may not start without it: allow it again if one doesn't."},
-        {OverlayId::GogOverlay, L"GOG Galaxy's overlay stops."},
-        {OverlayId::Overwolf, L"Overwolf apps stop showing in games."},
+        {OverlayId::SteamOverlay, L"Stops the Steam overlay, its FPS counter and Steam Input settings in games."},
+        {OverlayId::DiscordOverlay, L"Stops Discord's in-game overlay. Voice chat still works."},
+        {OverlayId::Rtss, L"Stops RTSS's display and frame limiter in games, and MSI Afterburner's overlay."},
+        {OverlayId::ObsCapture, L"Stops OBS Game Capture. Window and Display Capture still work."},
+        {OverlayId::EpicOverlay, L"Stops the Epic overlay. Allow it again if an Epic game doesn't start."},
+        {OverlayId::EaOverlay, L"Stops the EA overlay. Allow it again if an EA game doesn't start."},
+        {OverlayId::UbisoftOverlay, L"Stops the Ubisoft overlay. Allow it again if a Ubisoft game doesn't start."},
+        {OverlayId::GogOverlay, L"Stops GOG Galaxy's overlay."},
+        {OverlayId::Overwolf, L"Stops Overwolf apps in games."},
     };
     return list;
 }

@@ -4,7 +4,7 @@ Flatline 1.18 and later. "Portable" is the zip (the default download); "installe
 
 | What | Portable | Installed | Removed by Uninstall |
 |---|---|---|---|
-| Program files (`Flatline.exe`, `FlatlinePacer*.dll`, `PresentMon.exe`, licenses) | the unzipped folder | `C:\Program Files\Flatline` | yes |
+| Program files (`Flatline.exe`, `FlatlinePacer*.dll`, `PresentMon.exe`, `Flatline-LICENSE.txt`, `THIRD-PARTY-NOTICES.txt`) | the unzipped folder | `C:\Program Files\Flatline` | yes |
 | Settings and per-game profiles (`Flatline.ini`, `Apps\*.ini`) | `Profiles` in the folder | `%APPDATA%\Flatline\Profiles` | asks: keep my settings or delete everything |
 | Settings copy (opt-in, chosen on first start or in Settings > General) | `%APPDATA%\Flatline Settings`, or `Flatline Settings` in a folder you pick, updated on every save (settings and profiles only, never logs). Settings it would have replaced after Start fresh are in `Earlier settings` in it (2.05) | — | keep: stays (and is refreshed); delete everything: Flatline's files in it are deleted |
 | Update download and settings backup (only while updating) | `Data\update`, `Data\settings.pre-update` | `%LOCALAPPDATA%\Flatline\…` | yes |

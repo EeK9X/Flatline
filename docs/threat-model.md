@@ -5,7 +5,7 @@ What Flatline protects, from whom, and what it doesn't try to. Update this page 
 ## What it protects
 
 - **Your files.** Flatline can share a folder with other files and keep its settings copy in a folder you picked. It copies and deletes only the files listed in `src/core/own_files.h`, and doesn't delete or move files through a link.
-- **Windows and the graphics driver.** Before Flatline changes a driver or system setting, it saves the old value. Turning the feature off, or Uninstall, puts it back.
+- **Windows and the graphics driver.** Before Flatline changes a driver or system setting, it saves the old value. Turning the feature off, or Uninstall, puts it back. The Windows HDR switch is the exception: it does what Windows' own switch does, and stays the way you leave it.
 - **Administrator rights.** Flatline runs as administrator, so another program must not be able to use it to get those rights.
 - **Your game accounts.** Nothing loads into a game with known anti-cheat unless you allow it for that game.
 
@@ -19,6 +19,7 @@ What Flatline protects, from whom, and what it doesn't try to. Update this page 
 | ReShade presets you import | Read as text. Nothing in them is run |
 | Windows and game data (window names, frame events, shared memory) | Treated as numbers and text, with length limits |
 | Files in Flatline's own folder | Windows' DLLs are loaded from System32, never from here |
+| Guide, Source code and other links | Fixed addresses on GitHub and Ko-fi, opened in the browser without administrator rights |
 | Test switches (environment variables) | A file or folder they name must be inside Flatline's own folder |
 
 ## What it trusts

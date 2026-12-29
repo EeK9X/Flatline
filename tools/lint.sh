@@ -22,12 +22,28 @@ report "the CPU clock is sampled in one place" "$(grep -n 'PdhCollectQueryData(g
 
 # Every license file a build ships is on both uninstall lists, or "Delete everything" leaves the folder behind (1.90).
 missing=""
-for name in $(grep -oE 'package/[A-Za-z0-9-]+-LICENSE\.(txt|md)' .github/workflows/build.yml | sed 's|package/||' | sort -u); do
+for name in $(grep -oE '[A-Za-z0-9-]+-(LICENSE|NOTICES)\.(txt|md)' .github/workflows/build.yml | sort -u); do
   for list in src/core/own_files.h tools/remove-apps/Remove-Flatline-and-Phosphor.cmd; do
     grep -qF "$name" "$list" || missing="$missing$list doesn't remove $name"$'\n'
   done
 done
 report "uninstall removes every license file" "$missing"
+
+# THIRD-PARTY-NOTICES.txt has every copyright line of the licenses in third_party (2.11).
+missing=""
+while IFS= read -r line; do
+  grep -qF "$line" THIRD-PARTY-NOTICES.txt || missing="$missing$line"$'\n'
+done < <(find third_party -maxdepth 2 -type f \( -iname 'LICENSE*' -o -name 'THIRD_PARTY.txt' \) ! -path '*/capframex/*' -exec grep -hoE 'Copyright (\([Cc]\) )?[0-9]{4}[^,.]*' {} + | tr -d '\r' | sed 's/ *$//' | sort -u)
+grep -qF "2018-2026 DevTechProfile" THIRD-PARTY-NOTICES.txt || missing="${missing}CapFrameX"
+report "THIRD-PARTY-NOTICES.txt names every vendored license" "$missing"
+
+# Every Guide link in the app opens a section that docs/GUIDE.md has (2.11).
+missing=""
+for anchor in $(grep -oE '#[a-z0-9-]+"' src/core/guide.h | tr -d '#"'); do
+  grep -E '^## ' docs/GUIDE.md | sed 's/^## //' | tr 'A-Z ' 'a-z-' | grep -qx "$anchor" || missing="$missing$anchor"$'\n'
+done
+grep -qE '#[a-z0-9-]+"' src/core/guide.h || missing="no links found in src/core/guide.h"
+report "every Guide link has its section" "$missing"
 
 # Merging a version publishes it with its notes (tools/publish.sh), so they have to be there.
 report "docs/CHANGES.md has notes for this version" "$(bash tools/release-files.sh --check 2>&1)"

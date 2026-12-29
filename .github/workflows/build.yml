@@ -359,12 +359,7 @@ jobs:
           Copy-Item build/Release/Flatline.exe package/
           Copy-Item build/Release/FlatlinePacer.dll package/
           Copy-Item build32/Release/FlatlinePacer32.dll package/
-          Copy-Item third_party/minhook/LICENSE.txt package/MinHook-LICENSE.txt
-          Copy-Item third_party/capframex/LICENSE.txt package/CapFrameX-LICENSE.txt
-          Copy-Item third_party/vulkan/LICENSE.md package/Vulkan-Headers-LICENSE.md
-          Copy-Item third_party/crt-beam-simulator/LICENSE.txt package/CRT-Beam-Simulator-LICENSE.txt
-          Copy-Item third_party/lottes-rbf/LICENSE.txt package/Lottes-RBF-LICENSE.txt
-          Copy-Item third_party/pumbo-autohdr/LICENSE.md package/PumboAutoHDR-LICENSE.md
+          Copy-Item THIRD-PARTY-NOTICES.txt package/
           # One exact file: a new PresentMon version is a change to these three lines.
           $tag = "v2.6.1"; $console = "PresentMon-2.6.1-x64.exe"
           $sha256 = "809c339627136cb618b1c702a330045614d90bed42a9a4c74f0d817d8142845a"
@@ -372,7 +367,6 @@ jobs:
           $got = (Get-FileHash "presentmon/$console" -Algorithm SHA256).Hash
           if ($got -ne $sha256) { Write-Error "$console from $tag has SHA-256 $got, not $sha256"; exit 1 }
           Copy-Item "presentmon/$console" package/PresentMon.exe
-          Copy-Item third_party/PresentMon/LICENSE.txt package/PresentMon-LICENSE.txt
           Copy-Item LICENSE.txt package/Flatline-LICENSE.txt
           Get-ChildItem package | ForEach-Object { Write-Host "$($_.Name) $($_.Length)" }
 

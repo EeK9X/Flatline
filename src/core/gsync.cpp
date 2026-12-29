@@ -8,26 +8,19 @@ namespace spikebuster::core {
 const std::array<GsyncTweak, kGsyncTweakCount>& GsyncTweaks() {
     static const std::array<GsyncTweak, kGsyncTweakCount> tweaks{{
         {GsyncTweakId::FrameDoubling, L"vrrFrameSplitBehavior", kFrameSplitDefault, L"Frame doubling",
-         L"When G-SYNC starts showing each frame twice (LFC).\n"
-         L"\u2022 NVIDIA default starts early, so a game just above your VRR minimum can jump between single and double "
-         L"refresh (53 and 106 Hz, say). OLEDs show that as flicker.\n"
-         L"\u2022 Only when needed doubles only below your VRR minimum (the community fix 0x80010055).\n"
-         L"Research: Orbmu2k (NvidiaGsyncTweaks) and u/PykeFeed.",
+         L"When G-SYNC starts showing each frame twice. Only when needed stops the jumps that OLEDs show as flicker.",
          {{L"NVIDIA default", std::nullopt}, {L"Only when needed (less flicker)", kFrameSplitLowest}}},
         {GsyncTweakId::Smoothing, L"enableVrrFrameSmoothing", 3, L"Frame smoothing",
-         L"Holds a frame back slightly so uneven frame times come out even.\n"
-         L"\u2022 On: steadier refresh and less OLED flicker, for a little latency.\n"
-         L"\u2022 Off: lowest latency.",
+         L"On: steadier refresh and less OLED flicker, for a little latency. Off: lowest latency.",
          {{L"On (NVIDIA default)", std::nullopt}, {L"Off", 0u}}},
         {GsyncTweakId::SmoothingMax, L"vrrDeflickerMaxUs", 3000, L"Smoothing limit",
-         L"The most the driver may hold back one frame.\nHigher evens out bigger swings, but can add up to that much latency.",
+         L"The most the driver may hold back one frame. Higher evens out bigger swings, but adds latency.",
          {{L"3 ms (NVIDIA default)", std::nullopt}, {L"1 ms", 1000u}, {L"2 ms", 2000u}, {L"5 ms", 5000u}, {L"8 ms", 8000u}}},
         {GsyncTweakId::SmoothingStrength, L"vrrMonAdj", 50, L"Smoothing strength",
          L"How much of each long/short frame difference the driver evens out.",
          {{L"50% (NVIDIA default)", std::nullopt}, {L"25%", 25u}, {L"75%", 75u}, {L"100%", 100u}}},
         {GsyncTweakId::CursorRate, L"minVrrCursorFPS", 30, L"Cursor refresh rate",
-         L"While a game stalls (menus, loading), the driver refreshes the screen this often so the mouse keeps moving.\n"
-         L"On OLEDs, each refresh can show as a small brightness step. Fewer: less flicker, but a choppier cursor during stalls.",
+         L"How often the mouse moves while a game stalls. Fewer: less flicker on OLEDs, but a choppier cursor.",
          {{L"30 per second (NVIDIA default)", std::nullopt}, {L"10 per second", 10u}, {L"15 per second", 15u}, {L"20 per second", 20u},
           {L"60 per second", 60u}}},
     }};
@@ -135,10 +128,9 @@ std::wstring LfcCapAdvice(double capFps, double maxHz, double vrrMinHz, uint32_t
     const std::wstring doubled = FormatFps(capFps * LfcMultiplierAt(capFps, maxHz, vrrMinHz, frameSplit));
     if (capFps < t.onFps)
         return L"At " + cap + L" FPS, NVIDIA shows each frame twice, so the screen runs at " + doubled +
-               L" Hz and jumps when the game dips or recovers. Fix: G-SYNC tab > Frame doubling > Only when needed (stays at " + cap + L" Hz).";
+               L" Hz and jumps when the game dips. Fix: G-SYNC tab > Frame doubling > Only when needed.";
     if (capFps < t.offFps)
-        return L"At " + cap + L" FPS, NVIDIA can switch frame doubling on and off (" + FormatFps(t.onFps) + L" to " +
-               FormatFps(t.offFps) + L" FPS), so the screen may jump between " + cap + L" and " + FormatFps(capFps * 2) +
+        return L"At " + cap + L" FPS, NVIDIA can switch frame doubling on and off, so the screen may jump to " + FormatFps(capFps * 2) +
                L" Hz. Fix: G-SYNC tab > Frame doubling > Only when needed.";
     return {};
 }
@@ -155,20 +147,13 @@ const wchar_t* PresentMethodName(int value) {
 std::wstring PresentMethodStatus(int value) {
     if (value < 0) return L"Vulkan/OpenGL present method: needs an NVIDIA driver.";
     if (value == static_cast<int>(PresentMethod::Layered))
-        return L"Vulkan/OpenGL present method: \u2713 Already set to Prefer layered on DXGI swapchain, the best setting. "
-               L"There's nothing for Flatline to change, so no button is shown here.";
+        return L"Vulkan/OpenGL present method: \u2713 Already set to Prefer layered on DXGI swapchain, the best setting, so there's no button here.";
     return std::wstring(L"Vulkan/OpenGL present method: ") + PresentMethodName(value) +
-           L". Prefer layered on DXGI swapchain is better: in NVIDIA Control Panel, open Manage 3D settings > Global Settings "
-           L"and set Vulkan/OpenGL present method to it.";
+           L". Prefer layered on DXGI swapchain is better (NVIDIA Control Panel > Manage 3D settings).";
 }
 
 const wchar_t* PresentMethodTip() {
-    return L"Prefer layered on DXGI swapchain presents Vulkan and OpenGL games the way DirectX games present:\n"
-           L"• Flip model: lower latency.\n"
-           L"• G-SYNC works in borderless windows too.\n"
-           L"• Windows Auto HDR and overlays work.\n"
-           L"• Frame pacing matches DirectX games.\n"
-           L"Auto leaves it to the driver for each game, and Prefer native never uses it.";
+    return L"Shows Vulkan and OpenGL games the way DirectX games are shown: less latency, and G-SYNC in borderless windows.";
 }
 
 } // namespace spikebuster::core

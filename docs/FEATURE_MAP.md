@@ -18,13 +18,13 @@ Self-tests: `Flatline.exe --osd-preview`, `--motion-selftest`, `--latency-selfte
 | Game detection (built-in list, allow/block lists, anti-cheat) | Unit: game_filter_tests | Store games (Xbox app, Game Pass) |
 | G-SYNC tab, Apps that flicker, present method | Unit: gsync_tests | NVIDIA driver profile writes (no NVIDIA GPU on CI) |
 | AMD and Intel cards: FreeSync or VRR tab, report, AMD switches (Experimental, 1.93) | Unit: other_gpu_tests; UI: `--other-gpu` run against a stand-in driver | Everything the real AMD and Intel drivers do |
-| HDR tab, HDR fixes, SDR to HDR, ReShade presets | Unit: hdr_tests, hdr_fix_tests, sdr_hdr_tests, reshade_preset_tests | Picture on an HDR display |
+| HDR tab, Windows HDR switch, HDR fixes, SDR to HDR, ReShade presets | Unit: hdr_tests, hdr_fix_tests, sdr_hdr_tests, reshade_preset_tests; UI: the switch on a test display | Picture on an HDR display; the switch on a real one |
 | Motion clarity (Experimental, off by default, 1.60) | Unit: refresh_sim_tests (display-timing simulation of the pacing logic: late frames, 120/144/165/240 Hz, jitter, even light per row, no frame rate lost), motion_tests; self-test: --motion-selftest (real presenter on WARP, Direct3D 11 and 12; **fails the build**); UI: the switch is off by default and only in the Experimental build | A real graphics card and display: frame sharing on NVIDIA/AMD/Intel drivers, timing under GPU load, G-SYNC displays, other overlays and limiters |
 | Dialogs (themed, details links, text fit) | UI tests drive them; --osd-preview dialog-check.txt fails on cut-off text (100-525%) | Look at 4K / 300% with each text size |
 | Window, tabs, text size, resize | UI tests (every tab fits, no embossed text), resize-check.txt | Dragging and multi-monitor DPI changes |
 | Updates and channels | Unit: update_tests; UI test switches channel | A real download from the builds branch |
 | Experimental features and their undo | Unit: experimental_tests, overlay_block_tests; UI tests (Experimental build) | Blocking real overlay files, service changes |
-| NVIDIA driver low latency (off by default, 1.57) | Unit: driver_pacing_tests (when it applies, interval, Flicker Guard ramp, status text); UI: off by default, saved | The driver's sleep in a real NVIDIA DirectX 11/12 game; latency against Low latency (Record before/after) |
+| NVIDIA pacing (per game, 2.11; a check box since 1.57) | Unit: driver_pacing_tests (when it applies, interval, Flicker Guard ramp, status text), moved_settings_tests; UI: hidden without an NVIDIA card | The driver's sleep in a real NVIDIA DirectX 11/12 game; latency against Low latency (Record before/after) |
 | Uninstall (keep / delete everything) | UI tests run both | Registry and driver changes put back on a real PC |
 
 Real-user flows the cloud can't run: launching, closing and switching between real games,

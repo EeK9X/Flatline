@@ -73,9 +73,10 @@ bool AutoCheckDue(bool enabled, long long lastCheck, long long now);
 // Whether a start-up check's offer deserves a notice: only a newer build on the user's own channel.
 // An offer to switch channel, "up to date" and every error stay silent.
 bool AutoNoticeWanted(UpdateOffer offer);
-// The button in About: gray while it says one of the first two.
+// The link at the bottom of the Overview (2.11; a button in About before): gray while Flatline works on it,
+// "Update to X" once a check found X.
 enum class UpdateWork { None, Checking, Downloading };
-const wchar_t* UpdateButtonText(UpdateWork work);
+std::wstring UpdateLinkText(UpdateWork work, const std::wstring& found);
 
 // 1.92: where the builds branch's files come from. GitHub's API always gives the newest file but allows 60 requests
 // an hour per internet address; the plain address has no such hourly count but can be about 5 minutes behind.

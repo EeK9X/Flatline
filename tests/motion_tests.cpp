@@ -706,18 +706,17 @@ TEST(MotionReportWithAnOlderLimiterInTheGame) {
 }
 
 TEST(MotionReadyTextSaysWhetherItHasShownAtAll) {
-    const std::wstring ready = L"Ready. It shows while the game's window is in front and the game is drawing.";
+    const std::wstring ready = L"Ready. It shows while the game's window is in front.";
     CHECK(ready.find(L':') == std::wstring::npos);   // 1.85 (EeK): "Status: Ready: ..." read as a double colon.
     CHECK(MotionReadyText(false, 0, 0) == ready);   // An older limiter in the game: nothing more is known.
-    CHECK(MotionReadyText(true, 0, 0) == ready + L" It has not shown in this game yet.");
-    CHECK(MotionReadyText(true, 1, 0) == ready + L" In this game it has shown 1 frame so far.");
-    CHECK(MotionReadyText(true, 7200, 0) == ready + L" In this game it has shown 7200 frames so far.");
+    CHECK(MotionReadyText(true, 0, 0) == ready + L" Not shown in this game yet.");
+    CHECK(MotionReadyText(true, 1, 0) == ready);
     // Flatline's own window in front is no news; a window of the game that isn't the one it draws in is.
     const uint32_t usual = (1u << static_cast<uint32_t>(MotionWait::Starting)) | (1u << static_cast<uint32_t>(MotionWait::OtherApp)) |
                            (1u << static_cast<uint32_t>(MotionWait::FirstFrame));
-    CHECK(MotionReadyText(true, 0, usual) == ready + L" It has not shown in this game yet.");
+    CHECK(MotionReadyText(true, 0, usual) == ready + L" Not shown in this game yet.");
     CHECK(MotionReadyText(true, 0, usual | (1u << static_cast<uint32_t>(MotionWait::OtherWindow))) ==
-          ready + L" It has not shown in this game yet. Seen so far: another window of the game is in front, not the one it draws in.");
+          ready + L" Not shown in this game yet. Seen so far: another window of the game is in front, not the one it draws in.");
 }
 
 TEST(MotionNoticeIsSaidOncePerState) {
@@ -739,9 +738,9 @@ TEST(MotionHealthTextSaysOnlyWhatHappened) {
     CHECK(MotionHealthText(false, 0, 0, false).empty());
     CHECK(MotionHealthText(false, 1, 0, false) == L" \u00B7 held steady 1 time");
     CHECK(MotionHealthText(false, 2, 7, false) == L" \u00B7 held steady 2 times \u00B7 display skipped 7 refreshes");
-    CHECK(MotionHealthText(true, 2, 1, true).find(L"no strobing") != std::wstring::npos);
+    CHECK(MotionHealthText(true, 2, 1, true).find(L"held steady until") != std::wstring::npos);
     CHECK(MotionHealthText(true, 2, 1, true).find(L"show twice") == std::wstring::npos);   // Not while held: nothing strobes.
-    CHECK(MotionHealthText(false, 0, 0, true) == L" \u00B7 the game runs below this rate, so some frames show twice");
+    CHECK(MotionHealthText(false, 0, 0, true) == L" \u00B7 some frames show twice: the game runs below this rate");
 }
 
 TEST(MotionOverlayRowSaysTheModeTheRateAndWhetherItShows) {
@@ -783,10 +782,6 @@ TEST(MotionCheckOnlyReadsAsCheckOnlyEverywhere) {
     CHECK_EQ(row.text, std::wstring(L"Black frames · check only"));
     CHECK(MotionNoticeFor(checking, 0) == MotionNotice::Checking);
     CHECK(MotionNoticeFor(checking, checking) == MotionNotice::None);
-    const auto status = MotionCheckStatusText(false, 0, 0, 0, 0);
-    CHECK(status.find(L"Nothing is darkened until you accept the flicker warning") != std::wstring::npos);
-    CHECK(status.find(L"nothing measured yet") != std::wstring::npos);
-    CHECK(status.find(L"report") == std::wstring::npos);   // 1.85 (EeK): no test runs or reports asked for.
 }
 
 TEST(MotionSaysHowFarTheCheckIs) {
@@ -798,12 +793,7 @@ TEST(MotionSaysHowFarTheCheckIs) {
     p.checkOnly = false;
     CHECK(MotionStageOf(p) == MotionStage::Checking);
     p.clean = 45;
-    auto text = MotionStageText(MotionStageOf(p), p, false, L"So far in this game: no slips in 45 s.");
-    CHECK(text.find(L"45 of 120 seconds") != std::wstring::npos);
-    CHECK(text.find(L"starts by itself") != std::wstring::npos);
-    CHECK(text.find(L"as the game draws it") != std::wstring::npos);
-    CHECK(text.find(L"no slips in 45 s") != std::wstring::npos);
-    CHECK(MotionStageText(MotionStageOf(p), p, true, {}).find(L"as in Steady motion") != std::wstring::npos);
+    CHECK(MotionStageText(MotionStageOf(p), p) == L"Checking your display: flashing starts after 2 minutes without a missed refresh (45 of 120 s).");
     const auto running = static_cast<int32_t>(MotionState::Running);
     CHECK_EQ(MotionOsdRowFor(MotionMode::BlackFrames, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Black frames · checking"));
     // The notice before it starts, only near the end of the check.
@@ -819,25 +809,16 @@ TEST(MotionSaysHowFarTheCheckIs) {
     CHECK(MotionStageOf(p) == MotionStage::Strobing);
     CHECK_EQ(MotionOsdRowFor(MotionMode::BlackFrames, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Black frames · 72 fps"));
     p.strobing = false; p.state = StrobeProof::Checking; p.failures = 1; p.last = StrobeFault::Repeat; p.clean = 0; p.needed = 300;
-    CHECK(MotionStageText(MotionStageOf(p), p, false, {}).find(L"missed a refresh") != std::wstring::npos);
+    const auto again = MotionStageText(MotionStageOf(p), p);   // The next check takes longer.
+    CHECK(again.find(L"Your display missed a refresh") != std::wstring::npos);
+    CHECK(again.find(L"after 5 minutes") != std::wstring::npos);
     p.last = StrobeFault::NoTiming;
     CHECK(MotionStageOf(p) == MotionStage::NoTiming);
     p.state = StrobeProof::GaveUp;
     CHECK(MotionStageOf(p) == MotionStage::GaveUp);
-    CHECK(MotionStageText(MotionStageOf(p), p, false, {}).find(L"until the game restarts") != std::wstring::npos);
+    CHECK(MotionStageText(MotionStageOf(p), p).find(L"until the game restarts") != std::wstring::npos);
     // Steady motion has nothing to check.
     CHECK_EQ(MotionOsdRowFor(MotionMode::Steady, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Steady motion · on"));
-}
-
-TEST(MotionTabTalliesTheLockWhileYouPlay) {
-    // 1.85: the display's own count, kept for the whole time in the game.
-    CHECK(MotionLockTallyText(0, 0, 0, 120).empty());            // No timing from the display.
-    CHECK(MotionLockTallyText(120 * 30, 0, 120 * 30, 120) == L"So far in this game: no slips in 30 s.");
-    CHECK(MotionLockTallyText(120 * 480, 3, 120 * 240, 120) == L"So far in this game: 3 slips in 8 min; the longest clean stretch was 4 min.");
-    CHECK(MotionLockTallyText(120 * 60, 1, 120 * 45, 120) == L"So far in this game: 1 slip in 60 s; the longest clean stretch was 45 s.");
-    const auto status = MotionCheckStatusText(false, 10, 0, 0, 0, MotionLockTallyText(120 * 30, 0, 120 * 30, 120));
-    CHECK(status.find(L"no slips in 30 s") != std::wstring::npos);
-    CHECK(status.find(L"Lock:") == std::wstring::npos);   // The tally says it in plain words.
 }
 
 TEST(MotionPresenterShowsWhileItStrobesOrChecks) {
@@ -1027,15 +1008,15 @@ TEST(MotionTellsAPauseOnlyWhenItLastsAndIsntThePlayers) {
 
 TEST(MotionTabSaysWhatFlatlineChangedInTheDriver) {
     // 1.84 (EeK): motion clarity must say exactly what it changes, and where.
-    const auto set = MotionDriverText(true, true, true, true, true, L"Game.exe");
-    CHECK(set.find(L"Flatline turned G-SYNC off for this game in the NVIDIA driver (Monitor Technology: Fixed Refresh, in the profile for Game.exe)") != std::wstring::npos);
-    CHECK(set.find(L"Turning motion clarity off for this game puts it back.") != std::wstring::npos);
+    const auto set = MotionDriverText(true, true, true, true, true);
+    CHECK(set.find(L"G-SYNC is off in this game's NVIDIA profile (Monitor Technology: Fixed Refresh)") != std::wstring::npos);
+    CHECK(set.find(L"It comes back when you pick Off.") != std::wstring::npos);
     CHECK(set.find(L"Restart the game once") != std::wstring::npos);
-    CHECK(MotionDriverText(true, true, true, true, false, L"Game.exe").find(L"Restart") == std::wstring::npos);
-    CHECK(MotionDriverText(true, true, true, false, false, L"Game.exe").find(L"from G-SYNC > Apps that flicker") != std::wstring::npos);
-    CHECK(MotionDriverText(true, true, false, false, false, L"Game.exe").find(L"G-SYNC is still on for this game") != std::wstring::npos);
-    CHECK(MotionDriverText(true, false, false, false, false, L"Game.exe").find(L"nothing changed for this game") != std::wstring::npos);
-    CHECK(MotionDriverText(false, true, false, false, false, L"Game.exe").empty());   // No NVIDIA: nothing to say.
+    CHECK(MotionDriverText(true, true, true, true, false).find(L"Restart") == std::wstring::npos);
+    CHECK(MotionDriverText(true, true, true, false, false).find(L"from G-SYNC > Apps that flicker") != std::wstring::npos);
+    CHECK(MotionDriverText(true, true, false, false, false).find(L"G-SYNC is still on for this game") != std::wstring::npos);
+    CHECK(MotionDriverText(true, false, false, false, false).find(L"Turns G-SYNC off in this game's NVIDIA profile, and back on when you pick Off.") != std::wstring::npos);
+    CHECK(MotionDriverText(false, true, false, false, false).empty());   // No NVIDIA: nothing to say.
     CHECK(MotionGamesText({}) == L"none");
     CHECK(MotionGamesText({{L"screamer.exe", L"CRT beam"}, {L"game.exe", L"Black frames"}}) == L"game.exe (Black frames), screamer.exe (CRT beam)");
 }

@@ -83,6 +83,7 @@ bool AutoHdrForcedFor(const std::wstring& behaviors);
 struct HdrDisplayFacts {
     bool known = false;          // False: no display read yet.
     bool hdrOn = false;          // Windows HDR is on for this display.
+    bool hdrSupported = false;   // Windows can turn HDR on for it.
     int peakNits = 0;            // From Windows (the calibration when there is one, else the display's own data).
     int fullFrameNits = 0;
     double blackNits = 0;
@@ -121,6 +122,14 @@ std::wstring HdrFixIdleText(const HdrGameFacts& game);
 
 // Summaries for the HDR tab, one fact per line.
 std::wstring HdrDisplaySummary(const HdrDisplayFacts& display);
+
+// The Windows HDR switch on the HDR tab (2.11). Flatline changes Windows HDR only on a click here.
+struct HdrSwitch {
+    bool on = false;
+    bool enabled = false;        // Gray where there is nothing to switch, and while Phosphor needs HDR on.
+    std::wstring note;           // Why it's gray, or empty.
+};
+HdrSwitch HdrSwitchFor(const HdrDisplayFacts& display, bool phosphorHdr);
 std::wstring HdrGameSummary(const HdrGameFacts& game);
 
 // --- HDR mod lists ------------------------------------------------------------

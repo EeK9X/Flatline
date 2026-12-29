@@ -127,7 +127,7 @@ TEST(PresentMethodNamesAndSuggestion) {
     for (int value : {0, 2}) {
         const auto text = PresentMethodStatus(value);
         CHECK(text.find(L"is better") != std::wstring::npos);
-        CHECK(text.find(L"Manage 3D settings > Global Settings") != std::wstring::npos);
+        CHECK(text.find(L"Manage 3D settings") != std::wstring::npos);
         CHECK(text.find(PresentMethodName(value)) != std::wstring::npos);
     }
     CHECK(PresentMethodStatus(1).find(L"best setting") != std::wstring::npos);

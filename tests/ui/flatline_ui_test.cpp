@@ -45,7 +45,7 @@ constexpr int kIdExclusions = 1415, kIdAllow = 1673;   // Never and Always treat
 constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
-constexpr int kIdAboutText = 1650, kIdAboutCheck = 1651, kIdAboutStatus = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
+constexpr int kIdAboutText = 1650, kIdUpdateLink = 1651, kIdUpdateLine = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
@@ -57,7 +57,9 @@ constexpr int kIdOsdItemRealFps = 1240 + 35;                 // main.cpp kIdItem
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
-constexpr int kIdDriverPacing = 2170;   // 1.57: NVIDIA driver low latency (Overview since 1.91)
+constexpr int kIdPacingFirst = 1475;   // Smooth, Low latency, NVIDIA (2.11).
+constexpr int kIdAboutSource = 2220, kIdAboutCreditsToggle = 2221, kIdAboutCredits = 1659, kIdAboutNotices = 2222;   // 2.11
+constexpr int kIdHdrSwitch = 2230, kIdGuideFirst = 2240;   // 2.11: Windows HDR; the Guide links (limiter, G-SYNC, motion, HDR, experimental)
 constexpr int kIdLoadCap = 2200, kIdLoadCapLow = 2201;   // 1.90: the load-based cap on the Overview, Experimental build only
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
@@ -881,7 +883,7 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
             };
             HWND warning = pickAndAsk(2);
             const auto text = warning ? DialogText(warning) : std::wstring();
-            Check(Contains(text, L"Black frames: flicker warning") && Contains(text, L"epilepsy") && Contains(text, L"starts by itself"), L"Motion: picking Black frames warns about flicker first");
+            Check(Contains(text, L"Black frames: flicker warning") && Contains(text, L"epilepsy") && Contains(text, L"starts by itself") && Contains(text, L"flashes"), L"Motion: picking Black frames warns about flicker first");
             if (warning) { Shot(warning, L"motion-flicker-warning"); Press(warning, IDCANCEL); }
             Check(warning && waitFor([&] { return !IsWindow(warning) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 0; }, 5000) && !Contains(ReadFileText(ini2), L"motionStrobeWarned=1"), L"Motion: Cancel leaves the mode off and the warning not accepted");
             warning = pickAndAsk(2);
@@ -1286,7 +1288,7 @@ int wmain(int argc, wchar_t** argv) {
     const std::wstring aboutText = about ? Text(about) : L"";
     Log(L"  About: " + aboutText.substr(0, 160));
     Check(Contains(aboutText, version), L"About shows the version");
-    Check(Contains(aboutText, L"EeK"), L"About shows who developed it");
+    Check(Contains(aboutText, L"EeK9X"), L"About shows who developed it");
     // 1.59: the repository is public, so About has no access token field (its old id was 1655) and asks for none.
     Check(Control(main, 1655) == nullptr && !Contains(aboutText, L"token"), L"About has no access token field");
     // 1.56: About explains why Flatline needs administrator rights and what works without them.
@@ -1295,14 +1297,14 @@ int wmain(int argc, wchar_t** argv) {
     Check(admin != nullptr, L"About > Why administrator rights? opens");
     if (admin) {
         const std::wstring text = DialogText(admin);
-        Check(Contains(text, L"event trace") && Contains(text, L"sends nothing"), L"the admin dialog says what the rights are for");
+        Check(Contains(text, L"read frame times") && Contains(text, L"installs no service or driver") && Contains(text, L"Uninstall puts everything back"), L"the admin dialog says what the rights are for");
         SendMessageW(admin, kExpandMessage, 1, 0);
         Check(SendMessageW(admin, kClippedMessage, 0, 0) == 0, L"the admin dialog's link and buttons aren't cut off");
         Shot(admin, L"05b-about-admin");
         Press(admin, IDOK);
     }
     HWND support = Control(main, kIdAboutSupport);
-    Check(support && IsWindowVisible(support) && Contains(Text(support), L"ko-fi.com/eek9x"), L"About shows the Ko-fi support link");
+    Check(support && IsWindowVisible(support) && Text(support) == L"Support me on Ko-fi", L"About shows the Ko-fi button");
     if (support && about) {   // the link sits under the About text and is not cut off
         RECT link{}, text{};
         GetWindowRect(support, &link);
@@ -1313,13 +1315,26 @@ int wmain(int argc, wchar_t** argv) {
         const int need = MinTextWidth(support);
         Log(L"  Ko-fi link " + std::to_wstring(link.right - link.left) + L" px wide, text needs at least " + std::to_wstring(need));
         Check(link.top >= text.bottom && link.right - link.left >= need && link.right <= client.right,
-              L"the Ko-fi link fits under the About text");
-        // 1.86: Send feedback, under the Ko-fi link.
+              L"the Ko-fi button fits under the About text");
+        // 1.86: Send feedback, on the line of links between them (2.11).
         HWND feedback = Control(main, kIdAboutFeedback);
         RECT fb{};
         if (feedback) GetWindowRect(feedback, &fb);
-        Check(feedback && IsWindowVisible(feedback) && Text(feedback) == L"Send feedback" && fb.top >= link.bottom &&
-              fb.right - fb.left >= MinTextWidth(feedback) && fb.right <= client.right, L"About shows Send feedback under the Ko-fi link, not cut off");
+        Check(feedback && IsWindowVisible(feedback) && Text(feedback) == L"Send feedback" && fb.top >= text.bottom && fb.bottom <= link.top &&
+              fb.right - fb.left >= MinTextWidth(feedback) && fb.right <= client.right, L"About shows Send feedback under the About text, not cut off");
+    }
+    {   // 2.11: the credits stay closed until they are asked for.
+        HWND credits = Control(main, kIdAboutCredits), notices = Control(main, kIdAboutNotices), toggle = Control(main, kIdAboutCreditsToggle);
+        Check(toggle && Text(toggle) == L"Show credits" && credits && !IsWindowVisible(credits) && notices && !IsWindowVisible(notices), L"About: the credits are closed at first");
+        Click(main, kIdAboutCreditsToggle, 800);
+        Check(toggle && Text(toggle) == L"Hide credits" && credits && IsWindowVisible(credits) && Contains(Text(credits), L"PresentMon") && notices && IsWindowVisible(notices),
+              L"About: Show credits lists them, with a link to the licenses");
+        FitCheck open{main, ClientSize(main).cx, 0, 0, {}};
+        EnumChildWindows(Control(main, kIdPageFirst + kSettingsTab), CheckFit, reinterpret_cast<LPARAM>(&open));
+        Check(open.count > 0 && open.outside == 0, L"About: the open credits fit inside the window");
+        Shot(main, L"07-about-credits");
+        Click(main, kIdAboutCreditsToggle, 800);
+        Check(credits && !IsWindowVisible(credits), L"About: Hide credits closes them");
     }
     Shot(main, L"07-about");
 
@@ -1443,18 +1458,10 @@ int wmain(int argc, wchar_t** argv) {
               L"Shortcuts: unchecking hides them again and keeps no setting");
         Click(main, kIdSectionFirst + kShortcutsSection, 600);
     }
-    // NVIDIA driver low latency, in both builds since 1.88: off by default, and saved. On the Overview since 1.91, only
-    // where it works: no NVIDIA card or game here, so the box stays hidden and gets its clicks as messages.
-    {
-        HWND box = Control(main, kIdDriverPacing);
-        const auto on = [&] { return Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"\ndriverpacing.on=1"); };
-        Check(box && GetParent(box) == Control(main, kIdPageFirst) && !Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
-              L"Overview: NVIDIA driver pacing is on the page, not labeled (experimental), and off by default");
-        Check(box && !(GetWindowLongPtrW(box, GWL_STYLE) & WS_VISIBLE), L"Overview: NVIDIA driver pacing stays hidden without an NVIDIA card and a game");
-        Click(main, kIdDriverPacing, 800);
-        Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED && on(), L"Overview: turning NVIDIA driver pacing on is saved");
-        Click(main, kIdDriverPacing, 800);
-        Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED && !on(), L"Overview: unchecking it keeps no setting");
+    {   // NVIDIA driver pacing: a third choice under Pacing since 2.11, only where it works. No NVIDIA card or game here.
+        HWND smooth = Control(main, kIdPacingFirst), nvidia = Control(main, kIdPacingFirst + 2);
+        Check(smooth && nvidia && GetParent(nvidia) == Control(main, kIdPageFirst) && Text(nvidia) == L"NVIDIA", L"Overview: NVIDIA is the third choice under Pacing");
+        Check(nvidia && !(GetWindowLongPtrW(nvidia, GWL_STYLE) & WS_VISIBLE), L"Overview: it stays hidden without an NVIDIA card");
     }
 
     HWND expHeader = Control(main, kIdSectionFirst + kExperimentalSection);
@@ -1468,7 +1475,7 @@ int wmain(int argc, wchar_t** argv) {
         Click(main, kIdSectionFirst + kExperimentalSection, 1000);
         HWND hint = Control(main, kIdExpHint);
         HWND block = Control(main, kIdExpOverlayBlock);
-        Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"undoes what it changed"), L"Experimental: the hint says every feature can be undone");
+        Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"undoes its changes"), L"Experimental: the hint says every feature can be undone");
         Check(block && IsWindowVisible(block) && Contains(Text(block), L"(experimental)"), L"Experimental: features are labeled (experimental)");
         Shot(main, L"07c-experimental");
         // Before and after: reads the session log only; with nothing turned on yet it says so.
@@ -1493,7 +1500,7 @@ int wmain(int argc, wchar_t** argv) {
             wchar_t item[64]{};
             if (motionMode && SendMessageW(motionMode, CB_GETLBTEXTLEN, 1, 0) < static_cast<LRESULT>(std::size(item))) SendMessageW(motionMode, CB_GETLBTEXT, 1, reinterpret_cast<LPARAM>(item));
             Check(std::wstring(item) == L"Steady motion", L"Motion: Steady motion is the first mode offered (is \"" + std::wstring(item) + L"\")");
-            Check(motionHint && Contains(Text(motionHint), L"Steady motion") && Contains(Text(motionHint), L"checks your display first"), L"Motion: says that the flashing modes check the display first");
+            Check(motionHint && !Contains(Text(motionHint), L"\n") && Text(motionHint).size() < 120, L"Motion: its explanation is one short line, the rest is in the guide");
         }
         // 1.63: the status has a label and sits above the settings (it was an unlabeled
         // paragraph below all of them, out of sight without scrolling).
@@ -1503,7 +1510,7 @@ int wmain(int argc, wchar_t** argv) {
         if (motionMode) GetWindowRect(motionMode, &modeRect);
         Check(motionStatus && IsWindowVisible(motionStatus) && Text(motionStatus).rfind(L"Status: ", 0) == 0, L"Motion: the status line is labeled \"Status:\"");
         Check(motionStatus && motionMode && statusRect.bottom <= modeRect.top, L"Motion: the status line is above the settings");
-        Check(motionHint && Contains(Text(motionHint), L"DirectX 11 or 12") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
+        Check(motionHint && Contains(Text(motionHint), L"DirectX 11 and 12") && Contains(Text(motionHint), L"anti-cheat") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
         // 1.84 (EeK): motion clarity is per game, and that shows first: the game and its mode
         // above the explanation, the games it is on in, and a way to turn it off in each.
         {
@@ -1586,6 +1593,11 @@ int wmain(int argc, wchar_t** argv) {
         // 1.88: settings saved by 1.87's Experimental build, with the pacing key on the overlay's shortcut.
         // Without a chosen update channel (after going back to Stable the switches would stay off).
         if (const auto channel = bytes.find("updateChannel="); channel != std::string::npos) bytes.erase(channel, bytes.find('\n', channel) + 1 - channel);
+        if (const auto point = bytes.find("pacingPoint="); point != std::string::npos) bytes[point + 12] = '1';
+        fs::create_directories(app / L"Profiles" / L"Apps", ec);
+        for (const char* name : {"smooth", "lowlatency"})
+            std::ofstream(app / L"Profiles" / L"Apps" / (std::string(name) + ".exe.ini"), std::ios::binary)
+                << "exe=" << name << ".exe\nmode=manual\nfps=100\nmethod=flatline\npacing=" << (name[0] == 's' ? "smooth" : "low-latency") << "\n";
         bytes += "exp.ingamekeys.on=1\nexp.ingamekeys.pacing=Alt+F\nexp.driverpacing.on=1\n";
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
@@ -1625,9 +1637,8 @@ int wmain(int argc, wchar_t** argv) {
         Shot(main, L"08b-apps-that-flicker");
         // 1.88: in-game shortcuts and driver pacing keep what the Experimental build had saved.
         Click(main, kIdTabFirst + kSettingsTab, 1200);
-        HWND inGame = Control(main, kIdInGameKeysOn), pacingKey = Control(main, kIdInGameKeyFirst + 3), driver = Control(main, kIdDriverPacing);
-        Check(inGame && SendMessageW(inGame, BM_GETCHECK, 0, 0) == BST_CHECKED && pacingKey && Text(pacingKey) == L"Alt+F" &&
-              driver && SendMessageW(driver, BM_GETCHECK, 0, 0) == BST_CHECKED, L"Moved to Stable: settings from the Experimental build carry over");
+        HWND inGame = Control(main, kIdInGameKeysOn), pacingKey = Control(main, kIdInGameKeyFirst + 3);
+        Check(inGame && SendMessageW(inGame, BM_GETCHECK, 0, 0) == BST_CHECKED && pacingKey && Text(pacingKey) == L"Alt+F", L"Moved to Stable: settings from the Experimental build carry over");
         // Turning the shortcuts on names one that another Flatline shortcut already uses.
         Click(main, kIdInGameKeysOn, 800);
         ClickLater(main, kIdInGameKeysOn);
@@ -1661,7 +1672,7 @@ int wmain(int argc, wchar_t** argv) {
                     << (exp ? "-experimental" : "") << "-portable.zip\",\"sha256\":\"" << sha << "\"}";
             }
         };
-        // Starts Flatline at that time and returns About's status line once the check had time to run (it waits 10 s).
+        // Starts Flatline at that time and returns the update link's text on the Overview once the check had time to run (it waits 10 s).
         const auto statusAt = [&](long long now, const std::wstring& expect) {
             SetEnvironmentVariableW(L"FLATLINE_TEST_NOW", std::to_wstring(now).c_str());
             HANDLE proc = Start(exe, L"");
@@ -1673,7 +1684,7 @@ int wmain(int argc, wchar_t** argv) {
                 Check(aboutBox && IsWindowVisible(aboutBox), L"FLATLINE_TEST_OPEN=settings/about opens About");
                 for (int waited = 0; waited < 16000 && !Contains(line, expect); waited += 500) {
                     Pause(500);
-                    line = Text(Control(win, kIdAboutStatus));
+                    line = Text(Control(win, kIdUpdateLink));
                 }
                 PostMessageW(win, WM_CLOSE, 0, 0);
                 if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
@@ -1681,7 +1692,7 @@ int wmain(int argc, wchar_t** argv) {
             Check(win && WaitExit(proc, 20000), L"Flatline starts and quits on the test clock");
             Kill(proc);
             CloseHandle(proc);
-            Log(L"  About status: " + line);
+            Log(L"  update link: " + line);
             return line;
         };
         SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", nullptr);
@@ -1691,15 +1702,15 @@ int wmain(int argc, wchar_t** argv) {
         const fs::path ini = app / L"Profiles" / L"Flatline.ini";
 
         publish("99.0.1");
-        Check(Contains(statusAt(start, L"99.0.1"), L"Flatline 99.0.1"), L"Check at start finds a newer build and says so in About");
+        Check(Contains(statusAt(start, L"99.0.1"), L"Update to 99.0.1"), L"Check at start finds a newer build and offers it on the Overview");
         Check(Contains(ReadFileText(ini), L"lastUpdateCheck=" + std::to_wstring(start)), L"Check at start saves when it checked");
         publish("99.0.2");
         Check(!Contains(statusAt(start + 3600, L"99.0.2"), L"99.0.2"), L"Check at start doesn't check again within a day");
         Check(Contains(ReadFileText(ini), L"lastUpdateCheck=" + std::to_wstring(start)), L"the time of the day's check is kept");
-        Check(Contains(statusAt(start + day, L"99.0.2"), L"Flatline 99.0.2"), L"Check at start checks again after a day");
+        Check(Contains(statusAt(start + day, L"99.0.2"), L"Update to 99.0.2"), L"Check at start checks again after a day");
         Check(!fs::exists(app / L"Data" / L"update"), L"Check at start downloads nothing");
 
-        // 1.92: Check for updates, then Install update; About must end up saying `expect`. The test folder has no zip, as
+        // 1.92: Check for updates, then Install update; the dialog after it must say `expect`. The test folder has no zip, as
         // when a publish has just replaced it.
         SetEnvironmentVariableW(L"FLATLINE_TEST_NOW", std::to_wstring(start + day + 60).c_str());
         const auto installSays = [&](const std::wstring& expect, const std::wstring& offered, const std::wstring& refused) {
@@ -1707,16 +1718,17 @@ int wmain(int argc, wchar_t** argv) {
             HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
             if (win) {
                 Pause(1500);
-                ClickLater(win, kIdAboutCheck);
+                ClickLater(win, kIdUpdateLink);
                 HWND offer = WaitWindow(Pid(proc), L"Flatline.Dialog", 10000);
                 Check(offer && Contains(DialogText(offer), L"99.0.2"), offered);
                 if (offer) {
                     Press(offer, 100);   // Install update
-                    std::wstring line;
-                    for (int waited = 0; waited < 10000 && !Contains(line, expect); waited += 250) { Pause(250); line = Text(Control(win, kIdAboutStatus)); }
-                    Log(L"  About status: " + line);
-                    Check(Contains(line, expect), refused);
-                    if (HWND failed = WaitWindow(Pid(proc), L"Flatline.Dialog", 3000)) { Press(failed, IDCANCEL); Press(failed, IDOK); }
+                    HWND failed = nullptr;
+                    for (int waited = 0; waited < 10000 && (!failed || failed == offer); waited += 250) { Pause(250); failed = WaitWindow(Pid(proc), L"Flatline.Dialog", 250); }
+                    const std::wstring why = failed ? DialogText(failed) : std::wstring(), line = Text(Control(win, kIdUpdateLine));
+                    Log(L"  not installed: " + why + L" | " + line);
+                    Check(Contains(why, expect) && line == L"Update not installed", refused);
+                    if (failed) { Press(failed, IDCANCEL); Press(failed, IDOK); }
                 }
                 PostMessageW(win, WM_CLOSE, 0, 0);
                 if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
@@ -1765,10 +1777,60 @@ int wmain(int argc, wchar_t** argv) {
         for (const wchar_t* name : {L"FLATLINE_TEST_LINKS", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
     }
 
+    // --- Windows HDR, and the Guide and Source code links (2.11) ----------------------------------------------------
+    // FLATLINE_TEST_HDR: a file stands in for the display.
+    {
+        const fs::path links = app / L"test-links.txt", hdr = app / L"test-hdr.txt";
+        std::ofstream(hdr, std::ios::trunc) << "off";
+        SetEnvironmentVariableW(L"FLATLINE_TEST_LINKS", links.c_str());
+        SetEnvironmentVariableW(L"FLATLINE_TEST_HDR", hdr.c_str());
+        SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", L"hdr");
+        HANDLE proc = Start(exe, L"");
+        HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
+        if (win) {
+            Pause(2500);
+            HWND box = Control(win, kIdHdrSwitch);
+            Check(box && IsWindowVisible(box) && IsWindowEnabled(box) && Text(box) == L"Windows HDR" && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
+                  L"HDR: Windows HDR is off, and can be turned on");
+            Click(win, kIdHdrSwitch, 1500);
+            Check(Contains(ReadFileText(hdr), L"on") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED, L"HDR: a click turns Windows HDR on");
+            Shot(win, L"09-hdr-switch");
+            Click(win, kIdHdrSwitch, 1500);
+            Check(Contains(ReadFileText(hdr), L"off") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"HDR: another click turns it off");
+            Click(win, kIdHdrSwitch, 1500);
+            HWND guide = Control(win, kIdGuideFirst + 3);
+            Check(guide && IsWindowVisible(guide) && Text(guide) == L"Guide", L"HDR: the tab has a Guide link");
+            for (int i = 0; i < 5; ++i) Click(win, kIdGuideFirst + i, 300);
+            // Links work with the keyboard: Tab reaches them, Enter opens them.
+            HWND code = Control(win, kIdAboutSource), update = Control(win, kIdUpdateLink);
+            Check(code && update && (GetWindowLongPtrW(code, GWL_STYLE) & WS_TABSTOP) && (GetWindowLongPtrW(update, GWL_STYLE) & WS_TABSTOP), L"Links: Tab reaches them");
+            PostMessageW(code, WM_KEYDOWN, VK_RETURN, 1);
+            Pause(300);
+            PostMessageW(win, WM_CLOSE, 0, 0);
+            if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+        }
+        Check(win && WaitExit(proc, 20000), L"Flatline quits after the HDR checks");
+        Kill(proc);
+        CloseHandle(proc);
+        Check(Contains(ReadFileText(hdr), L"on"), L"HDR: Windows HDR stays as it was left when Flatline closes");
+        const std::wstring opened = ReadFileText(links);
+        for (const wchar_t* section : {L"#limiter", L"#g-sync-and-freesync", L"#motion-clarity", L"#hdr", L"#experimental-features"})
+            Check(Contains(opened, L"https://github.com/EeK9X/Flatline/blob/main/docs/GUIDE.md" + std::wstring(section) + L"\n") ||
+                  Contains(opened, L"https://github.com/EeK9X/Flatline/blob/main/docs/GUIDE.md" + std::wstring(section) + L"\r"), L"Guide links: one opens " + std::wstring(section));
+        Check(Contains(opened, L"https://github.com/EeK9X/Flatline\n") || Contains(opened, L"https://github.com/EeK9X/Flatline\r"), L"About: Enter on Source code opens the repository");
+        fs::remove(links, ec);
+        fs::remove(hdr, ec);
+        for (const wchar_t* name : {L"FLATLINE_TEST_LINKS", L"FLATLINE_TEST_HDR", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
+    }
+
     {
         const std::wstring saved = ReadFileText(app / L"Profiles" / L"Flatline.ini");
-        Check(Contains(saved, L"\ningamekeys.pacing=Alt+F") && Contains(saved, L"\ndriverpacing.on=1") && !Contains(saved, L"exp.ingamekeys") && !Contains(saved, L"exp.driverpacing"),
+        Check(Contains(saved, L"\ningamekeys.pacing=Alt+F") && !Contains(saved, L"driverpacing") && !Contains(saved, L"exp.ingamekeys"),
               L"Moved to Stable: the settings are saved under their new names");
+        // 2.11: the NVIDIA driver pacing check box became the third choice under Pacing. Low latency games had used it.
+        Check(Contains(saved, L"pacingPoint=2"), L"Pacing: with NVIDIA driver pacing on, new games start with NVIDIA");
+        Check(Contains(ReadFileText(app / L"Profiles" / L"Apps" / L"lowlatency.exe.ini"), L"pacing=nvidia"), L"Pacing: a Low latency game moves to NVIDIA");
+        Check(Contains(ReadFileText(app / L"Profiles" / L"Apps" / L"smooth.exe.ini"), L"pacing=smooth"), L"Pacing: a Smooth game stays on Smooth");
     }
 
     // --- Windows' own DLLs come from System32 only (1.94) --------------------------------------------------------
