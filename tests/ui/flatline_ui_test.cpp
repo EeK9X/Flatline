@@ -1802,9 +1802,9 @@ int wmain(int argc, wchar_t** argv) {
             Check(guide && IsWindowVisible(guide) && Text(guide) == L"Guide", L"HDR: the tab has a Guide link");
             for (int i = 0; i < 5; ++i) Click(win, kIdGuideFirst + i, 300);
             // Links work with the keyboard: Tab reaches them, Enter opens them.
-            HWND source = Control(win, kIdAboutSource), update = Control(win, kIdUpdateLink);
-            Check(source && update && (GetWindowLongPtrW(source, GWL_STYLE) & WS_TABSTOP) && (GetWindowLongPtrW(update, GWL_STYLE) & WS_TABSTOP), L"Links: Tab reaches them");
-            PostMessageW(source, WM_KEYDOWN, VK_RETURN, 1);
+            HWND code = Control(win, kIdAboutSource), update = Control(win, kIdUpdateLink);
+            Check(code && update && (GetWindowLongPtrW(code, GWL_STYLE) & WS_TABSTOP) && (GetWindowLongPtrW(update, GWL_STYLE) & WS_TABSTOP), L"Links: Tab reaches them");
+            PostMessageW(code, WM_KEYDOWN, VK_RETURN, 1);
             Pause(300);
             PostMessageW(win, WM_CLOSE, 0, 0);
             if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
