@@ -6197,8 +6197,13 @@ bool g_motionDriverCapped = false;           // That run started with a driver c
 
 enum class LimiterTone { Neutral, Good, Busy, Bad };
 
+// What an update check or a report just said: it takes the Overview's status line for a few seconds.
+std::wstring StatusMessage() {
+    if (!g_updateMessage.empty()) return g_updateMessage;
+    return GetTickCount64() < g_reportMessageUntil ? g_reportMessage : std::wstring();
+}
+
 LimiterTone CurrentLimiterTone() {
-    if (!g_updateMessage.empty()) return LimiterTone::Neutral;   // The line says what an update check found.
     const auto mode = CurrentLimiterMode();
     if (mode == core::LimiterMode::Off) return LimiterTone::Neutral;
     if (g_conflictCount) return LimiterTone::Busy;
@@ -6486,8 +6491,6 @@ void GameLimiterStatusText(std::wstring& line, std::wstring& tip) {
 }
 
 void LimiterStatusText(std::wstring& line, std::wstring& tip) {
-    if (!g_updateMessage.empty()) { line = tip = g_updateMessage; return; }
-    if (!g_reportMessage.empty() && GetTickCount64() < g_reportMessageUntil) { line = g_reportMessage; tip = line; return; }
     if (!LimiterHasGame()) {
         line = L"Start a game to set its frame cap";
         tip = L"Remembered per game";
@@ -7398,7 +7401,7 @@ std::wstring NotAGameTarget() {
         const auto path = ProcessPath(g_snapshot.processId);
         return path.empty() ? g_snapshot.processName : path;
     }
-    return LimiterHasGame() ? g_limiterExe : g_toggledApp.path;
+    return !g_toggledApp.path.empty() ? g_toggledApp.path : LimiterHasGame() ? g_limiterExe : std::wstring();
 }
 
 bool MarkedNotAGame() {
@@ -8141,7 +8144,7 @@ void PlaceHeader();
 
 void UpdateHeader() {
     if (!g_controls.gameName) return;
-    if (g_pinnedPid || g_snapshot.valid || LimiterHasGame()) g_toggledApp = {};
+    if (g_pinnedPid || g_snapshot.valid) g_toggledApp = {};
     PlaceHeader();
     SetTextIfChanged(g_controls.pause, g_monitoring ? L"Pause" : L"Resume");
     InvalidateRect(g_controls.pause, nullptr, FALSE);
@@ -8259,9 +8262,10 @@ void UpdateLimiterUi() {
     if ((IsWindowEnabled(g_controls.capSlider) != FALSE) != haveGame) EnableWindow(g_controls.capSlider, haveGame);
     SetTextIfChanged(g_controls.capReadout, shown > 0 ? std::to_wstring(shown) + L" fps" : off ? L"Off" : L"—");
     InvalidateRect(g_controls.capReadout, nullptr, TRUE);
-    std::wstring line, tip;
-    LimiterStatusText(line, tip);
-    if (shown > 0 && !g_conflictCount) {
+    const std::wstring message = StatusMessage();
+    std::wstring line = message, tip = message;
+    if (message.empty()) LimiterStatusText(line, tip);
+    if (message.empty() && shown > 0 && !g_conflictCount) {
         // A cap where the NVIDIA driver doubles frames (or can flip between 1x and 2x).
         const auto advice = GsyncCapAdvice(shown);
         if (!advice.empty()) { line += L" · frame doubling"; tip = advice; }
@@ -8438,8 +8442,8 @@ void PlaceHeader() {
     std::wstring name;
     if (g_pinnedPid) name = g_pinnedExe + L" · picked";
     else if (g_snapshot.valid) name = g_snapshot.title.empty() ? g_snapshot.processName : g_snapshot.title;
-    else if (LimiterHasGame()) name = g_limiterExe + (LimiterGameRunning() ? L"" : L" · closed");
     else if (!g_toggledApp.path.empty()) name = g_toggledApp.title;
+    else if (LimiterHasGame()) name = g_limiterExe + (LimiterGameRunning() ? L"" : L" · closed");
     else name = L"No game yet";
     const int row = RowH();
     const int pauseW = ButtonW(L"Resume");
@@ -17001,7 +17005,7 @@ HBRUSH ColorStatic(HDC dc, HWND control) {
         return lineBrush;
     }
     COLORREF color = TextColor();
-    if (control == c.limiterStatus) color = LimiterStateColor(true);
+    if (control == c.limiterStatus) color = StatusMessage().empty() ? LimiterStateColor(true) : MutedColor();
     else if (control == c.capReadout && ManualModeActive()) color = AccentColor();
     else if (control == c.presentationGrade || control == c.presentationValues[0]) {
         const auto grade = GradePresentation(g_snapshot);

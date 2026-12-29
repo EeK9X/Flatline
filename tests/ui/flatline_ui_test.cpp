@@ -833,7 +833,11 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         // 2.13: Not a game is a check box beside the name, and the app stays there so another click undoes it.
         const fs::path settings = folder / L"Profiles" / L"Flatline.ini";
         const auto named = [&] { return Contains(Text(Control(main, kIdGameName)), L"standingame"); };
-        const auto excluded = [&] { return Contains(Text(Control(main, kIdExclusions)), L"standingame.exe"); };
+        const auto excluded = [&] {   // As saved: Windows gives no window text for another process's edit field.
+            const std::wstring saved = ReadFileText(settings);
+            const size_t from = saved.find(L"\nexclusions=");
+            return from != std::wstring::npos && Contains(saved.substr(from, saved.find(L'\n', from + 1) - from), L"standingame.exe");
+        };
         Click(main, kIdTabFirst, 1000);
         Check(named() && shown(Control(main, kIdNotGame)) && !on(kIdNotGame), L"Not a game: a check box beside the game's name, off");
         RECT name{}, box{};
@@ -841,11 +845,11 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         GetWindowRect(Control(main, kIdNotGame), &box);
         Check(box.left >= name.right && box.left - name.right < 100 && box.top == name.top, L"Not a game: right after the name, on the same line");
         Click(main, kIdNotGame, 2500);
-        Check(on(kIdNotGame) && excluded() && named() && shown(Control(main, kIdNotGame)), L"Not a game: a click marks the app, which stays on the Overview");
-        Check(waitFor([&] { return Contains(ReadFileText(settings), L"standingame.exe"); }, 5000), L"Not a game: saved");
+        Check(on(kIdNotGame) && waitFor(excluded, 5000), L"Not a game: a click marks the app and saves it");
+        Check(named() && shown(Control(main, kIdNotGame)), L"Not a game: the marked app stays on the Overview");
         Shot(main, L"not-a-game");
         Click(main, kIdNotGame, 1000);
-        Check(!on(kIdNotGame) && !excluded() && named(), L"Not a game: another click undoes it in the same place");
+        Check(!on(kIdNotGame) && waitFor([&] { return !excluded(); }, 5000) && named(), L"Not a game: another click undoes it in the same place");
         ToFront(game.window);
         Check(waitFor([&] { return IsWindowEnabled(Control(main, kIdSdrHdrOn)) != 0; }, 15000), L"Not a game: undone, the app is a game again");
         Click(main, kIdTabFirst + kGsyncTab, 1000);
