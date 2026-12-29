@@ -119,7 +119,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     a game is measured, so another click undoes it (2.13). UI: `--other-gpu` run (Not a game).
 70. Show overlay is the first setting on the Overlay tab, Export report is in Settings > Reports, and the Overview ends in two
     equal buttons (2.13). UI: Overview and Overlay rows.
-72. On every tab and in every Settings section, buttons, lists and fields are at least 8 px apart, rows start at the same left
+72. On every tab and in every Settings section, buttons, lists and fields are 32 px tall and at least 8 px apart, rows start at the same left
     edges, columns of check boxes are even, and no text is over 15 words. A pop-up has at most 35 words before its choices, and
     no button has an ellipsis (2.15, bugs EeK found on the Overlay tab). UI: Every tab (layout), Experimental section (Motion).
     `--osd-preview` dialog-check.txt. Lint: no ellipsis on buttons and menu items.

@@ -428,8 +428,10 @@ BOOL CALLBACK FindDisabledText(HWND hwnd, LPARAM param) {
 
 // 2.15 (EeK): the layout rules, on every control a page shows. Boxes (buttons, lists, fields) are at least 8 DIP
 // apart or touch side by side; what starts a row starts at one of the page's few left edges, never a few pixels off;
-// check boxes in columns come out even; a text is at most 15 words. `problems` gets one line per miss.
-struct LayoutItem { int id; bool boxed, check, list, text; RECT r; std::wstring label; };
+// check boxes in columns come out even; a text is at most 15 words. Everything to click is at least 32 DIP tall and all
+// boxes are as tall; what belongs to a check box is indented 24; a text of several lines uses the page's whole width.
+// Gives one line per miss.
+struct LayoutItem { int id; bool boxed, check, list, text, lines; RECT r; std::wstring label; };
 struct LayoutPage { HWND page; std::vector<LayoutItem> items; };
 BOOL CALLBACK CollectLayout(HWND hwnd, LPARAM param) {
     auto* p = reinterpret_cast<LayoutPage*>(param);
@@ -437,12 +439,13 @@ BOOL CALLBACK CollectLayout(HWND hwnd, LPARAM param) {
     wchar_t cls[32] = {};
     GetClassNameW(hwnd, cls, 32);
     if (_wcsicmp(cls, L"msctls_trackbar32") == 0) return TRUE;   // Its window reaches past the line it draws.
-    LayoutItem item{GetDlgCtrlID(hwnd), false, false, false, _wcsicmp(cls, L"Static") == 0, {}, {}};
+    LayoutItem item{GetDlgCtrlID(hwnd), false, false, false, _wcsicmp(cls, L"Static") == 0, false, {}, {}};
     GetWindowRect(hwnd, &item.r);
     MapWindowPoints(nullptr, p->page, reinterpret_cast<POINT*>(&item.r), 2);
     if (item.r.right <= item.r.left || item.r.bottom <= item.r.top) return TRUE;
     item.label = Text(hwnd);
     item.list = _wcsicmp(cls, L"ComboBox") == 0 || _wcsicmp(cls, L"Edit") == 0;
+    item.lines = _wcsicmp(cls, L"Edit") == 0 && (GetWindowLongPtrW(hwnd, GWL_STYLE) & ES_MULTILINE);
     const bool button = _wcsicmp(cls, L"Button") == 0;
     const LRESULT unboxed = button ? SendMessageW(hwnd, kUnboxedMessage, 0, 0) : 0;
     item.check = unboxed == 1;
@@ -483,6 +486,20 @@ std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<
             if (gap < px(8) - 1) problems.push_back(std::to_wstring(gap) + L" px between " + name(a) + L" and " + name(b));
         }
     }
+    LONG boxHeight = 0, pageLeft = LONG_MAX, pageRight = 0;
+    for (const auto& a : items) {
+        pageLeft = std::min(pageLeft, a.r.left);
+        pageRight = std::max(pageRight, a.r.right);
+        const LONG height = a.r.bottom - a.r.top;
+        if ((a.boxed || a.check) && height < px(32)) problems.push_back(std::to_wstring(height) + L" px tall: " + name(a));
+        if (!a.boxed || a.lines) continue;
+        if (boxHeight && std::abs(height - boxHeight) > 1) problems.push_back(std::to_wstring(height) + L" px tall, not " + std::to_wstring(boxHeight) + L": " + name(a));
+        else boxHeight = height;
+    }
+    for (const auto& a : items) {
+        const bool alone = std::none_of(items.begin(), items.end(), [&](const auto& b) { return &a != &b && sameRow(a, b); });
+        if (alone && a.text && boxHeight && a.r.bottom - a.r.top > boxHeight && a.r.right < pageRight - px(8)) problems.push_back(L"wraps before the page's edge: " + name(a));
+    }
     // Left edges of what starts a row, and of the first box in it.
     std::vector<const LayoutItem*> starts;
     for (const auto& a : items) {
@@ -499,6 +516,10 @@ std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<
             const LONG off = std::abs(starts[i]->r.left - starts[j]->r.left);
             if (off >= 1 && off <= px(7)) problems.push_back(std::to_wstring(off) + L" px off: the left edges of " + name(*starts[i]) + L" and " + name(*starts[j]));
         }
+    for (const auto* a : starts) {
+        const LONG indent = a->r.left - pageLeft;
+        if (indent > px(7) && indent < px(40) && std::abs(indent - px(24)) > 1) problems.push_back(std::to_wstring(indent) + L" px indent: " + name(*a));
+    }
     // Lists and fields that end a few pixels apart.
     for (size_t i = 0; i < items.size(); ++i)
         for (size_t j = i + 1; j < items.size(); ++j) {
@@ -1329,7 +1350,7 @@ int wmain(int argc, wchar_t** argv) {
         if (page) EnumChildWindows(page, FindDisabledText, reinterpret_cast<LPARAM>(&disabled));
         const auto checkLayout = [&](const std::wstring& what) {
             const auto problems = LayoutProblems(page, dpi);
-            Check(page && problems.empty(), L"layout, " + what + L": boxes 8 px apart, edges in line, even columns, short texts (" + std::to_wstring(problems.size()) + L" misses)");
+            Check(page && problems.empty(), L"layout, " + what + L": spacing, sizes, edges, columns and text length (" + std::to_wstring(problems.size()) + L" misses)");
             for (const auto& problem : problems) Log(L"    " + problem);
         };
         if (tab == kHdrTab) Click(main, kIdHdrMore, 500);
@@ -1747,7 +1768,7 @@ int wmain(int argc, wchar_t** argv) {
         if (motionPage) EnumChildWindows(motionPage, CheckFit, reinterpret_cast<LPARAM>(&on));
         Check(on.count > 0 && on.outside == 0, L"Motion (on): every control fits inside the window" + (on.outside ? L" (" + std::to_wstring(on.outside) + L" outside, first " + on.first + L")" : L""));
         const auto motionLayout = LayoutProblems(motionPage, dpi);
-        Check(motionPage && motionLayout.empty(), L"layout, Motion (on): boxes 8 px apart, edges in line, even columns, short texts (" + std::to_wstring(motionLayout.size()) + L" misses)");
+        Check(motionPage && motionLayout.empty(), L"layout, Motion (on): spacing, sizes, edges, columns and text length (" + std::to_wstring(motionLayout.size()) + L" misses)");
         for (const auto& problem : motionLayout) Log(L"    " + problem);
         Shot(main, L"02-tab-4-motion-on-dark");
         Click(main, kIdExpMotion, 1000);

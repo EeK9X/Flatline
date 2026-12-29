@@ -575,7 +575,7 @@ int g_uiZoom = 100;                               // 1.36: size of everything in
 bool g_zoomFollowsWidth = true;                   // --osd-preview turns it off for pictures at fixed sizes.
 int g_sizingStartZoom = 100, g_sizingStartH = 0;  // Window drag: zoom and client height when it began.
 constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;   // Dragging the window stays within these; the text size slider may go down to 70% (MinUiZoom).
-constexpr int kBaseClientW = 434, kBaseClientH = 500;   // Default client size at 100%, in DIPs (1.41: 372 x 428 for 12 px text; scaled by 14/12 for 14 px text).
+constexpr int kBaseClientW = 434, kBaseClientH = 530;   // Default client size at 100%, in DIPs (2.15: 30 taller for rows of 32).
 constexpr const auto& kTextSizes = spikebuster::core::kTextSizeStops;   // 1.76: the slider's 5 stops, 100% is the default (the middle).
 constexpr int kDefaultTextSizeStop = spikebuster::core::kDefaultTextSizeStop;
 int TextSizeStop(int percent) { return spikebuster::core::TextSizeStopFor(percent); }
@@ -4447,11 +4447,11 @@ int UiWrappedTextHeight(const std::wstring& text, int width, HFONT font = nullpt
     return rect.bottom - rect.top;
 }
 
-// One grid for the whole app (DIP): 12 padding, 28 rows, gaps of 4, 8 and 16.
+// One grid for the whole app (DIP): 12 padding, 32 rows, gaps of 4, 8 and 16.
 // The gap between two rows of controls, and between two buttons side by side, on every page (2.15).
 // The UI test (Layout) measures it.
 int RowGap() { return Ui(8); }
-int RowH() { return std::max(Ui(28), UiTextHeight() + Ui(10)); }
+int RowH() { return std::max(Ui(32), UiTextHeight() + Ui(12)); }
 int ButtonW(const wchar_t* text) { return std::max(Ui(72), UiTextWidth(text) + Ui(24)); }
 
 // Analyzer statistics table: a header row and one row per metric.
@@ -8721,7 +8721,7 @@ int LayoutOverlayPage(int w) {
     for (int i = 0; i < core::kOsdItemCount; ++i) widest = std::max(widest, UiTextWidth(core::OsdItemName(static_cast<OsdItem>(i))));
     const int itemW = widest + Ui(30);
     const int columns = Ui(24) + itemW * 2 + Ui(8) <= w ? 2 : 1;
-    const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));
+    const int itemH = RowH();
     const int gripW = Ui(28);
     for (const core::OsdGroup group : g_settings.overlayOrder) {
         const size_t g = static_cast<size_t>(group);
@@ -9948,9 +9948,9 @@ int LayoutSettingsPage(int w) {
         if (open) y += Ui(8);
         return open;
     };
-    auto labelRow = [&](HWND label, HWND control, int controlW, int controlH) {
+    auto labelRow = [&](HWND label, HWND control, int controlW) {
         Place(label, 0, y, labelW, row);
-        Place(control, labelW, y + (row - std::min(controlH, row)) / 2, controlW, controlH);
+        Place(control, labelW, y, controlW, row);
         y += row + RowGap();
     };
 
@@ -10004,17 +10004,16 @@ int LayoutSettingsPage(int w) {
     // 1.81: the 4 in-game shortcuts show while their box is checked.
     for (size_t i = 0; i < std::size(kInGameKeys); ++i) SetVisible({c.inGameKeyLabels[i], c.inGameKeys[i]}, open && InGameKeysOn());
     if (open) {
-        const int fieldH = std::min(row, UiTextHeight() + Ui(10));
-        labelRow(c.hotkeyLabel, c.hotkey, fieldW, fieldH);
-        labelRow(c.notGameHotkeyLabel, c.notGameHotkey, fieldW, fieldH);
-        labelRow(c.reportHotkeyLabel, c.reportHotkey, fieldW, fieldH);
+        labelRow(c.hotkeyLabel, c.hotkey, fieldW);
+        labelRow(c.notGameHotkeyLabel, c.notGameHotkey, fieldW);
+        labelRow(c.reportHotkeyLabel, c.reportHotkey, fieldW);
         Place(c.reportActionLabel, 0, y, labelW, row);
         PlaceCombo(c.reportAction, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.reportAction))), row);
         y += row + RowGap();
         Place(c.inGameKeysOn, 0, y, w, row);
         y += row + RowGap();
         if (InGameKeysOn()) {
-            for (size_t i = 0; i < std::size(kInGameKeys); ++i) labelRow(c.inGameKeyLabels[i], c.inGameKeys[i], fieldW, fieldH);
+            for (size_t i = 0; i < std::size(kInGameKeys); ++i) labelRow(c.inGameKeyLabels[i], c.inGameKeys[i], fieldW);
             y += Ui(4);
         }
     }
@@ -10283,7 +10282,7 @@ int LayoutGsyncPage(int w) {
         const bool toggle = PresentToggleShown();
         SetVisible(c.presentLayered, toggle);
         if (toggle) {
-            const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));
+            const int itemH = RowH();
             Place(c.presentLayered, 0, y, w, itemH);
             y += itemH + Ui(8);
         }
@@ -10302,7 +10301,7 @@ int LayoutGsyncPage(int w) {
         const int hintH = UiWrappedTextHeight(ControlText(c.flickerHint), w);
         Place(c.flickerHint, 0, y, w, hintH);
         y += hintH + Ui(8);
-        const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));   // As the Overlay tab's check boxes.
+        const int itemH = RowH();
         for (HWND check : c.flickerApps) { Place(check, 0, y, w, itemH); y += itemH; }
         SetVisible(c.flickerRemove, FlickerRemovable());
         y = FlickerRemovable() ? FlowButtons({c.flickerAdd, c.flickerRemove}, y + Ui(6), w) : FlowButtons({c.flickerAdd}, y + Ui(6), w);
@@ -10326,7 +10325,7 @@ int LayoutGsyncPage(int w) {
             const int hintH = UiWrappedTextHeight(ControlText(c.amdCapHint), w);
             Place(c.amdCapHint, 0, y, w, hintH);
             y += hintH + Ui(8);
-            const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));
+            const int itemH = RowH();
             Place(c.amdCap, 0, y, w, itemH);
             y += itemH + Ui(8);
         }
@@ -11606,15 +11605,13 @@ int LayoutMotionPage(int w) {
         y = FlowButtons({c.motionGamesOff}, y, w) + Ui(14);
     }
     {
-        const int fieldW = std::min(stacked ? w : w - labelW, std::max(Ui(150), UiTextWidth(L"Ctrl+Shift+F10") + Ui(24)));
-        const int fieldH = std::min(row, UiTextHeight() + Ui(10));
         if (stacked) {
             Place(c.motionHotkeyLabel, 0, y, w, line + Ui(4));
             y += line + Ui(6);
-            Place(c.motionHotkey, 0, y + (row - fieldH) / 2, std::min(w, fieldW), fieldH);
+            Place(c.motionHotkey, 0, y, w, row);
         } else {
             Place(c.motionHotkeyLabel, 0, y, labelW, row);
-            Place(c.motionHotkey, labelW, y + (row - fieldH) / 2, fieldW, fieldH);
+            Place(c.motionHotkey, labelW, y, w - labelW, row);
         }
         y += row + RowGap();
     }
