@@ -9610,7 +9610,7 @@ void ShowExperimentalResult(const wchar_t* heading, const std::wstring& summary,
 }
 
 constexpr wchar_t kOverlaysHeading[] = L"Which overlays should stay out of your games?";
-constexpr wchar_t kOverlaysText[] = L"A blocked overlay can't load into any game, from the game's next start. Its own app keeps working. ReShade, Special K and your GPU's own tools are never blocked.";
+constexpr wchar_t kOverlaysText[] = L"Takes effect when a game next starts. The apps themselves keep working.";
 
 std::wstring OverlayChoiceText(const core::BlockableOverlay& overlay, bool blocked) {
     return (blocked ? L"Allow " : L"Block ") + core::OverlayName(overlay.id) + (blocked ? L" again\nBlocked now." : std::wstring(L"\n") + overlay.stops);
@@ -9715,7 +9715,7 @@ void ChooseBackgroundApps() {
         config.pszMainInstruction = apps.empty() ? L"No RGB or sensor apps found" : L"Which background apps should stop?";
         config.pszContent = apps.empty()
             ? L"Flatline looked for iCUE, Armoury Crate, Aura, SignalRGB, OpenRGB, Mystic Light, MSI Center, RGB Fusion, NZXT CAM, G HUB, Synapse and SteelSeries GG."
-            : L"Stopping one turns off its services and startup entries. Restore puts them back.\n\nIf it controls your fans, pump or lighting, they go back to their defaults. Check your temperatures afterward.";
+            : L"Fans, pumps and lighting they control go back to their defaults. Check your temperatures afterward.";
         const std::wstring content = std::wstring(config.pszContent) + (alreadyOff.empty() ? L"" : L"\n\nAlready off: " + alreadyOff + L".");
         config.pszContent = content.c_str();
         config.pButtons = buttons.data();
@@ -15226,7 +15226,7 @@ bool MoveToProgramFiles(std::wstring& problem) {
 bool AskStartupPlace(bool alreadyOn) {
     constexpr int kMove = 100, kStay = 101;
     const std::wstring target = ProgramFilesFlatline().wstring();
-    const std::wstring content = L"Flatline starts as administrator without asking, so any program here could replace Flatline.exe and get those rights. Program Files is protected from that.\n\nFlatline would move to " + target + L" and restart. Old shortcuts stop working.";
+    const std::wstring content = L"Flatline starts as administrator without asking, so any program here could replace Flatline.exe and get those rights. Program Files prevents that.\n\nFlatline would move to " + target + L" and restart. Old shortcuts stop working.";
     TASKDIALOG_BUTTON buttons[] = {{kMove, alreadyOn ? L"Move Flatline (recommended)" : L"Move Flatline and turn it on (recommended)"},
                                    {kStay, alreadyOn ? L"Leave it here" : L"Turn it on without moving"}};
     TASKDIALOGCONFIG config{sizeof(config)};

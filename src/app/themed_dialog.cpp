@@ -230,15 +230,17 @@ int Layout(State& s, HDC dc, bool paint) {
     if (paint) PaintText(dc, s.headingFont, c.text, heading, RECT{textLeft, y, w - pad, y + headingH}, DT_WORDBREAK);
     y += headingH;
 
-    // Body: short paragraphs and bullets, aligned with the heading text.
-    const int left = textLeft, width = w - pad - left;
+    // Body: short paragraphs and bullets, aligned with the heading text, or with the
+    // command links when there are any (2.15).
+    const int left = s.commands.empty() ? textLeft : pad, width = w - pad - left;
+    const double shortLast = s.commands.empty() ? 0.4 : 0;   // Above the wide frames, lines fill the width too.
     if (!s.body.empty()) y += Dip(s, 12);
     for (size_t i = 0; i < s.body.size(); ++i) {
         const auto& b = s.body[i];
         if (i > 0) y += b.gapBefore ? Dip(s, 12) : Dip(s, b.bullet ? 4 : 6);
         if (b.bullet) {
             const int indent = Dip(s, 16);
-            const std::wstring& text = Wrapped(s, dc, s.bodyFont, b.text, width - indent);
+            const std::wstring& text = Wrapped(s, dc, s.bodyFont, b.text, width - indent, shortLast);
             const int h = TextHeight(dc, s.bodyFont, text, width - indent);
             if (paint) {
                 PaintText(dc, s.bodyFont, c.muted, L"•", RECT{left + Dip(s, 2), y, left + indent, y + h}, DT_LEFT | DT_TOP | DT_SINGLELINE);
@@ -249,7 +251,7 @@ int Layout(State& s, HDC dc, bool paint) {
             // "Needs fixing:" above a list reads as a small label.
             const bool label = !b.text.empty() && b.text.back() == L':' && i + 1 < s.body.size() && s.body[i + 1].bullet;
             HFONT font = label ? s.boldFont : s.bodyFont;
-            const std::wstring& text = Wrapped(s, dc, font, b.text, width);
+            const std::wstring& text = Wrapped(s, dc, font, b.text, width, shortLast);
             const int h = TextHeight(dc, font, text, width);
             if (paint) PaintText(dc, font, c.text, text, RECT{left, y, w - pad, y + h}, DT_WORDBREAK);
             y += h;

@@ -126,7 +126,7 @@ These come only in the Experimental build. Each one is off until you turn it on.
 
 | Feature | Where | Good to know |
 | --- | --- | --- |
-| **Keep overlays out of games** | Settings > Experimental | The overlays you pick can't load into any game. Their own apps keep working. If an Epic, EA or Ubisoft game doesn't start, allow that overlay again. |
+| **Keep overlays out of games** | Settings > Experimental | The overlays you pick can't load into any game. Their own apps keep working. ReShade, Special K and your GPU's own tools are never blocked. If an Epic, EA or Ubisoft game doesn't start, allow that overlay again. |
 | **Stop RGB and sensor apps** | Settings > Experimental | Stops the services and startup entries of the apps you pick. If one controls your fans or pump, they go back to their defaults, so check your temperatures afterward. |
 | **Motion clarity** | Motion tab | See [above](#motion-clarity). |
 | **Lower the cap in heavy scenes** | Overview, under Pacing | Steps the cap down when the game can't hold it, and back up after 15 seconds with room. Not in games with NVIDIA Reflex or frame generation, or with NVIDIA pacing. If the game lowers its own resolution in heavy scenes, use only one of the two. |

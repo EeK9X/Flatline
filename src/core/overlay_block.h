@@ -19,7 +19,7 @@ namespace spikebuster::core {
 // One overlay Flatline offers to block.
 struct BlockableOverlay {
     OverlayId id;
-    const wchar_t* stops;   // What stops working while blocked, one sentence.
+    const wchar_t* stops;   // What else blocking it changes, one short sentence.
 };
 
 // The overlays Flatline offers to block, in the order the list shows them.

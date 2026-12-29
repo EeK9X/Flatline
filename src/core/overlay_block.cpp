@@ -12,13 +12,13 @@ bool Has(const std::wstring& text, const wchar_t* part) { return text.find(part)
 
 const std::vector<BlockableOverlay>& BlockableOverlays() {
     static const std::vector<BlockableOverlay> list{
-        {OverlayId::SteamOverlay, L"Stops the Steam overlay, its FPS counter and Steam Input settings."},
-        {OverlayId::DiscordOverlay, L"Stops Discord's in-game overlay. Voice chat still works."},
-        {OverlayId::Rtss, L"Stops RTSS's display and frame limiter, and MSI Afterburner's overlay."},
-        {OverlayId::ObsCapture, L"Stops OBS Game Capture. Window and Display Capture still work."},
-        {OverlayId::EpicOverlay, L"Stops the Epic overlay. Allow it again if an Epic game doesn't start."},
-        {OverlayId::EaOverlay, L"Stops the EA overlay. Allow it again if an EA game doesn't start."},
-        {OverlayId::UbisoftOverlay, L"Stops the Ubisoft overlay. Allow it again if a Ubisoft game doesn't start."},
+        {OverlayId::SteamOverlay, L"Also stops its FPS counter and Steam Input settings."},
+        {OverlayId::DiscordOverlay, L"Voice chat still works."},
+        {OverlayId::Rtss, L"Also stops its frame limiter and MSI Afterburner's overlay."},
+        {OverlayId::ObsCapture, L"Window and Display Capture still work."},
+        {OverlayId::EpicOverlay, L"Allow it again if an Epic game doesn't start."},
+        {OverlayId::EaOverlay, L"Allow it again if an EA game doesn't start."},
+        {OverlayId::UbisoftOverlay, L"Allow it again if a Ubisoft game doesn't start."},
         {OverlayId::GogOverlay, L"Stops GOG Galaxy's overlay."},
         {OverlayId::Overwolf, L"Stops Overwolf apps in games."},
     };
