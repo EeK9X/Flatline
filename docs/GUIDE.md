@@ -63,7 +63,7 @@ On AMD and Intel cards this tab is called FreeSync or VRR and shows what the dri
 
 ## Motion clarity
 
-Motion clarity is experimental. It comes only in the Experimental build and is off until you turn on **Allow motion clarity in games (experimental)** and pick a mode for a game. It hasn't been tried on many displays yet.
+Motion clarity is experimental. It comes only in the Experimental build and is off until you turn on **Motion clarity (experimental)** and pick a mode for a game. It hasn't been tried on many displays yet.
 
 Pictures on an OLED or LCD stay lit until the next one arrives, and your eyes smear them while they follow something moving. These modes keep each picture up for a shorter time.
 

@@ -10907,7 +10907,7 @@ core::MotionMode MotionLastMode() {
 void ToggleMotionInGame() {
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     if (!MotionClarityAvailable()) {   // 1.60: its Experimental switch is off (or this is the Stable build).
-        ShowToast(kExperimentalBuild ? L"Motion clarity is off: check its box in Flatline's Motion tab first" : L"Motion clarity is only in Flatline's Experimental build for now", monitor);
+        ShowToast(kExperimentalBuild ? L"Motion clarity is off: turn it on in Flatline's Motion tab first" : L"Motion clarity is only in Flatline's Experimental build for now", monitor);
         return;
     }
     if (!LimiterHasGame()) { ShowToast(L"Motion clarity: start a game first", monitor); return; }
@@ -11084,7 +11084,7 @@ std::wstring MotionHintText() {
     if (!kExperimentalBuild)
         return L"Only in the Experimental build for now: Settings > About > Update channel.";
     if (!MotionClarityAvailable())
-        return L"Motion clarity is off: check the box, then pick a mode.";
+        return L"Motion clarity is off: turn it on above, then pick a mode.";
     return L"For offline DirectX 11 and 12 games, borderless or windowed. Not with anti-cheat.";
 }
 
@@ -13858,7 +13858,7 @@ void CreateSettingsControls(HWND window) {
     {
         HWND p = c.pages[kMotionTab];
         // 1.84 (EeK): the box only makes motion clarity available; it is turned on per game, right under it.
-        if (kExperimentalBuild) c.expMotion = AddButton(p, kIdExpMotion, L"Allow motion clarity in games (experimental)");
+        if (kExperimentalBuild) c.expMotion = AddButton(p, kIdExpMotion, L"Motion clarity (experimental)");
         c.motionGame = AddLabel(p, kIdMotionGame, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
         c.motionModeLabel = AddLabel(p, kIdMotionModeLabel, L"Mode");
         c.motionMode = AddCombo(p, kIdMotionMode);
