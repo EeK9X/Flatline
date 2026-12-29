@@ -275,8 +275,8 @@ std::wstring HdrFixIdleText(const HdrGameFacts& g) {
 }
 
 std::wstring HdrGameSummary(const HdrGameFacts& g) {
-    if (!g.running) return L"No game running.";
-    std::wstring s = (g.name.empty() ? std::wstring(L"Game") : g.name) + L"\nOutput: ";
+    if (!g.running) return {};
+    std::wstring s = L"Output: ";
     switch (g.signal) {
     case HdrSignal::Sdr: s += L"SDR"; break;
     case HdrSignal::Scrgb:

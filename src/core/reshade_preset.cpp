@@ -214,7 +214,7 @@ void SetHdrFix(PresetImport& out, bool blackFloor, bool tonemap, double peakNits
     out.applied.push_back(std::wstring(L"Fix this game's HDR: ") + OnOff(out.hdrFix));
     out.applied.push_back(std::wstring(L"Deeper blacks (gamma 2.2): ") + OnOff(blackFloor));
     out.applied.push_back(std::wstring(L"Fit highlights to the display: ") + OnOff(tonemap) + (tonemap ? L", brightest highlights " + Nits(out.hdrPeakNits) : L""));
-    out.applied.push_back(L"Overall brightness: " + std::to_wstring(out.hdrBrightness) + L"%");
+    out.applied.push_back(L"Brightness: " + std::to_wstring(out.hdrBrightness) + L"%");
     if (std::fabs(brightnessPct - out.hdrBrightness) > 2.5)
         out.note = L"Its brightness is outside Flatline's 50% to 200%, so the nearest value was used.";
 }
@@ -226,7 +226,7 @@ void SetSdrHdr(PresetImport& out, double peakNits, bool srgb) {
     out.sdrHdrSrgb = srgb;
     out.changes = true;
     out.applied.push_back(L"Make this game HDR: on");
-    out.applied.push_back(L"Brightest highlights: " + Nits(out.sdrHdrPeakNits));
+    out.applied.push_back(L"Peak highlights: " + Nits(out.sdrHdrPeakNits));
     out.applied.push_back(std::wstring(L"Lighter shadows (sRGB curve): ") + OnOff(srgb));
 }
 
@@ -240,7 +240,7 @@ void ImportPumbo(const Reader& r, PresetImport& out) {
         const double gamePeak = r.Get("HDR_SOURCE_PEAK_WHITE");
         if (out.hdrTonemap && gamePeak >= 100) {
             out.hdrGamePeakNits = static_cast<int>(std::lround(std::min(gamePeak, 10000.0)));
-            out.applied.push_back(L"Game's peak brightness: " + Nits(out.hdrGamePeakNits));
+            out.applied.push_back(L"Game's peak: " + Nits(out.hdrGamePeakNits));
         }
         AddUnused(out, r.Unused({"IN_COLOR_SPACE", "OUT_COLOR_SPACE", "FIX_SRGB_2_2_GAMMA_MISMATCH_TYPE", "HDR_TONEMAP", "HDR_PEAK_WHITE",
                                  "OUTPUT_WHITE_LEVEL_NITS", "SOURCE_HDR_WHITE_LEVEL_NITS", "HDR_SOURCE_PEAK_WHITE"}));

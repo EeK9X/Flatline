@@ -294,7 +294,7 @@ struct Settings {
     int graphSpan = kDefaultGraphSpan;                  // Seconds: 5, 10 or 20.
     bool overlayShown = true;
     // 1.15 (ideas from CapFrameX 1.9.2). Classic is the 1.14 overlay, kept as it was.
-    int overlayClosed = 0;        // Overlay tab: the groups closed with their title (2.15): 1 On-Screen Display, 2 Look, 4 Items.
+    int closedGroups = 0;         // Groups closed with their title (2.15), GroupTitleBit's bits.
     int overlayDesign = 0;        // core::OsdDesign: 0 Classic, 1 Tiles.
     int overlayTheme = 0;         // core::OsdTheme for Tiles.
     // 1.22: Classic's colors: 0 Original (the 1.14 grays), otherwise core::OsdTheme + 1.
@@ -491,7 +491,7 @@ struct Controls {
     HWND expMotion{};         // 1.60, Experimental build only.
     HWND notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
     HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{};
-    HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseAfter{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
+    HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
     HWND pacingLabel{};
     std::array<HWND, 3> pacings{};       // Smooth, Low latency, NVIDIA
     HWND gsyncHint{}, gsyncStatus{}, gsyncRestart{}, gsyncApplyAgain{}, gsyncDefaults{};
@@ -885,7 +885,7 @@ constexpr SavedFlag kSavedFlags[]{
     {L"gpuCut", &Settings::gpuCut},
 };
 constexpr SavedNumber kSavedNumbers[]{
-    {L"overlayClosed", &Settings::overlayClosed, 0, 7}, {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
+    {L"closedGroups", &Settings::closedGroups, 0, 511}, {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
     {L"overlayTheme", &Settings::overlayTheme, 0, core::kOsdThemeCount - 1}, {L"classicTheme", &Settings::classicTheme, 0, core::kOsdThemeCount},
     {L"hwTitle", &Settings::hwTitle, 0, core::kOsdHwTitleCount - 1}, {L"overlayRate", &Settings::overlayRate, 0, core::kOsdRateCount - 1},
     {L"powerYellowW", &Settings::powerYellowW, 0, 1000}, {L"powerRedW", &Settings::powerRedW, 0, 1000}, {L"powerAlertW", &Settings::powerAlertW, 0, 1000},
@@ -4476,7 +4476,22 @@ bool IsFpsSizeId(int id) { return id >= kIdFpsSizeFirst && id < kIdFpsSizeFirst 
 bool IsDesignId(int id) { return id >= kIdDesignFirst && id < kIdDesignFirst + core::kOsdDesignCount; }
 bool IsRateId(int id) { return id >= kIdRateFirst && id < kIdRateFirst + core::kOsdRateCount; }
 bool IsThemeId(int id) { return id >= kIdThemeFirst && id < kIdThemeFirst + 3; }
-int OverlayTitleBit(int id) { return id == kIdScreenHeader ? 1 : id == kIdStyleHeader ? 2 : id == kIdItemsHeader ? 4 : 0; }   // In overlayClosed.
+// A group's title that closes and opens it: its bit in closedGroups, 0 for anything else. Saved, so never renumbered.
+int GroupTitleBit(int id) {
+    switch (id) {
+    case kIdScreenHeader: return 1;
+    case kIdStyleHeader: return 2;
+    case kIdItemsHeader: return 4;
+    case kIdHdrDisplayHeader: return 8;
+    case kIdHdrFixHeader: return 16;
+    case kIdSdrHdrHeader: return 32;
+    case kIdPresentHeader: return 64;
+    case kIdFlickerHeader: return 128;
+    case kIdAmdCapHeader: return 256;
+    default: return 0;
+    }
+}
+bool GroupOpen(int titleId) { return (g_settings.closedGroups & GroupTitleBit(titleId)) == 0; }
 bool IsCornerId(int id) { return id >= kIdCornerFirst && id < kIdCornerFirst + 4; }
 bool IsItemId(int id) { return id >= kIdItemFirst && id < kIdItemFirst + core::kOsdItemCount; }
 bool IsLatencyShowId(int id) { return id >= kIdLatencyShowFirst && id <= kIdLatencyShowFirst + core::kLatencyMetricCount; }
@@ -4485,6 +4500,7 @@ bool IsPresetId(int id) { return id >= kIdPresetFirst && id < kIdPresetFirst + c
 bool IsGroupId(int id) { return id >= kIdGroupFirst && id < kIdGroupFirst + core::kOsdGroupCount; }
 bool IsGroupAllId(int id) { return id >= kIdGroupAllFirst && id < kIdGroupAllFirst + core::kOsdGroupCount; }
 bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlickerAppFirst + kMaxFlickerApps; }
+constexpr wchar_t kExpOverlayBlockName[] = L"Keep overlays out of games (experimental)", kExpBgAppsName[] = L"Stop RGB and sensor apps (experimental)";
 // Turns a whole feature on or off: drawn as a switch. Check boxes are for lists and details.
 bool IsSwitchId(int id) { return id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdInGameKeysOn || id == kIdExpOverlayBlock || id == kIdExpBgApps; }
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
@@ -4572,8 +4588,8 @@ void RecreateUiFont() {
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
     for (HWND link : g_links) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), FALSE);
     SyncUpdateButton();   // Bold while it names a newer version.
-    for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.amdCapHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
-                      g_controls.motionGame, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.presetHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
+    for (HWND bold : {g_controls.gameName, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
+                      g_controls.motionGame, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.presetHeader})
         if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
     // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font. Sliders (all, 2.15): the circle.
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM) -> BOOL {
@@ -5121,21 +5137,27 @@ void DrawSwitch(const DRAWITEMSTRUCT* draw, int left, bool on) {
     }
 }
 
+int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font = nullptr);
+
+// Where the HDR tab's switches, lists and sliders start: 12 after its longest name, the settings under a switch indented 24.
+int HdrColumn() {
+    return std::max(MaxTextWidth({L"Windows HDR", L"Fix this game's HDR", L"Make this game HDR"}),
+                    Ui(24) + MaxTextWidth({L"Game's peak", L"Peak highlights", L"Brightness", L"Highlights"})) + Ui(14);
+}
+
 // A row that turns a whole feature on or off (IsSwitchId): its name, then the switch right after it (EeK), in line
 // with the page's other switches.
 void PaintSwitchRow(const DRAWITEMSTRUCT* draw) {
     const int id = static_cast<int>(draw->CtlID);
-    const std::initializer_list<int> hdr{kIdHdrSwitch, kIdHdrFixOn, kIdSdrHdrOn}, blocks{kIdExpOverlayBlock, kIdExpBgApps}, alone{id};
-    const auto in = [&](std::initializer_list<int> ids) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
-    int nameW = 0;
-    for (const int other : in(hdr) ? hdr : in(blocks) ? blocks : alone)
-        if (HWND row = GetDlgItem(GetParent(draw->hwndItem), other)) nameW = std::max(nameW, UiTextWidth(ControlText(row).c_str()));
+    int left = UiTextWidth(ControlText(draw->hwndItem).c_str()) + Ui(14);
+    if (id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn) left = HdrColumn();
+    if (id == kIdExpOverlayBlock || id == kIdExpBgApps) left = MaxTextWidth({kExpOverlayBlockName, kExpBgAppsName}) + Ui(14);
     Fill(draw->hDC, draw->rcItem, PageBg());
-    RECT name = draw->rcItem; name.right = name.left + nameW + Ui(2);
+    RECT name = draw->rcItem;
     SetBkMode(draw->hDC, TRANSPARENT);
     SetTextColor(draw->hDC, (draw->itemState & ODS_DISABLED) ? DisabledColor() : TextColor());
     DrawTextW(draw->hDC, ControlText(draw->hwndItem).c_str(), -1, &name, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    DrawSwitch(draw, name.right + Ui(12), CheckState(id));
+    DrawSwitch(draw, draw->rcItem.left + left, CheckState(id));
 }
 
 // Sliders: a thin track filled up to the thumb, and a round thumb. Same in both themes.
@@ -8561,7 +8583,7 @@ void PlaceCombo(HWND combo, int x, int y, int w, int row) {
     SendMessageW(combo, CB_SETMINVISIBLE, static_cast<WPARAM>(count), 0);
 }
 
-int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font = nullptr) {
+int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font) {
     int widest = 0;
     for (const auto* text : texts) widest = std::max(widest, TextWidth(text, font ? font : g_uiFont));
     return widest;
@@ -8759,9 +8781,9 @@ int LayoutOverlayPage(int w) {
         y += row + RowGap();
     };
     auto check = [&](HWND box) { Place(box, 0, y, w, row); y += row + RowGap(); };
-    // A group's title: a click closes or opens it (overlayClosed). Returns whether it is open.
-    auto title = [&](HWND bar, int bit, std::initializer_list<HWND> rows) {
-        const bool open = (g_settings.overlayClosed & bit) == 0;
+    // A group's title: a click closes or opens it. Returns whether it is open.
+    auto title = [&](HWND bar, std::initializer_list<HWND> rows) {
+        const bool open = GroupOpen(GetDlgCtrlID(bar));
         Place(bar, 0, y, w, row);
         y += row + RowGap();
         SetVisible(rows, open);
@@ -8769,7 +8791,7 @@ int LayoutOverlayPage(int w) {
     };
     const bool tiles = g_settings.overlayDesign == static_cast<int>(core::OsdDesign::Tiles);
     const int slot = core::OsdStyleSlot(g_settings.overlayItems);
-    if (title(c.screenHeader, 1, {c.showOverlayLabel, c.showOverlay, c.cornerLabel, c.corners[0], c.corners[1], c.corners[2], c.corners[3], c.marginLabel, c.marginSlider, c.marginReadout})) {
+    if (title(c.screenHeader, {c.showOverlayLabel, c.showOverlay, c.cornerLabel, c.corners[0], c.corners[1], c.corners[2], c.corners[3], c.marginLabel, c.marginSlider, c.marginReadout})) {
         Place(c.showOverlayLabel, 0, y, labelW, row);
         Place(c.showOverlay, labelW, y, Ui(kSwitchW) + Ui(12) + MaxTextWidth({L"On", L"Off"}) + Ui(8), row);   // The switch and its text.
         y += row + RowGap();
@@ -8783,7 +8805,7 @@ int LayoutOverlayPage(int w) {
         slider(c.marginLabel, c.marginSlider, c.marginReadout);
         y += Ui(8);
     }
-    const bool lookOpen = title(c.styleHeader, 2, {c.designLabel, c.designs[0], c.designs[1], c.tileThemeLabel, c.tileTheme, c.textLabel, c.textSlider, c.textReadout, c.bgLabel, c.bgSlider, c.bgReadout});
+    const bool lookOpen = title(c.styleHeader, {c.designLabel, c.designs[0], c.designs[1], c.tileThemeLabel, c.tileTheme, c.textLabel, c.textSlider, c.textReadout, c.bgLabel, c.bgSlider, c.bgReadout});
     SetVisible(c.tooTall, lookOpen && g_overlayTooTall);
     if (lookOpen) {
         segments(c.designLabel, c.designs);
@@ -8797,7 +8819,7 @@ int LayoutOverlayPage(int w) {
         }
         y += Ui(8);
     }
-    const bool itemsOpen = title(c.itemsHeader, 4, {c.presetLabel, c.presets[0], c.presets[1], c.presets[2]});
+    const bool itemsOpen = title(c.itemsHeader, {c.presetLabel, c.presets[0], c.presets[1], c.presets[2]});
     if (itemsOpen) segments(c.presetLabel, c.presets);   // Selected while the items match it exactly.
     int widest = 0;
     for (int i = 0; i < core::kOsdItemCount; ++i) widest = std::max(widest, UiTextWidth(core::OsdItemName(static_cast<OsdItem>(i))));
@@ -9612,12 +9634,13 @@ void SetChosenOverlayIds(const std::set<core::OverlayId>& ids) {
     SetExpValue(kExpOverlayIds, text);
 }
 
+void RefreshPage(int tab);
+
 void SyncExperimentalControls() {
     auto& c = g_controls;
     if (c.expOverlayBlock) InvalidateRect(c.expOverlayBlock, nullptr, FALSE);
     if (c.expBgApps) InvalidateRect(c.expBgApps, nullptr, FALSE);
-    if (c.expOverlayChoose) EnableWindow(c.expOverlayChoose, ExpOn(kExpOverlayOn));
-    if (c.expBgChoose) EnableWindow(c.expBgChoose, ExpOn(kExpBgAppsOn));
+    if (g_activeTab == kSettingsTab && c.expHint) RefreshPage(kSettingsTab);   // Their Choose buttons show while they are on.
 }
 
 // Blocks the chosen overlays' files and unblocks the rest, then watches their folders while
@@ -10152,7 +10175,7 @@ int LayoutSettingsPage(int w) {
     open = header(5);
     SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps, GuideLink(core::Guide::Limiter)}, open);
     if (open) {
-        Place(c.capNewGames, 0, y, w, row);
+        Place(c.capNewGames, 0, y, w - PlaceGuide(core::Guide::Limiter, y, w, row), row);
         y += row + RowGap();
         Place(c.gpuCut, 0, y, w, row);
         y += row + RowGap();
@@ -10162,7 +10185,6 @@ int LayoutSettingsPage(int w) {
         const int hintH = UiWrappedTextHeight(ControlText(c.driverHint), w);
         Place(c.driverHint, 0, y, w, hintH);
         y += hintH + Ui(8);
-        PlaceGuide(core::Guide::Limiter, y, w, row);
         y = FlowButtons({c.removeCaps}, y, w) + Ui(8);
     }
     if (c.powerHint) { const auto hint = PowerHintText(); if (ControlText(c.powerHint) != hint) SetWindowTextW(c.powerHint, hint.c_str()); }
@@ -10172,35 +10194,36 @@ int LayoutSettingsPage(int w) {
         auto enable = EnableControl;
         for (HWND control : {c.powerAlertAfter, c.powerAlertDelay, c.powerOverlayAlert, c.powerSound, c.powerCapGuard, c.powerClose}) enable(control, alertOn);
         for (HWND control : {c.powerCapFps, c.powerCapAfter, c.powerCapDelay}) enable(control, alertOn && g_settings.powerCapGuard);
-        for (HWND control : {c.powerCloseAfter, c.powerCloseDelay, c.powerCountdownLabel, c.powerCountdown}) enable(control, alertOn && g_settings.powerCloseGuard);
+        for (HWND control : {c.powerCloseDelay, c.powerCountdownLabel, c.powerCountdown}) enable(control, alertOn && g_settings.powerCloseGuard);
     }
     open = header(6);
     SetVisible({c.powerYellowLabel, c.powerYellow, c.powerRedLabel, c.powerRed, c.powerAlertLabel, c.powerAlert, c.powerSound, c.powerCapGuard, c.powerCapFps, c.powerCapAfter, c.powerClose, c.powerHint,
-                c.powerOverlayAlert, c.powerAlertAfter, c.powerAlertDelay, c.powerCapDelay, c.powerCloseAfter, c.powerCloseDelay, c.powerCountdownLabel, c.powerCountdown}, open);
+                c.powerOverlayAlert, c.powerAlertAfter, c.powerAlertDelay, c.powerCapDelay, c.powerCloseDelay}, open);
+    SetVisible({c.powerCountdownLabel, c.powerCountdown}, open && g_settings.powerCloseGuard);
     if (open) {
         int comboW = 0, timeW = 0;
         for (HWND combo : {c.powerYellow, c.powerRed, c.powerAlert, c.powerCapFps, c.powerCountdown}) comboW = std::max(comboW, ComboFitWidth(combo));
         for (HWND combo : {c.powerAlertDelay, c.powerCapDelay, c.powerCloseDelay}) timeW = std::max(timeW, ComboFitWidth(combo));
         comboW = std::min(ctrlW, comboW);
-        const int checkW = std::max({labelW, MaxTextWidth({L"Lower FPS cap to"}) + Ui(36), MaxTextWidth({L"Close countdown"}) + Ui(24) + Ui(8)});
+        const int checkW = std::max({labelW, MaxTextWidth({L"Lower FPS cap to", L"Close the game after"}) + Ui(36), MaxTextWidth({L"Close countdown"}) + Ui(24) + Ui(8)});
         const int afterW = MaxTextWidth({L"after"}) + Ui(8);
         // "after [10 s]" sits beside the value when it fits, else on its own line under it.
         const bool inlineTimer = checkW + comboW + Ui(8) + afterW + timeW <= w;
-        auto timer = [&](HWND after, HWND delay) {
-            int x = checkW + comboW + Ui(8);
-            if (!inlineTimer) { y += row + RowGap(); x = checkW; }
+        auto timer = [&](HWND after, HWND delay, int column) {
+            int x = column + comboW + Ui(8);
+            if (!inlineTimer) { y += row + RowGap(); x = column; }
             Place(after, x, y, afterW, row);
             PlaceCombo(delay, x + afterW, y, timeW, row);
         };
-        Place(c.powerYellowLabel, 0, y, checkW, row);
-        PlaceCombo(c.powerYellow, checkW, y, comboW, row);
+        Place(c.powerYellowLabel, 0, y, labelW, row);
+        PlaceCombo(c.powerYellow, labelW, y, comboW, row);
         y += row + RowGap();
-        Place(c.powerRedLabel, 0, y, checkW, row);
-        PlaceCombo(c.powerRed, checkW, y, comboW, row);
+        Place(c.powerRedLabel, 0, y, labelW, row);
+        PlaceCombo(c.powerRed, labelW, y, comboW, row);
         y += row + Ui(12);   // Colors above, alert and its actions below.
-        Place(c.powerAlertLabel, 0, y, checkW, row);
-        PlaceCombo(c.powerAlert, checkW, y, comboW, row);
-        timer(c.powerAlertAfter, c.powerAlertDelay);
+        Place(c.powerAlertLabel, 0, y, labelW, row);
+        PlaceCombo(c.powerAlert, labelW, y, comboW, row);
+        timer(c.powerAlertAfter, c.powerAlertDelay, labelW);
         y += row + RowGap();
         Place(c.powerOverlayAlert, 0, y, w, row);
         y += row + RowGap();
@@ -10208,15 +10231,17 @@ int LayoutSettingsPage(int w) {
         y += row + RowGap();
         Place(c.powerCapGuard, 0, y, checkW, row);
         PlaceCombo(c.powerCapFps, checkW, y, comboW, row);
-        timer(c.powerCapAfter, c.powerCapDelay);
+        timer(c.powerCapAfter, c.powerCapDelay, checkW);
         y += row + RowGap();
         Place(c.powerClose, 0, y, checkW, row);
-        timer(c.powerCloseAfter, c.powerCloseDelay);   // Same column as the other timers.
+        PlaceCombo(c.powerCloseDelay, checkW, y, comboW, row);
         y += row + RowGap();
-        const int indent = Ui(24);   // Under the Close check box text.
-        Place(c.powerCountdownLabel, indent, y, checkW - indent, row);
-        PlaceCombo(c.powerCountdown, checkW, y, comboW, row);
-        y += row + RowGap();
+        if (g_settings.powerCloseGuard) {
+            const int indent = Ui(24);   // Under the Close check box text.
+            Place(c.powerCountdownLabel, indent, y, checkW - indent, row);
+            PlaceCombo(c.powerCountdown, checkW, y, comboW, row);
+            y += row + RowGap();
+        }
         const int hintH = UiWrappedTextHeight(ControlText(c.powerHint), w);
         Place(c.powerHint, 0, y, w, hintH);
         y += hintH + Ui(8);
@@ -10225,21 +10250,27 @@ int LayoutSettingsPage(int w) {
     open = false;
     if (kExperimentalBuild) open = header(kExperimentalSection);
     else SetVisible(c.sections[kExperimentalSection], false);
-    SetVisible({c.expHint, c.expOverlayBlock, c.expOverlayChoose, c.expBgApps, c.expBgChoose, c.expCompare, GuideLink(core::Guide::Experimental)}, open);
+    SetVisible({c.expHint, c.expOverlayBlock, c.expBgApps, c.expCompare, GuideLink(core::Guide::Experimental)}, open);
+    SetVisible(c.expOverlayChoose, open && ExpOn(kExpOverlayOn));
+    SetVisible(c.expBgChoose, open && ExpOn(kExpBgAppsOn));
     if (open) {
-        const int hintH = UiWrappedTextHeight(ControlText(c.expHint), w);
-        Place(c.expHint, 0, y, w, hintH);
-        y += hintH + Ui(8);
-        const int indent = Ui(24);   // Under the check box text.
+        const int hintW = w - PlaceGuide(core::Guide::Experimental, y, w, line);
+        const int hintH = UiWrappedTextHeight(ControlText(c.expHint), hintW);
+        Place(c.expHint, 0, y, hintW, hintH);
+        y += hintH + Ui(4);
+        const int indent = Ui(24);   // Under the switch it belongs to, while that is on.
         Place(c.expOverlayBlock, 0, y, w, row);
         y += row + RowGap();
-        Place(c.expOverlayChoose, indent, y, std::min(w - indent, ButtonW(L"Choose overlays")), row);
-        y += row + Ui(10);
+        if (ExpOn(kExpOverlayOn)) {
+            Place(c.expOverlayChoose, indent, y, std::min(w - indent, ButtonW(L"Choose overlays")), row);
+            y += row + RowGap();
+        }
         Place(c.expBgApps, 0, y, w, row);
         y += row + RowGap();
-        Place(c.expBgChoose, indent, y, std::min(w - indent, ButtonW(L"Choose apps")), row);
-        y += row + Ui(14);
-        PlaceGuide(core::Guide::Experimental, y, w, row);
+        if (ExpOn(kExpBgAppsOn)) {
+            Place(c.expBgChoose, indent, y, std::min(w - indent, ButtonW(L"Choose apps")), row);
+            y += row + RowGap();
+        }
         Place(c.expCompare, 0, y, std::min(w, ButtonW(L"Before and after")), row);
         y += row + RowGap();
     }
@@ -10306,9 +10337,11 @@ int LayoutGsyncPage(int w) {
     // 1.93: an AMD or Intel card shows what its driver says, and only what works there.
     const bool other = OtherCard();
     for (size_t i = 0; i < c.gsyncCombos.size(); ++i) { SetVisible(c.gsyncLabels[i], !other); SetVisible(c.gsyncCombos[i], !other); }
-    for (HWND control : {c.gsyncRestart, c.gsyncDefaults, c.presentHeader, c.presentStatus}) SetVisible(control, !other);
+    for (HWND control : {c.gsyncRestart, c.gsyncDefaults, c.presentHeader}) SetVisible(control, !other);
+    const bool presentOpen = !other && GroupOpen(kIdPresentHeader);
+    SetVisible(c.presentStatus, presentOpen);
+    SetVisible(c.presentLayered, presentOpen && PresentToggleShown());
     if (other) {
-        SetVisible(c.presentLayered, false);
         const int guideW = PlaceGuide(core::Guide::Gsync, y, w, UiTextHeight());
         for (HWND text : {c.gsyncHint, c.gsyncStatus}) {
             const int textW = text == c.gsyncHint ? w - guideW : w;
@@ -10354,33 +10387,37 @@ int LayoutGsyncPage(int w) {
         y += statusH + Ui(10);
         y = (missing ? FlowButtons({c.gsyncApplyAgain, c.gsyncRestart, c.gsyncDefaults}, y, w) : FlowButtons({c.gsyncRestart, c.gsyncDefaults}, y, w)) + Ui(8);
     }
-    // Vulkan/OpenGL present method (1.53): its own group under a rule, like Apps that flicker.
+    // Vulkan/OpenGL present method (1.53): its own group, like Apps that flicker.
     if (c.presentHeader && !other) {
-        y += Ui(12);
+        y += Ui(8);
         Place(c.presentHeader, 0, y, w, row);
-        y += row + Ui(2);
+        y += row + RowGap();
+    }
+    if (c.presentHeader && presentOpen) {
         const int statusH = UiWrappedTextHeight(ControlText(c.presentStatus), w);
         Place(c.presentStatus, 0, y, w, statusH);
         y += statusH + Ui(8);
-        const bool toggle = PresentToggleShown();
-        SetVisible(c.presentLayered, toggle);
-        if (toggle) {
+        if (PresentToggleShown()) {
             const int itemH = RowH();
             Place(c.presentLayered, 0, y, w, itemH);
             y += itemH + Ui(8);
         }
     }
-    // Apps that flicker (1.38): its own group under a rule.
+    // Apps that flicker (1.38): its own group.
     const bool flicker = !other || AmdSwitchesAvailable();
-    for (HWND control : {c.flickerHeader, c.flickerHint, c.flickerAdd}) SetVisible(control, flicker);
-    if (!flicker) {
-        for (HWND check : c.flickerApps) SetVisible(check, false);
+    const bool flickerOpen = flicker && GroupOpen(kIdFlickerHeader);
+    SetVisible(c.flickerHeader, flicker);
+    SetVisible({c.flickerHint, c.flickerAdd}, flickerOpen);
+    for (HWND check : c.flickerApps) SetVisible(check, flickerOpen);
+    if (flicker) {
+        y += Ui(8);
+        Place(c.flickerHeader, 0, y, w, row);
+        y += row + RowGap();
+    }
+    if (!flickerOpen) {
         SetVisible(c.flickerRemove, false);
         SetVisible(c.flickerStatus, false);
-    } else if (c.flickerHeader) {
-        y += Ui(12);
-        Place(c.flickerHeader, 0, y, w, row);
-        y += row + Ui(2);
+    } else {
         const int hintH = UiWrappedTextHeight(ControlText(c.flickerHint), w);
         Place(c.flickerHint, 0, y, w, hintH);
         y += hintH + Ui(8);
@@ -10400,11 +10437,15 @@ int LayoutGsyncPage(int w) {
     // Driver cap on an AMD card (1.93).
     if (c.amdCap) {
         const bool shown = AmdSwitchesAvailable();
-        for (HWND control : {c.amdCapHeader, c.amdCap, c.amdCapHint}) SetVisible(control, shown);
+        const bool open = shown && GroupOpen(kIdAmdCapHeader);
+        SetVisible(c.amdCapHeader, shown);
+        SetVisible({c.amdCap, c.amdCapHint}, open);
         if (shown) {
-            y += Ui(12);
+            y += Ui(8);
             Place(c.amdCapHeader, 0, y, w, row);
-            y += row + Ui(2);
+            y += row + RowGap();
+        }
+        if (open) {
             const int hintH = UiWrappedTextHeight(ControlText(c.amdCapHint), w);
             Place(c.amdCapHint, 0, y, w, hintH);
             y += hintH + Ui(8);
@@ -11841,11 +11882,11 @@ std::wstring HdrModLabel(const core::HdrMod& mod) {
 
 bool HdrFixWantedNow() { return LimiterGameRunning() && RuleFor(g_limiterExe).hdrFix; }
 
-// The display's peak for the Brightest highlights slider (800 nits when unknown).
+// The display's peak for the Peak highlights slider (800 nits when unknown).
 // Unknown: 800 nits, the value FlatlinePacer.dll uses too (motion_loop.cpp).
 int HdrDisplayPeak() { return g_hdrDisplay.known && g_hdrDisplay.hdrOn && g_hdrDisplay.peakNits >= 200 ? g_hdrDisplay.peakNits : 800; }
 
-// 1.50: "Game's peak brightness" choices: not set in the game (10,000), the
+// 1.50: "Game's peak" choices: not set in the game (10,000), the
 // display's own peak, then the values games' HDR menus usually offer.
 constexpr std::array<int, 10> kHdrGamePeaks{400, 500, 600, 700, 800, 1000, 1200, 1500, 2000, 4000};   // 10,000 is the first item.
 
@@ -11925,7 +11966,7 @@ void SaveHdrFixRule(const std::function<void(core::GameRule&)>& change) {
 std::wstring HdrFixStatusText() {
     if (!LimiterHasGame()) return L"Start a game to set its HDR fixes.";
     const auto rule = RuleFor(g_limiterExe);
-    if (!rule.hdrFix) return L"Off for " + g_limiterExe + L".";
+    if (!rule.hdrFix) return {};   // The switch says it.
     if (!LimiterGameRunning()) return L"On for " + g_limiterExe + L". They start with the game.";
     const auto live = pc::Status();
     if (live.state == pc::HostState::Blocked) return L"Not available: this game has anti-cheat, so Flatline can't draw in it.";
@@ -11977,7 +12018,7 @@ void SyncHdrFixControls() {
     else
         info = L"Highlights are fitted under " + std::to_wstring(peak) + L" nits, below your display's " + std::to_wstring(maxPeak) + L".";
     if (rule.hdrGamePeakNits == 0 && core::HdrFixNeedsFit(source, peak))
-        info = L"Set Game's peak brightness to match its HDR menu.";
+        info = L"Set Game's peak to match its HDR menu.";
     SetTextIfChanged(c.hdrFixPeakInfo, info);
     const int gain = std::clamp(rule.hdrBrightness, 50, 200);
     if (static_cast<int>(SendMessageW(c.hdrFixGain, TBM_GETPOS, 0, 0)) != gain) SendMessageW(c.hdrFixGain, TBM_SETPOS, TRUE, gain);
@@ -12051,7 +12092,7 @@ void ToggleHdrRule(bool core::GameRule::*on, const wchar_t* feature, void (*save
 std::wstring SdrHdrStatusText() {
     if (!LimiterHasGame()) return L"Start a game to make it HDR.";
     const auto rule = RuleFor(g_limiterExe);
-    if (!rule.sdrHdr) return L"Off for " + g_limiterExe + L".";
+    if (!rule.sdrHdr) return {};   // The switch says it.
     if (!LimiterGameRunning()) return L"On for " + g_limiterExe + L". It starts with the game.";
     const auto live = pc::Status();
     if (live.state == pc::HostState::Blocked) return L"Not available: this game has anti-cheat, so Flatline can't draw in it.";
@@ -12155,6 +12196,7 @@ void SyncHdrControls() {
     SyncSdrHdrControls();
     const auto game = HdrGameNow();
     SetTextIfChanged(c.hdrDisplay, core::HdrDisplaySummary(g_hdrDisplay));
+    SetTextIfChanged(c.hdrGameHeader, L"This game: " + (!game.running ? std::wstring(L"none yet") : game.name.empty() ? g_limiterExe : game.name));
     SetTextIfChanged(c.hdrGame, core::HdrGameSummary(game));
     std::wstring warnings, notes, gameNotes;
     for (const auto& note : core::HdrNotes(g_hdrDisplay, game)) {
@@ -12354,24 +12396,33 @@ int LayoutHdrPage(int w) {
         Place(control, 0, y, w, line + Ui(4));
         y += line + Ui(6);
     };
+    // The game first, like the Motion tab, then groups that close with their title (2.15).
     text(c.hdrWarnings, Ui(14));
-    const int beside = w - PlaceGuide(core::Guide::Hdr, y, w, line + Ui(4));
-    Place(c.hdrDisplayHeader, 0, y, beside, line + Ui(4));
+    Place(c.hdrGameHeader, 0, y, w - PlaceGuide(core::Guide::Hdr, y, w, line + Ui(4)), line + Ui(4));
     y += line + Ui(6);
-    Place(c.hdrSwitch, 0, y, w, row);
-    y += row + RowGap();
-    text(c.hdrSwitchNote, Ui(8));
-    text(c.hdrDisplay, Ui(8));
-    text(c.hdrNotes, Ui(10));
-    y = FlowButtons({c.hdrCalibrate, c.hdrWindowsSettings}, y, w) + Ui(20);
-    header(c.hdrGameHeader);
     text(c.hdrGame, Ui(8));
     text(c.hdrGameNotes, Ui(8));
-    y += Ui(12);
-    // The settings under a check box: one indent and one label column for both sections below. Labels go above when it's narrow.
+    y += Ui(4);
+    auto title = [&](HWND bar) {
+        Place(bar, 0, y, w, row);
+        y += row + RowGap();
+        return GroupOpen(GetDlgCtrlID(bar));
+    };
+    const bool displayOpen = title(c.hdrDisplayHeader);
+    SetVisible({c.hdrSwitch, c.hdrSwitchNote, c.hdrDisplay, c.hdrNotes, c.hdrCalibrate, c.hdrWindowsSettings}, displayOpen);
+    if (displayOpen) {
+        Place(c.hdrSwitch, 0, y, w, row);
+        y += row + RowGap();
+        text(c.hdrSwitchNote, Ui(8));
+        text(c.hdrDisplay, Ui(8));
+        text(c.hdrNotes, Ui(10));
+        y = FlowButtons({c.hdrCalibrate, c.hdrWindowsSettings}, y, w) + Ui(16);
+    }
+    // The settings under a switch: one indent for both groups below, and one column, right after the longest name, that
+    // the switches line up with too (HdrColumn). Labels go above when it's narrow.
     const int indent = Ui(24);
     const int readW = std::max(SliderReadoutWidth(), UiTextWidth(L"10000 nits") + Ui(4));
-    const int labelW = MaxTextWidth({L"Game's peak brightness", L"Brightest highlights", L"Overall brightness"}) + Ui(16);
+    const int labelW = HdrColumn() - indent;
     auto check = [&](HWND control, int left) { Place(control, left, y, w - left, row); y += row; };
     auto label = [&](HWND control, int controlW) {   // Returns where its control starts.
         const bool stacked = indent + labelW + controlW > w;
@@ -12397,34 +12448,41 @@ int LayoutHdrPage(int w) {
     };
     // Fixes for HDR games (1.42).
     {
-        header(c.hdrFixHeader);
-        text(c.hdrFixHint, Ui(8));
-        check(c.hdrFixOn, 0);
+        const bool open = title(c.hdrFixHeader);
+        SetVisible({c.hdrFixHint, c.hdrFixOn, c.hdrFixStatus}, open);
+        if (open) {
+            text(c.hdrFixHint, Ui(4));
+            check(c.hdrFixOn, 0);
+            y += RowGap();
+        }
         // Its settings show while it is on (2.15).
-        const bool fixOn = CheckState(kIdHdrFixOn);
+        const bool fixOn = open && CheckState(kIdHdrFixOn);
         SetVisible({c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixGamePeakLabel, c.hdrFixGamePeak, c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout, c.hdrFixPeakInfo,
                     c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout, c.hdrFixCompare}, fixOn);
         if (fixOn) {
             check(c.hdrFixBlack, indent);
             check(c.hdrFixTonemap, indent);
-            y += Ui(4);
+            y += RowGap();
             combo(c.hdrFixGamePeakLabel, c.hdrFixGamePeak);   // 1.50: the game's own peak.
             slider(c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout);
             note(c.hdrFixPeakInfo);
             slider(c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout);
             check(c.hdrFixCompare, indent);
+            y += RowGap();
         }
-        y += Ui(6);
-        text(c.hdrFixStatus, Ui(20));
+        if (open) { text(c.hdrFixStatus, Ui(8)); y += Ui(8); }
     }
     // SDR to HDR (1.43).
     {
-        header(c.sdrHdrHeader);
-        text(c.sdrHdrHint, Ui(8));
-        Place(c.sdrHdrOn, 0, y, w, row);
-        y += row + RowGap();
+        const bool open = title(c.sdrHdrHeader);
+        SetVisible({c.sdrHdrHint, c.sdrHdrOn, c.sdrHdrStatus}, open);
+        if (open) {
+            text(c.sdrHdrHint, Ui(4));
+            check(c.sdrHdrOn, 0);
+            y += RowGap();
+        }
         // Its settings show while it is on (2.15).
-        const bool sdrOn = CheckState(kIdSdrHdrOn);
+        const bool sdrOn = open && CheckState(kIdSdrHdrOn);
         const bool brighter = sdrOn && RuleFor(g_limiterExe).sdrHdrHighlights != static_cast<int>(core::SdrHdrHighlights::Off);
         SetVisible({c.sdrHdrHighlightsLabel, c.sdrHdrHighlights, c.sdrHdrSrgb}, sdrOn);
         SetVisible({c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrPeakInfo, c.sdrHdrLimit}, brighter);
@@ -12438,7 +12496,7 @@ int LayoutHdrPage(int w) {
             check(c.sdrHdrSrgb, indent);
             y += RowGap();
         }
-        text(c.sdrHdrStatus, Ui(20));
+        if (open) { text(c.sdrHdrStatus, Ui(8)); y += Ui(8); }
     }
     // Files made by others, one step away (2.15): ReShade presets (1.44) and HDR mods (1.41).
     Place(c.hdrMore, 0, y, w, row);
@@ -12694,10 +12752,9 @@ std::wstring FlickerStatusText() {
         if (!g_flickerMessage.empty()) text += L"\n" + g_flickerMessage;
         return text;
     }
-    std::wstring text = on.empty() ? L"No apps are set to fixed refresh." : L"Fixed refresh is on for: " + on + L".";
-    if (!g_flickerPending.empty()) text += L"\nSaving to the NVIDIA driver…";
-    else if (!g_flickerMessage.empty()) text += L"\n" + g_flickerMessage;
-    return text;
+    std::wstring text = on.empty() ? std::wstring() : L"Fixed refresh is on for: " + on + L".";   // None: the check boxes say it.
+    const std::wstring more = !g_flickerPending.empty() ? std::wstring(L"Saving to the NVIDIA driver…") : g_flickerMessage;
+    return text.empty() || more.empty() ? text + more : text + L"\n" + more;
 }
 
 bool FlickerIsCommon(const std::wstring& exe) {
@@ -13062,9 +13119,9 @@ LRESULT CALLBACK CapEditSubclassProc(HWND window, UINT message, WPARAM wParam, L
 // group that follows the pointer, leaves a dashed gap where it will land, and
 // slides the other groups out of the way; the overlay follows on drop. Esc or a
 // right click cancels. With the handle focused, Alt+Up and Alt+Down move the group.
-void RefreshOverlayPage() {
-    LayoutScrollPage(kOverlayTab);
-    RedrawWindow(g_controls.pages[kOverlayTab], nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
+void RefreshPage(int tab) {
+    LayoutScrollPage(tab);
+    RedrawWindow(g_controls.pages[static_cast<size_t>(tab)], nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
 }
 
 void MoveOverlayGroup(core::OsdGroup group, int slot, bool live = true) {
@@ -13085,7 +13142,7 @@ void MoveOverlayGroup(core::OsdGroup group, int slot, bool live = true) {
         g_groupAnimStart = GetTickCount64();
         SetTimer(g_controls.pages[kOverlayTab], kGroupAnimTimer, 15, nullptr);
     }
-    RefreshOverlayPage();
+    RefreshPage(kOverlayTab);
     if (live) { RenderOverlay(); ScheduleSave(); }
 }
 
@@ -13095,7 +13152,7 @@ void GroupAnimTick() {
         g_groupAnimStart = 0;
         KillTimer(g_controls.pages[kOverlayTab], kGroupAnimTimer);
     }
-    RefreshOverlayPage();
+    RefreshPage(kOverlayTab);
 }
 
 // Dashed outline of the gap the dragged group will land in (page erase).
@@ -13192,7 +13249,7 @@ void BeginGroupDrag() {
     d.ghostOrigin = {r.left, r.top};
     d.ghost = CreateGroupGhost(r);
     d.active = true;
-    RefreshOverlayPage();   // The group's controls leave; its gap is drawn instead.
+    RefreshPage(kOverlayTab);   // The group's controls leave; its gap is drawn instead.
 }
 
 void EndGroupDrag(bool cancel) {
@@ -13203,7 +13260,7 @@ void EndGroupDrag(bool cancel) {
     if (d.ghost) { DestroyWindow(d.ghost); d.ghost = nullptr; }
     if (!was) return;
     if (cancel) { g_settings.overlayOrder = d.original; g_groupAnimStart = 0; }
-    RefreshOverlayPage();
+    RefreshPage(kOverlayTab);
     if (!cancel || g_settings.overlayOrder != d.original) { RenderOverlay(); ScheduleSave(); }
 }
 
@@ -13781,21 +13838,19 @@ void CreateSettingsControls(HWND window) {
         SendMessageW(c.powerCapFps, CB_SETCURSEL, static_cast<WPARAM>(IndexOf(kPowerCapValues, g_settings.powerCapFps)), 0);
         c.powerCapAfter = AddLabel(p, kIdPowerCapAfter, L"after");
         c.powerCapDelay = secondsCombo(kIdPowerCapDelay, kPowerCapDelays, g_settings.powerCapDelay, L"");
-        c.powerClose = AddButton(p, kIdPowerClose, L"Close the game");
-        c.powerCloseAfter = AddLabel(p, kIdPowerCloseAfter, L"after");
+        c.powerClose = AddButton(p, kIdPowerClose, L"Close the game after");
         c.powerCloseDelay = secondsCombo(kIdPowerCloseDelay, kPowerCloseDelays, g_settings.powerCloseDelay, L"");
         c.powerCountdownLabel = AddLabel(p, kIdPowerCountdownLabel, L"Close countdown");
         c.powerCountdown = secondsCombo(kIdPowerCountdown, kPowerCountdowns, g_settings.powerCountdown, L"Off");
         c.powerHint = AddText(p, kIdPowerHint, PowerHintText().c_str(), true);
         section(kExperimentalSection);
-        c.expHint = AddText(p, kIdExpHint, L"Still being tested. Turning one off undoes its changes. Motion clarity has its own tab.", true);
+        c.expHint = AddText(p, kIdExpHint, L"Still being tested. Turning one off undoes its changes.", true);
         SetWindowPos(GuideLink(core::Guide::Experimental), c.expHint, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // Tab reaches it here.
-        c.expOverlayBlock = AddButton(p, kIdExpOverlayBlock, L"Keep overlays out of games (experimental)");
+        c.expOverlayBlock = AddButton(p, kIdExpOverlayBlock, kExpOverlayBlockName);
         c.expOverlayChoose = AddButton(p, kIdExpOverlayChoose, L"Choose overlays");
-        c.expBgApps = AddButton(p, kIdExpBgApps, L"Stop RGB and sensor apps (experimental)");
+        c.expBgApps = AddButton(p, kIdExpBgApps, kExpBgAppsName);
         c.expBgChoose = AddButton(p, kIdExpBgChoose, L"Choose apps");
         c.expCompare = AddButton(p, kIdExpCompare, L"Before and after");
-        SyncExperimentalControls();
         section(kAboutSection);
         c.aboutText = AddText(p, kIdAboutText, FLATLINE_TITLE_W L"\n\u00A9 2026 EeK9X", false);
         c.aboutSource = link(p, kIdAboutSource, L"Source code");
@@ -13828,18 +13883,18 @@ void CreateSettingsControls(HWND window) {
         c.gsyncRestart = AddButton(p, kIdGsyncRestart, L"Restart graphics driver");
         c.gsyncDefaults = AddButton(p, kIdGsyncDefaults, L"Restore NVIDIA defaults");
         // 1.53: Vulkan/OpenGL present method.
-        c.presentHeader = AddLabel(p, kIdPresentHeader, L"Vulkan and OpenGL games", SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
+        c.presentHeader = AddButton(p, kIdPresentHeader, L"Vulkan and OpenGL games");
         c.presentStatus = AddText(p, kIdPresentStatus, L"", true);
         SetWindowLongPtrW(c.presentStatus, GWL_STYLE, GetWindowLongPtrW(c.presentStatus, GWL_STYLE) | SS_NOTIFY);   // Hover shows why.
         c.presentLayered = AddButton(p, kIdPresentLayered, L"Prefer layered on DXGI swapchain");
         // 1.38: apps that flicker.
-        c.flickerHeader = AddLabel(p, kIdFlickerHeader, OtherCard() ? L"Apps that flicker (experimental)" : L"Apps that flicker");
+        c.flickerHeader = AddButton(p, kIdFlickerHeader, OtherCard() ? L"Apps that flicker (experimental)" : L"Apps that flicker");
         c.flickerHint = AddText(p, kIdFlickerHint, OtherCard() ? L"FreeSync turns off while a checked app is in front. Not tried on a real AMD card yet." : L"Checked apps run at a fixed refresh rate from their next start.", true);
         c.flickerAdd = AddButton(p, kIdFlickerAdd, L"Add an app");
         c.flickerRemove = AddButton(p, kIdFlickerRemove, L"Remove an app");
         c.flickerStatus = AddText(p, kIdFlickerStatus, L"", false);
         if (kExperimentalBuild) {   // 1.93: shown on an AMD card.
-            c.amdCapHeader = AddLabel(p, kIdAmdCapHeader, L"Driver frame cap");
+            c.amdCapHeader = AddButton(p, kIdAmdCapHeader, L"Driver frame cap");
             c.amdCapHint = AddText(p, kIdAmdCapHint, L"For Driver and anti-cheat games. Affects the whole card. Not tried on a real AMD card yet.", true);
             c.amdCap = AddButton(p, kIdAmdCap, L"Cap with Radeon Chill (experimental)");
         }
@@ -13893,7 +13948,7 @@ void CreateSettingsControls(HWND window) {
     {
         HWND p = c.pages[kHdrTab];
         c.hdrWarnings = AddText(p, kIdHdrWarnings, L"", false);
-        c.hdrDisplayHeader = AddLabel(p, kIdHdrDisplayHeader, L"Display");
+        c.hdrDisplayHeader = AddButton(p, kIdHdrDisplayHeader, L"Display");
         c.hdrSwitch = AddButton(p, kIdHdrSwitch, L"Windows HDR");
         c.hdrSwitchNote = AddText(p, kIdHdrSwitchNote, L"", true);
         c.hdrDisplay = AddText(p, kIdHdrDisplay, L"", true);
@@ -13904,30 +13959,30 @@ void CreateSettingsControls(HWND window) {
         c.hdrGame = AddText(p, kIdHdrGame, L"", false);
         c.hdrGameNotes = AddText(p, kIdHdrGameNotes, L"", true);
         // 1.42: fixes for HDR games.
-        c.hdrFixHeader = AddLabel(p, kIdHdrFixHeader, L"Fixes for HDR games");
+        c.hdrFixHeader = AddButton(p, kIdHdrFixHeader, L"Fixes for HDR games");
         c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For gray blacks and blown-out highlights. Not with anti-cheat.", true);
         c.hdrFixOn = AddButton(p, kIdHdrFixOn, L"Fix this game's HDR");
         c.hdrFixBlack = AddButton(p, kIdHdrFixBlack, L"Deeper blacks (gamma 2.2)");
         c.hdrFixTonemap = AddButton(p, kIdHdrFixTonemap, L"Fit highlights to the display");
-        c.hdrFixGamePeakLabel = AddLabel(p, kIdHdrFixGamePeakLabel, L"Game's peak brightness");
+        c.hdrFixGamePeakLabel = AddLabel(p, kIdHdrFixGamePeakLabel, L"Game's peak");
         c.hdrFixGamePeak = AddCombo(p, kIdHdrFixGamePeak);   // Filled by FillHdrGamePeaks.
-        c.hdrFixPeakLabel = AddLabel(p, kIdHdrFixPeakLabel, L"Brightest highlights");
+        c.hdrFixPeakLabel = AddLabel(p, kIdHdrFixPeakLabel, L"Peak highlights");
         c.hdrFixPeak = AddSlider(p, kIdHdrFixPeak, 200, 1000, 1000, 50);
         c.hdrFixPeakReadout = AddLabel(p, kIdHdrFixPeakReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.hdrFixPeakInfo = AddText(p, kIdHdrFixPeakInfo, L"", true);
-        c.hdrFixGainLabel = AddLabel(p, kIdHdrFixGainLabel, L"Overall brightness");
+        c.hdrFixGainLabel = AddLabel(p, kIdHdrFixGainLabel, L"Brightness");
         c.hdrFixGain = AddSlider(p, kIdHdrFixGain, 50, 200, 100, 5);
         c.hdrFixGainReadout = AddLabel(p, kIdHdrFixGainReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.hdrFixCompare = AddButton(p, kIdHdrFixCompare, L"Split screen: left half without the fixes");
         c.hdrFixStatus = AddText(p, kIdHdrFixStatus, L"", false);
         // 1.43: SDR to HDR.
-        c.sdrHdrHeader = AddLabel(p, kIdSdrHdrHeader, L"SDR games in HDR");
+        c.sdrHdrHeader = AddButton(p, kIdSdrHdrHeader, L"SDR games in HDR");
         c.sdrHdrHint = AddText(p, kIdSdrHdrHint, L"For DirectX 11 and 12 games. Not with anti-cheat.", true);
         c.sdrHdrOn = AddButton(p, kIdSdrHdrOn, L"Make this game HDR");
         c.sdrHdrHighlightsLabel = AddLabel(p, kIdSdrHdrHighlightsLabel, L"Highlights");
         c.sdrHdrHighlights = AddCombo(p, kIdSdrHdrHighlights);
         for (const wchar_t* label : {L"Off (SDR brightness)", L"Brighter highlights", L"Highlights and colors"}) SendMessageW(c.sdrHdrHighlights, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-        c.sdrHdrPeakLabel = AddLabel(p, kIdSdrHdrPeakLabel, L"Brightest highlights");
+        c.sdrHdrPeakLabel = AddLabel(p, kIdSdrHdrPeakLabel, L"Peak highlights");
         c.sdrHdrPeak = AddSlider(p, kIdSdrHdrPeak, core::kSdrHdrMinPeakNits, 1000, core::kSdrHdrDefaultPeakNits, 50);
         c.sdrHdrPeakReadout = AddLabel(p, kIdSdrHdrPeakReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.sdrHdrPeakInfo = AddText(p, kIdSdrHdrPeakInfo, L"", true);
@@ -16309,7 +16364,7 @@ int RunOsdPreview(const std::wstring& folder) {
             hdrSample(true)();
             g_presetFor = g_limiterExe;
             g_presetMessage = L"Imported AdvancedAutoHDR from ReShadePreset.ini for " + g_limiterExe +
-                              L":\n• Make this game HDR: on\n• Brightest highlights: 650 nits\n• Lighter shadows (sRGB curve): on"
+                              L":\n• Make this game HDR: on\n• Peak highlights: 650 nits\n• Lighter shadows (sRGB curve): on"
                               L"\nNot imported (Flatline has no match): Output paper white, Highlight saturation.";
             SyncHdrControls(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.presetHeader);
         });
@@ -16764,7 +16819,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     if (IsGroupId(id) && click) {
         auto& open = g_groupOpen[static_cast<size_t>(id - kIdGroupFirst)];
         open = !open;
-        RefreshOverlayPage();
+        RefreshPage(kOverlayTab);
         return true;
     }
     if (IsSectionId(id) && click) {
@@ -16818,10 +16873,12 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdCheckOverlays: if (click) ShowOverlayCheck(); return true;
     case kIdShowOverlay: if (click) ToggleOverlayShown(); return true;
     case kIdScreenHeader: case kIdStyleHeader: case kIdItemsHeader:
+    case kIdHdrDisplayHeader: case kIdHdrFixHeader: case kIdSdrHdrHeader:
+    case kIdPresentHeader: case kIdFlickerHeader: case kIdAmdCapHeader:
         if (click) {
-            g_settings.overlayClosed ^= OverlayTitleBit(id);
+            g_settings.closedGroups ^= GroupTitleBit(id);
             ScheduleSave();
-            RefreshOverlayPage();
+            RefreshPage(g_activeTab);
         }
         return true;
     case kIdOledShift:
@@ -16928,7 +16985,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdLatencyAfter: if (click) { StartLatencyRecording(1); UpdateLatencyPage(); } return true;
     case kIdLatencyClear: if (click) { ResetLatencyComparison(); UpdateLatencyPage(); } return true;
     case kIdOverlayMore:
-        if (click) { g_overlayMoreOpen = !g_overlayMoreOpen; RefreshOverlayPage(); }
+        if (click) { g_overlayMoreOpen = !g_overlayMoreOpen; RefreshPage(kOverlayTab); }
         return true;
     case kIdHdrMore:
         if (click) { g_hdrMoreOpen = !g_hdrMoreOpen; InvalidateRect(control, nullptr, FALSE); LayoutSettingsControls(window); }
@@ -17432,7 +17489,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
         else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());
         else if (id == kIdShowOverlay) { Fill(draw->hDC, draw->rcItem, PageBg()); DrawSwitch(draw, draw->rcItem.left, g_settings.overlayShown); }
-        else if (OverlayTitleBit(id)) PaintSection(draw, (g_settings.overlayClosed & OverlayTitleBit(id)) == 0);
+        else if (GroupTitleBit(id)) PaintSection(draw, GroupOpen(id));
         else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));
         else if (IsLayoutId(id)) PaintSegment(draw, id - kIdLayoutFirst == g_settings.overlayLayout);
         else if (IsDesignId(id)) PaintSegment(draw, id - kIdDesignFirst == g_settings.overlayDesign);

@@ -26,6 +26,7 @@
 #include <random>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <algorithm>
 #include <array>
 #include <tlhelp32.h>
@@ -65,6 +66,7 @@ constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay a
 constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
 constexpr int kIdPacingFirst = 1475;   // Smooth, Low latency, NVIDIA (2.11).
 constexpr int kIdAboutSource = 2220, kIdAboutCreditsToggle = 2221, kIdAboutCredits = 1659, kIdAboutNotices = 2222;   // 2.11
+constexpr int kIdHdrDisplayHeader = 1951;   // 2.15: a title that closes its group
 constexpr int kIdHdrSwitch = 2230, kIdGuideFirst = 2240;   // 2.11: Windows HDR; the Guide links (limiter, G-SYNC, motion, HDR, experimental)
 constexpr int kIdLoadCap = 2200, kIdLoadCapLow = 2201;   // 1.90: the load-based cap on the Overview, Experimental build only
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
@@ -499,6 +501,28 @@ std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<
             if (gap < px(8) - 1) problems.push_back(std::to_wstring(gap) + L" px between " + name(a) + L" and " + name(b));
         }
     }
+    // A column of lists, fields or buttons starts right after its longest name (EeK: Highlights' list was far from it).
+    std::map<LONG, std::pair<int, std::wstring>> columns;   // By left edge: the closest name's gap, and that name.
+    HDC dc = GetDC(nullptr);
+    HFONT font = CreateFontW(-px(14), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
+    HGDIOBJ oldFont = SelectObject(dc, font);
+    for (const auto& a : items) {
+        if (!a.text || a.label.empty()) continue;
+        const LayoutItem* next = nullptr;
+        for (const auto& b : items)
+            if (b.boxed && sameRow(a, b) && b.r.left >= a.r.right - 1 && (!next || b.r.left < next->r.left)) next = &b;
+        if (!next) continue;
+        SIZE size{};
+        GetTextExtentPoint32W(dc, a.label.c_str(), static_cast<int>(a.label.size()), &size);
+        const int gap = static_cast<int>(next->r.left - a.r.left - size.cx);
+        const auto [at, added] = columns.try_emplace(next->r.left, gap, name(a));
+        if (!added && gap < at->second.first) at->second = {gap, name(a)};
+    }
+    SelectObject(dc, oldFont);
+    DeleteObject(font);
+    ReleaseDC(nullptr, dc);
+    for (const auto& [left, closest] : columns)
+        if (closest.first > px(40)) problems.push_back(std::to_wstring(closest.first) + L" px from the name to its control: " + closest.second);
     LONG boxHeight = 0, pageLeft = LONG_MAX, pageRight = 0;
     for (const auto& a : items) {
         pageLeft = std::min(pageLeft, a.r.left);
@@ -1310,7 +1334,7 @@ int wmain(int argc, wchar_t** argv) {
             Click(main, group, 500);
             const bool closed = !on(inside) && top(kIdOverlayMore).top < more;
             if (group == kIdLookHeader) {
-                const auto saved = [&] { return Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"overlayClosed=2"); };
+                const auto saved = [&] { return Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"closedGroups=2"); };
                 for (int i = 0; i < 30 && !saved(); ++i) Sleep(200);
                 Check(saved(), L"Overlay: a closed group is saved");
             }
@@ -1398,6 +1422,18 @@ int wmain(int argc, wchar_t** argv) {
             Check(page && problems.empty(), L"layout, " + what + L": spacing, sizes, edges, columns and text length (" + std::to_wstring(problems.size()) + L" misses)");
             for (const auto& problem : problems) Log(L"    " + problem);
         };
+        if (tab == kHdrTab || tab == kGsyncTab) {
+            // 2.15: the groups close with their title, as on the Overlay tab.
+            const int group = tab == kHdrTab ? kIdHdrDisplayHeader : kIdFlickerHeader, inside = tab == kHdrTab ? kIdHdrSwitch : kIdFlickerHint;
+            HWND bar = Control(main, group), row = Control(main, inside);
+            if (bar && row && IsWindowVisible(bar)) {
+                const bool open = IsWindowVisible(row) != 0;
+                Click(main, group, 500);
+                const bool closed = !IsWindowVisible(row);
+                Click(main, group, 500);
+                Check(open && closed && IsWindowVisible(row), L"tab " + std::wstring(kTabNames[tab]) + L": a click on \"" + Text(bar) + L"\" closes the group, another opens it");
+            }
+        }
         if (tab == kHdrTab) Click(main, kIdHdrMore, 500);
         checkLayout(L"tab " + std::wstring(kTabNames[tab]));
         if (tab == kOverlayTab) {
@@ -1755,6 +1791,7 @@ int wmain(int argc, wchar_t** argv) {
         HWND block = Control(main, kIdExpOverlayBlock);
         Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"undoes its changes"), L"Experimental: the hint says every feature can be undone");
         Check(block && IsWindowVisible(block) && Contains(Text(block), L"(experimental)"), L"Experimental: features are labeled (experimental)");
+        Check(!IsWindowVisible(Control(main, kIdExpOverlayBlock + 1)), L"Experimental: Choose overlays shows only while its feature is on");
         Shot(main, L"07c-experimental");
         // Before and after: reads the session log only; with nothing turned on yet it says so.
         ClickLater(main, kIdExpCompare);

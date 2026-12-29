@@ -120,7 +120,7 @@ TEST(PumboSourcePeakBecomesTheGamesPeak) {
         "Techniques=AdvancedAutoHDR@AdvancedAutoHDR.fx\n[AdvancedAutoHDR.fx]\nIN_COLOR_SPACE=4\nHDR_TONEMAP=1\nHDR_PEAK_WHITE=800\n"
         "HDR_SOURCE_PEAK_WHITE=4000\n");
     CHECK(r.hdrGame && r.hdrGamePeakNits == 4000);
-    CHECK(Has(r.applied, L"Game's peak brightness: 4000 nits"));
+    CHECK(Has(r.applied, L"Game's peak: 4000 nits"));
     CHECK(!Has(r.skipped, L"Source peak"));
     GameRule rule;
     ApplyPresetImport(r, rule);

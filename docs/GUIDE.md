@@ -119,7 +119,7 @@ Some monitors and TVs have their own version of this: G-SYNC Pulsar, a flashing 
 **Fixes for HDR games** are for a game that already has HDR, its own or from a mod.
 
 - *Deeper blacks* is for dark scenes that look gray on an OLED.
-- *Fit highlights to the display* is for games that send brighter highlights than your display can show. Set **Game's peak brightness** to the number in the game's HDR menu. If it already fits your display, Flatline leaves the highlights alone.
+- *Fit highlights to the display* is for games that send brighter highlights than your display can show. Set **Game's peak** to the number in the game's HDR menu. If it already fits your display, Flatline leaves the highlights alone.
 
 **Make this game HDR** shows an SDR game in HDR. With highlights off, it only fixes the washed-out look Windows gives SDR games in HDR. With *Brighter highlights*, the brightest parts go up to the value you set, and menus that stay on screen get brighter too, so a lower value is easier on an OLED. Turn off RTX HDR and Windows Auto HDR for the same game.
 

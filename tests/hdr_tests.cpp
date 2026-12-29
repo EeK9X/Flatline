@@ -108,17 +108,17 @@ TEST(HdrSummariesReadWell) {
     display.hdrOn = false;   // The switch says it.
     CHECK(HdrDisplaySummary(display).empty());
     HdrGameFacts game;
-    CHECK(HdrGameSummary(game) == L"No game running.");
+    CHECK(HdrGameSummary(game).empty());
     game.running = true;
     game.name = L"Jusant";
     game.signal = HdrSignal::Sdr;
     game.reshade = true;
     game.rtxHdr = 1;
-    CHECK(HdrGameSummary(game) == L"Jusant\nOutput: SDR\nHDR tools: ReShade, RTX HDR");
+    CHECK(HdrGameSummary(game) == L"Output: SDR\nHDR tools: ReShade, RTX HDR");
     game.tools = {HdrTool::RenoDx};
     game.signal = HdrSignal::Scrgb;
     game.rtxHdr = 0;
-    CHECK(HdrGameSummary(game) == L"Jusant\nOutput: HDR\nHDR tools: RenoDX");
+    CHECK(HdrGameSummary(game) == L"Output: HDR\nHDR tools: RenoDX");
     game.signal = HdrSignal::Hdr10;
     game.signalGuessed = true;
     CHECK(HdrGameSummary(game).find(L"Output: HDR10 (probably)") != std::wstring::npos);
@@ -302,7 +302,7 @@ TEST(HdrSummaryNamesWhoMadeTheHdr) {
     game.name = L"MARVEL Cosmic Invasion";
     game.signal = HdrSignal::Scrgb;
     game.madeBy = HdrMadeBy::Phosphor;
-    CHECK(HdrGameSummary(game) == L"MARVEL Cosmic Invasion\nOutput: HDR, made by Phosphor");
+    CHECK(HdrGameSummary(game) == L"Output: HDR, made by Phosphor");
     game.madeBy = HdrMadeBy::Flatline;
     CHECK(HdrGameSummary(game).find(L"made by Flatline") != std::wstring::npos);
 }

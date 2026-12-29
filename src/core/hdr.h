@@ -130,6 +130,7 @@ struct HdrSwitch {
     std::wstring note;           // Why it's gray, or empty.
 };
 HdrSwitch HdrSwitchFor(const HdrDisplayFacts& display, bool phosphorHdr);
+// Its output and HDR tools; empty with no game.
 std::wstring HdrGameSummary(const HdrGameFacts& game);
 
 // --- HDR mod lists ------------------------------------------------------------
