@@ -13,6 +13,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - Shorter hints and pop-ups. The longer explanations are in the guide
 - Choices in the Uninstall and Start with Windows windows are centered, and pop-ups no longer break lines early
 - Fixed: "Waiting for frames" was drawn over the target line
+- Fixed: the arrow after the game's name was cut off
 
 ### Experimental
 - Tidier windows for Keep overlays out of games and Stop RGB and sensor apps: even margins, no odd line breaks, and a long list fits a 4K TV at 300%

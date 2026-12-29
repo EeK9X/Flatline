@@ -8562,12 +8562,21 @@ void PlaceHeader() {
     const int boxW = canMark ? Ui(24) + UiTextWidth(L"Not a game") + Ui(4) : 0;
     const std::wstring arrow = L"  ▾", full = name;
     const int room = std::max(Ui(40), g_overviewWidth - pauseW - Ui(8) - badgeW - Ui(12) - (canMark ? boxW + Ui(12) : 0));
-    const auto width = [&](const std::wstring& text) { return TextWidth(text + arrow, g_boldFont) + Ui(2); };
+    // DrawTextW, like the label itself: the font has no ▾, and the font Windows takes it from can be wider.
+    HDC dc = GetDC(g_settingsWindow);
+    HGDIOBJ old = SelectObject(dc, g_boldFont);
+    const auto width = [&](const std::wstring& text) {
+        RECT r{};
+        DrawTextW(dc, (text + arrow).c_str(), -1, &r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        return static_cast<int>(r.right) + Ui(4);
+    };
     if (width(name) > room) {
         while (name.size() > 1 && width(name + L"…") > room) name.pop_back();
         name += L"…";
     }
     const int nameW = std::min(room, width(name));
+    SelectObject(dc, old);
+    ReleaseDC(g_settingsWindow, dc);
     SetTextIfChanged(c.gameName, name + arrow);
     SetTooltipText(c.gameName, name == full ? std::wstring(kGameNameTip) : full + L"\n" + kGameNameTip);
     const int keep = std::exchange(g_placeDy, -g_scroll[kOverviewTab]);
@@ -16044,9 +16053,9 @@ int RunOsdPreview(const std::wstring& folder) {
             HWND shot = CreateWindowExW(WS_EX_APPWINDOW, L"Flatline.Settings", FLATLINE_TITLE_W, style, 0, 0,
                 box.right - box.left, box.bottom - box.top, nullptr, nullptr, g_instance, nullptr);
             if (!shot) return;
+            ApplyDarkMode();   // Before it shows: the part beyond a small screen is erased only once.
             ShowWindow(shot, SW_SHOWNORMAL);
             SetWindowPos(shot, nullptr, 0, 0, box.right - box.left, box.bottom - box.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
-            ApplyDarkMode();
             prepare();
             ShowActiveTab();
             UpdateLimiterUi();
@@ -16054,7 +16063,7 @@ int RunOsdPreview(const std::wstring& folder) {
             SaveWindowPicture(shot, std::filesystem::path(folder) / name);
             DestroyWindow(shot);
         };
-        auto capture300 = [&](const wchar_t* name, auto&& prepare, int clientH = 470) { captureSized(name, kBaseClientW, clientH, prepare); };
+        auto capture300 = [&](const wchar_t* name, auto&& prepare, int clientH = kBaseClientH) { captureSized(name, kBaseClientW, clientH, prepare); };
         g_settings.themeMode = 0; g_settings.darkMode = true;
         capture300(L"app-analyzer-latency-300pct.bmp", [&] {
             g_activeTab = kAnalyzerTab;
@@ -16344,6 +16353,20 @@ int RunOsdPreview(const std::wstring& folder) {
                 };
                 ApplyDefaultWindowSize(sized, false); HandleWaitingMessages(200);
                 report(L"opens at 100%", std::min(100, MaxUiZoom(sized)));
+                // 2.15: the game's name, cut the way its label cuts it, keeps its ▾.
+                {
+                    PlaceHeader();
+                    const std::wstring text = ControlText(g_controls.gameName);
+                    std::vector<wchar_t> drawn(text.begin(), text.end());
+                    drawn.resize(text.size() + 5);   // Room for the dots.
+                    RECT r{}; GetClientRect(g_controls.gameName, &r);
+                    HDC dc = GetDC(g_controls.gameName);
+                    HGDIOBJ old = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(g_controls.gameName, WM_GETFONT, 0, 0)));
+                    DrawTextW(dc, drawn.data(), -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | DT_MODIFYSTRING | DT_CALCRECT);
+                    SelectObject(dc, old);
+                    ReleaseDC(g_controls.gameName, dc);
+                    log << (text == drawn.data() && text.ends_with(L"▾") ? L"PASS" : L"FAIL") << L" the arrow after the game's name shows\n";
+                }
                 RECT c{}; GetClientRect(sized, &c);
                 RECT wr{}; GetWindowRect(sized, &wr);
                 const int extraW = (wr.right - wr.left) - c.right;
