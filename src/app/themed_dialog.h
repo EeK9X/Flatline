@@ -27,7 +27,7 @@ namespace spikebuster::dialogs {
 constexpr UINT kPressMessage = WM_APP + 0x3A1;
 constexpr UINT kExpandMessage = WM_APP + 0x3A2;
 constexpr UINT kClippedMessage = WM_APP + 0x3A3;
-// For the UI test's layout check: 1 for a check box, 2 for another button drawn without a border.
+// For the UI test's layout check: 1 for a check box, 2 for another button drawn without a border, 3 for a switch.
 constexpr UINT kUnboxedMessage = WM_APP + 0x3A4;
 
 // Colors follow the app: call when the theme changes.

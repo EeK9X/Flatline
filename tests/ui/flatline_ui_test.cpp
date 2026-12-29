@@ -436,7 +436,7 @@ BOOL CALLBACK FindDisabledText(HWND hwnd, LPARAM param) {
 // check boxes in columns come out even; a text is at most 15 words. Everything to click is at least 32 DIP tall and all
 // boxes are as tall; what belongs to a check box is indented 24; a text of several lines uses the page's whole width.
 // Gives one line per miss.
-struct LayoutItem { int id; bool boxed, check, list, text, lines; RECT r; std::wstring label; };
+struct LayoutItem { int id; bool boxed, check, list, text, lines; RECT r; std::wstring label; bool onOff = false; };
 struct LayoutPage { HWND page; std::vector<LayoutItem> items; };
 BOOL CALLBACK CollectLayout(HWND hwnd, LPARAM param) {
     auto* p = reinterpret_cast<LayoutPage*>(param);
@@ -455,7 +455,8 @@ BOOL CALLBACK CollectLayout(HWND hwnd, LPARAM param) {
     item.lines = _wcsicmp(cls, L"Edit") == 0 && (GetWindowLongPtrW(hwnd, GWL_STYLE) & ES_MULTILINE);
     const bool button = _wcsicmp(cls, L"Button") == 0;
     const LRESULT unboxed = button ? SendMessageW(hwnd, kUnboxedMessage, 0, 0) : 0;
-    item.check = unboxed == 1;
+    item.onOff = unboxed == 3;   // A switch: its window is the row, with its name at the left.
+    item.check = unboxed == 1 || item.onOff;
     item.boxed = item.list || (button && !unboxed);
     p->items.push_back(std::move(item));
     return TRUE;
@@ -517,6 +518,12 @@ std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<
         const int gap = static_cast<int>(next->r.left - a.r.left - size.cx);
         const auto [at, added] = columns.try_emplace(next->r.left, gap, name(a));
         if (!added && gap < at->second.first) at->second = {gap, name(a)};
+    }
+    for (const auto& a : items) {   // A switch shares the column of the lists around it, and its name counts there.
+        SIZE size{};
+        if (a.onOff) GetTextExtentPoint32W(dc, a.label.c_str(), static_cast<int>(a.label.size()), &size);
+        for (auto& [left, closest] : columns)
+            if (const int gap = static_cast<int>(left - a.r.left - size.cx); a.onOff && gap >= 0 && gap < closest.first) closest = {gap, name(a)};
     }
     SelectObject(dc, oldFont);
     DeleteObject(font);

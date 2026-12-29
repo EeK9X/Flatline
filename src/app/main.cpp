@@ -5147,10 +5147,12 @@ int HdrColumn() {
                     Ui(24) + MaxTextWidth({L"Game's peak", L"Peak highlights", L"Brightness", L"Highlights"})) + Ui(14);
 }
 
-// Where the Settings page's switches, lists and fields start: 14 after its longest name.
-int SettingsColumn() {
-    return MaxTextWidth({L"Theme", L"Overlay", L"Report", L"Not a game", L"Report action", L"VRR minimum", L"Render scale", L"Settings copy",
-                         L"Close to tray", L"Start with Windows", L"In-game shortcuts", L"Cap new games", L"Cut GPU lag", L"Update channel", L"Check at startup"}) + Ui(14);
+// Where the switches, lists and fields of a Settings section start: 14 after its longest name. Sections whose names are
+// about as long share one, so that their columns never miss each other by a few pixels.
+int SettingsColumn(int section) {
+    if (section <= 1) return MaxTextWidth({L"Start with Windows", L"Settings copy", L"In-game shortcuts", L"Report action"}) + Ui(14);   // General, Shortcuts.
+    if (section == 5 || section == kAboutSection) return MaxTextWidth({L"Cap new games", L"Update channel", L"Check at startup"}) + Ui(14);
+    return MaxTextWidth({L"VRR minimum", L"Render scale", L"Yellow from"}) + Ui(14);
 }
 
 // An on/off setting of its own that works right away (IsSwitchId): its name, then the switch right after it (EeK), in line
@@ -5159,7 +5161,7 @@ void PaintSwitchRow(const DRAWITEMSTRUCT* draw) {
     const int id = static_cast<int>(draw->CtlID);
     int left = UiTextWidth(ControlText(draw->hwndItem).c_str()) + Ui(14);
     if (id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn) left = HdrColumn();
-    if (IsSettingsSwitchId(id)) left = SettingsColumn();
+    if (IsSettingsSwitchId(id)) left = SettingsColumn(id == kIdAboutAuto ? kAboutSection : id == kIdInGameKeysOn ? 1 : id == kIdCapNewGames || id == kIdGpuCut ? 5 : 0);
     if (id == kIdExpOverlayBlock || id == kIdExpBgApps) left = MaxTextWidth({kExpOverlayBlockName, kExpBgAppsName}) + Ui(14);
     Fill(draw->hDC, draw->rcItem, PageBg());
     RECT name = draw->rcItem;
@@ -5224,7 +5226,7 @@ LRESULT CALLBACK ButtonSubclassProc(HWND window, UINT message, WPARAM wParam, LP
         if (IsCheckId(id)) return CheckState(id) ? BST_CHECKED : BST_UNCHECKED;
         if (id == kIdShowOverlay) return g_settings.overlayShown ? BST_CHECKED : BST_UNCHECKED;
     } else if (message == spikebuster::dialogs::kUnboxedMessage) {
-        return IsCheckId(GetDlgCtrlID(window)) ? 1 : IsGroupId(GetDlgCtrlID(window)) ? 2 : 0;
+        return IsSwitchId(GetDlgCtrlID(window)) ? 3 : IsCheckId(GetDlgCtrlID(window)) ? 1 : IsGroupId(GetDlgCtrlID(window)) ? 2 : 0;
     }
     return DefSubclassProc(window, message, wParam, lParam);
 }
@@ -10069,10 +10071,11 @@ int LayoutSettingsPage(int w) {
     auto& c = g_controls;
     const int row = RowH(), line = UiTextHeight();
     int y = -g_scroll[kSettingsTab];
-    const int labelW = SettingsColumn();
-    const int ctrlW = std::max(Ui(140), w - labelW);
-    const int fieldW = std::min(ctrlW, Ui(160));
+    int labelW = 0, ctrlW = 0, fieldW = 0;   // Each section's own.
     auto header = [&](int index) {
+        labelW = SettingsColumn(index);
+        ctrlW = std::max(Ui(140), w - labelW);
+        fieldW = std::min(ctrlW, Ui(160));
         if (index > 0) y += RowGap();
         Place(c.sections[static_cast<size_t>(index)], 0, y, w, row);
         y += row;
