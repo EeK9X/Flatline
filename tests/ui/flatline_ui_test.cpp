@@ -797,7 +797,10 @@ int RunStandIn() {
     };
     cls.lpszClassName = L"FlatlineStandIn";
     RegisterClassW(&cls);
-    HWND window = CreateWindowExW(0, cls.lpszClassName, L"Stand-in", WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 500, 300, nullptr, nullptr, nullptr, nullptr);
+    // Titled after its own file: once it has been in front, Flatline shows its title instead of the file name.
+    wchar_t self[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    HWND window = CreateWindowExW(0, cls.lpszClassName, fs::path(self).stem().c_str(), WS_OVERLAPPEDWINDOW | WS_VISIBLE, 60, 60, 500, 300, nullptr, nullptr, nullptr, nullptr);
     SetForegroundWindow(window);
     SetTimer(window, 1, 180000, [](HWND w, UINT, UINT_PTR, DWORD) { DestroyWindow(w); });   // Never left behind.
     MSG message;
@@ -1300,18 +1303,18 @@ int wmain(int argc, wchar_t** argv) {
         Check(shows() && says(L"On"), L"Overlay: its switch turns the overlay on again");
         // Each group closes with its title. All start open.
         const int titles[][2] = {{kIdScreenHeader, kIdCornerLabel}, {kIdLookHeader, kIdDesignFirst}, {kIdItemsHeader, kIdGroupFirst}};
-        for (const auto& [title, inside] : titles) {
-            const std::wstring name = Text(Control(main, title));
+        for (const auto& [group, inside] : titles) {
+            const std::wstring name = Text(Control(main, group));
             const bool open = on(inside);
             const LONG more = top(kIdOverlayMore).top;
-            Click(main, title, 500);
+            Click(main, group, 500);
             const bool closed = !on(inside) && top(kIdOverlayMore).top < more;
-            if (title == kIdLookHeader) {
+            if (group == kIdLookHeader) {
                 const auto saved = [&] { return Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"overlayClosed=2"); };
                 for (int i = 0; i < 30 && !saved(); ++i) Sleep(200);
                 Check(saved(), L"Overlay: a closed group is saved");
             }
-            Click(main, title, 500);
+            Click(main, group, 500);
             Check(open && closed && on(inside) && top(kIdOverlayMore).top == more, L"Overlay: a click on \"" + name + L"\" closes the group, another opens it");
         }
         // 2.15 (EeK): the main choices first, everything else one click away or only there while it does something.
