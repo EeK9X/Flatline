@@ -13,8 +13,12 @@ namespace spikebuster::core {
 // What the zip holds, and the file Flatline adds beside them.
 inline constexpr const wchar_t* kProgramFiles[] = {
     L"Flatline.exe", L"FlatlinePacer.dll", L"FlatlinePacer32.dll", L"PresentMon.exe", L"Flatline-LICENSE.txt",
+    L"THIRD-PARTY-NOTICES.txt", L"Flatline-portable.ini"};
+
+// In the zip until 2.10. An update removes them, and so does Uninstall.
+inline constexpr const wchar_t* kRetiredFiles[] = {
     L"CapFrameX-LICENSE.txt", L"MinHook-LICENSE.txt", L"PresentMon-LICENSE.txt", L"Vulkan-Headers-LICENSE.md",
-    L"CRT-Beam-Simulator-LICENSE.txt", L"Lottes-RBF-LICENSE.txt", L"PumboAutoHDR-LICENSE.md", L"Flatline-portable.ini"};
+    L"CRT-Beam-Simulator-LICENSE.txt", L"Lottes-RBF-LICENSE.txt", L"PumboAutoHDR-LICENSE.md"};
 
 // Everything Flatline writes in its Data folder. "*" stands for any text; the folder part is always literal.
 inline constexpr const wchar_t* kDataFiles[] = {
@@ -64,6 +68,9 @@ void ClearUpdateFolder(const std::filesystem::path& dataFolder);
 // Where the settings copy goes in a folder the user picked: a folder of its own in there.
 inline constexpr wchar_t kSettingsCopyName[] = L"Flatline Settings";
 std::filesystem::path SettingsCopyIn(const std::filesystem::path& picked);
+
+// After an update.
+void RemoveRetiredFiles(const std::filesystem::path& folder);
 
 // The cmd commands that delete the program files and the Data folder's files from `folder` once Flatline has closed, then
 // each folder that is empty. `elsewhere`: the folder cmd stands in before and after. `keep`: as for RemoveData.

@@ -5,6 +5,19 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.11
+### Stable
+- The text in the app is much shorter. Longer explanations moved to a guide on GitHub, and a Guide link opens the right part of it
+- New: turn Windows HDR on or off from the HDR tab
+- Check for updates is now at the bottom of the Overview, where Flatline also tells you about a newer version
+- NVIDIA driver pacing is now a third choice under Pacing, for each game. If you used the old check box, your games keep it
+- About is shorter, and all license texts are in one file, THIRD-PARTY-NOTICES.txt
+- Fixed: Uninstall and Apps that flicker could misread the list of NVIDIA settings to put back
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.11
+
 ## 2.10
 ### Stable
 - The Analyzer tab no longer stutters more the longer you play: its whole-session numbers now take about as long after hours as after a minute

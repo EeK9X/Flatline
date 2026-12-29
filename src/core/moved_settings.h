@@ -8,6 +8,8 @@
 #include <map>
 #include <string>
 
+#include "core/limiter_store.h"
+
 namespace spikebuster::core {
 
 // 1.88: in-game shortcuts and NVIDIA driver low latency. Prefer layered on DXGI swapchain moved
@@ -27,5 +29,10 @@ bool IsMovedSetting(const std::wstring& key);
 // back said it turned every experimental feature off, but the versions before 1.88 left the
 // driver pacing and in-game shortcut switches on in the file, so those are dropped then.
 void MoveTestedSettings(std::map<std::wstring, std::wstring>& settings, bool wentBackToStable);
+
+// 2.11: "Let the NVIDIA driver pace Low latency" was one switch for every game; now NVIDIA is a
+// choice in each game's Pacing row. With the switch on, games and the app-wide choice (`pacing`)
+// on Low latency move to NVIDIA. True when the switch was in the file: save both after it.
+bool MoveDriverPacing(std::map<std::wstring, std::wstring>& settings, GameRules& rules, int& pacing);
 
 } // namespace spikebuster::core

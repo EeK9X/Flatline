@@ -29,9 +29,8 @@ const wchar_t* ArcSyncProfileName(int profile) {
 
 std::wstring OtherGpuHint(OtherVendor vendor) {
     if (vendor == OtherVendor::Amd)
-        return L"What your AMD driver does with FreeSync, the usual cause of OLED flicker.\n\n"
-               L"AMD has no settings for frame doubling or smoothing, so the lists NVIDIA cards get here aren't shown.";
-    return L"What your Intel driver does with variable refresh, the usual cause of OLED flicker.\n\nFlatline only reads these values.";
+        return L"What your AMD driver does with FreeSync, the usual cause of OLED flicker.";
+    return L"What your Intel driver does with variable refresh, the usual cause of OLED flicker. Flatline only reads it.";
 }
 
 namespace {
@@ -65,14 +64,9 @@ std::wstring OtherGpuStatus(const OtherGpu& gpu, int vrrMinHz) {
     if (minHz > 0 && std::abs(minHz - vrrMinHz) >= 1)
         text += L"\n\u2022 Flatline counts doubled frames from " + std::to_wstring(vrrMinHz) + L" Hz. Set " + std::to_wstring(std::lround(minHz)) + L" in Settings > Display.";
     if (amd)
-        text += L"\n\nLess flicker, by hand:\n"
-                L"\u2022 Keep games well above the doubling range: a steady cap helps most.\n"
-                L"\u2022 One game still flickers: AMD Software > Gaming > pick the game > turn off AMD FreeSync.\n"
-                L"\u2022 A cap from the driver: turn on Radeon Chill there, with both limits at the same number.";
+        text += L"\n\nLess flicker: cap games well above the doubling range. If one still flickers, turn FreeSync off for it in AMD Software.";
     else
-        text += L"\n\nLess flicker, by hand:\n"
-                L"\u2022 Keep games well above the lowest rate of the range: a steady cap helps most.\n"
-                L"\u2022 Intel Graphics Software > Display: turn variable refresh off if a game still flickers.";
+        text += L"\n\nLess flicker: cap games well above the lowest rate. If one still flickers, turn variable refresh off in Intel Graphics Software.";
     return text;
 }
 

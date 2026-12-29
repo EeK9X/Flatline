@@ -242,27 +242,36 @@ bool AutoHdrForcedFor(const std::wstring& behaviors) {
 }
 
 std::wstring HdrDisplaySummary(const HdrDisplayFacts& d) {
-    if (!d.known) return L"Not read yet.";
-    if (!d.hdrOn) return L"Windows HDR is off.";
-    std::wstring s = L"HDR on";
-    if (d.peakNits > 0) s += L"\nPeak brightness: " + std::to_wstring(d.peakNits) + L" nits";
-    if (d.fullFrameNits > 0) s += L"\nFull-screen brightness: " + std::to_wstring(d.fullFrameNits) + L" nits";
-    if (d.sdrWhiteNits > 0) s += L"\nSDR content brightness: " + std::to_wstring(d.sdrWhiteNits) + L" nits";
-    if (d.calibrated >= 0) s += d.calibrated == 1 ? L"\nCalibrated: yes" : L"\nCalibrated: no";
+    if (!d.known || !d.hdrOn) return {};
+    std::wstring s;
+    const auto add = [&](const wchar_t* name, int nits) {
+        if (nits > 0) s += (s.empty() ? L"" : L", ") + std::wstring(name) + L" " + std::to_wstring(nits) + L" nits";
+    };
+    add(L"Peak", d.peakNits);
+    add(L"full screen", d.fullFrameNits);
+    add(L"SDR content", d.sdrWhiteNits);
+    if (d.calibrated >= 0) s += (s.empty() ? L"" : L", ") + std::wstring(d.calibrated == 1 ? L"calibrated" : L"not calibrated");
+    if (!s.empty()) s += L".";
+    return s;
+}
+
+HdrSwitch HdrSwitchFor(const HdrDisplayFacts& d, bool phosphorHdr) {
+    HdrSwitch s;
+    s.on = d.known && d.hdrOn;
+    if (!d.known) return s;
+    if (!d.hdrOn && !d.hdrSupported) s.note = L"Windows finds no HDR on this display.";
+    else if (phosphorHdr && d.hdrOn) s.note = L"Phosphor has HDR on for this game.";
+    else s.enabled = true;
     return s;
 }
 
 std::wstring HdrFixIdleText(const HdrGameFacts& g) {
-    if (g.madeBy == HdrMadeBy::Flatline)
-        return L"Not needed: Make this game HDR (below) makes this game's HDR with gamma 2.2 blacks and highlights fitted to your display. "
-               L"Set its brightest highlights there.";
-    if (g.madeBy == HdrMadeBy::Phosphor)
-        return L"Not needed: Phosphor's HDR switch makes this game's HDR, already fitted to your display, so Flatline leaves it alone.";
+    if (g.madeBy == HdrMadeBy::Flatline) return L"Not needed: Make this game HDR already does this.";
+    if (g.madeBy == HdrMadeBy::Phosphor) return L"Not needed: Phosphor makes this game's HDR.";
     const bool autoHdr = g.autoHdrForced || g.autoHdrGlobal;
     if (autoHdr || g.rtxHdr == 1)
-        return std::wstring(L"The game sends SDR, and ") + (autoHdr ? L"Windows Auto HDR" : L"RTX HDR") +
-               L" turns it into HDR after the game, where no app can fix it. For the fixes, turn it off for this game and use Make this game HDR below.";
-    return L"Waiting for HDR: the game sends SDR. If it has an HDR setting, turn that on. If not, use Make this game HDR below.";
+        return std::wstring(autoHdr ? L"Windows Auto HDR" : L"RTX HDR") + L" makes this game's HDR, out of Flatline's reach. Turn it off and use Make this game HDR.";
+    return L"Waiting: the game sends SDR. Turn on its HDR setting, or use Make this game HDR.";
 }
 
 std::wstring HdrGameSummary(const HdrGameFacts& g) {
@@ -271,10 +280,10 @@ std::wstring HdrGameSummary(const HdrGameFacts& g) {
     switch (g.signal) {
     case HdrSignal::Sdr: s += L"SDR"; break;
     case HdrSignal::Scrgb:
-        s += g.madeBy == HdrMadeBy::Flatline ? L"HDR, made by Flatline (Make this game HDR)" : g.madeBy == HdrMadeBy::Phosphor ? L"HDR, made by Phosphor" : L"HDR";
+        s += g.madeBy == HdrMadeBy::Flatline ? L"HDR, made by Flatline" : g.madeBy == HdrMadeBy::Phosphor ? L"HDR, made by Phosphor" : L"HDR";
         break;
     case HdrSignal::Hdr10: s += g.signalGuessed ? L"HDR10 (probably)" : L"HDR10"; break;
-    default: s += L"shows once Flatline's limiter or motion clarity runs in the game"; break;
+    default: s += L"known once Flatline's limiter runs in it"; break;
     }
     std::vector<std::wstring> on;
     for (HdrTool tool : g.tools) on.push_back(tool == HdrTool::AutoHdrAddon ? std::wstring(L"AutoHDR add-on") : HdrToolName(tool));
@@ -296,31 +305,27 @@ std::vector<HdrNote> HdrNotes(const HdrDisplayFacts& d, const HdrGameFacts& g) {
         std::wstring tool;
         for (HdrTool t : g.tools) { tool = HdrToolName(t); break; }
         if (g.rtxHdr == 1 && autoHdr)
-            warnings.push_back({L"RTX HDR and Windows Auto HDR are both on while " + tool + L" makes this game HDR. Turn both off for this game, or the picture can look washed out.", true});
+            warnings.push_back({L"Turn RTX HDR and Windows Auto HDR off for this game: " + tool + L" already makes it HDR.", true});
         else if (g.rtxHdr == 1)
-            warnings.push_back({L"RTX HDR is on for this game while " + tool + L" makes it HDR. Turn RTX HDR off for this game (NVIDIA app), or the picture can look washed out.", true});
+            warnings.push_back({L"Turn RTX HDR off for this game (NVIDIA app): " + tool + L" already makes it HDR.", true});
         else if (autoHdr)
-            warnings.push_back({L"Windows Auto HDR is on while " + tool + L" makes this game HDR. Turn Auto HDR off for this game, or the picture can look washed out.", true});
+            warnings.push_back({L"Turn Windows Auto HDR off for this game: " + tool + L" already makes it HDR.", true});
         if (d.known && !d.hdrOn)
-            warnings.push_back({L"Windows HDR is off for this display, so " + tool + L" can't show HDR.", true});
+            warnings.push_back({L"Turn Windows HDR on, or " + tool + L" can't show HDR.", true});
     } else if (g.running && g.rtxHdr == 1 && autoHdr && g.signal != HdrSignal::Hdr10 && g.signal != HdrSignal::Scrgb) {
-        warnings.push_back({L"RTX HDR and Windows Auto HDR are both on for this game. Keep one of them.", true});
+        warnings.push_back({L"RTX HDR and Windows Auto HDR are both on for this game. Keep one.", true});
     }
-    // 1.58: an SDR game on an HDR display: say what can make it HDR, and that a
-    // conversion outside the game (Auto HDR, RTX HDR) is out of the fixes' reach.
+    // 1.58: an SDR game on an HDR display: what can make it HDR, or already does out of the fixes' reach.
     if (g.running && g.signal == HdrSignal::Sdr && d.known && d.hdrOn && !mod) {
         if (autoHdr || g.rtxHdr == 1)
-            notes.push_back({std::wstring(autoHdr ? L"Windows Auto HDR" : L"RTX HDR") +
-                                 L" turns this SDR game into HDR after the game has drawn it, where no app can change it, so Flatline's fixes can't reach it. "
-                                 L"For deeper blacks and highlights fitted to your display, turn it off for this game and use Make this game HDR below.",
-                             false, true});
+            notes.push_back({std::wstring(autoHdr ? L"Windows Auto HDR" : L"RTX HDR") + L" makes this game's HDR, out of Flatline's reach.", false, true});
         else
-            notes.push_back({L"The game sends SDR, so Windows shows it at SDR brightness and there's no HDR to fix. Make this game HDR (below) turns it into HDR.", false, true});
+            notes.push_back({L"The game sends SDR. Make this game HDR (below) converts it.", false, true});
     }
     if (g.running && g.signalGuessed)
-        notes.push_back({L"The game chose its color mode before Flatline joined, so its 10-bit output is taken to be HDR10. Restart the game with Flatline running to be sure.", false, true});
+        notes.push_back({L"Restart the game with Flatline running to be sure it's HDR10.", false, true});
     if (d.known && d.hdrOn && d.calibrated == 0)
-        notes.push_back({L"This display has no HDR calibration, so its brightness values come from the display itself and are often wrong on TVs. Run the free Windows HDR Calibration app once (with the TV in the game mode you play in, HGIG where offered).", false});
+        notes.push_back({L"Run Windows HDR Calibration once: a TV's own brightness values are often wrong.", false});
     warnings.insert(warnings.end(), notes.begin(), notes.end());
     return warnings;
 }

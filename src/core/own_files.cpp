@@ -211,12 +211,18 @@ fs::path SettingsCopyIn(const fs::path& picked) {
     return picked / kSettingsCopyName;
 }
 
+void RemoveRetiredFiles(const fs::path& folder) {
+    std::error_code ec;
+    for (const wchar_t* file : kRetiredFiles) fs::remove(folder / file, ec);
+}
+
 std::wstring RemovalCommands(const fs::path& folder, const fs::path& elsewhere, const std::vector<std::wstring>& keep) {
     const auto quoted = [](const std::wstring& text) { return L"\"" + text + L"\""; };
     // Relative names, so a long folder path can't make the line longer than cmd allows. The rest runs only when cd worked.
     std::wstring out = L"cd /d " + quoted(folder.wstring()) + L" && (cd";
     for (const wchar_t* file : kProgramFiles)
         out += L" & del /f /q " + quoted(file) + L" " + quoted(std::wstring(file) + L".old?");   // "?" is one character or none.
+    for (const wchar_t* file : kRetiredFiles) out += L" & del /f /q " + quoted(file);
     const fs::path data = folder / L"Data";
     for (const wchar_t* file : kDataFiles)
         if (std::find(keep.begin(), keep.end(), file) == keep.end() && ReachedWithoutLinks(data, Native(file)))

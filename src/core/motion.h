@@ -143,9 +143,8 @@ constexpr uint32_t kMotionStartNoticeSeconds = 10;
 constexpr bool MotionStartsSoon(MotionStage stage, const MotionProof& proof) {
     return stage == MotionStage::Checking && proof.needed > proof.clean && proof.needed - proof.clean <= kMotionStartNoticeSeconds;
 }
-// The Motion tab's status before and between strobing; empty while it strobes. `anyRate`: moved-on
-// pictures, as in steady motion, meanwhile. `tally`: MotionLockTallyText.
-std::wstring MotionStageText(MotionStage stage, const MotionProof& proof, bool anyRate, const std::wstring& tally);
+// The Motion tab's status before and between strobing; empty while it strobes.
+std::wstring MotionStageText(MotionStage stage, const MotionProof& proof);
 
 // 1.80: G-SYNC must stay off while Flatline's motion clarity window is up. EeK's
 // reports: 1.76, an opaque flip-model window over the whole screen went to the
@@ -170,7 +169,7 @@ constexpr MotionFixedAction MotionFixedActionFor(bool want, bool chosen, bool fi
 // 1.84: the Motion tab's line on what Flatline changed in the NVIDIA driver for the game
 // in front (EeK: it must say exactly what it changes). `on`: motion clarity on for it;
 // `fixed`: Fixed Refresh in its profile; `byMotion`: set by motion clarity. Empty without NVIDIA.
-std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool needsRestart, const std::wstring& exe);
+std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool needsRestart);
 // 1.84: the games with motion clarity on, "game.exe (Black frames), other.exe (CRT beam)"
 // in name order; "none" when there are none.
 std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstring>>& gameAndMode);
@@ -300,15 +299,6 @@ std::wstring DriverSyncText(const DriverSync& d);
 // "NOT locked: the display counted 6000 presents on 120 refreshes", "not proven
 // yet", "nothing measured yet".
 std::wstring MotionLockVerdict(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes);
-// 1.85: how the display took the pictures in this game so far, by its own count
-// (EeK: no test runs, Flatline measures during normal play): "So far in this game:
-// no slips in 12 min." / "So far in this game: 3 slips in 8 min; the longest clean
-// stretch was 4 min." Empty when the display reports no timing.
-std::wstring MotionLockTallyText(uint64_t landPictures, uint64_t slips, uint64_t longest, double hz);
-// The Motion tab's status in check mode (`tally`: MotionLockTallyText).
-std::wstring MotionCheckStatusText(bool locked, uint64_t pictures, uint64_t fast, uint64_t statPresents, uint64_t statRefreshes,
-                                   const std::wstring& tally = {});
-
 // "72 fps · 2 refreshes each", "60 fps · 2.4 refreshes each", "Up to 72 fps",
 // "60 fps · display at 120 Hz", "Up to 60 fps · display at 120 Hz".
 std::wstring MotionRateLabel(MotionMode mode, const MotionRate& rate);

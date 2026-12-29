@@ -109,8 +109,7 @@ std::wstring MpoPolicyText(const std::wstring& offSetting, bool mpoActive) {
 // One more step for a composed path: the registry setting that turns MPO off, and where it is.
 static std::wstring MpoOffAdvice(const std::wstring& offSetting) {
     if (offSetting.empty()) return {};
-    std::wstring text = L"\n\u2022 MPO, another way to skip the copy, is turned off in the registry. A guide or tool may have set that to stop flicker. "
-                        L"If you don't need it, delete it in Registry Editor and restart the PC:";
+    std::wstring text = L"\n\u2022 MPO, another way to skip the copy, is off in the registry. To turn it back on, delete this in Registry Editor and restart:";
     if (Has(offSetting, L"DisableOverlays")) text += L"\nDisableOverlays in HKLM > SYSTEM > CurrentControlSet > Control > GraphicsDrivers";
     if (Has(offSetting, L"OverlayTestMode")) text += L"\nOverlayTestMode in HKLM > SOFTWARE > Microsoft > Windows > Dwm";
     return text;
@@ -121,29 +120,23 @@ std::wstring PresentationSummary(const PresentationInfo& info) {
     if (info.presentationModel.empty()) return L"Game found. Waiting for Windows to report how it shows frames.";
     const auto lower = Lower(info.presentationModel);
     if (IsHcif(lower))
-        return L"Best path: frames go straight to a hardware overlay plane (MPO), with no extra copy.";
+        return L"Best path: frames go straight to the screen (MPO).";
     if (Has(lower, L"independent flip"))
-        return L"Best path for windowed and borderless games: frames go straight to the screen, with no extra copy. MPO isn't needed.";
+        return L"Best path: frames go straight to the screen.";
     if (Has(lower, L"legacy flip")) {
         if (info.likelyExclusive)
-            return L"Best path: the game looks like exclusive fullscreen, so frames go straight to the screen.";
-        return L"Graded GOOD, not BEST: Legacy Flip is only the best path in exclusive fullscreen, and Flatline can't confirm that here.";
+            return L"Best path: exclusive fullscreen.";
+        return L"Good. Legacy Flip is only the best path in exclusive fullscreen, which Flatline can't confirm here.";
     }
     if (Has(lower, L"composed") && Has(lower, L"flip"))
-        return std::wstring(L"Works, but Windows (DWM) copies each frame into the desktop first. That adds a little GPU work and up to one frame of delay.\n\n"
-               L"Independent Flip skips that copy. To get it:\n"
-               L"\u2022 Play fullscreen or borderless at your screen's native resolution\n"
-               L"\u2022 Keep other windows and pop-ups (Discord, Steam, Game Bar, notifications) off the game\n"
-               L"\u2022 DirectX 10 and 11 games: Windows Settings > System > Display > Graphics > turn on Optimizations for windowed games") +
+        return std::wstring(L"Works, but Windows copies each frame first, which can add up to one frame of delay. To skip that:\n\u2022 Play fullscreen or borderless at your screen's native resolution\n\u2022 Keep other windows and pop-ups off the game\n\u2022 DirectX 10 and 11: turn on Optimizations for windowed games in Windows' Graphics settings") +
                MpoOffAdvice(info.mpoOffSetting);
     if (Has(lower, L"legacy copy"))
-        return L"Works, but each frame is copied through an old, slower path. A flip path is better. To get one:\n"
-               L"\u2022 Play fullscreen or borderless\n"
-               L"\u2022 DirectX 10 and 11 games: Windows Settings > System > Display > Graphics > turn on Optimizations for windowed games";
+        return L"Works, but each frame takes an older, slower path. To get a better one:\n\u2022 Play fullscreen or borderless\n\u2022 DirectX 10 and 11: turn on Optimizations for windowed games in Windows' Graphics settings";
     if (Has(lower, L"gdi") || Has(lower, L"copy with"))
         return L"GDI copy: the slowest way to show frames. To fix it:\n"
                L"\u2022 Play fullscreen or borderless\n"
-               L"\u2022 Windows Settings > System > Display > Graphics > turn on Optimizations for windowed games";
+               L"\u2022 Turn on Optimizations for windowed games in Windows' Graphics settings";
     return L"Windows reported a path Flatline can't grade yet.";
 }
 

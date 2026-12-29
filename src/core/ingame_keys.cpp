@@ -25,7 +25,7 @@ std::wstring CapShortcutText(LimiterMode mode, int fps, bool driverCap) {
 }
 
 std::wstring PacingShortcutText(int pacing, bool liveLimiter) {
-    std::wstring text = pacing == 1 ? L"Pacing: Low latency" : L"Pacing: Smooth";
+    std::wstring text = pacing == 1 ? L"Pacing: Low latency" : pacing == 2 ? L"Pacing: NVIDIA" : L"Pacing: Smooth";
     text += L" · saved for this game";
     if (!liveLimiter) text += L" · used with Flatline's own limiter";
     return text;

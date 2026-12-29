@@ -785,7 +785,8 @@ bool RestorePresentMethodNow(std::wstring& error) {
 std::vector<std::wstring> FixedRefreshApps() {
     std::vector<std::wstring> apps;
     const size_t suffix = wcslen(kRequestSuffix);
-    for (const auto& [key, entry] : LoadBackup(FixedBackupPath()).All())
+    const auto backup = LoadBackup(FixedBackupPath());
+    for (const auto& [key, entry] : backup.All())
         if (key.size() < suffix || key.compare(key.size() - suffix, std::wstring::npos, kRequestSuffix) != 0) apps.push_back(key);
     return apps;
 }
@@ -824,7 +825,8 @@ int RestoreAllNow(std::wstring& error) {
 std::vector<std::wstring> BackedUpGames() {
     // Read without the NVAPI lock so the UI never waits on a driver call; the file is replaced atomically.
     std::vector<std::wstring> games;
-    for (const auto& [game, entry] : LoadBackup().All()) games.push_back(game);
+    const auto backup = LoadBackup();
+    for (const auto& [game, entry] : backup.All()) games.push_back(game);
     return games;
 }
 

@@ -206,6 +206,17 @@ TEST(UninstallKeepsABackupItCouldntPutBack) {
     CHECK(!fs::exists(data / "sessions.csv"));
 }
 
+TEST(UpdateRemovesOnlyRetiredFiles) {
+    Folder t("retired");
+    for (const wchar_t* file : kRetiredFiles) Put(t.at / file);
+    for (const wchar_t* file : kProgramFiles) Put(t.at / file);
+    Put(t.at / L"notes.txt");
+    RemoveRetiredFiles(t.at);
+    for (const wchar_t* file : kRetiredFiles) CHECK(!fs::exists(t.at / file));
+    for (const wchar_t* file : kProgramFiles) CHECK(fs::exists(t.at / file));
+    CHECK(fs::exists(t.at / L"notes.txt"));
+}
+
 TEST(RemovalCommandsNameEveryFile) {
     Folder t("commands");
     Put(t.at / "Data" / "sessions.csv");
@@ -217,6 +228,8 @@ TEST(RemovalCommandsNameEveryFile) {
     CHECK(line.find(L"rd /s /q \"Reports") == std::wstring::npos);
     CHECK(line.find(L"\"Data\\Verify\\presentmon-*.csv\"") != std::wstring::npos);
     CHECK(line.find(L"\"Flatline.exe.old?\"") != std::wstring::npos);
+    CHECK(line.find(L"\"THIRD-PARTY-NOTICES.txt\"") != std::wstring::npos);
+    CHECK(line.find(L"\"MinHook-LICENSE.txt\"") != std::wstring::npos);   // From a zip before 2.11.
     CHECK(line.rfind(L"cd /d \"" + t.at.wstring() + L"\" && (", 0) == 0);   // Nothing is deleted when cd fails.
     CHECK(line.size() < 6000);   // cmd takes 8191, and the folder's path is in it only twice.
 }

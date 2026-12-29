@@ -143,9 +143,9 @@ LoadCapBlock LoadCapBlocked(const LoadCapSituation& s) {
 const wchar_t* LoadCapBlockText(LoadCapBlock block) {
     switch (block) {
     case LoadCapBlock::AntiCheat: return L"The cap isn't lowered in games with anti-cheat.";
-    case LoadCapBlock::GameReflex: return L"The cap isn't lowered here: this game has NVIDIA Reflex, whose own waits look like a heavy scene.";
+    case LoadCapBlock::GameReflex: return L"The cap isn't lowered here: this game has NVIDIA Reflex.";
     case LoadCapBlock::FrameGeneration: return L"The cap isn't lowered here: this game has frame generation loaded.";
-    case LoadCapBlock::MotionClarity: return L"The cap isn't lowered while motion clarity is on: it needs a steady frame rate.";
+    case LoadCapBlock::MotionClarity: return L"The cap isn't lowered while motion clarity is on.";
     case LoadCapBlock::DriverPacing: return L"The cap isn't lowered while the NVIDIA driver paces the game.";
     case LoadCapBlock::NoRoom: return L"The cap isn't lowered: the lowest cap is at or above it.";
     case LoadCapBlock::None: break;
@@ -155,7 +155,7 @@ const wchar_t* LoadCapBlockText(LoadCapBlock block) {
 
 const wchar_t* LoadCapNoSignalText(uint32_t dllVersion) {
     if (dllVersion < kLoadCapAllApisDll) return L"Restart the game to let the cap step down in heavy scenes.";   // An older DLL still in the game.
-    return L"The cap isn't lowered here: this game doesn't let Flatline see when the graphics card finishes a frame.";
+    return L"The cap isn't lowered here: this game doesn't show when a frame is finished.";
 }
 
 std::wstring LoadCapText(int nowFps, int capFps) {

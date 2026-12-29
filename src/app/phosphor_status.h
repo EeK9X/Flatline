@@ -14,6 +14,7 @@ struct Status {
     bool drawing = false;      // The filter is drawing on this frame (on and the output is supported).
     bool filterOn = false;     // The user's on/off choice.
     float gpuMs = -1;          // Average GPU time of the filter's pass, -1 when unknown.
+    bool makesHdr = false;     // Phosphor shows this game in HDR, or is about to (its own HDR switch).
     std::wstring version;      // Phosphor's version, e.g. "0.8.1".
 };
 

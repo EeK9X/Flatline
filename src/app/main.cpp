@@ -58,6 +58,7 @@
 #include "../core/game_join.h"
 #include "../core/ingame_keys.h"
 #include "../core/gsync.h"
+#include "../core/guide.h"
 #include "../core/hdr.h"
 #include "../core/text_size.h"
 #include "../core/own_files.h"
@@ -109,6 +110,7 @@ constexpr UINT_PTR kCapCommitTimer = 4;    // Manual cap slider: write to the dr
 constexpr UINT_PTR kSaveTimer = 5;         // settings.ini: one write after a burst of slider changes.
 constexpr UINT_PTR kToastTimer = 6;        // 1.21: the overlay's short message ends.
 constexpr UINT_PTR kAutoCheckTimer = 8;    // 1.79: one shot after start: the once-a-day update check (7 is kOverlayBlockTimer).
+constexpr UINT_PTR kUpdateLineTimer = 10;  // 2.11: the update line on the Overview shows the version again.
 constexpr UINT_PTR kFreeSyncTimer = 9;     // 1.93: one shot after an app that flickers comes to the front or leaves it (AMD).
 constexpr UINT kAnalyzerTickMs = 100;     // Frames arrive every tick (the ETW buffers are flushed each time).
 constexpr int kTicksPerValueUpdate = 2;    // FPS and frame time: 5 updates a second, over the last 0.5 s.
@@ -179,13 +181,13 @@ enum : int {
     kIdSectionFirst = 1450,              // General .. Driver
     kIdThemeFirst = 1460,                // Dark, Light, Match Windows
     kIdPacingLabel = 1470,
-    kIdPacingFirst = 1475,               // Smooth, Low latency
+    kIdPacingFirst = 1475,               // Smooth, Low latency, NVIDIA (2.11, NVIDIA PCs only)
     // G-SYNC tab
     kIdGsyncHint = 1620, kIdGsyncStatus, kIdGsyncRestart, kIdGsyncApplyAgain, kIdGsyncDefaults,
     kIdGsyncLabelFirst = 1630,           // One label and one list per core::GsyncTweaks entry.
     kIdGsyncComboFirst = 1640,
-    // Settings > About
-    kIdAboutText = 1650, kIdAboutCheck, kIdAboutLicense, kIdAboutStatus, kIdAboutRetired1, kIdAboutRetired2,
+    // Settings > About. The update link and its line are at the bottom of the Overview since 2.11.
+    kIdAboutText = 1650, kIdUpdateLink, kIdAboutLicense, kIdUpdateLine, kIdAboutRetired1, kIdAboutRetired2,
     kIdAboutRetired3, kIdAboutRetired4, kIdAboutRetired5, kIdAboutCredits,   // Retired: kept so later ids don't move.
     kIdAboutSupport,                     // 1.45: Ko-fi link under the license line.
     kIdAboutChannelLabel, kIdAboutChannel,   // 1.48: update channel, Stable or Experimental.
@@ -236,8 +238,7 @@ enum : int {
     kIdExpHint = 2140, kIdExpOverlayBlock, kIdExpOverlayChoose, kIdExpBgApps, kIdExpBgChoose, kIdExpCompare,
     // G-SYNC tab: Vulkan/OpenGL present method (1.53).
     kIdPresentHeader = 2160, kIdPresentStatus, kIdPresentLayered,
-    // Overview, under Pacing: NVIDIA driver low latency (1.57; in Settings > Limiter until 1.91).
-    kIdDriverPacing = 2170,
+    // 2170: NVIDIA driver low latency's check box (1.57); in the Pacing row since 2.11.
     // Motion tab: motion clarity itself (1.60, Experimental build only).
     kIdExpMotion = 2180,
     // Settings > Shortcuts: in-game shortcuts (1.81).
@@ -246,6 +247,12 @@ enum : int {
     kIdLoadCap = 2200, kIdLoadCapLow = 2201,
     // G-SYNC tab on an AMD card: driver cap (1.93, Experimental build only).
     kIdAmdCapHeader = 2210, kIdAmdCap, kIdAmdCapHint,
+    // Settings > About (2.11).
+    kIdAboutSource = 2220, kIdAboutCreditsToggle, kIdAboutNotices, kIdAboutChannelNote,
+    // HDR tab: Windows HDR on or off (2.11).
+    kIdHdrSwitch = 2230, kIdHdrSwitchNote,
+    // "Guide" at the top right of a tab, one for each core::Guide (2.11).
+    kIdGuideFirst = 2240,
 };
 constexpr int kMaxFlickerApps = 24;
 constexpr int kHdrModLinks = 3;
@@ -332,7 +339,7 @@ struct Settings {
     int antiCheatEngine = 1;      // 1.21: what anti-cheat games use instead of Flatline's own: 1 driver cap, 3 the game's own limiter.
     bool capNewGames = true;      // Games without a saved rule start at NVIDIA recommended.
     bool gpuCut = true;           // 1.39: Low latency cuts extra lag when the GPU is maxed out (core/low_latency.h).
-    int pacingPoint = 0;          // core::PacingPoint: 0 Smooth, 1 Low latency.
+    int pacingPoint = 0;          // As GameRule::pacing: 0 Smooth, 1 Low latency, 2 NVIDIA.
     // Last window position (physical pixels) and size (DIPs, so it survives scaling changes).
     bool windowSaved = false;
     int windowX = 0, windowY = 0, windowW = 0, windowH = 0;
@@ -432,6 +439,7 @@ struct Controls {
     std::array<HWND, 3> engines{};       // Flatline (live), Driver, Game
     HWND loadCap{}, loadCapLow{};        // 1.90, Experimental build only.
     HWND notGame{};                      // "Not a game" link beside the game name (1.21).
+    HWND updateLine{}, updateLink{};     // The version, or what an update check said; Check for updates (2.11).
     // Overlay.
     HWND cornerLabel{}, marginLabel{}, marginSlider{}, marginReadout{}, textLabel{}, textSlider{}, textReadout{};
     HWND bgLabel{}, bgSlider{}, bgReadout{}, spanLabel{}, itemsHeader{}, resetItems{};
@@ -460,6 +468,7 @@ struct Controls {
     std::array<HWND, 5> presentationValues{};
     // Settings.
     std::array<HWND, kSectionCount> sections{};
+    std::array<HWND, static_cast<size_t>(core::Guide::Count)> guides{};
     std::array<HWND, 3> themes{};
     HWND textSizeLabel{}, textSizeSlider{}, textSizeReadout{};
     HWND resetWindowSize{};
@@ -468,7 +477,6 @@ struct Controls {
     HWND exclusionsHint{}, showBuiltIn{}, allowLabel{}, allow{}, browseAllow{}, allowHint{};
     HWND reportFolderLabel{}, reportFolder{}, reportBrowse{}, reportOpen{}, reportDelete{};
     HWND driverHint{}, removeCaps{}, openProfiles{}, capNewGames{}, gpuCut{};
-    HWND driverPacing{};      // 1.57
     HWND inGameKeysOn{};      // 1.81: the check box, then the 4 shortcuts.
     HWND inGameKeyLabels[4]{}, inGameKeys[4]{};
     HWND expMotion{};         // 1.60, Experimental build only.
@@ -476,14 +484,14 @@ struct Controls {
     HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{};
     HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseAfter{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
     HWND pacingLabel{};
-    std::array<HWND, 2> pacings{};       // Smooth, Low latency
+    std::array<HWND, 3> pacings{};       // Smooth, Low latency, NVIDIA
     HWND gsyncHint{}, gsyncStatus{}, gsyncRestart{}, gsyncApplyAgain{}, gsyncDefaults{};
     HWND flickerHeader{}, flickerHint{}, flickerAdd{}, flickerStatus{}, flickerRemove{};   // 1.38; Remove 1.65
     HWND presentHeader{}, presentStatus{}, presentLayered{};              // 1.53
     HWND amdCapHeader{}, amdCap{}, amdCapHint{};                          // 1.93, Experimental build only.
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
-    HWND aboutText{}, aboutCheck{}, aboutLicense{}, aboutStatus{}, aboutCredits{}, aboutSupport{}, aboutFeedback{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
+    HWND aboutText{}, aboutSource{}, aboutLicense{}, aboutCreditsToggle{}, aboutCredits{}, aboutNotices{}, aboutChannelNote{}, aboutSupport{}, aboutFeedback{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
     HWND expHint{}, expOverlayBlock{}, expOverlayChoose{}, expBgApps{}, expBgChoose{}, expCompare{};
     // Motion tab (1.24).
     HWND motionDriver{}, motionGames{}, motionGamesOff{};   // 1.84: what it changed in the driver; the games it is on in.
@@ -491,11 +499,11 @@ struct Controls {
     HWND motionGainLabel{}, motionGain{}, motionGainReadout{}, motionGammaLabel{}, motionGamma{}, motionCompare{}, motionStatus{};
     HWND motionPanelLabel{}, motionPanel{};   // 1.34
     HWND motionScanLabel{}, motionScan{}, motionScanInfo{};   // 1.49
-    HWND motionTipsHeader{}, motionTips{}, motionHotkeyLabel{}, motionHotkey{}, motionTest{};
+    HWND motionHotkeyLabel{}, motionHotkey{}, motionTest{};
     HWND motionStrobeLine{}, motionStrobeSetup{};   // 1.99
     HWND motionRateInfo{}, motionGainInfo{};   // 1.31
     // HDR tab (1.41).
-    HWND hdrHint{}, hdrDisplayHeader{}, hdrDisplay{}, hdrCalibrate{}, hdrWindowsSettings{}, hdrGameHeader{}, hdrGame{}, hdrGameNotes{}, hdrWarnings{}, hdrNotes{};
+    HWND hdrSwitch{}, hdrSwitchNote{}, hdrDisplayHeader{}, hdrDisplay{}, hdrCalibrate{}, hdrWindowsSettings{}, hdrGameHeader{}, hdrGame{}, hdrGameNotes{}, hdrWarnings{}, hdrNotes{};
     HWND hdrModsHeader{}, hdrModsHint{}, hdrFind{}, hdrModsStatus{};
     HWND hdrModsWarnings{};   // 1.50: the lists' notes about online bans and anti-cheat.
     std::array<HWND, kHdrModLinks> hdrModLinks{};
@@ -546,6 +554,7 @@ bool g_gameForeground{};
 bool g_hotkeyRegistered{};
 HWINEVENTHOOK g_foregroundEventHook{};
 HFONT g_uiFont{}, g_boldFont{}, g_tileFont{}, g_captionFont{}, g_linkFont{};
+std::vector<HWND> g_links;   // Text that opens something when clicked: underlined, in the accent color.
 HFONT g_overlayValueFont{}, g_overlayLabelFont{}, g_overlaySmallFont{}, g_overlayTitleFont{}, g_overlayBigFont{}, g_overlayLargeFont{};
 HFONT g_overlayTileLabelFont{};   // Tiles: labels at 0.62x, semibold.
 HFONT g_overlayHeroFont{};        // Tiles: the FPS hero, sized to its tile.
@@ -871,7 +880,7 @@ constexpr SavedNumber kSavedNumbers[]{
     {L"powerCountdown", &Settings::powerCountdown, 0, 600}, {L"knownRenderScalePercent", &Settings::knownRenderScalePercent, 0, 100},
     {L"vrrMinHz", &Settings::vrrMinHz, 30, 90}, {L"defaultEngine", &Settings::defaultEngine, 1, 2}, {L"motionGainBfi", &Settings::motionGainBfi, 0, 100},
     {L"motionGainCrt", &Settings::motionGainCrt, 0, 100}, {L"motionGamma", &Settings::motionGamma, 180, 260},
-    {L"motionLastMode", &Settings::motionLastMode, 1, 5}, {L"motionPanel", &Settings::motionPanel, 0, 2}, {L"pacingPoint", &Settings::pacingPoint, 0, 1},
+    {L"motionLastMode", &Settings::motionLastMode, 1, 5}, {L"motionPanel", &Settings::motionPanel, 0, 2}, {L"pacingPoint", &Settings::pacingPoint, 0, 2},
     {L"reportGameAction", &Settings::reportGameAction, 0, 2}, {L"reportLastChoice", &Settings::reportLastChoice, 0, 2},
 };
 constexpr SavedText kSavedTexts[]{
@@ -1603,7 +1612,7 @@ std::wstring PcLatencyTip() {
     std::wstring tip = core::LatencyMetricTip(core::LatencyMetric::Pc);
     switch (CurrentReflex()) {
     case core::ReflexSupport::Yes: return tip + L"\nNVIDIA Reflex found in this game.";
-    case core::ReflexSupport::No: return L"NVIDIA Reflex wasn't found in this game, so there's no PC latency to show.";
+    case core::ReflexSupport::No: return L"NVIDIA Reflex wasn't found in this game, so there is no PC latency.";
     default: return tip + (g_reflex.pid ? L"\nChecking this game for NVIDIA Reflex…" : L"");
     }
 }
@@ -1644,10 +1653,8 @@ uint32_t FrameGenTools() {
 bool FrameGenMissing() { return g_overlays.pid && !FrameGenTools(); }
 
 std::wstring FrameGenTip() {
-    if (FrameGenMissing()) return L"Nothing that generates frames was found in this game, so there's nothing to tell apart.";
-    return L"Two rows: the frames the game draws, and the ones added by DLSS, FSR, XeSS, Fluid Motion Frames, Smooth Motion or Lossless Scaling.\n"
-           L"With Fluid Motion Frames and Lossless Scaling a third row, TOTAL FPS, shows both together. The FPS row doesn't count the frames those two add.\n"
-           L"A dash means this game gives no way to tell them apart. That can happen with FSR 3 and Smooth Motion.";
+    if (FrameGenMissing()) return L"This game has no generated frames to tell apart.";
+    return L"Splits the frame rate into frames the game draws and frames added by DLSS, FSR, Smooth Motion or Lossless Scaling.";
 }
 
 // The choice and its tooltip follow the game.
@@ -4371,8 +4378,8 @@ int TextWidth(const std::wstring& text, HFONT font) {
 
 int UiTextWidth(const wchar_t* text) { return TextWidth(text, g_uiFont); }
 
-// Settings > About: the support link (text and the page it opens).
-constexpr const wchar_t* kSupportText = L"Support me on Ko-fi: ko-fi.com/eek9x";
+// Settings > About: the support button (text and the page it opens).
+constexpr const wchar_t* kSupportText = L"Support me on Ko-fi";
 constexpr const wchar_t* kSupportUrl = L"https://ko-fi.com/eek9x";
 constexpr const wchar_t* kFeedbackText = L"Send feedback";
 
@@ -4415,7 +4422,7 @@ const wchar_t* TabLabel(int tab) { return tab == kGsyncTab ? core::VrrTabLabel(g
 int TabIndexForId(int id) { return id >= kIdTabFirst && id < kIdTabFirst + kTabCount ? id - kIdTabFirst : -1; }
 bool IsModeId(int id) { return id >= kIdModeFirst && id < kIdModeFirst + 3; }
 bool IsEngineId(int id) { return id >= kIdEngineFirst && id < kIdEngineFirst + 3; }
-bool IsPacingId(int id) { return id >= kIdPacingFirst && id < kIdPacingFirst + 2; }
+bool IsPacingId(int id) { return id >= kIdPacingFirst && id < kIdPacingFirst + 3; }
 bool IsSpanId(int id) { return id >= kIdSpanFirst && id < kIdSpanFirst + 3; }
 bool IsLayoutId(int id) { return id >= kIdLayoutFirst && id < kIdLayoutFirst + 2; }
 bool IsFpsSizeId(int id) { return id >= kIdFpsSizeFirst && id < kIdFpsSizeFirst + 2; }
@@ -4432,11 +4439,9 @@ bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlicker
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
-    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdDriverPacing || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto || id == kIdAmdCap; }
+    id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdHdrSwitch || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto || id == kIdAmdCap; }
 
 int OverviewMinHeight();
-int DriverPacingRowH();
-bool DriverPacingShown();
 void SetVisible(HWND control, bool visible);
 
 int GsyncSideBySideWidth();
@@ -4445,11 +4450,13 @@ int ComboWidthForText(int textW);
 constexpr const wchar_t* kLoadCapText = L"Lower the cap in heavy scenes (experimental)";
 std::wstring LoadCapLowText(int fps) { return L"to " + std::to_wstring(fps) + L" fps"; }
 
+bool WindowsHdrOn();   // The HDR tab's switch.
+
 // Smallest client width: the tab row and the widest fixed row of the Overview.
 // 1.65: and the G-SYNC tab's lists beside their labels (with the short Alt+F shortcut
 // in 1.63 the window got narrow enough to stack them at some sizes, which looked broken).
 int MinimumClientWidth() {
-    const int limiterRow = std::max({UiTextWidth(L"Limiter"), UiTextWidth(L"Method"), UiTextWidth(L"Cap"), UiTextWidth(L"Pacing")}) + Ui(12) + 3 * std::max(Ui(56), UiTextWidth(L"NVIDIA") + Ui(20));
+    const int limiterRow = std::max({UiTextWidth(L"Limiter"), UiTextWidth(L"Method"), UiTextWidth(L"Cap"), UiTextWidth(L"Pacing")}) + Ui(12) + 3 * std::max({Ui(56), UiTextWidth(L"NVIDIA") + Ui(20), TextWidth(L"Low latency", g_boldFont) + Ui(12), TextWidth(L"Recommended", g_boldFont) + Ui(12)});
     const int bottomRow = Ui(26) + UiTextWidth((L"Show overlay (" + g_settings.hotkey + L")").c_str()) + Ui(4) + Ui(8) + ButtonW(L"Check other apps") + Ui(8) + ButtonW(L"Export report");
     // 1.41: every tab label (bold, as when selected) with a little room around it.
     int tabRow = 0;
@@ -4490,6 +4497,8 @@ bool WindowsAppsUseDark() {
     return light == 0;
 }
 
+void SyncUpdateLine();
+
 bool ThemeIsDark() { return g_settings.themeMode == 2 ? WindowsAppsUseDark() : g_settings.themeMode == 0; }
 
 UINT g_fontDpi = 0;   // What the fonts and the controls' own sizes were made for.
@@ -4510,10 +4519,10 @@ void RecreateUiFont() {
                        g_controls.inGameKeys[0], g_controls.inGameKeys[1], g_controls.inGameKeys[2], g_controls.inGameKeys[3]})
         if (field) SendMessageW(field, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(Ui(8), Ui(8)));
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
-    for (HWND link : {g_controls.notGame, g_controls.aboutSupport, g_controls.aboutFeedback})
-        if (link) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), FALSE);
+    for (HWND link : g_links) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), FALSE);
+    SyncUpdateLine();   // Its link is bold while it names a newer version.
     for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.amdCapHeader, g_controls.itemsHeader, g_controls.styleHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
-                      g_controls.motionGame, g_controls.motionTipsHeader, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
+                      g_controls.motionGame, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
         if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
     // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font.
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM) -> BOOL {
@@ -4589,8 +4598,7 @@ int BaseClientWidth() {
 }
 
 // Height that shows the whole Overview at the current zoom. Shorter windows scroll it.
-// With room for the driver pacing row, so it never brings a scroll bar at this size (1.91).
-int FullClientHeight() { return std::max(Ui(kBaseClientH), static_cast<int>(MinimumClientSize().cy) + DriverPacingRowH()); }
+int FullClientHeight() { return std::max(Ui(kBaseClientH), static_cast<int>(MinimumClientSize().cy)); }
 
 // Shortest the window may get at the current zoom: the tabs and a few rows of the page.
 int SmallestClientHeight() { return Ui(12) + RowH() + Ui(12) + Ui(140) + Ui(16); }
@@ -4864,8 +4872,8 @@ bool CheckState(int id) {
     case kIdSdrHdrSrgb: return LimiterHasGame() && RuleFor(g_limiterExe).sdrHdrSrgb;
     case kIdExpOverlayBlock: return ExpOn(kExpOverlayOn);
     case kIdExpBgApps: return ExpOn(kExpBgAppsOn);
+    case kIdHdrSwitch: return WindowsHdrOn();
     case kIdPresentLayered: return spikebuster::nvidia::PresentMethodChanged();
-    case kIdDriverPacing: return ExpOn(core::kDriverPacingSetting);
     case kIdExpMotion: return ExpOn(kExpMotionOn);
     case kIdAmdCap: return ExpOn(kExpAmdCap);
     case kIdInGameKeysOn: return ExpOn(core::kInGameKeysSetting);
@@ -5301,13 +5309,13 @@ void BrowseListedProcess(bool allow) {
 }
 
 std::wstring ExclusionsHintText() {
-    return L"Flatline stays off in these apps. It already skips " + std::to_wstring(core::BuiltInBlockCount()) +
-           L" common apps (browsers, launchers, chat, media and more) and everything in the Windows folder.\nAdd your own: one per line, or separated by commas.";
+    return L"Flatline stays off in these apps, plus " + std::to_wstring(core::BuiltInBlockCount()) +
+           L" common ones and everything in the Windows folder. One per line.";
 }
 
 TASKDIALOGCONFIG BuiltInListDialog(std::wstring& content) {
-    content = L"These .exe names are skipped, plus every program in the Windows folder.\n\n" + core::BuiltInListText() +
-              L"\nTo measure one of these anyway, add it under \u201CAlways treat as games\u201D.";
+    content = L"Skipped, plus every program in the Windows folder:\n\n" + core::BuiltInListText() +
+              L"\nTo measure one anyway, add it under \u201CAlways treat as games\u201D.";
     TASKDIALOGCONFIG config{sizeof(config)};
     config.hwndParent = g_settingsWindow;
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
@@ -5712,8 +5720,7 @@ void StartVerification() {
         }
     }
     if (presentMon.empty()) {
-        spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"PresentMon.exe was not found next to Flatline.exe.\n\n"
-            L"Unzip the whole Flatline download into one folder (it includes PresentMon.exe) and start Flatline from there.",
+        spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"PresentMon.exe was not found next to Flatline.exe.\n\nUnzip the whole download into one folder and start Flatline from there.",
             kAppName, MB_OK | MB_ICONWARNING);
         return;
     }
@@ -6054,13 +6061,17 @@ void SaveGameRules() {
 
 bool LimiterHasGame() { return !g_limiterExe.empty(); }
 
-// The game's own pacing, or the app-wide one when it has none.
+bool g_sampleNvidiaPacing = false;   // --osd-preview: an NVIDIA card.
+bool NvidiaDriverHere() { return g_sampleNvidiaPacing || nv::Driver().available; }
+
+// The game's own pacing, or the app-wide one when it has none. NVIDIA without an NVIDIA driver is Low latency.
 int EffectivePacing() {
+    int pacing = g_settings.pacingPoint;
     if (LimiterHasGame()) {
         const int own = RuleFor(g_limiterExe).pacing;
-        if (own >= 0) return own;
+        if (own >= 0) pacing = own;
     }
-    return g_settings.pacingPoint;
+    return pacing == core::kPacingNvidia && !NvidiaDriverHere() ? core::kPacingLowLatency : pacing;
 }
 bool LimiterGameRunning() { return LimiterHasGame() && g_limiterPid != 0; }
 
@@ -6426,7 +6437,7 @@ void GameLimiterStatusText(std::wstring& line, std::wstring& tip) {
     if (target <= 0) { line = L"Waiting for the display's refresh rate"; tip = L"Bring the game to the front."; return; }
     const auto fps = std::to_wstring(target);
     const std::wstring set = L"Set " + fps + L" fps in game";
-    tip = L"Flatline sets no cap here.\nSet the game's own frame limit to " + fps + L" fps, or the nearest value below it. Flatline checks that it holds.";
+    tip = L"Set the game's own frame limit to " + fps + L" fps or just below. Flatline checks that it holds.";
     if (ChosenEngine() == core::LimiterEngine::Live) {
         const auto live = pc::Status();
         tip = (live.antiCheat.empty() ? std::wstring(L"Anti-cheat") : live.antiCheat) + L" found, so Flatline's own limiter can't run.\n" + tip + L"\nClick for options.";
@@ -6436,11 +6447,11 @@ void GameLimiterStatusText(std::wstring& line, std::wstring& tip) {
     case core::TargetFit::Holding: line = set + L" · holding"; break;
     case core::TargetFit::Above:
         line = set + (g_limiterRecentFps > 0 ? L" · at " + std::to_wstring(static_cast<int>(std::lround(g_limiterRecentFps))) + L", above" : std::wstring(L" · above"));
-        tip += L"\nThe game runs faster than the target: check its frame limit.";
+        tip += L"\nThe game runs above it: check its frame limit.";
         break;
     case core::TargetFit::Below:
         line = set + L" · below target";
-        tip += L"\nThe game runs below the target, so the limit isn't what holds it back.";
+        tip += L"\nThe game runs below it, so the limit isn't what holds it back.";
         break;
     default: line = set; break;
     }
@@ -6489,7 +6500,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
             if (!live.antiCheat.empty()) line += L" · AC override";
             tip = L"Flatline paces this game itself";
             if (!live.lastHook.empty()) tip += L" (" + live.lastHook + L")";
-            const bool lowLatency = EffectivePacing() == 1;
+            const bool lowLatency = EffectivePacing() != core::kPacingSmooth;
             tip += lowLatency ? L", low-latency pacing." : L", smooth pacing.";
             if (live.lateFrames) tip += L" Late frames so far: " + std::to_wstring(live.lateFrames) + L".";
             const bool cutting = lowLatency && live.gpuCutState == core::GpuCutState::Cutting;
@@ -6499,7 +6510,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
             if (cutting) {
                 // 1.39: the GPU is the bottleneck and frames start just in time (core/low_latency.h).
                 line += L" · GPU maxed out, lag cut";
-                tip += L"\nThe GPU is maxed out, so each frame starts just in time and nothing waits in line for it";
+                tip += L"\nThe GPU is maxed out, so each frame starts just in time";
                 if (live.gpuFrameUs > 0) tip += L" (GPU " + FormatNumber(live.gpuFrameUs / 1000.0, 1) + L" ms per frame)";
                 tip += L".";
             } else if (g_limiterRecentFps > 0 && g_limiterRecentFps < now - 3 && live.antiCheat.empty()) {
@@ -6508,7 +6519,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
             }
             if (lowLatency && !cutting && !driverPaces) {
                 if (g_settings.gpuCut && CurrentReflex() == core::ReflexSupport::Yes)
-                    tip += L"\nThis game has NVIDIA Reflex: turn it on in the game's settings for the lowest lag. Flatline's GPU lag cut stays off so the two don't clash.";
+                    tip += L"\nThis game has NVIDIA Reflex: turn it on in the game for the lowest lag.";
                 else if (!g_settings.gpuCut)
                     tip += L"\nCut extra lag when the GPU is maxed out is off (Settings > Limiter).";
                 else if (live.gpuCutState == core::GpuCutState::NoFence)
@@ -6575,26 +6586,26 @@ bool SyncAmdCap() {
 std::wstring DriverCapText() {
     if (!OtherCard()) return L"the NVIDIA driver holds the cap. Safe with anti-cheat.";
     if (AmdCapOn()) return L"Radeon Chill holds the cap (experimental).";
-    if (AmdSwitchesAvailable()) return L"Radeon Chill can hold the cap (experimental). Turn that on in the FreeSync tab first.";
-    return L"needs an NVIDIA card, so this game would have no cap.";
+    if (AmdSwitchesAvailable()) return L"Radeon Chill can hold the cap (experimental), once turned on in the FreeSync tab.";
+    return L"needs an NVIDIA card.";
 }
 
 void OtherCardCapText(std::wstring& line, std::wstring& tip) {
     if (!AmdSwitchesAvailable()) {
         line = L"No driver cap on this card";
-        tip = L"Flatline's own limiter works on any graphics card. Games with anti-cheat don't allow it: set the cap in the game instead";
+        tip = L"Games with anti-cheat don't allow Flatline's own limiter: set the cap in the game";
         tip += g_otherGpu.vendor == core::OtherVendor::Amd ? L", or with Radeon Chill in AMD Software." : L".";
         return;
     }
-    if (!AmdCapOn()) { line = L"Driver cap is off · see the FreeSync tab"; tip = L"The FreeSync tab has a switch that lets Radeon Chill hold the cap (experimental)."; return; }
+    if (!AmdCapOn()) { line = L"Driver cap is off · see the FreeSync tab"; tip = L"The FreeSync tab lets Radeon Chill hold the cap (experimental)."; return; }
     if (!g_amdCapError.empty()) { line = L"Couldn't set the AMD cap"; tip = g_amdCapError; return; }
     const int desired = DesiredCapFps();
     if (desired <= 0) { line = L"Waiting for the display's refresh rate"; tip = L"Bring the game to the front."; return; }
     const std::wstring fps = L"Radeon Chill · " + std::to_wstring(desired) + L" fps";
-    tip = L"Radeon Chill holds the cap while the game runs. Your own Chill setting comes back when it closes.";
+    tip = L"Your own Chill setting comes back when the game closes.";
     if (g_amdCapFps != desired) { line = fps + L" when the game runs"; return; }
     line = fps;
-    if (g_limiterRecentFps > desired * 1.03 + 1.0) { line += L" · game above cap"; tip += L" If the game stays above the cap, restart it, and check that it has no Chill setting of its own in AMD Software."; }
+    if (g_limiterRecentFps > desired * 1.03 + 1.0) { line += L" · game above cap"; tip += L" Restart the game if it stays above the cap."; }
 }
 
 void DriverStatusText(std::wstring& line, std::wstring& tip) {
@@ -6645,12 +6656,12 @@ bool DxgiJoinMissed(const pc::HostStatus& status) {
 // gets a few words for the Overview line.
 std::wstring LiveFallbackReason(const pc::HostStatus& status, std::wstring* shortText) {
     auto give = [&](const wchar_t* brief, const std::wstring& full) { if (shortText) *shortText = brief; return full; };
-    if (!pc::DllAvailable()) return give(L"limiter file missing", L"FlatlinePacer.dll is missing. Keep it in the same folder as Flatline.exe.");
+    if (!pc::DllAvailable()) return give(L"limiter file missing", L"FlatlinePacer.dll is missing from Flatline's folder.");
     if (status.state == pc::HostState::Blocked) return give(L"anti-cheat found", status.reason);   // Running with the override is not a fallback.
     if (status.state == pc::HostState::Failed) return give(L"Flatline limiter failed", status.reason);
     // 1.81: ReShade or another tool wraps the game's swap chains; the limiter waits for a new one (a restart).
     if (DxgiJoinMissed(status)) return give(L"restart the game", core::WrapperWaitText(status.dxgiWrapper));
-    if (g_liveUnsupported) return give(L"API not supported", L"No frame reached Flatline's limiter. The game may draw with an older API it doesn't hook, such as DirectDraw or Direct3D 8.");
+    if (g_liveUnsupported) return give(L"API not supported", L"The game may draw with an older API, such as DirectDraw or Direct3D 8.");
     return {};
 }
 
@@ -6711,28 +6722,22 @@ core::ReflexSupport LimitedGameReflex() {
     return known;
 }
 
-// 1.57: the NVIDIA driver paces Low latency instead (core/driver_pacing.h).
+// 1.57: with NVIDIA pacing the driver paces the game (core/driver_pacing.h).
 core::DriverPacingRequest DriverPacingWanted(int cap) {
-    return core::DriverPacingFor(ExpOn(core::kDriverPacingSetting), EffectivePacing() == 1, cap, LimitedGameReflex());
+    return core::DriverPacingFor(EffectivePacing(), cap, LimitedGameReflex());
 }
 
-// 1.91: the check box for it, on the Overview under Low latency, only where it can work.
-bool g_sampleDriverPacing = false;   // --osd-preview: a game and an NVIDIA card it works with.
-bool NvidiaDriverHere() { return g_sampleDriverPacing || nv::Driver().available; }
-bool DriverPacingOfferedNow() {
-    if (g_sampleDriverPacing) return EffectivePacing() == 1;
+// 2.11: whether NVIDIA can be picked in the Pacing row for this game.
+bool NvidiaPacingPossible() {
+    if (g_sampleNvidiaPacing) return true;
     const auto live = pc::Status();
     core::DriverPacingSituation s;
-    s.settingOn = ExpOn(core::kDriverPacingSetting);
-    s.flatlinePaces = LimiterGameRunning() && CurrentLimiterMode() != core::LimiterMode::Off && UsingLive();
-    s.lowLatency = EffectivePacing() == 1;
-    s.nvidia = NvidiaDriverHere();
-    if (live.processId == g_limiterPid && live.state == pc::HostState::Running) {
-        s.game64 = !live.wow64;
+    if (LimiterGameRunning() && live.processId == g_limiterPid && live.state == pc::HostState::Running) {
+        s.wow64 = live.wow64;
         s.presentApi = live.presentApi;
     }
     s.reflex = LimitedGameReflex();
-    return core::DriverPacingOffered(s);
+    return core::DriverPacingPossible(s);
 }
 
 // 1.90, Experimental: why the cap never moves in this game although its box is checked.
@@ -6775,8 +6780,8 @@ std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap) {
     if (block != core::LoadCapBlock::None) return core::LoadCapBlockText(block);
     if ((live.dllVersion && live.dllVersion < core::kLoadCapDll) || live.loadCapState == core::LoadCapState::LateLoad) return L"Restart the game to let the cap step down in heavy scenes.";
     if (live.loadCapState == core::LoadCapState::NoSignal) return core::LoadCapNoSignalText(live.dllVersion);
-    if (LoadCapNow(live, cap) < cap) return L"The cap is lower because frames weren't ready in time. It goes back up once there is room.";
-    return L"The cap goes down to " + std::to_wstring(RuleFor(g_limiterExe).loadCapLow) + L" fps at the lowest in heavy scenes.";
+    if (LoadCapNow(live, cap) < cap) return L"Lower for now: frames weren't ready in time.";
+    return L"Goes down to " + std::to_wstring(RuleFor(g_limiterExe).loadCapLow) + L" fps in heavy scenes.";
 }
 
 void ApplyGpuCut() {
@@ -6788,7 +6793,7 @@ void ApplyGpuCut() {
 }
 
 void ApplyLiveCap() {
-    pc::SetCap(LiveCapNow(), static_cast<core::PacingPoint>(EffectivePacing()), true);
+    pc::SetCap(LiveCapNow(), core::PointOf(EffectivePacing()), true);
     ApplyGpuCut();
 }
 
@@ -7158,9 +7163,7 @@ bool ConfirmLiveLimiter() {
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
     config.pszWindowTitle = L"Flatline";
     config.pszMainInstruction = L"Use Flatline's limiter for single-player games only";
-    config.pszContent = L"It runs inside the game, like RTSS, so changes apply at once. New games use it unless you pick another method on the Overview.\n\n"
-                        L"- In games with anti-cheat, Flatline uses the driver cap or the game's own limiter instead (Settings > Limiter) and tells you.\n"
-                        L"- It can miss some anti-cheat, and some online games kick or ban players for such tools, so use it offline.";
+    config.pszContent = L"It loads into the game, so changes apply at once. Some online games kick or ban players for that, so use it offline.\n\nWhere Flatline finds anti-cheat, it uses the driver cap or the game's own limiter instead.";
     config.pButtons = buttons; config.cButtons = 2;
     config.nDefaultButton = IDOK;
     int pressed = IDCANCEL;
@@ -7249,9 +7252,7 @@ void ShowAntiCheatChoice() {
     config.pszWindowTitle = L"Flatline";
     config.pszMainIcon = TD_WARNING_ICON;
     config.pszMainInstruction = title.c_str();
-    const std::wstring content = L"- Driver cap: " + DriverCapText() + L"\n"
-                        L"- Game's limiter: Flatline sets no cap. You set it in the game's settings, and Flatline checks it holds.\n"
-                        L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned. Motion clarity and the HDR tab's features stay off until you turn them on yourself.";
+    const std::wstring content = L"- Driver cap: " + DriverCapText() + L"\n- Game's limiter: you set the cap in the game, and Flatline checks it holds.\n- Flatline's limiter: loads into the game. Online, that can get you kicked or banned.";
     config.pszContent = content.c_str();
     config.pButtons = buttons;
     config.cButtons = 3;
@@ -7268,7 +7269,7 @@ void ShowAntiCheatChoice() {
     g_gameRules.Set(g_limiterExe, rule);
     SaveGameRules();
     SyncMotionFixedRefresh(false);   // Motion clarity doesn't run there now, whatever the choice was.
-    pc::SetCap(0, static_cast<core::PacingPoint>(EffectivePacing()), true);
+    pc::SetCap(0, core::PointOf(EffectivePacing()), true);
     pc::Detach();
     ResetLiveState();
     g_targetWatch.Reset();
@@ -7304,7 +7305,7 @@ void ForgetApp(const std::wstring& name) {
     if (g_sessionPid && core::LowerName(g_sessionProcess) == key) EndSession();
     if (core::LowerName(g_pinnedExe) == key) { g_pinnedPid = 0; g_pinnedExe.clear(); }
     if (LimiterHasGame() && core::LowerName(g_limiterExe) == key) {
-        pc::SetCap(0, static_cast<core::PacingPoint>(EffectivePacing()), true);
+        pc::SetCap(0, core::PointOf(EffectivePacing()), true);
         pc::Detach();
         ResetLiveState();
         if (DriverHasFlatlineCap(g_limiterExe)) nv::RequestRestore(g_limiterExe);   // Its NVIDIA profile goes back as it was.
@@ -7407,7 +7408,7 @@ void SetLimiterEngine(core::LimiterEngine engine) {
     g_limiterNeedsRestart = false;
     g_limiterOverSince = 0;
     g_limiterRequestedFps = 0;
-    if (engine == core::LimiterEngine::Driver) pc::SetCap(0, static_cast<core::PacingPoint>(EffectivePacing()), true);
+    if (engine == core::LimiterEngine::Driver) pc::SetCap(0, core::PointOf(EffectivePacing()), true);
     if (engine == core::LimiterEngine::Game) { pc::Detach(); ResetLiveState(); }
     LimiterTick();
     RenderOverlay();
@@ -7450,9 +7451,7 @@ void RestoreDriverSettings() {
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
     config.pszWindowTitle = L"Flatline";
     config.pszMainInstruction = L"Remove all Flatline caps?";
-    config.pszContent = L"- Each NVIDIA profile Flatline changed goes back to its earlier setting.\n"
-                        L"- The limiter turns Off for every game Flatline has a rule for.\n"
-                        L"- A running game keeps its driver cap until it restarts.";
+    config.pszContent = L"NVIDIA profiles go back to their earlier settings and the limiter turns off for every game. A running game keeps its cap until it restarts.";
     config.pButtons = buttons; config.cButtons = 1;
     config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     config.nDefaultButton = IDCANCEL;
@@ -7503,8 +7502,8 @@ std::wstring LimiterReport() {
                 << L", interval " << FormatNumber(live.appliedIntervalUs / 1000.0, 3) << L" ms, average wait " << FormatNumber(live.avgWaitUs / 1000.0, 3) << L" ms";
             if (live.apis & core::kPacerApiDxgi) out << L", DXGI " << core::DxgiJoinText(live.dxgiJoin, live.dxgiWrapper);
         }
-        out << L", pacing " << (EffectivePacing() == 1 ? L"low latency" : L"smooth") << L"\n";
-        if (EffectivePacing() == 1 && live.state == pc::HostState::Running) {
+        out << L", pacing " << (EffectivePacing() == core::kPacingSmooth ? L"smooth" : EffectivePacing() == core::kPacingLowLatency ? L"low latency" : L"NVIDIA") << L"\n";
+        if (EffectivePacing() != core::kPacingSmooth && live.state == pc::HostState::Running) {
             static const wchar_t* kCutStates[]{L"off", L"no GPU fence for this API", L"ready (the GPU keeps up)", L"cutting (the GPU is maxed out)"};
             const int cut = std::clamp(static_cast<int>(live.gpuCutState), 0, 3);
             out << L"Low latency: lead " << FormatNumber(live.leadUs / 1000.0, 2) << L" ms, GPU lag cut " << kCutStates[cut]
@@ -7513,7 +7512,7 @@ std::wstring LimiterReport() {
                 << (live.gpuQueuedMilli < 0 ? std::wstring(L"unknown") : FormatNumber(live.gpuQueuedMilli / 1000.0, 2))
                 << L", extra wait " << FormatNumber(live.gpuCutWaitUs / 1000.0, 2) << L" ms, frames cut " << live.gpuCutFrames << L"\n";
             const wchar_t* driverPacing = core::DriverPacingText(live.driverPacingState);
-            out << L"NVIDIA driver pacing: setting " << (ExpOn(core::kDriverPacingSetting) ? L"on" : L"off") << L", "
+            out << L"NVIDIA driver pacing: "
                 << (driverPacing ? driverPacing : L"off.") << L" Driver interval " << FormatNumber(live.driverIntervalUs / 1000.0, 3) << L" ms\n";
         }
         if (LoadCapChecked()) {
@@ -7546,7 +7545,7 @@ std::wstring LimiterReport() {
     for (size_t i = 0; i < backedUp.size(); ++i) out << (i ? L", " : L"") << backedUp[i];
     out << L"\n";
     out << L"Per-game profiles (" << AppProfilesFolder().wstring() << L"):\n";
-    for (const auto& [exe, rule] : g_gameRules.All()) out << L"  " << exe << L": " << core::LimiterModeName(rule.mode) << L", " << rule.manualFps << L" fps, " << core::LimiterEngineName(rule.engine) << (rule.antiCheatOverride ? L", anti-cheat override" : L"") << (rule.pacing == 1 ? L", low latency" : rule.pacing == 0 ? L", smooth" : L"") << L"\n";
+    for (const auto& [exe, rule] : g_gameRules.All()) out << L"  " << exe << L": " << core::LimiterModeName(rule.mode) << L", " << rule.manualFps << L" fps, " << core::LimiterEngineName(rule.engine) << (rule.antiCheatOverride ? L", anti-cheat override" : L"") << (rule.pacing == core::kPacingNvidia ? L", NVIDIA" : rule.pacing == 1 ? L", low latency" : rule.pacing == 0 ? L", smooth" : L"") << L"\n";
     return out.str();
 }
 
@@ -7758,9 +7757,8 @@ void PaintStatsTable(HWND window, HDC target) {
 int LatencyTableRows() { return core::kLatencyMetricCount + (LatencyAuto() ? 1 : 0); }
 int LatencyTableHeight() { return StatsTableHeaderHeight() + LatencyTableRows() * StatsTableRowHeight() + Ui(2); }
 constexpr UINT_PTR kLatencyTipBase = 0x4C00;
-constexpr wchar_t kFilterGpuTip[] = L"GPU time of Phosphor's CRT pass on each frame, as Phosphor measures it.\n"
-    L"When the GPU is the limit, the filter adds about this much to render lag.";
-constexpr wchar_t kChangeTip[] = L"With the filter or overlay on, minus without it.\nA plus means more delay. Under 1 ms is hard to feel.";
+constexpr wchar_t kFilterGpuTip[] = L"GPU time of Phosphor's CRT pass per frame. When the GPU is the limit, it adds about this much lag.";
+constexpr wchar_t kChangeTip[] = L"On minus off: a plus means more delay. Under 1 ms is hard to feel.";
 int g_latencyTipRows = 0;
 
 // Adds or moves one tooltip per row; called after the table is placed.
@@ -7935,17 +7933,14 @@ std::wstring LatencyHintText() {
     if (!g_sessionPid && !g_osdPreviewMode) return L"Waiting for a game. Point at a row to see what it measures.";
     if (LatencyAuto()) {
         const std::wstring version = L.phosphorStatus.version.empty() ? L"" : L" " + L.phosphorStatus.version;
-        text = L"Phosphor" + version + L" found. In the game, play a few seconds with the filter off and on (Ctrl+F10).";
+        text = L"Phosphor" + version + L" found. Play a few seconds with the filter off and on (Ctrl+F10).";
     } else if (L.recording >= 0) {
         const wchar_t* side = L.recording ? L"After" : L"Before";
         text = L.recordEndQpc
             ? std::wstring(L"Recording ") + Lower(side) + L": " + std::to_wstring(LatencyRecordSecondsLeft()) + L" s left. Keep playing; move the mouse for input lag."
             : std::wstring(side) + L" starts recording when the game is in front. Switch to the game now.";
     } else if (!before.frames && !after.frames) {
-        text = L"To see the delay an overlay or filter adds:\n"
-               L"1. With it off, press Record before.\n"
-               L"2. Turn it on, then press Record after.\n"
-               L"Each records 10 s of play. Keep the same scene and frame cap.";
+        text = L"Press Record before, turn an overlay or filter on, then press Record after. Each records 10 seconds of play.";
     } else if (!after.frames) {
         text = L"Before is recorded. Turn the overlay or filter on, then press Record after.";
     } else if (!before.frames) {
@@ -8200,17 +8195,16 @@ void UpdateLimiterUi() {
         else if (wasSelected != (i == engine)) InvalidateRect(segment, nullptr, FALSE);
     }
     const bool pacingOn = haveGame && rule.mode != core::LimiterMode::Off && engine == 0 && UsingLive();
+    const int pacing = EffectivePacing();
     InvalidateRect(g_controls.pacingLabel, nullptr, TRUE);   // Its color follows the row (ColorStatic).
-    for (int i = 0; i < 2; ++i) {
+    for (int i = 0; i < 3; ++i) {
         HWND segment = g_controls.pacings[static_cast<size_t>(i)];
-        if (IsWindowEnabled(segment) != (pacingOn ? TRUE : FALSE)) EnableWindow(segment, pacingOn);
+        const bool enable = pacingOn && (i != core::kPacingNvidia || pacing == core::kPacingNvidia || NvidiaPacingPossible());
+        if (IsWindowEnabled(segment) != (enable ? TRUE : FALSE)) EnableWindow(segment, enable);
     }
-    // Laid out again when the row comes or goes, and once the NVIDIA driver has answered (room for it).
-    static bool laidOutNvidia = false;
-    const bool offered = DriverPacingOfferedNow(), nvidia = NvidiaDriverHere();
-    if (offered != DriverPacingShown() || nvidia != laidOutNvidia) {
-        laidOutNvidia = nvidia;
-        SetVisible(g_controls.driverPacing, offered);
+    // Laid out again once the NVIDIA driver has answered: the row gets its third choice.
+    if (HWND third = g_controls.pacings[core::kPacingNvidia]; NvidiaDriverHere() != ((GetWindowLongPtrW(third, GWL_STYLE) & WS_VISIBLE) != 0)) {
+        SetVisible(third, NvidiaDriverHere());
         if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
     }
     if (g_controls.loadCap) {
@@ -8221,8 +8215,8 @@ void UpdateLimiterUi() {
         SyncLoadCapLow(rule.loadCapLow);
     }
     static int shownPacing = -1;
-    if (shownPacing != EffectivePacing()) {
-        shownPacing = EffectivePacing();
+    if (shownPacing != pacing) {
+        shownPacing = pacing;
         for (HWND segment : g_controls.pacings) InvalidateRect(segment, nullptr, FALSE);
     }
     const int high = std::max(g_limiterMaxHz, 240);
@@ -8375,15 +8369,12 @@ int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font = nullp
     return widest;
 }
 
-// Header, tiles, sparkline (68 DIP at least), limiter, cap slider, method, pacing, status and the bottom row, with 8/16 gaps.
-// 1.90: and the load-based cap's row in the Experimental build.
-int OverviewMinHeight() { return Ui(216) + RowH() * 5 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? RowH() + Ui(8) : 0); }
+// 2.11: the version and Check for updates, under the bottom row.
+int UpdateLineH() { return UiTextHeight(); }
 
-// 1.91: the driver pacing row comes and goes with the game and the pacing. On NVIDIA PCs the
-// graph leaves room for it, so only the rows below Pacing move, never the one being clicked.
-int DriverPacingRowH() { return RowH() + Ui(8); }
-bool DriverPacingShown() { return g_controls.driverPacing && (GetWindowLongPtrW(g_controls.driverPacing, GWL_STYLE) & WS_VISIBLE); }
-int OverviewHeightNow() { return OverviewMinHeight() + (DriverPacingShown() ? DriverPacingRowH() : 0); }
+// Header, tiles, sparkline (68 DIP at least), limiter, cap slider, method, pacing, status, the bottom row and the update line, with 8/16 gaps.
+// 1.90: and the load-based cap's row in the Experimental build.
+int OverviewMinHeight() { return Ui(224) + RowH() * 5 + UiTextHeight() + Ui(2) + UpdateLineH() + (kExperimentalBuild ? RowH() + Ui(8) : 0); }
 
 void LayoutOverviewRows(int w, int h);
 
@@ -8391,7 +8382,7 @@ void LayoutOverviewRows(int w, int h);
 // screen, 1.36); otherwise it fills the page as before, with no scroll bar.
 void LayoutOverview(int w, int h) {
     HWND page = g_controls.pages[kOverviewTab];
-    const int full = OverviewHeightNow();
+    const int full = OverviewMinHeight();
     const bool scrolls = h < full;
     auto& scroll = g_scroll[kOverviewTab];
     if (!scrolls) {
@@ -8415,6 +8406,14 @@ void LayoutOverview(int w, int h) {
     g_placeDy = 0;
 }
 
+// The link is as wide as its text, the version has the rest.
+void PlaceUpdateLine(int w, int y) {
+    auto& c = g_controls;
+    const int linkW = TextWidth(ControlText(c.updateLink), g_boldFont) + Ui(4);
+    Place(c.updateLink, w - linkW, y, linkW, UpdateLineH());
+    Place(c.updateLine, 0, y, std::max(0, w - linkW - Ui(8)), UpdateLineH());
+}
+
 void LayoutOverviewRows(int w, int h) {
     auto& c = g_controls;
     const int row = RowH();
@@ -8428,7 +8427,7 @@ void LayoutOverviewRows(int w, int h) {
     int y = row + Ui(8);
     Place(c.tiles, 0, y, w, Ui(44));
     y += Ui(44) + Ui(8);
-    const int sparkH = Ui(68) + std::max(0, h - OverviewMinHeight() - (NvidiaDriverHere() ? DriverPacingRowH() : 0));
+    const int sparkH = Ui(68) + std::max(0, h - OverviewMinHeight());
     Place(c.sparkline, 0, y, w, sparkH);
     y += sparkH + Ui(16);
     const int labelW = MaxTextWidth({L"Limiter", L"Method", L"Cap", L"Target", L"Pacing"}) + Ui(12);
@@ -8442,17 +8441,13 @@ void LayoutOverviewRows(int w, int h) {
     Place(c.capReadout, w - readW, y, readW, Ui(24));
     Place(c.capEdit, w - readW, y, readW, Ui(24));
     y += Ui(24) + Ui(8);
-    const int pairW = (w - labelW) / 2;
     Place(c.engineLabel, 0, y, labelW, row);
     for (int i = 0; i < 3; ++i) Place(c.engines[static_cast<size_t>(i)], labelW + i * segW, y, i == 2 ? w - labelW - 2 * segW : segW, row);
     y += row + Ui(8);
     Place(c.pacingLabel, 0, y, labelW, row);
-    for (int i = 0; i < 2; ++i) Place(c.pacings[static_cast<size_t>(i)], labelW + i * pairW, y, i == 1 ? w - labelW - pairW : pairW, row);
+    const int choices = NvidiaDriverHere() ? 3 : 2, choiceW = (w - labelW) / choices;
+    for (int i = 0; i < choices; ++i) Place(c.pacings[static_cast<size_t>(i)], labelW + i * choiceW, y, i == choices - 1 ? w - labelW - i * choiceW : choiceW, row);
     y += row + Ui(8);
-    if (DriverPacingShown()) {
-        Place(c.driverPacing, 0, y, w, row);
-        y += DriverPacingRowH();
-    }
     if (c.loadCap) {
         const int comboW = ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str()));
         Place(c.loadCap, 0, y, w - comboW - Ui(8), row);
@@ -8460,7 +8455,9 @@ void LayoutOverviewRows(int w, int h) {
         y += row + Ui(8);
     }
     Place(c.limiterStatus, 0, y, w, UiTextHeight() + Ui(2));
-    y = h - row;   // The last row stays at the bottom.
+    y = h - UpdateLineH();   // The last two rows stay at the bottom.
+    PlaceUpdateLine(w, y);
+    y -= Ui(8) + row;
     const int exportW = ButtonW(L"Export report");
     const int checkW = ButtonW(L"Check other apps");
     Place(c.showOverlay, 0, y, w - exportW - checkW - Ui(16), row);
@@ -8857,7 +8854,7 @@ std::wstring GsyncCapAdvice(int capFps) {
 
 std::wstring GsyncHintText() {
     if (OtherCard()) return core::OtherGpuHint(g_otherGpu.vendor);
-    return L"Advanced NVIDIA settings that reduce G-SYNC flicker, mostly on OLED screens.\n\nThey apply to every game on this graphics card. Restore NVIDIA defaults undoes them.";
+    return L"Less G-SYNC flicker on OLEDs, in every game.";
 }
 
 std::wstring GsyncStatusText() {
@@ -8880,8 +8877,8 @@ std::wstring GsyncStatusText() {
     }
     auto add = [&](const std::wstring& part) { if (!part.empty()) text += (text.empty() ? L"" : L"\n\n") + part; };
     if (!g_gsync.error.empty()) add(g_gsync.error);
-    if (GsyncMissing()) add(L"Some of your G-SYNC choices are no longer in the driver (a clean driver install or uninstalling Flatline removes them).\nApply again puts them back.");
-    else if (g_settings.gsyncPending) add(L"Saved. To use it now, click Restart graphics driver below, or restart Windows.");
+    if (GsyncMissing()) add(L"The driver lost some of your choices. Apply again puts them back.");
+    else if (g_settings.gsyncPending) add(L"Saved. Restart the graphics driver or Windows to use it.");
     if (!g_gsync.others.empty()) {
         std::wstring list;
         for (const auto& other : g_gsync.others) list += (list.empty() ? L"" : L"; ") + other;
@@ -8905,9 +8902,9 @@ void SyncPresentControls() {
     std::wstring status = read ? core::PresentMethodStatus(g_presentMethod)
                                : (nv::Driver().checked && !nv::Driver().available ? core::PresentMethodStatus(-1) : L"Vulkan/OpenGL present method: checking\u2026");
     if (read && g_presentMethod != static_cast<int>(core::PresentMethod::Layered))
-        status += L" Or check the box below, and Flatline sets it for you.";
+        status += L" The box below sets it for you.";
     if (nv::PresentMethodChanged() && g_presentMethod == static_cast<int>(core::PresentMethod::Layered))
-        status = L"Vulkan/OpenGL present method: Prefer layered on DXGI swapchain, set by Flatline. Uncheck to put back what was there before.";
+        status = L"Vulkan/OpenGL present method: Prefer layered on DXGI swapchain, set by Flatline. Uncheck to undo.";
     if (!g_presentError.empty()) status += L"\n" + g_presentError;
     SetTextIfChanged(c.presentStatus, status);
     EnableWindow(c.presentLayered, !g_presentBusy && read);
@@ -9023,9 +9020,7 @@ void RestoreGsyncDefaults() {
 // Restart graphics driver: asks first, restarts the NVIDIA driver so it reads the
 // values, then starts a fresh Flatline (graphics handles don't survive the restart).
 void RestartGraphicsDriver() {
-    std::wstring content = L"- All screens go black for a few seconds, and windows may move.\n"
-                           L"- Games and videos using the graphics card can crash: close them first.\n"
-                           L"- Flatline closes and opens again by itself.";
+    std::wstring content = L"All screens go black for a few seconds, and Flatline restarts. Games and videos can crash, so close them first.";
     if (g_snapshot.valid && !g_snapshot.processName.empty() && LimiterGameRunning())
         content = L"Close " + g_snapshot.processName + L" first: it is still running.\n\n" + content;
     TASKDIALOG_BUTTON buttons[] = {{IDOK, L"Restart the driver"}};
@@ -9060,7 +9055,7 @@ void RestartGraphicsDriver() {
 }
 
 // ---------------------------------------------------------------------------
-// Settings > About: version, license, credits and the manual update check.
+// The update check (the link at the bottom of the Overview) and Settings > About.
 // Nothing here runs on its own: the check starts only when the user clicks.
 // ---------------------------------------------------------------------------
 
@@ -9083,23 +9078,11 @@ core::UpdateChannel ChosenChannel() {
 // `summary` gets one line per change undone. False when something couldn't be undone.
 bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error);
 
-const wchar_t* AboutCredits() {
-    return L"Third-party code: PresentMon (Intel, MIT), NVAPI (NVIDIA, MIT), MinHook (BSD 2-clause), Vulkan-Headers (Apache 2.0 and MIT), "
-           L"cereal (BSD 3-clause), concurrentqueue (simplified BSD) and AMD Display Library definitions (AMD, MIT).\n\n"
-           L"Overlay: the OLED pixel shift comes from CapFrameX (MIT), and Tiles follows its design.\n"
-           L"Make this game HDR: the highlight curve from PumboAutoHDR by Filippo Tarpini (MIT), with a color blend by MaxG3D.\n"
-           L"G-SYNC research: Orbmu2k (NvidiaGsyncTweaks) and u/PykeFeed.\n"
-           L"Motion clarity: the CRT beam simulator by Mark Rejhon (Blur Busters) and Timothy Lottes (MIT); "
-           L"the sharper rolling scan from Timothy Lottes' rolling black frame shaders (MIT).\n"
-           L"Low latency pacing ideas: ReLimiter (MIT), LatencyFleX (Apache 2.0).\n"
-           L"In-game limiter and driver pacing ideas: RTSS and Special K.\n"
-           L"Stutter analysis ideas: Stuttometer (pauses, uneven pacing) and stutter-guard (dropped frame data, the second MPO setting).\n"
-           L"Check other apps and blocking overlays: ideas from ZeroHook.\n"
-           L"Motion clarity ideas: BFI Presenter and ShaderBeam.\n"
-           L"HDR ideas: Luma by Filippo Tarpini.\n\n"
-           L"NVIDIA and Reflex are trademarks of NVIDIA Corporation. Flatline isn't made or endorsed by NVIDIA.\n\n"
-           L"The PresentMon, MinHook, CapFrameX, Vulkan-Headers, CRT beam simulator, Lottes rolling black frame and PumboAutoHDR license files are in the Flatline folder.";
-}
+// 2.11: the parts of others Flatline has in it. Their licenses are in THIRD-PARTY-NOTICES.txt.
+constexpr const wchar_t* kAboutCredits =
+    L"PresentMon (Intel), CapFrameX, NVAPI (NVIDIA), AMD Display Library, MinHook, Vulkan-Headers, cereal, concurrentqueue, "
+    L"CRT beam simulator (Mark Rejhon, Timothy Lottes) and PumboAutoHDR (Filippo Tarpini, MaxG3D).";
+bool g_creditsOpen = false;
 
 // 1.79: the check at start. At most one a day, with its own switch in About (on by default). No timer runs
 // between starts: one shot after start, then at most one request on a low-priority thread with short
@@ -9145,25 +9128,46 @@ void RunAutoUpdateCheck() {
 
 void OnAutoUpdateChecked(LPARAM lParam);
 
-void SetAboutStatus(const std::wstring& text) {
-    if (!g_controls.aboutStatus) return;
-    SetWindowTextW(g_controls.aboutStatus, text.c_str());
-    if (g_sectionOpen[kAboutSection]) LayoutScrollPage(kSettingsTab);
+// 2.11: the bottom line of the Overview says the version; for ten seconds after something happened, that instead.
+std::wstring g_updateMessage;
+
+void SyncUpdateLine() {
+    auto& c = g_controls;
+    if (!c.updateLink) return;
+    const std::wstring text = core::UpdateLinkText(g_updateWork, g_updateNoticeVersion);
+    const bool offer = g_updateWork == core::UpdateWork::None && !g_updateNoticeVersion.empty();
+    SendMessageW(c.updateLink, WM_SETFONT, reinterpret_cast<WPARAM>(offer ? g_boldFont : g_linkFont), FALSE);
+    EnableControl(c.updateLink, !UpdateBusy());
+    SetTextIfChanged(c.updateLine, g_updateMessage.empty() ? FLATLINE_TITLE_W : g_updateMessage);
+    if (ControlText(c.updateLink) != text) {
+        SetWindowTextW(c.updateLink, text.c_str());
+        if (g_settingsWindow && g_activeTab == kOverviewTab) LayoutSettingsControls(g_settingsWindow);
+    }
+    InvalidateRect(c.updateLink, nullptr, TRUE);
 }
 
-void SyncAboutControls() {
-    auto& c = g_controls;
-    if (!c.aboutCheck) return;
-    SetWindowTextW(c.aboutCheck, core::UpdateButtonText(g_updateWork));
-    EnableWindow(c.aboutCheck, !UpdateBusy());
-    if (g_sectionOpen[kAboutSection]) LayoutScrollPage(kSettingsTab);
+void ShowUpdateMessage(const std::wstring& text) {
+    g_updateMessage = text;
+    if (g_settingsWindow) {
+        KillTimer(g_settingsWindow, kUpdateLineTimer);
+        // Stays while Flatline downloads.
+        if (!text.empty() && !UpdateBusy()) SetTimer(g_settingsWindow, kUpdateLineTimer, 10000, nullptr);
+    }
+    SyncUpdateLine();
+}
+
+// The version an update check found, or empty. It stays in the link until Flatline closes.
+void NoteNewerVersion(const std::wstring& version) {
+    g_updateNoticeVersion = version;
+    SyncUpdateLine();
+    SetTrayTip();
 }
 
 void CheckForUpdates() {
     if (UpdateBusy()) return;
     g_updateWork = core::UpdateWork::Checking;
-    SyncAboutControls();
-    SetAboutStatus(L"Checking GitHub for a newer Flatline…");
+    ShowUpdateMessage(L"");
+    ScrollPage(kOverviewTab, g_contentHeight[kOverviewTab]);   // The answer shows in the last line.
     HWND target = g_settingsWindow;
     const auto channel = ChosenChannel();
     std::thread([target, channel] {
@@ -9181,9 +9185,7 @@ void OnAutoUpdateChecked(LPARAM lParam) {
     const auto offer = result->state == State::Newer ? core::UpdateOffer::Newer
                      : result->state == State::SwitchChannel ? core::UpdateOffer::SwitchChannel : core::UpdateOffer::None;
     if (!core::AutoNoticeWanted(offer) || UpdateBusy()) return;
-    g_updateNoticeVersion = Widen(result->info.version) + (ChosenChannel() == core::UpdateChannel::Experimental ? L" Experimental" : L"");
-    SetAboutStatus(L"Flatline " + g_updateNoticeVersion + L" is available. Click Check for updates to see what's new and install it.");
-    SetTrayTip();
+    NoteNewerVersion(Widen(result->info.version) + (ChosenChannel() == core::UpdateChannel::Experimental && !result->noExperimentalFeatures ? L" Experimental" : L""));
 }
 
 // Settings > About > Check at startup. Turning it off keeps the date of the last check.
@@ -9196,8 +9198,7 @@ void ToggleAutoUpdateCheck() {
 
 void InstallUpdate(const core::UpdateInfo& info) {
     g_updateWork = core::UpdateWork::Downloading;
-    SyncAboutControls();
-    SetAboutStatus(L"Downloading Flatline " + Widen(info.version) + L"…");
+    ShowUpdateMessage(L"Downloading Flatline " + Widen(info.version) + L"…");
     SaveSettings();   // The update backs up the settings as they are now.
     HWND target = g_settingsWindow;
     const auto folder = ExeFolder();
@@ -9212,30 +9213,15 @@ void InstallUpdate(const core::UpdateInfo& info) {
 void OnUpdateChecked(LPARAM lParam) {
     std::unique_ptr<updater::CheckResult> result(reinterpret_cast<updater::CheckResult*>(lParam));
     g_updateWork = core::UpdateWork::None;
-    SyncAboutControls();
+    SyncUpdateLine();
     TASKDIALOGCONFIG config{sizeof(config)};
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
     config.hwndParent = IsWindowVisible(g_settingsWindow) ? g_settingsWindow : nullptr;
     config.pszWindowTitle = L"Flatline updates";
-    if (result->state == updater::CheckResult::State::Error) {
-        SetAboutStatus(result->message);
-        config.dwCommonButtons = TDCBF_OK_BUTTON;
-        config.pszMainIcon = TD_WARNING_ICON;
-        config.pszMainInstruction = L"Couldn't check for updates";
-        config.pszContent = result->message.c_str();
-        spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
-        return;
-    }
+    if (result->state == updater::CheckResult::State::Error) { ShowUpdateMessage(result->message); return; }
     if (result->state == updater::CheckResult::State::UpToDate) {
-        const std::wstring text = FLATLINE_TITLE_W L" is up to date.";
-        SetAboutStatus(text);
-        config.dwCommonButtons = TDCBF_OK_BUTTON;
-        config.pszMainIcon = TD_INFORMATION_ICON;
-        config.pszMainInstruction = L"Flatline is up to date";
-        std::wstring content = L"You have version " SPIKEBUSTER_VERSION_W L", the newest.";
-        if (result->noExperimentalFeatures) content += L"\n\n" + core::NoExperimentalText();   // 1.70
-        config.pszContent = content.c_str();
-        spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
+        NoteNewerVersion(L"");
+        ShowUpdateMessage(result->noExperimentalFeatures ? L"Up to date. Nothing experimental right now." : L"Up to date");
         return;
     }
     g_updateOffer = result->info;
@@ -9246,13 +9232,11 @@ void OnUpdateChecked(LPARAM lParam) {
     std::wstring title, content = L"You have " FLATLINE_TITLE_W L".";
     if (backToStable) {
         // 1.48: offered even when Stable's version is the same or lower.
-        SetAboutStatus(L"Stable " + version + L" is available.");
         title = L"Go back to Stable " + version + L"?";
         content = L"You have " FLATLINE_TITLE_W L".\n\n" + (result->noExperimentalFeatures ? core::NoExperimentalText() + L"\n\n" : std::wstring()) +
-                  L"Going back turns off every experimental feature and undoes its changes on this PC first. "
-                  L"Then Stable " + version + L" is installed in this folder and Flatline restarts. Your settings are backed up first.";
+                  L"This turns off every experimental feature, undoes its changes and installs Stable " + version + L" in this folder. Flatline restarts. Your settings are backed up first.";
     } else {
-        SetAboutStatus(L"Flatline " + version + L" is available.");
+        if (result->state == updater::CheckResult::State::Newer) NoteNewerVersion(version);
         title = L"Flatline " + version + L" is available";
         if (toExperimental && !kExperimentalBuild) {
             title = L"Switch to Flatline " + version + L"?";
@@ -9260,7 +9244,7 @@ void OnUpdateChecked(LPARAM lParam) {
         }
         if (result->noExperimentalFeatures) content += L"\n\n" + core::NoExperimentalText();
         if (!result->info.notes.empty()) content += L"\n\nWhat's new:\n" + Widen(result->info.notes);
-        content += L"\n\nInstalling restarts Flatline in this folder. Your settings are backed up first.";
+        content += L"\n\nFlatline restarts. Your settings are backed up first.";
     }
     enum { kInstall = 100, kNotNow = 101 };
     const std::wstring installText = backToStable ? L"Go back to Stable" : toExperimental && !kExperimentalBuild ? L"Install Experimental" : L"Install update";
@@ -9274,7 +9258,6 @@ void OnUpdateChecked(LPARAM lParam) {
     if (backToStable) {
         std::wstring summary, error;
         if (!RevertExperimentalFeatures(summary, error)) {
-            SetAboutStatus(L"Still on Experimental. " + error);
             TASKDIALOGCONFIG warn{sizeof(warn)};
             warn.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
             warn.hwndParent = config.hwndParent;
@@ -9282,7 +9265,7 @@ void OnUpdateChecked(LPARAM lParam) {
             warn.pszWindowTitle = L"Flatline updates";
             warn.pszMainIcon = TD_WARNING_ICON;
             warn.pszMainInstruction = L"Still on Experimental";
-            const std::wstring text = error + L"\n\nStable was not installed. Try again, or turn off the experimental features in Settings > Experimental first.";
+            const std::wstring text = error + L"\n\nStable was not installed. Turn off the experimental features yourself, then try again.";
             warn.pszContent = text.c_str();
             spikebuster::dialogs::ThemedTaskDialog(&warn, nullptr, nullptr, nullptr);
             return;
@@ -9293,6 +9276,9 @@ void OnUpdateChecked(LPARAM lParam) {
 
 // 1.48: the Update channel list in About. Experimental asks first; nothing is downloaded
 // until Check for updates.
+// 2.11: under the list while this build isn't the chosen channel's.
+bool ChannelNoteShown() { return ChosenChannel() != (kExperimentalBuild ? core::UpdateChannel::Experimental : core::UpdateChannel::Stable); }
+
 void SyncChannelCombo() {
     if (g_controls.aboutChannel) SendMessageW(g_controls.aboutChannel, CB_SETCURSEL, static_cast<WPARAM>(ChosenChannel()), 0);
 }
@@ -9307,10 +9293,7 @@ void ChangeUpdateChannel(int index) {
         config.pszWindowTitle = L"Flatline updates";
         config.pszMainIcon = TD_WARNING_ICON;
         config.pszMainInstruction = L"Switch to Experimental builds?";
-        config.pszContent = L"Experimental builds get new features before they are widely tested. Something may not work. "
-                            L"You can go back to Stable at any time.\n\n"
-                            L"Experimental features stay off until you turn them on, and each one can be undone.\n\n"
-                            L"Nothing is downloaded until you click Check for updates.";
+        config.pszContent = L"Experimental builds get new features before they are widely tested. Something may not work. You can go back to Stable at any time.\n\nClick Check for updates on the Overview to get one.";
         enum { kUse = 100, kStay = 101 };
         TASKDIALOG_BUTTON buttons[] = {{kUse, L"Use Experimental"}, {kStay, L"Stay on Stable"}};
         config.pButtons = buttons; config.cButtons = 2; config.nDefaultButton = kStay;
@@ -9320,10 +9303,8 @@ void ChangeUpdateChannel(int index) {
     g_settings.updateChannel = static_cast<int>(chosen);
     SaveSettings();
     SyncChannelCombo();
-    if (chosen == core::UpdateChannel::Experimental)
-        SetAboutStatus(kExperimentalBuild ? L"Experimental chosen." : L"Experimental chosen. Click Check for updates to get the Experimental build.");
-    else
-        SetAboutStatus(kExperimentalBuild ? L"Stable chosen. Click Check for updates to go back to Stable." : L"Stable chosen.");
+    NoteNewerVersion(L"");   // Found on the other channel.
+    LayoutScrollPage(kSettingsTab);
 }
 
 void OnUpdateInstalled(WPARAM wParam, LPARAM lParam) {
@@ -9345,9 +9326,8 @@ void OnUpdateInstalled(WPARAM wParam, LPARAM lParam) {
         updater::RollBack(ExeFolder());
         problem = L"The new Flatline wouldn't start, so the old version was put back.";
     }
-    SyncAboutControls();
     if (problem.empty()) problem = L"The update didn't finish.";
-    SetAboutStatus(L"Update not installed. " + problem);
+    ShowUpdateMessage(L"Update not installed");
     TASKDIALOGCONFIG config{sizeof(config)};
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
     config.hwndParent = IsWindowVisible(g_settingsWindow) ? g_settingsWindow : nullptr;
@@ -9574,7 +9554,7 @@ void ChooseOverlays() {
             const auto count = std::count_if(files.begin(), files.end(), [&](const auto& f) { return f.id == b.id; });
             if (!count && !chosen.count(b.id)) continue;
             const bool on = chosen.count(b.id) != 0;
-            texts.push_back((on ? L"Allow " : L"Block ") + core::OverlayName(b.id) + (on ? L" again\nBlocked now. Games can load it again from their next start." : std::wstring(L"\n") + b.stops));
+            texts.push_back((on ? L"Allow " : L"Block ") + core::OverlayName(b.id) + (on ? L" again\nBlocked now." : std::wstring(L"\n") + b.stops));
             ids.push_back(b.id);
         }
         constexpr int kFirst = 400, kDone = 399;
@@ -9587,9 +9567,8 @@ void ChooseOverlays() {
         config.pszMainIcon = TD_INFORMATION_ICON;
         config.pszMainInstruction = texts.empty() ? L"No overlays found on this PC" : L"Which overlays should stay out of your games?";
         config.pszContent = texts.empty()
-            ? L"Flatline looked in the usual folders of Steam, Discord, RTSS, OBS, Epic, EA, Ubisoft, GOG and Overwolf."
-            : L"A blocked overlay can't load into any game, from the game's next start. Its own app keeps working and can still update it. "
-              L"If an update replaces a blocked file, Flatline blocks it again while Flatline is running and each time it starts.\n\nReShade, Special K and your GPU's own tools are never blocked.";
+            ? L"Flatline looked for Steam, Discord, RTSS, OBS, Epic, EA, Ubisoft, GOG and Overwolf."
+            : L"A blocked overlay can't load into any game, from the game's next start. Its own app keeps working. ReShade, Special K and your GPU's own tools are never blocked.";
         config.pButtons = buttons.data();
         config.cButtons = static_cast<UINT>(buttons.size());
         config.nDefaultButton = kDone;
@@ -9657,11 +9636,8 @@ void ChooseBackgroundApps() {
         config.pszMainIcon = TD_INFORMATION_ICON;
         config.pszMainInstruction = apps.empty() ? L"No RGB or sensor apps found" : L"Which background apps should stop?";
         config.pszContent = apps.empty()
-            ? L"Flatline looked for the services and startup entries of iCUE, Armoury Crate, Aura, SignalRGB, OpenRGB, Mystic Light, MSI Center, RGB Fusion, NZXT CAM, G HUB, Synapse and SteelSeries GG."
-            : L"Some of these apps read your hardware many times a second, which can cause small stutters. Stopping one sets its services "
-              L"to Manual and turns off its startup entries, the same switch as Task Manager's Startup apps. Nothing is deleted.\n\n"
-              L"Its window app may stay open until you close it or restart Windows.\n\n"
-              L"If an app controls your fans, pump or lighting, they go back to their defaults while it's stopped. Check your temperatures afterward.";
+            ? L"Flatline looked for iCUE, Armoury Crate, Aura, SignalRGB, OpenRGB, Mystic Light, MSI Center, RGB Fusion, NZXT CAM, G HUB, Synapse and SteelSeries GG."
+            : L"Stopping one turns off its services and startup entries. Restore puts them back.\n\nIf it controls your fans, pump or lighting, they go back to their defaults. Check your temperatures afterward.";
         const std::wstring content = std::wstring(config.pszContent) + (alreadyOff.empty() ? L"" : L"\n\nAlready off: " + alreadyOff + L".");
         config.pszContent = content.c_str();
         config.pButtons = buttons.data();
@@ -9685,9 +9661,7 @@ void ChooseBackgroundApps() {
             warn.hwndParent = config.hwndParent;
             warn.pszWindowTitle = L"Flatline";
             warn.pszMainIcon = TD_WARNING_ICON;
-            warn.pszContent = L"If this app controls your fans, pump, lighting or a laptop's power mode, they go back to their default "
-                              L"behavior while it's stopped. On some PCs that means louder fans, a slower pump or a quieter power mode.\n\n"
-                              L"Check your temperatures after stopping it. Restore puts everything back.";
+            warn.pszContent = L"If it controls your fans, pump or lighting, they go back to their defaults: louder fans or a slower pump on some PCs.\n\nCheck your temperatures afterward. Restore puts everything back.";
             enum { kStop = 100, kCancel = 101 };
             const std::wstring stopText = L"Stop " + app.app;
             TASKDIALOG_BUTTON warnButtons[] = {{kStop, stopText.c_str()}, {kCancel, L"Cancel"}};
@@ -9733,7 +9707,7 @@ void ShowBeforeAfter() {
     std::wstring text;
     for (const auto& g : games) text += Widen(g.application) + L"\n" + core::ComparisonLine(g) + L"\n\n";
     while (!text.empty() && text.back() == L'\n') text.pop_back();
-    if (since.empty()) text = L"Turn on one of the experimental features above, then play as usual. Flatline compares each game's sessions from before the change with the ones after it.";
+    if (since.empty()) text = L"Turn on one of the features above, then play as usual. Flatline compares each game's sessions before and after.";
     else if (games.empty()) text = L"No game was played for a minute or longer since your change on " + since.substr(0, 16) + L". Play as usual, then look again.";
     TASKDIALOGCONFIG config{sizeof(config)};
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
@@ -9744,9 +9718,7 @@ void ShowBeforeAfter() {
     const std::wstring heading = since.empty() ? L"Nothing to compare yet" : L"Since your change on " + since.substr(0, 16);
     config.pszMainInstruction = heading.c_str();
     config.pszContent = text.c_str();
-    config.pszExpandedInformation = L"Each side uses the newest 10 sessions of a minute or longer, and at least 3. Stutters are frame-time "
-                                    L"spikes a minute; 1% lows are shown as a share of the average frame rate, so a different cap doesn't "
-                                    L"change them. Changes under 15% count as about the same.";
+    config.pszExpandedInformation = L"The newest 3 to 10 sessions of a minute or longer on each side. Changes under 15% count as about the same.";
     config.pszCollapsedControlText = L"How this is measured";
     config.pszExpandedControlText = L"Hide";
     spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
@@ -9770,17 +9742,9 @@ void StartExperimentalFeatures() {
 }
 
 constexpr wchar_t kAdminReasons[] =
-    L"Windows lets only administrators do these, and Flatline needs them:\n"
-    L"- Measure frame timing: Flatline reads the same Windows event trace PresentMon and CapFrameX use. Windows starts it only for administrators.\n"
-    L"- Limit a game's frame rate: Flatline's limiter loads into the game you play, and many games run with rights only an administrator can reach.\n"
-    L"- Change NVIDIA driver settings you ask for (G-SYNC, frame caps, Apps that flicker). Windows protects them, and Flatline saves the old values first.\n"
-    L"- Start with Windows, if you turn it on: a Windows scheduled task starts Flatline with these rights at sign-in, without asking each time.\n"
-    L"- Experimental build: block overlay files, stop RGB or sensor services, and switch FreeSync or Radeon Chill on AMD cards, only when you turn those on.\n\n"
-    L"Flatline doesn't install a service or driver, starts with Windows only if you turn that on, and sends nothing anywhere. It only goes online to check for updates (once a day when it starts, unless you turn that off in About) and when you click Find HDR mods. "
-    L"Uninstall puts back everything it changed. The source code is public under GPL-3.0.";
+    L"Windows asks for these rights to read frame times, load the limiter into a game, change NVIDIA settings and start with Windows. The Experimental build also uses them for overlays, RGB apps and AMD settings.\n\nFlatline installs no service or driver, and Uninstall puts everything back.";
 constexpr wchar_t kAdminWithout[] =
-    L"Nothing: Windows asks for administrator rights before Flatline starts, and if you choose No, Flatline doesn't open. "
-    L"Without the event trace it couldn't measure a single frame, and every other feature builds on that.";
+    L"Nothing: Flatline doesn't open without administrator rights, because it couldn't measure a single frame.";
 
 // Settings > About (1.56): why Flatline runs as administrator, and what that does and
 // doesn't mean, so nobody has to take it on trust.
@@ -9797,6 +9761,15 @@ void ShowAdminReasons() {
     config.pszCollapsedControlText = L"What works without them";
     config.pszExpandedControlText = L"Hide";
     spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
+}
+
+HWND GuideLink(core::Guide section) { return g_controls.guides[static_cast<size_t>(section)]; }
+
+// The Guide link at the right end of a line; returns the width it takes there.
+int PlaceGuide(core::Guide section, int y, int w, int h) {
+    const int linkW = UiTextWidth(L"Guide") + Ui(4);
+    Place(GuideLink(section), w - linkW, y, linkW, h);
+    return linkW + Ui(12);
 }
 
 int LayoutSettingsPage(int w) {
@@ -9944,7 +9917,7 @@ int LayoutSettingsPage(int w) {
         y = FlowButtons({c.reportBrowse, c.reportOpen, c.reportDelete}, y, w) + Ui(8);
     }
     open = header(5);
-    SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps}, open);
+    SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps, GuideLink(core::Guide::Limiter)}, open);
     if (open) {
         Place(c.capNewGames, 0, y, w, row);
         y += row + Ui(4);
@@ -9956,6 +9929,7 @@ int LayoutSettingsPage(int w) {
         const int hintH = UiWrappedTextHeight(ControlText(c.driverHint), w);
         Place(c.driverHint, 0, y, w, hintH);
         y += hintH + Ui(8);
+        PlaceGuide(core::Guide::Limiter, y, w, row);
         y = FlowButtons({c.removeCaps}, y, w) + Ui(8);
     }
     if (c.powerHint) { const auto hint = PowerHintText(); if (ControlText(c.powerHint) != hint) SetWindowTextW(c.powerHint, hint.c_str()); }
@@ -10018,7 +9992,7 @@ int LayoutSettingsPage(int w) {
     open = false;
     if (kExperimentalBuild) open = header(kExperimentalSection);
     else SetVisible(c.sections[kExperimentalSection], false);
-    SetVisible({c.expHint, c.expOverlayBlock, c.expOverlayChoose, c.expBgApps, c.expBgChoose, c.expCompare}, open);
+    SetVisible({c.expHint, c.expOverlayBlock, c.expOverlayChoose, c.expBgApps, c.expBgChoose, c.expCompare, GuideLink(core::Guide::Experimental)}, open);
     if (open) {
         const int hintH = UiWrappedTextHeight(ControlText(c.expHint), w);
         Place(c.expHint, 0, y, w, hintH);
@@ -10032,21 +10006,32 @@ int LayoutSettingsPage(int w) {
         y += row + Ui(4);
         Place(c.expBgChoose, indent, y, std::min(w - indent, ButtonW(L"Choose apps…")), row);
         y += row + Ui(14);
+        PlaceGuide(core::Guide::Experimental, y, w, row);
         Place(c.expCompare, 0, y, std::min(w, ButtonW(L"Before and after…")), row);
         y += row + Ui(8);
     }
     open = header(kAboutSection);
-    SetVisible({c.aboutText, c.aboutSupport, c.aboutFeedback, c.aboutChannelLabel, c.aboutChannel, c.aboutAuto, c.aboutCheck, c.aboutLicense, c.aboutAdmin, c.aboutStatus, c.aboutCredits}, open);
+    SetVisible({c.aboutText, c.aboutSource, c.aboutLicense, c.aboutFeedback, c.aboutSupport, c.aboutAdmin, c.aboutChannelLabel, c.aboutChannel, c.aboutAuto, c.aboutCreditsToggle}, open);
+    SetVisible(c.aboutChannelNote, open && ChannelNoteShown());
+    SetVisible({c.aboutCredits, c.aboutNotices}, open && g_creditsOpen);
     if (open) {
+        const auto placeLinks = [&](std::initializer_list<HWND> links) {   // Side by side, wrapped where they don't fit.
+            int x = 0;
+            for (HWND link : links) {
+                const int linkW = UiTextWidth(ControlText(link).c_str()) + Ui(4);
+                if (x > 0 && x + linkW > w) { x = 0; y += line + Ui(8); }
+                Place(link, x, y, std::min(w, linkW), line + Ui(4));
+                x += linkW + Ui(16);
+            }
+            y += line + Ui(12);
+        };
         const int textH = UiWrappedTextHeight(ControlText(c.aboutText), w);
         Place(c.aboutText, 0, y, w, textH);
         y += textH + Ui(6);
-        Place(c.aboutSupport, 0, y, std::min(w, UiTextWidth(kSupportText) + Ui(4)), line + Ui(4));
-        y += line + Ui(8);
-        Place(c.aboutFeedback, 0, y, std::min(w, UiTextWidth(kFeedbackText) + Ui(4)), line + Ui(4));   // 1.86
-        y += line + Ui(14);
+        placeLinks({c.aboutSource, c.aboutLicense, c.aboutFeedback});
+        y = FlowButtons({c.aboutSupport, c.aboutAdmin}, y, w) + Ui(12);
         {
-            // 1.48: Update channel, next to Check for updates.
+            // 1.48: Update channel.
             const int labelW = UiTextWidth(L"Update channel") + Ui(12);
             const int comboW = ComboFitWidth(c.aboutChannel);
             if (labelW + comboW <= w) {
@@ -10059,21 +10044,20 @@ int LayoutSettingsPage(int w) {
             }
             y += row + Ui(8);
         }
+        if (ChannelNoteShown()) {
+            const int noteH = UiWrappedTextHeight(ControlText(c.aboutChannelNote), w);
+            Place(c.aboutChannelNote, 0, y, w, noteH);
+            y += noteH + Ui(8);
+        }
         Place(c.aboutAuto, 0, y, w, row);   // 1.79
         y += row + Ui(8);
-        y = FlowButtons({c.aboutCheck, c.aboutLicense, c.aboutAdmin}, y, w) + Ui(6);
-        const auto status = ControlText(c.aboutStatus);
-        if (!status.empty()) {
-            const int statusH = UiWrappedTextHeight(status, w);
-            Place(c.aboutStatus, 0, y, w, statusH);
-            y += statusH + Ui(6);
-        } else {
-            Place(c.aboutStatus, 0, y, w, 0);
+        placeLinks({c.aboutCreditsToggle});
+        if (g_creditsOpen) {
+            const int creditsH = UiWrappedTextHeight(ControlText(c.aboutCredits), w);
+            Place(c.aboutCredits, 0, y, w, creditsH);
+            y += creditsH + Ui(4);
+            placeLinks({c.aboutNotices});
         }
-        y += Ui(10);
-        const int creditsH = UiWrappedTextHeight(ControlText(c.aboutCredits), w);
-        Place(c.aboutCredits, 0, y, w, creditsH);
-        y += creditsH + Ui(8);
     }
     y += Ui(8);
     return y + g_scroll[kSettingsTab];
@@ -10092,14 +10076,17 @@ int LayoutGsyncPage(int w) {
     for (HWND control : {c.gsyncRestart, c.gsyncDefaults, c.presentHeader, c.presentStatus}) SetVisible(control, !other);
     if (other) {
         SetVisible(c.presentLayered, false);
+        const int guideW = PlaceGuide(core::Guide::Gsync, y, w, UiTextHeight());
         for (HWND text : {c.gsyncHint, c.gsyncStatus}) {
-            const int height = UiWrappedTextHeight(ControlText(text), w);
-            Place(text, 0, y, w, height);
+            const int textW = text == c.gsyncHint ? w - guideW : w;
+            const int height = UiWrappedTextHeight(ControlText(text), textW);
+            Place(text, 0, y, textW, height);
             y += height + Ui(10);
         }
     } else {
-        const int hintH = UiWrappedTextHeight(ControlText(c.gsyncHint), w);
-        Place(c.gsyncHint, 0, y, w, hintH);
+        const int hintW = w - PlaceGuide(core::Guide::Gsync, y, w, UiTextHeight());
+        const int hintH = UiWrappedTextHeight(ControlText(c.gsyncHint), hintW);
+        Place(c.gsyncHint, 0, y, hintW, hintH);
         y += hintH + Ui(10);
         const int gsyncLabelW = GsyncLabelColumnWidth();
         int comboW = 0, shownW = 0;
@@ -10491,18 +10478,14 @@ bool ConfirmMotionFlicker(core::MotionMode mode) {
     static std::wstring content;
     content.clear();
     if (warn) {
-        content = L"Moving pictures get much sharper: Flatline shows each game frame for a moment and keeps the screen dark in between.\n\n"
-                  L"The whole screen flashes " + MotionFlashesText(mode) + L" times a second and looks dimmer. Many people see that as flicker.\n\n"
-                  L"Flatline checks your display first, while you play. The picture keeps its normal brightness until 2 minutes have passed without a missed refresh, then the flashing starts by itself. "
-                  L"A miss after that stops it, and you may see one blink. The third miss ends it until the game restarts.\n\n"
-                  L"\u2022 Don't use it if you have photosensitive epilepsy, or if flicker gives you headaches, eye strain or nausea.\n"
-                  L"\u2022 Stop at once if you feel unwell.";
-        if (!keys.empty()) content += L"\n\u2022 " + keys + L" turns it off in the game.";
-        content += L"\n\n";
+        content = L"The screen flashes " + MotionFlashesText(mode) + L" times a second and looks dimmer. "
+                  L"Don't use this if you have photosensitive epilepsy, or if flicker makes you unwell.\n\n"
+                  L"It starts by itself after 2 minutes without a missed refresh.";
+        if (!keys.empty()) content += L" " + keys + L" turns it off.";
+        content += L"\n\nWhat kind of display is this?";
+    } else {
+        content = L"You can change this later on the Motion tab.";
     }
-    if (warn) content += L"What kind of display is this?\n";
-    content += L"On an LCD, Flatline now and then shifts which refresh is lit, so long sessions don't leave a faint ghost image. "
-               L"You can change this later on the Motion tab.";
     TASKDIALOGCONFIG config{sizeof(config)};
     config.hwndParent = g_settingsWindow;
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
@@ -10544,15 +10527,14 @@ void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wst
     const std::wstring found = antiCheat.empty() ? std::wstring(L"anti-cheat") : antiCheat;
     if (ask == core::LoadAsk::Refuse) {
         heading = feature + L" can't be used in this game";
-        content = exe + L" uses " + found + L". " + feature + L" has to load into the game, and online that can get you kicked or banned. Flatline leaves it off.";
+        content = exe + L" uses " + found + L". " + feature + L" would load into the game, and online that can get you kicked or banned.";
     } else if (ask == core::LoadAsk::Risk) {
         heading = feature + L" isn't safe with anti-cheat";
-        content = exe + L" uses " + found + L". You allowed Flatline's limiter there, but not this.\n\n" + feature +
-                  L" loads into the game and changes its picture. Online, that can get you kicked or banned. Only use it offline.";
+        content = exe + L" uses " + found + L". You allowed Flatline's limiter there, but not this.\n\nIt loads into the game and changes its picture. Online, that can get you kicked or banned. Only use it offline.";
     } else {
         heading = feature + L" loads into the game";
         content = (running ? L"Flatline found no anti-cheat in " + exe + L", but it can miss one." : exe + L" isn't running, so Flatline couldn't check it for anti-cheat.") +
-                  L"\n\nSome online games kick or ban players for tools that load into them. Only use it for offline play.\n\nFlatline asks this once for each game.";
+                  L"\n\nSome online games kick or ban players for tools that load into them. Only use it offline. Flatline asks this once for each game.";
     }
 }
 
@@ -10728,7 +10710,7 @@ void InGameKeyPressed(size_t i) {
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     if (!LimiterHasGame()) { ShowToast(L"Flatline: start a game first", monitor); return; }
     if (i == kPacingKey) {
-        SetPacingPoint(EffectivePacing() == 1 ? 0 : 1);
+        SetPacingPoint(core::NextPacing(EffectivePacing(), NvidiaDriverHere() && NvidiaPacingPossible()));
         ShowToast(core::PacingShortcutText(EffectivePacing(), UsingLive()), monitor);
         return;
     }
@@ -10815,7 +10797,7 @@ core::MotionProof MotionProofOf(const pc::HostStatus& live);
 
 // The longest notice there is, with the two that can follow it (NoticeAloneCheck).
 std::wstring MotionStrobeNotice(core::MotionMode mode) {
-    return std::wstring(MotionModeLabel(mode)) + L": Flatline checks your display for 2 minutes while you play. If it misses no refresh, the flashing starts by itself.";
+    return std::wstring(MotionModeLabel(mode)) + L": checking your display. The flashing starts by itself after 2 minutes without a missed refresh.";
 }
 
 void MotionNoticeTick(const pc::HostStatus& live) {
@@ -10830,7 +10812,7 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     else if (!g_motionPausedSince) g_motionPausedSince = now;
     if (!g_motionPauseTold && g_motionPausedSince && core::MotionPauseWorthTelling(static_cast<int32_t>(live.motionWait), now - g_motionPausedSince)) {
         g_motionPauseTold = true;
-        ShowToast(L"Motion clarity paused: the game stopped showing frames (a loading screen, or its window is hidden). It comes back by itself.", monitor);
+        ShowToast(L"Motion clarity paused: the game stopped showing frames. It comes back by itself.", monitor);
     }
     // 1.98: just before the first strobing, and when it has ended for this game.
     if (live.motionState == core::MotionState::Running && core::MotionStrobes(mode)) {
@@ -10855,99 +10837,56 @@ void MotionNoticeTick(const pc::HostStatus& live) {
         ShowToast(L"Motion clarity is on for this game: " + MotionChoiceText(mode, CurrentMotionRate()) + L"." + restart + off, monitor);
     else if (notice == core::MotionNotice::Checking)
         // 1.85 (EeK): it measures while you play; no report to save.
-        ShowToast(std::wstring(MotionModeLabel(mode)) + L" only checks your display for now: accept the flicker warning on Flatline's Motion tab to use it." + restart + off, monitor);
+        ShowToast(std::wstring(MotionModeLabel(mode)) + L": check only. Accept the flicker warning on Flatline's Motion tab to use it." + restart + off, monitor);
     else
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
 }
 
 std::wstring MotionHintText() {
     if (!kExperimentalBuild)
-        return L"Motion clarity is being tried out in Flatline's Experimental build.\n\n"
-               L"It was rebuilt after it could flicker, light only part of the screen, or slow games down. It comes to this build "
-               L"once it has proven itself there. Until then games run without it, and your choices for each game are kept.\n\n"
-               L"To try it: Settings > About > Update channel > Experimental.";
-    const std::wstring steady = L"Steady motion makes movement smoother and sharper without darkening anything: every refresh gets a picture of its own.";
-    const std::wstring strobe = L"Black frames and CRT beam are sharper still, like a CRT, but they flash on purpose and look dimmer. "
-                                L"On the first real PC their timing slipped and they flickered violently. So Flatline now checks your display first, while you play: "
-                                L"the picture keeps its normal brightness, and the flashing starts by itself after 2 minutes without a missed refresh. "
-                                L"One miss later on stops it with the next picture, and the check starts over. The third miss ends it until the game restarts.";
+        return L"Motion clarity is still being tested, in the Experimental build only. To try it: Settings > About > Update channel. Your choices for each game are kept.";
     if (!MotionClarityAvailable())
-        return L"Motion clarity is off. It is an experimental feature: check the box above, then turn it on for each game here or with its shortcut in the game.\n\n" + steady + L"\n\n" + strobe + L" Your choices for each game are kept.";
-    const std::wstring own = L"Some monitors and TVs flash by themselves (G-SYNC Pulsar, ULMB, black frame insertion). Set that up below, and a mode that works together with it joins the list.";
-    return steady + L"\n\n" + strobe + L"\n\n" + own + L"\n\n"
-           L"\u2022 For single-player games on DirectX 11 or 12, in borderless or windowed mode (not exclusive fullscreen).\n"
-           L"\u2022 Not in games with anti-cheat: it runs inside the game, like Flatline's limiter.\n"
-           L"\u2022 G-SYNC stays off in each game it is on for: Flatline sets fixed refresh in the game's NVIDIA profile "
-           L"(listed under G-SYNC > Apps that flicker) and takes it out when you turn it off. The first time, restart the game.\n"
-           L"\u2022 It works while the game's window is in front. Switching to another window starts the check over. Unchecking the box above ends it at once.";
+        return L"Motion clarity is off. Check the box above, then pick a mode for each game. Your choices for each game are kept.";
+    return L"For DirectX 11 and 12 games you play offline, in borderless or windowed mode. Not with anti-cheat.";
 }
 
 std::wstring MotionWarningText() {
     const auto mode = CurrentMotionMode();
     if (!core::MotionStrobes(mode)) return {};
-    std::wstring text = L"Flicker warning: once the check has passed, the screen flashes " + MotionFlashesText(mode) + L" times a second. Don't use them if you have photosensitive epilepsy or are sensitive to flicker.";
+    std::wstring text = L"Flicker warning: the screen flashes " + MotionFlashesText(mode) + L" times a second. Don't use this if you have photosensitive epilepsy or are sensitive to flicker.";
     const auto keys = Trim(g_settings.motionHotkey);
     if (!keys.empty()) text += L" " + keys + L" turns it off at once.";
     if (StrobeHere().kind != core::DisplayStrobeKind::None)   // 1.99
-        text += L" This display was set up as flashing by itself: turn that off in its menu first. Two kinds of flashing at once double or darken the picture.";
+        text += L" Turn this display's own flashing off first: two kinds at once double or darken the picture.";
     return text;
 }
 
-std::wstring MotionModeInfoText(core::MotionMode mode, double hz) {
-    const std::wstring persistence = hz > 0 ? core::FormatFps(1000.0 / hz) + L" ms" : L"one refresh";
+std::wstring MotionModeInfoText(core::MotionMode mode) {
     switch (mode) {
-    case core::MotionMode::BlackFrames:
-        return L"The sharpest mode, with the strongest flicker.\n\n"
-               L"Each game frame is shown for one refresh (" + persistence + L"), then the screen is black until the next one.";
-    case core::MotionMode::CrtBeam:
-        return L"Softer flicker than black frames, slightly less sharp (with the default scan).\n\n"
-               L"Blur Busters' CRT beam simulator: each frame is drawn with a fading glow, like a CRT. Scan below picks how it is drawn.";
-    case core::MotionMode::Steady:
-        return L"Smoother and sharper movement, no flicker, full brightness.\n\n"
-               L"Flatline compares the game's last two frames to see what moves and where to. Then it shows a new picture on every refresh (" + persistence + L"), "
-               L"with everything moved on to where it should be at that moment. It never waits for a later game frame, as frame generation does. Something new, such as a shot you fire, can take up to one refresh longer to show.\n\n"
-               L"The new pictures are a good guess. Look for small errors around the edges of fast things. The higher the game's own frame rate, the fewer there are.";
+    case core::MotionMode::BlackFrames: return L"Shows black after each frame. The sharpest mode, with the strongest flicker.";
+    case core::MotionMode::CrtBeam: return L"Fades each frame like a CRT. Softer flicker than Black frames, slightly less sharp.";
+    case core::MotionMode::Steady: return L"Sharper, smoother movement at full brightness, without flicker. Fast edges can show small errors.";
     case core::MotionMode::Display:
         switch (StrobeHere().kind) {
         case core::DisplayStrobeKind::Pulsar:
-            return L"The monitor flashes its light once for each frame the game draws, at any frame rate from " + std::to_wstring(core::kPulsarLowFps) + L" up. "
-                   L"Flatline leaves the picture and G-SYNC alone and tells you when the game drops out of that range.";
-        case core::DisplayStrobeKind::None:
-            return L"Set up this display's own strobing with the button below first.";
-        default:
-            return L"The display flashes once on every refresh. When a game draws fewer frames than that, the same picture is flashed twice and you see double edges.\n\n"
-                   L"Flatline gives every flash a picture of its own (" + persistence + L" apart), with everything moved on to where it should be at that moment, as in Steady motion. "
-                   L"The flashing itself, the brightness and any flicker come from the display.\n\n"
-                   L"New in 1.99 and not tried on a real flashing display yet.";
+            return L"The monitor flashes once for each frame, from " + std::to_wstring(core::kPulsarLowFps) + L" fps up. Flatline leaves the picture and G-SYNC alone.";
+        case core::DisplayStrobeKind::None: return L"Set up this display's own strobing with the button below first.";
+        default: return L"Gives every flash of your display its own picture, so movement has no double edges.";
         }
-    default:
-        return L"The game as usual. Pick a mode to try it. Each game keeps its own.";
+    default: return L"Pick a mode to try it. Each game keeps its own.";
     }
 }
 
 // Under CRT beam's Scan list (1.49): what the scan does here.
 std::wstring MotionScanInfoText(core::MotionMode mode, bool hdr) {
     if (mode != core::MotionMode::CrtBeam) return L"";
+    const std::wstring bands = hdr ? L" Faint bands? Pick Whole screen at once." : L" Faint bands? Try another Display gamma, or Whole screen at once.";
     const auto scan = core::CrtScanFromInt(g_settings.motionCrtScan);
-    if (scan == core::CrtScan::Sharp)
-        return std::wstring(L"Sharper motion. The picture is still drawn from top to bottom, but in a few steps, so most rows "
-                            L"show for one refresh instead of two (Timothy Lottes' timing). Thin soft seams sit between the steps.\n\n") +
-               (hdr ? L"If you still see faint horizontal bands, pick Whole screen at once."
-                    : L"If you still see faint horizontal bands, try another Display gamma, or pick Whole screen at once.");
-    if (scan == core::CrtScan::Rolling)
-        return std::wstring(L"Softer flicker. The picture is drawn from top to bottom, like a CRT.\n\n") +
-               (hdr ? L"If you see faint horizontal bands, pick Whole screen at once."
-                    : L"If you see faint horizontal bands, try another Display gamma, or pick Whole screen at once.");
-    std::wstring text = L"More flicker, about as much as Black frames. The whole screen lights at once and fades, "
-                        L"so there are never horizontal bands, whatever your display or Display gamma.";
+    if (scan == core::CrtScan::Sharp) return L"Sharper, drawn from top to bottom in a few steps." + bands;
+    if (scan == core::CrtScan::Rolling) return L"Softer flicker, drawn from top to bottom." + bands;
+    std::wstring text = L"More flicker, but never any bands.";
     const auto rate = CurrentMotionRate();
-    if (rate.fractional) {
-        text += L"\n\nWith " + core::MotionRateLabel(mode, rate) + L", the brightness can pulse faintly. "
-                L"A frame rate with a whole number of refreshes avoids it";
-        const auto rates = core::MotionRates(mode, MotionDisplayHz(), MotionDisplayHas120());
-        const auto whole = std::find_if(rates.begin(), rates.end(), [](const core::MotionRate& r) { return r.displayHz == core::kMotion120Hz; });
-        text += whole != rates.end() ? L", for example " + core::MotionRateLabel(mode, *whole) + L"." : std::wstring(L".");
-    }
+    if (rate.fractional) text += L" With " + core::MotionRateLabel(mode, rate) + L", the brightness can pulse faintly.";
     return text;
 }
 
@@ -10956,42 +10895,18 @@ std::wstring MotionRateInfoText(core::MotionMode mode) {
     if (mode == core::MotionMode::Off || !LimiterHasGame()) return L"";
     const auto rule = RuleFor(g_limiterExe);
     const auto rate = CurrentMotionRate();
-    const double hz = MotionDisplayHz();
     if (rate.contentMilliHz <= 0) return L"";
-    const std::wstring native = core::FormatFps(hz) + L" Hz";
     if (rate.displayHz == core::kMotion120Hz) {
-        std::wstring text = L"For 60 fps games: each frame gets 2 refreshes.";
-        text += L"\n\nWhile the game runs, the display switches to 120 Hz, then back to " + native + L" when the game closes. "
-                L"The screen may go black for a moment at each switch.";
-        if (!g_motionSwitchError.empty()) text += L"\n\nCouldn't switch the display: " + g_motionSwitchError + L". The game runs at " + native + L".";
-        return text;
+        if (!g_motionSwitchError.empty()) return L"Couldn't switch the display to 120 Hz: " + g_motionSwitchError + L".";
+        return L"The display runs at 120 Hz while the game is open. The screen may go black for a moment at each switch.";
     }
-    if (rule.motionFps != 0) return L"The game is held to this rate, and its frames are shown exactly as it drew them.";
-    return L"Auto: the game runs at its own frame rate, and the screen lights up " + core::FormatFps(rate.contentMilliHz / 1000.0) +
-           L" times a second. Each picture is moved on to the moment it lights up, as in Steady motion.";
+    if (rule.motionFps != 0) return L"The game is held to this rate.";
+    return L"Auto: the game keeps its own frame rate, and the screen lights up " + core::FormatFps(rate.contentMilliHz / 1000.0) + L" times a second.";
 }
 
 // Under the Brightness slider: what the current position does.
-std::wstring MotionGainInfoText(core::MotionMode mode, double ratio, int position, bool hdr) {
-    if (hdr)
-        return L"HDR game: always 100%, and still sharp.\n\n"
-               L"Flatline uses the display's spare brightness to light each frame brighter, so the picture doesn't get darker. "
-               L"In very bright scenes it stays within what the display can show across the whole screen, so the display won't dim the picture. "
-               L"Bright areas may look a little less sharp then. The slider is for SDR games.";
-    const int low = static_cast<int>(std::ceil(core::MotionMinGain(mode, ratio) * 100.0 - 1e-6));
-    std::wstring text;
-    if (position <= low)
-        text = L"Sharpest: each frame is lit for one refresh only. The picture is " + std::to_wstring(low) + L"% as bright as without motion clarity.";
-    else if (position >= 100)
-        text = L"As bright as without motion clarity. Bright areas (skies, white text) blur as much as before; only darker parts stay sharp.";
-    else if (mode == core::MotionMode::CrtBeam && position == static_cast<int>(std::lround(core::MotionDefaultGain(mode, ratio, false) * 100.0)))
-        text = L"Blur Busters' recommended balance for this refresh rate.";
-    else
-        text = L"Brighter: darker parts stay sharp, the brightest areas blur a little.";
-    text += L"\n\nWhy a slider: the dark refreshes that make motion sharp also dim the picture. "
-            L"Lower is sharper but dimmer; higher is brighter, with more blur on bright areas. Any setting works, so pick what looks best to you.\n\n"
-            L"For more light without losing sharpness, raise your display's brightness. SDR games only: HDR games always run at 100%.";
-    return text;
+std::wstring MotionGainInfoText(bool hdr) {
+    return hdr ? L"HDR games always run at 100%, with the display's spare brightness." : L"Lower is sharper, higher is brighter.";
 }
 
 std::wstring HexError(int32_t error) {
@@ -11017,33 +10932,20 @@ std::wstring MotionUnsupportedText(uint32_t api, int32_t error) {
     const std::wstring name = api ? MotionApiName(api) : std::wstring(L"This game's graphics");
     switch (error) {
     case core::kMotionErrorLateLoad:
-        return L"Restart the game with Flatline already running.\n\nVulkan games set up their display at start, before Flatline could join. Until then the game runs as usual.";
-    case core::kMotionErrorNoVsync:
-        return L"Restart the game.\n\nIts " + name + L" display was set up without V-SYNC before motion clarity was on. Flatline turns V-SYNC on when the game starts with a mode picked.";
-    case core::kMotionErrorQueue:
-        return L"Not supported in this Vulkan game. The game runs as usual.\n\nIt shows its frames from a queue Flatline can't draw on.";
-    case core::kMotionErrorFormat:
-        return L"Not supported in this " + name + L" game's display format. The game runs as usual.\n\nFor example: HDR in OpenGL or DirectX 9, or anti-aliasing on the game's own window.";
-    case core::kMotionErrorSwapUsage:
-        return L"Restart the game with Flatline already running.\n\nIts Vulkan display was set up in a way Flatline can't draw on. Until then the game runs as usual.";
+    case core::kMotionErrorSwapUsage: return L"Restart the game with Flatline already running.";
+    case core::kMotionErrorNoVsync: return L"Restart the game: its display was set up without V-SYNC.";
+    case core::kMotionErrorQueue: return L"Not supported in this Vulkan game. The game runs as usual.";
+    case core::kMotionErrorFormat: return L"Not supported in this " + name + L" game's display format. The game runs as usual.";
     // 1.60 (the display-paced presenter):
     case core::kMotionErrorApi:
-        return (api ? L"Not supported in " + name + L" games yet." : std::wstring(L"Not supported in this game yet.")) +
-               L" The game runs as usual.\n\nMotion clarity works in DirectX 11 and 12 games for now.";
-    case core::kMotionErrorFullscreen:
-        return L"Switch the game to borderless or windowed mode.\n\nIt runs in exclusive fullscreen, and Flatline's own window can't show over that. Until then the game runs as usual.";
-    case core::kMotionErrorSharing:
-        return L"This PC's graphics driver can't hand the game's frames to Flatline. The game runs as usual.\n\nA newer graphics driver may help.";
-    case core::kMotionErrorSlow:
-        return L"Motion clarity stopped: the graphics card has no time left for it beside this game. The game runs as usual.\n\n"
-               L"Lower the game's graphics settings or its frame rate cap, then pick Off and the mode again.";
-    case 0:
-        break;
-    default:
-        return L"This game's " + name + L" display setup isn't supported (" + HexError(error) + L"). The game runs as usual.";
+        return (api ? L"Not supported in " + name + L" games yet." : std::wstring(L"Not supported in this game yet.")) + L" It works in DirectX 11 and 12 games.";
+    case core::kMotionErrorFullscreen: return L"Switch the game to borderless or windowed mode. It can't run in exclusive fullscreen.";
+    case core::kMotionErrorSharing: return L"The graphics driver can't hand the game's frames to Flatline. A newer driver may help.";
+    case core::kMotionErrorSlow: return L"Stopped: the graphics card has no time left for it. Lower the game's settings or cap, then pick the mode again.";
+    case 0: break;
+    default: return L"This game's " + name + L" display setup isn't supported (" + HexError(error) + L"). The game runs as usual.";
     }
-    if (api == 0)
-        return L"Not supported in this game. The game runs as usual.\n\nIt draws with DirectDraw, DirectX 8 or older without a DirectX 9 wrapper, or software.";
+    if (api == 0) return L"Not supported: the game draws with DirectX 8 or older, DirectDraw or software.";
     return L"This game's " + name + L" display setup isn't supported. The game runs as usual.";
 }
 
@@ -11181,25 +11083,24 @@ std::wstring MotionStatusText() {
     if (g_osdPreviewMode && LimiterGameRunning() && CurrentMotionMode() != core::MotionMode::Off)   // --osd-preview: a sample of the running state.
         return CurrentMotionRate().displayHz == core::kMotion120Hz ? L"On · DirectX 12 · 60 fps, 2 refreshes each at 120 Hz (display switched from 144 Hz) · SDR"
                                                                    : L"On · DirectX 12 · 72 fps, 2 refreshes each at 143.99 Hz · SDR";
-    if (!LimiterHasGame()) return L"No game yet. Start a game, then pick a mode here. Flatline remembers it for that game.";
+    if (!LimiterHasGame()) return L"No game yet. Start one, then pick a mode here.";
     const auto mode = CurrentMotionMode();
     if (mode == core::MotionMode::Off) return L"Off for " + g_limiterExe + L".";
     const double hz = MotionDisplayHz();
     if (mode == core::MotionMode::Display && StrobeHere().kind == core::DisplayStrobeKind::None)
-        return L"The strobing of the display this game is on isn't set up. Use the button below, or pick another mode.";
+        return L"This display's own strobing isn't set up. Use the button below.";
     if (PulsarHere()) return LimiterGameRunning() ? core::PulsarStatusText(g_limiterRecentFps, hz) : L"Ready for " + g_limiterExe + L".";
     const auto rate = CurrentMotionRate();
     if (rate.contentMilliHz <= 0 && !core::MotionStrobes(mode)) return L"Needs a display at 48 Hz or more. This one runs at " + core::FormatFps(hz) + L" Hz.";
     if (rate.contentMilliHz <= 0)
-        return L"Needs a display at 110 Hz or more. This one runs at " + core::FormatFps(hz) + L" Hz.\n\n"
-               L"Each frame needs a dark refresh after it. Set a higher refresh rate in Windows Settings > System > Display > Advanced display.";
-    if (!pc::DllAvailable()) return L"FlatlinePacer.dll is missing. Keep it in the same folder as Flatline.exe.";
+        return L"Needs a display at 110 Hz or more. This one runs at " + core::FormatFps(hz) + L" Hz.";
+    if (!pc::DllAvailable()) return L"FlatlinePacer.dll is missing from Flatline's folder.";
     if (!LimiterGameRunning()) return L"Ready for " + g_limiterExe + L". It starts with the game.";
     const auto live = pc::Status();
     if (live.processId != g_limiterPid || live.state == pc::HostState::Idle || live.state == pc::HostState::Checking) return L"Loading into the game…";
     if (live.state == pc::HostState::Blocked) return L"Not available in this game: " + live.reason;
     if (live.state == pc::HostState::Failed) return L"Couldn't load into the game: " + live.reason;
-    if (!MotionDllFits(live)) return L"The game still runs an older Flatline limiter. Restart the game to use motion clarity.";
+    if (!MotionDllFits(live)) return L"Restart the game: it still runs an older Flatline limiter.";
     switch (live.motionState) {
     case core::MotionState::Unsupported:
         return MotionUnsupportedText(live.motionApi, live.motionError);
@@ -11208,14 +11109,12 @@ std::wstring MotionStatusText() {
     case core::MotionState::Paused:
         // 1.98: with one display the tab is only ever read in this state, so a check that can't pass is told here too.
         if (const auto stage = core::MotionStageOf(MotionProofOf(live)); core::MotionStrobes(mode) && core::MotionCantStrobe(stage))
-            return core::MotionStageText(stage, MotionProofOf(live), MotionAnyRate(g_limiterExe), {});
+            return core::MotionStageText(stage, MotionProofOf(live));
         // 1.60: the presenter only shows over the game while its window is in front.
         return core::MotionReadyText(live.motionReasons, live.motionFrames, live.motionWaitSeen);
     case core::MotionState::Checking:
         // 1.98: a mode saved before the flicker warning was accepted.
-        return core::MotionCheckStatusText(live.motionLocked, live.motionSubframes, live.motionFast, live.motionStatPresents, live.motionStatRefreshes,
-                                           core::MotionLockTallyText(live.motionLandPictures, live.motionLandSlips, live.motionLandLongest,
-                                                                     core::MotionPicturesPerSecond(live.motionLandPictures, live.motionLandMillis, live.motionRefreshHz)));
+        return L"Check only: the picture stays unchanged until you accept the flicker warning. Pick Off, then the mode again.";
     case core::MotionState::Running: {
         if (!core::MotionStrobes(mode)) {
             std::wstring text = L"On · " + MotionApiName(live.motionApi) + (mode == core::MotionMode::Display ? L" · a new picture for every flash" : L" · a new picture on every refresh");
@@ -11228,11 +11127,9 @@ std::wstring MotionStatusText() {
             return cost.empty() ? text : text + L"\n\n" + cost;
         }
         if (const auto stage = core::MotionStageOf(MotionProofOf(live)); stage != core::MotionStage::Strobing)   // 1.98: the check comes first.
-            return core::MotionStageText(stage, MotionProofOf(live), MotionAnyRate(g_limiterExe),
-                                         core::MotionLockTallyText(live.motionLandPictures, live.motionLandSlips, live.motionLandLongest,
-                                                                     core::MotionPicturesPerSecond(live.motionLandPictures, live.motionLandMillis, live.motionRefreshHz)));
+            return core::MotionStageText(stage, MotionProofOf(live));
         if (g_motionDriverCapped && g_motionCheckedPid == g_limiterPid)
-            return L"Restart the game once.\n\nIt started with an NVIDIA driver cap below your refresh rate, which holds motion clarity back. Flatline has removed its cap for this game.";
+            return L"Restart the game once: it started with an NVIDIA driver cap that holds motion clarity back.";
         std::wstring text = L"On · " + MotionApiName(live.motionApi);
         text += L" · " + core::FormatFps(rate.contentMilliHz / 1000.0) + (MotionAnyRate(g_limiterExe) ? L" lit pictures a second, one every " : L" fps, ") + core::FormatFps(live.motionRatio) +
                 (MotionAnyRate(g_limiterExe) ? L" refreshes" : L" refreshes each");
@@ -11244,8 +11141,7 @@ std::wstring MotionStatusText() {
             text += L" · bright scene held to " + std::to_wstring(live.motionAblBudgetNits) + L" nits so the display won't dim it";
         text += core::MotionHealthText(live.motionHold, live.motionPauses, live.motionMissed, live.motionSelfPaced);
         if (!PowerModeIsBestPerformance())
-            text += L"\n\nWindows' power mode isn't set to Best performance, so timing can be uneven and flicker. "
-                    L"Change it in Settings > System > Power & battery > Power mode.";
+            text += L"\n\nSet Windows' power mode to Best performance, or uneven timing can show as flicker.";
         return text;
     }
     default:
@@ -11253,47 +11149,6 @@ std::wstring MotionStatusText() {
         if (g_liveUnsupported) return MotionUnsupportedText(0, 0);
         return L"Waiting for the game's next frame…";
     }
-}
-
-std::wstring MotionTipsText() {
-    if (PulsarHere())
-        return L"• Keep a frame rate limit below the refresh rate on the Overview tab. NVIDIA recommended does that.\n"
-               L"• Stay above " + std::to_wstring(core::kPulsarLowFps) + L" fps. Lower the cap in heavy scenes (Overview) can hold an even rate there.\n"
-               L"• Update the monitor's firmware. Updates in 2026 removed double images at low frame rates.\n"
-               L"• Turn the game's own motion blur off.\n"
-               L"• For games locked to 60 fps, use the monitor's ULMB 2 mode instead, with G-SYNC off, and set display strobing up for it.";
-    if (CurrentMotionMode() == core::MotionMode::Display)
-        return L"• Play in borderless or windowed mode. Exclusive fullscreen isn't supported: Flatline draws in its own window over the game.\n"
-               L"• Ghost copies at the top or bottom of the screen come from the monitor, whose pixels are still changing when it flashes. A lower refresh rate gives them more time.\n"
-               L"• If the monitor has a pulse width or strobe length setting: shorter is sharper and darker.\n"
-               L"• An even frame rate gives the smoothest result. Keep a frame rate limit on the Overview tab that the game can hold, 60 fps or more if possible.\n"
-               L"• Turn the game's own motion blur off, and frame generation too.\n"
-               L"• On a TV, its own black frames may add lag. Turn motion smoothing off.";
-    if (CurrentMotionMode() == core::MotionMode::Steady)
-        return L"• Play in borderless or windowed mode. Exclusive fullscreen isn't supported: Flatline draws in its own window over the game.\n"
-               L"• An even frame rate gives the smoothest result. Keep a frame rate limit on the Overview tab that the game can hold, 60 fps or more if possible.\n"
-               L"• Turn the game's own motion blur off. Turn off frame generation too: it makes pictures in between as well, and holds frames back for it.\n"
-               L"• Leave the graphics card some room. If it runs at 95% or more, lower the game's settings a little.\n"
-               L"• Laptops with two GPUs: connect the display to the port wired to the NVIDIA or AMD GPU, or set the laptop's GPU mode to that GPU only.\n"
-               L"• On the TV: Game Mode on, motion smoothing off.\n"
-               L"• To see what it does, check Split screen: the left half stays as the game draws it.";
-    std::wstring tips;
-    tips += L"• Play in borderless or windowed mode. Exclusive fullscreen isn't supported: Flatline draws in its own window over the game.\n";
-    tips += L"• Turn G-SYNC off for this game, so every dark refresh stays in place: "
-            L"NVIDIA Control Panel > Manage 3D settings > Program Settings > Monitor Technology: Fixed Refresh.\n";
-    tips += L"• Turn off frame rate caps from other tools for this game (RTSS, the NVIDIA app), or set them above your refresh rate: "
-            L"they would also hold back the pictures Flatline shows. The game's own cap is fine. Flatline removes its own NVIDIA driver cap.\n";
-    tips += L"• Frame generation hasn't been tested with it yet.\n";
-    tips += L"• Laptops with two GPUs: connect the display to the port wired to the NVIDIA or AMD GPU, or set the laptop's GPU mode to that GPU only. "
-            L"Copying each refresh across GPUs makes timing uneven.\n";
-    tips += L"• Several displays at different refresh rates: close video and animations on the other displays if you see stutter.\n";
-    tips += L"• Windows: set Power mode to Best performance (Settings > System > Power & battery) and turn Dynamic refresh rate off "
-            L"(Settings > System > Display > Advanced display). Uneven timing shows as flicker.\n";
-    tips += L"• On the TV: Game Mode on; motion smoothing and blur reduction off. "
-            L"Raise the TV's brightness to make up for the dark refreshes (in HDR games Flatline uses the TV's spare brightness).\n";
-    tips += L"• DirectX 9 and older, Vulkan and OpenGL games: a wrapper that turns them into DirectX 11 or 12 (DXVK is not one; dgVoodoo2 is) makes them work.\n";
-    tips += L"• Try the test pattern first: once its 2-minute check has passed, moving lines should look sharp, with no doubled edges.";
-    return tips;
 }
 
 int MotionGammaIndex() {
@@ -11317,7 +11172,7 @@ void SyncMotionControls() {
         const auto exe = core::LowerName(g_limiterExe);
         const bool fixed = game && FlickerChecked(exe);
         SetTextIfChanged(c.motionDriver, game ? core::MotionDriverText(g_gsync.nvidia, mode != core::MotionMode::Off, fixed, InList(g_settings.motionFixedApps, exe),
-                                                                       core::MotionNeedsGameRestart(GsyncAppAtStart(), fixed), g_limiterExe)
+                                                                       core::MotionNeedsGameRestart(GsyncAppAtStart(), fixed))
                                               : std::wstring());
         if (PulsarHere()) SetTextIfChanged(c.motionDriver, core::PulsarDriverText(g_gsync.nvidia, fixed));
         const auto on = MotionGamesOn();
@@ -11337,7 +11192,7 @@ void SyncMotionControls() {
     SetComboSelIfChanged(c.motionMode, modeIndex);
     enable(c.motionMode, game);
     enable(c.motionModeLabel, game);
-    SetTextIfChanged(c.motionModeInfo, MotionModeInfoText(mode, hz));
+    SetTextIfChanged(c.motionModeInfo, MotionModeInfoText(mode));
     SetTextIfChanged(c.motionHint, MotionHintText());
     // Frame rates for this mode and display: Auto first, then each rate.
     const auto rates = mode == core::MotionMode::Off ? std::vector<core::MotionRate>{} : core::MotionRates(mode, hz, MotionDisplayHas120());
@@ -11374,7 +11229,7 @@ void SyncMotionControls() {
         const int position = MotionGainPercent(mode, ratio, hdr);
         if (static_cast<int>(SendMessageW(c.motionGain, TBM_GETPOS, 0, 0)) != position) SendMessageW(c.motionGain, TBM_SETPOS, TRUE, position);
         SetTextIfChanged(c.motionGainReadout, std::to_wstring(position) + L"%");
-        SetTextIfChanged(c.motionGainInfo, MotionGainInfoText(mode, ratio, position, hdr));
+        SetTextIfChanged(c.motionGainInfo, MotionGainInfoText(hdr));
         enable(c.motionGain, !hdr);
     }
     const int gammaIndex = MotionGammaIndex();
@@ -11386,8 +11241,6 @@ void SyncMotionControls() {
     enable(c.motionGammaLabel, !hdr);
     InvalidateRect(c.motionCompare, nullptr, FALSE);
     SetTextIfChanged(c.motionStatus, L"Status: " + MotionStatusText());
-    SetTextIfChanged(c.motionTips, MotionTipsText());
-    SetTextIfChanged(c.motionTipsHeader, mode == core::MotionMode::Off ? std::wstring(L"For the sharpest picture") : L"Tips for " + std::wstring(MotionModeLabel(mode)));
     SetTextIfChanged(c.motionWarning, MotionWarningText());
 }
 
@@ -11495,7 +11348,7 @@ void SetUpDisplayStrobe() {
         LayoutSettingsControls(g_settingsWindow);
     };
     const int kind = AskWithChoices(L"Does this display flash by itself?",
-        L"Some displays light each picture for a moment only, which makes movement sharp. Flatline can work together with that. Pick what yours has.",
+        L"Some displays light each picture for a moment only, which makes movement sharp.",
         {L"No, or I don't know", L"Flashing backlight (ULMB, ELMB, DyAc, PureXP and others)", L"G-SYNC Pulsar", L"Black frames of a TV or an OLED monitor"},
         static_cast<int>(StrobeHere().kind), L"Continue");
     if (kind < 0) return;
@@ -11509,8 +11362,7 @@ void SetUpDisplayStrobe() {
     if (seen == 0) { save({static_cast<Kind>(kind), spikebuster::display::CurrentRefresh(device)}); return; }
     save({});
     spikebuster::dialogs::ThemedMessageBox(g_settingsWindow,
-        L"The display wasn't flashing, so nothing was set up.\n\nCheck its menu again: the setting is often gray until G-SYNC, FreeSync or VRR is off and the refresh rate is one it supports. "
-        L"With Pulsar it is the other way around: G-SYNC has to be on.\n\nSteady motion works on any display.",
+        L"The display wasn't flashing, so nothing was set up.\n\nCheck its menu: the setting is often gray until G-SYNC, FreeSync or VRR is off. Pulsar needs G-SYNC on.",
         L"Flatline", MB_OK | MB_ICONINFORMATION);
 }
 
@@ -11539,18 +11391,21 @@ int LayoutMotionPage(int w) {
     const int line = UiTextHeight();
     int y = -g_scroll[kMotionTab] + Ui(4);
     // 1.60: the feature's own switch (Experimental build only), then the note alone while it is off.
-    if (c.expMotion) { Place(c.expMotion, 0, y, w, row); y += row + Ui(6); }
+    // The Guide link beside it, or beside the note in the Stable build.
+    const int beside = w - PlaceGuide(core::Guide::Motion, y, w, c.expMotion ? row : line);
+    if (c.expMotion) { Place(c.expMotion, 0, y, beside, row); y += row + Ui(6); }
     if (!MotionClarityAvailable()) {
         EnumChildWindows(c.pages[kMotionTab], [](HWND child, LPARAM) -> BOOL {
-            if (child != g_controls.motionHint && child != g_controls.expMotion && GetParent(child) == g_controls.pages[kMotionTab]) ShowWindow(child, SW_HIDE);
+            if (child != g_controls.motionHint && child != g_controls.expMotion && child != GuideLink(core::Guide::Motion) && GetParent(child) == g_controls.pages[kMotionTab]) ShowWindow(child, SW_HIDE);
             return TRUE;
         }, 0);
-        const int h = UiWrappedTextHeight(ControlText(c.motionHint), w);
-        Place(c.motionHint, 0, y, w, h);
+        const int hintW = c.expMotion ? w : beside;
+        const int h = UiWrappedTextHeight(ControlText(c.motionHint), hintW);
+        Place(c.motionHint, 0, y, hintW, h);
         return y + h + Ui(8) + g_scroll[kMotionTab];
     }
     SetVisible({c.motionGame, c.motionModeLabel, c.motionMode, c.motionModeInfo, c.motionHotkeyLabel, c.motionHotkey,
-                c.motionStatus, c.motionTest, c.motionStrobeLine, c.motionStrobeSetup, c.motionTipsHeader, c.motionTips, c.motionGames, c.motionGamesOff}, true);
+                c.motionStatus, c.motionTest, c.motionStrobeLine, c.motionStrobeSetup, c.motionGames, c.motionGamesOff}, true);
     SetVisible(c.motionDriver, !ControlText(c.motionDriver).empty());
     SetVisible(c.motionWarning, !ControlText(c.motionWarning).empty());   // 1.85: empty while every mode only measures.
     const auto mode = CurrentMotionMode();
@@ -11640,10 +11495,6 @@ int LayoutMotionPage(int w) {
     if (on && MotionRuns(g_limiterExe) != core::MotionMode::Off) { Place(c.motionCompare, 0, y, w, row); y += row + Ui(8); }
     text(c.motionStrobeLine, Ui(6));
     y = FlowButtons({c.motionStrobeSetup, c.motionTest}, y, w) + Ui(14);
-    Place(c.motionTipsHeader, 0, y, w, line + Ui(4));
-    y += line + Ui(6);
-    text(c.motionTips, Ui(12));
-    y += Ui(8);
     return y + g_scroll[kMotionTab];
 }
 
@@ -11730,14 +11581,16 @@ core::HdrGameFacts HdrGameNow() {
     return g;
 }
 
-// The display the game is on, else the one Flatline's window is on.
-void ReadHdrDisplay() {
-    HMONITOR monitor = nullptr;
+bool WindowsHdrOn() { return g_hdrDisplay.known && g_hdrDisplay.hdrOn; }
+
+HMONITOR HdrMonitor() {   // The game's display, or this window's.
     if (LimiterGameRunning() && g_overlays.pid == g_limiterPid && g_overlays.window && IsWindow(g_overlays.window))
-        monitor = MonitorFromWindow(g_overlays.window, MONITOR_DEFAULTTONEAREST);
-    else if (g_settingsWindow)
-        monitor = MonitorFromWindow(g_settingsWindow, MONITOR_DEFAULTTOPRIMARY);
-    g_hdrDisplay = spikebuster::hdr::ReadDisplay(monitor);
+        return MonitorFromWindow(g_overlays.window, MONITOR_DEFAULTTONEAREST);
+    return g_settingsWindow ? MonitorFromWindow(g_settingsWindow, MONITOR_DEFAULTTOPRIMARY) : nullptr;
+}
+
+void ReadHdrDisplay() {
+    g_hdrDisplay = spikebuster::hdr::ReadDisplay(HdrMonitor());
     g_hdrDisplayStale = false;
 }
 
@@ -11886,11 +11739,11 @@ void SyncHdrFixControls() {
     if (!core::HdrFixNeedsFit(source, peak))
         info = L"The game's highlights already fit under " + std::to_wstring(peak) + L" nits: they are left as they are.";
     else if (peak >= maxPeak)
-        info = L"Highlights brighter than your display can show are fitted under its peak, so they keep their detail.";
+        info = L"Highlights are fitted under your display's peak, so they keep their detail.";
     else
-        info = L"Highlights are fitted under " + std::to_wstring(peak) + L" nits, below your display's " + std::to_wstring(maxPeak) + L". Lower is easier on an OLED.";
+        info = L"Highlights are fitted under " + std::to_wstring(peak) + L" nits, below your display's " + std::to_wstring(maxPeak) + L".";
     if (rule.hdrGamePeakNits == 0 && core::HdrFixNeedsFit(source, peak))
-        info += L" If the game's HDR menu has a peak brightness setting, pick the same value in Game's peak brightness above.";
+        info += L" Match Game's peak brightness above to the game's HDR menu.";
     SetTextIfChanged(c.hdrFixPeakInfo, info);
     const int gain = std::clamp(rule.hdrBrightness, 50, 200);
     if (static_cast<int>(SendMessageW(c.hdrFixGain, TBM_GETPOS, 0, 0)) != gain) SendMessageW(c.hdrFixGain, TBM_SETPOS, TRUE, gain);
@@ -11898,9 +11751,11 @@ void SyncHdrFixControls() {
     std::wstring status = HdrFixStatusText();
     // A mod that already makes the game's HDR: the fixes would apply on top of it.
     if (on && g_overlays.pid == g_limiterPid && (g_overlays.hdrTools.count(core::HdrTool::RenoDx) || g_overlays.hdrTools.count(core::HdrTool::Luma)))
-        status += L" A RenoDX or Luma mod is in this game: it already fixes the HDR, so these fixes may be too much.";
+        status += L" A RenoDX or Luma mod already fixes this game's HDR, so these fixes may be too much.";
     SetTextIfChanged(c.hdrFixStatus, status);
 }
+
+void SyncHdrControls();
 
 // --- SDR to HDR (1.43, core/sdr_hdr.h) -------------------------------------------
 
@@ -11972,10 +11827,10 @@ std::wstring SdrHdrStatusText() {
     std::wstring text;
     switch (live.sdrHdrState) {
     case core::kSdrHdrRunning: text = L"On: the game is in HDR."; break;
-    case core::kSdrHdrWaiting: text = L"Waiting for the game to set up its picture. If this stays, change the game's resolution or window mode once, or restart the game with Flatline running."; break;
+    case core::kSdrHdrWaiting: text = L"Waiting for the game. If this stays, change its resolution or window mode once."; break;
     case core::kSdrHdrNativeHdr:
         if (live.hdrMadeBy == core::HdrMadeBy::Phosphor) return L"Off: Phosphor's HDR switch already makes this game HDR. Turn one of them off.";   // 1.58
-        return L"The game has its own HDR on, so there is nothing to convert. Fixes for HDR games (above) can help it.";
+        return L"The game has its own HDR on. Use Fixes for HDR games above.";
     case core::kSdrHdrUnsupported:
         if (live.sdrHdrReason == core::kSdrHdrReasonApi) return L"Not available in this game: SDR to HDR works in DirectX 11 and 12 games.";
         return L"Not available: this game's picture format can't be converted.";
@@ -11987,14 +11842,14 @@ std::wstring SdrHdrStatusText() {
         case core::kSdrHdrReasonVkd3d: return L"Not available: this game runs DirectX 12 through Vulkan (vkd3d-proton).";
         case core::kSdrHdrReasonDxvk: return L"Not available: this game runs DirectX 11 through Vulkan (DXVK).";
         case core::kSdrHdrReasonPhosphor: return L"Off: Phosphor's HDR switch already makes this game HDR. Turn one of them off.";
-        case core::kSdrHdrReasonWrapper: return L"Off: ReShade or another tool in this game wraps its picture, and SDR to HDR can't set up safely beside it. Use a ReShade HDR add-on instead.";
+        case core::kSdrHdrReasonWrapper: return L"Off: ReShade or another tool wraps this game's picture. Use a ReShade HDR add-on instead.";
         default: return L"Off because of another tool in this game.";
         }
     case core::kSdrHdrDisplaySdr:
         // 1.58: Windows HDR turned on after the game set up its picture (Phosphor turns it on as a game starts).
         if (live.hdrDisplayOn || (g_hdrDisplay.known && g_hdrDisplay.hdrOn))
-            return L"Windows HDR came on after the game set up its picture. Change the game's resolution or window mode once (or press Alt+Enter twice), or restart the game.";
-        return L"Turn on HDR in Windows (Settings > System > Display > Use HDR), then restart the game.";
+            return L"Windows HDR came on after the game started. Change the game's window mode once, or restart it.";
+        return L"Turn on Windows HDR above, then restart the game.";
     case core::kSdrHdrFailed: return L"Flatline couldn't convert this game's picture, so it stays in SDR.";
     default: return L"Starting…";
     }
@@ -12028,16 +11883,45 @@ void SyncSdrHdrControls() {
     SetTextIfChanged(c.sdrHdrPeakReadout, std::to_wstring(peak) + L" nits");
     const bool highlightsOff = rule.sdrHdrHighlights == static_cast<int>(core::SdrHdrHighlights::Off);
     SetTextIfChanged(c.sdrHdrPeakInfo, !highlightsOff
-        ? L"White stays at Windows' SDR content brightness (" + std::to_wstring(SdrWhiteNits()) +
-              L" nits); only the brightest parts go up to this. HUDs and menus that stay on screen get brighter too: on an OLED, lower is easier on the screen."
+        ? L"Only the brightest parts go up to this. White stays at " + std::to_wstring(SdrWhiteNits()) +
+              L" nits."
         : L"Highlights are off: the game keeps its SDR brightness (" + std::to_wstring(SdrWhiteNits()) +
-              L" nits at Windows' SDR content brightness) without the washed-out look Windows gives SDR games in HDR.");
+              L" nits).");
     SetTextIfChanged(c.sdrHdrStatus, SdrHdrStatusText());
+}
+
+// Phosphor shows this game in HDR, from its own word or from what Flatline's limiter sees in the game.
+bool PhosphorMakesHdr() {
+    if (!LimiterGameRunning()) return false;
+    if (const auto live = pc::Status(); live.processId == g_limiterPid && live.hdrMadeBy == core::HdrMadeBy::Phosphor) return true;
+    if (!g_overlays.phosphor || g_overlays.pid != g_limiterPid) return false;
+    spikebuster::phosphor::StatusReader reader;
+    return reader.Open(g_limiterPid) && reader.Read().makesHdr;
+}
+
+std::wstring g_hdrSwitchMessage;   // Windows refused; gone at the next click or display change.
+
+// 2.11: Windows HDR on or off, only ever from a click. It stays that way when Flatline closes.
+void ToggleWindowsHdr() {
+    ReadHdrDisplay();   // It may have changed in Windows since.
+    if (core::HdrSwitchFor(g_hdrDisplay, WindowsHdrOn() && PhosphorMakesHdr()).enabled) {
+        const bool ok = spikebuster::hdr::SetWindowsHdr(HdrMonitor(), !g_hdrDisplay.hdrOn);
+        ReadHdrDisplay();
+        g_hdrDisplayStale = ok;   // Windows may take a moment: read again at the next tick.
+        g_hdrSwitchMessage = ok ? L"" : L"Windows didn't allow it. Try Windows HDR settings.";
+    }
+    SyncHdrControls();
+    LayoutSettingsControls(g_settingsWindow);
 }
 
 void SyncHdrControls() {
     auto& c = g_controls;
     if (!c.hdrDisplay) return;
+    const auto hdrSwitch = core::HdrSwitchFor(g_hdrDisplay, WindowsHdrOn() && PhosphorMakesHdr());
+    EnableWindow(c.hdrSwitch, hdrSwitch.enabled);
+    SetTextIfChanged(c.hdrSwitchNote, hdrSwitch.note.empty() ? g_hdrSwitchMessage : hdrSwitch.note);
+    static bool shownOn = false;
+    if (shownOn != hdrSwitch.on) { shownOn = hdrSwitch.on; InvalidateRect(c.hdrSwitch, nullptr, FALSE); }
     SyncHdrFixControls();
     SyncSdrHdrControls();
     const auto game = HdrGameNow();
@@ -12087,14 +11971,14 @@ void ShowHdrResults() {
         const auto engineMods = core::EngineHdrMods(engine);
         if (!engineMods.empty()) {
             g_hdrModsMessage = L"No mod made for " + game + L" is listed. It's a " + std::wstring(engine == core::GameEngine::Unity ? L"Unity" : L"Unreal") +
-                               L" game, so RenoDX's mod for that engine may work: its page lists the games it's been tried with and the settings they need.";
+                               L" game, so RenoDX's mod for that engine may work.";
             g_hdrFound.insert(g_hdrFound.begin(), engineMods.front());
         } else {
-            g_hdrModsMessage = L"No RenoDX or Luma mod found for " + game + L". The lists may use another name: open them to look.";
+            g_hdrModsMessage = L"No RenoDX or Luma mod found for " + game + L". The lists may use another name.";
         }
     } else {
         g_hdrModsMessage = found.size() == 1 ? L"1 mod found for " + game + L"." : std::to_wstring(found.size()) + L" mods found for " + game + L".";
-        g_hdrModsMessage += L" Each button opens the mod's page or its list, where the download is. Install with the mod's own steps, or with ReShade HDR Installer.";
+        g_hdrModsMessage += L" The download is on the mod's page.";
         g_hdrFound.assign(found.begin(), found.begin() + std::min<size_t>(found.size(), kHdrModLinks));
     }
 }
@@ -12206,7 +12090,7 @@ void HdrTick() {
     ApplySdrHdr();
     if (!showing) return;
     auto texts = [] {
-        return ControlText(g_controls.hdrDisplay) + L"|" + ControlText(g_controls.hdrGame) + L"|" + ControlText(g_controls.hdrGameNotes) + L"|" +
+        return ControlText(g_controls.hdrSwitchNote) + L"|" + ControlText(g_controls.hdrDisplay) + L"|" + ControlText(g_controls.hdrGame) + L"|" + ControlText(g_controls.hdrGameNotes) + L"|" +
                ControlText(g_controls.hdrWarnings) + L"|" + ControlText(g_controls.hdrNotes) + L"|" + ControlText(g_controls.hdrModsStatus) + L"|" + ControlText(g_controls.hdrModsWarnings) + L"|" +
                ControlText(g_controls.hdrFixStatus) + L"|" + ControlText(g_controls.hdrFixPeakInfo) + L"|" +
                ControlText(g_controls.sdrHdrStatus) + L"|" + ControlText(g_controls.sdrHdrPeakInfo) + L"|" + ControlText(g_controls.presetStatus) + L"|" +
@@ -12241,9 +12125,13 @@ int LayoutHdrPage(int w) {
         Place(control, 0, y, w, line + Ui(4));
         y += line + Ui(6);
     };
-    text(c.hdrHint, Ui(14));
     text(c.hdrWarnings, Ui(14));
-    header(c.hdrDisplayHeader);
+    const int beside = w - PlaceGuide(core::Guide::Hdr, y, w, line);
+    Place(c.hdrDisplayHeader, 0, y, beside, line + Ui(4));
+    y += line + Ui(6);
+    Place(c.hdrSwitch, 0, y, w, row);
+    y += row + Ui(4);
+    text(c.hdrSwitchNote, Ui(8));
     text(c.hdrDisplay, Ui(8));
     text(c.hdrNotes, Ui(10));
     y = FlowButtons({c.hdrCalibrate, c.hdrWindowsSettings}, y, w) + Ui(20);
@@ -12440,7 +12328,7 @@ void LayoutSettingsControls(HWND window) {
     const int pageW = width - pad * 2, pageH = std::max(0, height - pageY - Ui(16));
     // Scrolling pages run to the window's right edge, so their scroll bar sits there.
     // The Overview reaches the right edge too when it scrolls (1.36: large text on a small screen).
-    const bool overviewScrolls = pageH < OverviewHeightNow();
+    const bool overviewScrolls = pageH < OverviewMinHeight();
     for (int i = 0; i < kTabCount; ++i)
         Place(g_controls.pages[static_cast<size_t>(i)], pad, pageY, i == kOverviewTab && !overviewScrolls ? pageW : width - pad, pageH);
     // 2.10: only the page on screen. The others are laid out when they are opened (ShowActiveTab).
@@ -12454,7 +12342,7 @@ void ScrollFocusIntoView() {
     if (!focus) return;
     HWND page = GetParent(focus);
     int tab = -1;
-    for (int i = kOverlayTab; i < kTabCount; ++i) if (g_controls.pages[static_cast<size_t>(i)] == page) tab = i;
+    for (int i = kOverviewTab; i < kTabCount; ++i) if (g_controls.pages[static_cast<size_t>(i)] == page) tab = i;
     if (tab < 0) return;
     RECT r{}, pageRect{};
     GetWindowRect(focus, &r);
@@ -12537,10 +12425,8 @@ HWND AddSlider(HWND parent, int id, int low, int high, int position, int step) {
 struct FlickerApp { std::wstring exe, name; };
 constexpr std::array<std::pair<const wchar_t*, const wchar_t*>, 4> kCommonFlickerApps{{
     {L"xboxpcapp.exe", L"Xbox app"}, {L"msedge.exe", L"Microsoft Edge"}, {L"chrome.exe", L"Google Chrome"}, {L"discord.exe", L"Discord"}}};
-constexpr const wchar_t* kFlickerTipAmd = L"Turns off FreeSync on this app's screen while the app is in front, and back on when you leave it.\n"
-                                          L"The screen may go black for a moment each time.";
-constexpr const wchar_t* kFlickerTip = L"Turns off G-SYNC for apps that flicker constantly on OLED VRR screens, like the Xbox PC app, web apps and "
-                                       L"Chromium-based apps (Chrome, Edge, Discord).\nThey run at a fixed refresh rate instead.\nApplies the next time the app starts.";
+constexpr const wchar_t* kFlickerTipAmd = L"Turns FreeSync off while this app is in front. The screen may go black for a moment.";
+constexpr const wchar_t* kFlickerTip = L"Runs this app at a fixed refresh rate. Applies the next time it starts.";
 
 std::vector<FlickerApp> g_flickerList;    // What the check boxes show, in order.
 std::set<std::wstring> g_flickerFixed;    // Lower-case exe names with fixed refresh set (from the backup file).
@@ -12811,7 +12697,7 @@ void AddFlickerApp() {
     if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
     // Picking an app means "fix it": turn it on at once, unless it looks like a game.
     if (core::IsBuiltInBlocked(exe) || !g_gameRules.All().count(exe)) SetFlickerFix(exe, true);
-    else g_flickerMessage = FlickerAppName(exe) + L" looks like a game: " + core::VrrTabLabel(g_otherGpu.vendor) + L" off can cause tearing or stutter in it, so it was added unchecked.";
+    else g_flickerMessage = FlickerAppName(exe) + L" looks like a game: " + core::VrrTabLabel(g_otherGpu.vendor) + L", so it was added unchecked.";
     SyncFlickerControls();
 }
 
@@ -13233,6 +13119,25 @@ LRESULT CALLBACK HandCursorSubclassProc(HWND window, UINT message, WPARAM wParam
     return DefSubclassProc(window, message, wParam, lParam);
 }
 
+// A link: clicked, or reached with Tab and opened with Enter or Space.
+LRESULT CALLBACK LinkSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data) {
+    if (message == WM_GETDLGCODE && wParam == VK_RETURN) return DLGC_WANTALLKEYS;
+    if (message == WM_KEYDOWN && (wParam == VK_RETURN || wParam == VK_SPACE)) {
+        PostMessageW(GetParent(window), WM_COMMAND, MAKEWPARAM(GetDlgCtrlID(window), STN_CLICKED), reinterpret_cast<LPARAM>(window));
+        return 0;
+    }
+    if (message == WM_SETFOCUS || message == WM_KILLFOCUS || message == WM_UPDATEUISTATE) InvalidateRect(window, nullptr, TRUE);
+    const LRESULT result = HandCursorSubclassProc(window, message, wParam, lParam, id, data);
+    if (message == WM_PAINT && FocusVisible(window)) {
+        RECT r{};
+        GetClientRect(window, &r);
+        HDC dc = GetDC(window);
+        FocusRing(dc, r, CLR_INVALID, 0);
+        ReleaseDC(window, dc);
+    }
+    return result;
+}
+
 // The number shows a text cursor and an accent color while it can be edited.
 // In Manual it also gets a dotted accent underline, the usual sign of an editable value.
 LRESULT CALLBACK CapReadoutSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
@@ -13379,13 +13284,22 @@ void CreateSettingsControls(HWND window) {
         c.pages[static_cast<size_t>(i)] = page;
     }
 
+    const auto link = [](HWND page, int id, const wchar_t* text, DWORD align = SS_LEFT) {
+        HWND control = AddLabel(page, id, text, align | SS_CENTERIMAGE | SS_NOTIFY | WS_TABSTOP);
+        SetWindowSubclass(control, LinkSubclassProc, 1, 0);
+        g_links.push_back(control);
+        return control;
+    };
+    for (const auto [section, tab] : {std::pair{core::Guide::Limiter, kSettingsTab}, {core::Guide::Gsync, kGsyncTab}, {core::Guide::Motion, kMotionTab},
+                                      {core::Guide::Hdr, kHdrTab}, {core::Guide::Experimental, kSettingsTab}})
+        c.guides[static_cast<size_t>(section)] = link(c.pages[static_cast<size_t>(tab)], kIdGuideFirst + static_cast<int>(section), L"Guide");
+
     // Overview.
     {
         HWND p = c.pages[kOverviewTab];
         c.gameName = AddLabel(p, kIdGameName, L"No game yet", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOTIFY);
         SetWindowSubclass(c.gameName, HandCursorSubclassProc, 1, 0);
-        c.notGame = AddLabel(p, kIdNotGame, L"Not a game", SS_RIGHT | SS_CENTERIMAGE | SS_NOTIFY);
-        SetWindowSubclass(c.notGame, HandCursorSubclassProc, 1, 0);
+        c.notGame = link(p, kIdNotGame, L"Not a game", SS_RIGHT);
         c.liveBadge = AddControl(L"STATIC", L"", SS_LEFT, 0, 0, 10, 10, p, kIdLiveBadge);
         SetWindowSubclass(c.liveBadge, CustomPaintSubclassProc, 1, 0);
         c.pause = AddButton(p, kIdPause, L"Pause");
@@ -13402,8 +13316,8 @@ void CreateSettingsControls(HWND window) {
         c.pacingLabel = AddLabel(p, kIdPacingLabel, L"Pacing");
         c.pacings[0] = AddButton(p, kIdPacingFirst, L"Smooth");
         c.pacings[1] = AddButton(p, kIdPacingFirst + 1, L"Low latency");
-        c.driverPacing = AddButton(p, kIdDriverPacing, L"Let the NVIDIA driver pace Low latency");
-        ShowWindow(c.driverPacing, SW_HIDE);   // UpdateLimiterUi shows it where it can work.
+        c.pacings[2] = AddButton(p, kIdPacingFirst + 2, L"NVIDIA");
+        ShowWindow(c.pacings[2], SW_HIDE);   // UpdateLimiterUi shows it once an NVIDIA driver answers.
         if (kExperimentalBuild) {
             c.loadCap = AddButton(p, kIdLoadCap, kLoadCapText);
             c.loadCapLow = AddCombo(p, kIdLoadCapLow);
@@ -13422,6 +13336,9 @@ void CreateSettingsControls(HWND window) {
         SetWindowSubclass(c.capEdit, CapEditSubclassProc, 1, 0);
         CenterEditText(c.capEdit);
         ShowWindow(c.capEdit, SW_HIDE);
+        c.updateLine = AddLabel(p, kIdUpdateLine, FLATLINE_TITLE_W, SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
+        g_mutedText.push_back(c.updateLine);
+        c.updateLink = link(p, kIdUpdateLink, L"Check for updates", SS_RIGHT);
         c.limiterStatus = AddLabel(p, kIdLimiterStatus, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOTIFY);
         c.showOverlay = AddButton(p, kIdShowOverlay, L"Show overlay");
         c.checkOverlays = AddButton(p, kIdCheckOverlays, L"Check other apps");
@@ -13453,7 +13370,7 @@ void CreateSettingsControls(HWND window) {
         c.brandColors = AddButton(p, kIdBrandColors, L"Vendor colors in GPU and CPU titles");
         c.rateLabel = AddLabel(p, kIdRateLabel, L"Updates");
         for (int i = 0; i < core::kOsdRateCount; ++i) c.rates[static_cast<size_t>(i)] = AddButton(p, kIdRateFirst + i, core::OsdRateName(i));
-        c.rateHint = AddText(p, kIdRateHint, L"Each update adds a little GPU work to the game. Fewer updates keep frame times flatter.", true);
+        c.rateHint = AddText(p, kIdRateHint, L"Fewer updates keep frame times flatter.", true);
         c.oledShift = AddButton(p, kIdOledShift, L"OLED care: shift 1 px every 3 min");
         c.styleHeader = AddLabel(p, kIdStyleHeader, L"Appearance");
         c.layoutLabel = AddLabel(p, kIdLayoutLabel, L"Layout");
@@ -13469,7 +13386,7 @@ void CreateSettingsControls(HWND window) {
         c.fpsSizes[0] = AddButton(p, kIdFpsSizeFirst, L"Regular");
         c.fpsSizes[1] = AddButton(p, kIdFpsSizeFirst + 1, L"Large");
         c.compactRows = AddButton(p, kIdCompactRows, L"Compact rows");
-        c.tooTall = AddText(p, kIdTooTall, L"The overlay is taller than the screen. Turn on Compact rows or hide items.", true);
+        c.tooTall = AddText(p, kIdTooTall, L"Taller than the screen: turn on Compact rows or hide items.", true);
         c.itemsHeader = AddLabel(p, kIdItemsHeader, L"Show in overlay");
         c.resetItems = AddButton(p, kIdResetItems, L"Reset to defaults");
         for (int i = 0; i < core::kOsdItemCount; ++i) {
@@ -13573,8 +13490,7 @@ void CreateSettingsControls(HWND window) {
         c.vrrLabel = AddLabel(p, kIdVrrLabel, L"VRR minimum");
         c.vrrSlider = AddSlider(p, kIdVrrSlider, 30, 90, g_settings.vrrMinHz, 1);
         c.vrrReadout = AddLabel(p, kIdVrrReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
-        c.vrrHint = AddText(p, kIdVrrHint, (std::wstring(L"Bottom of your screen's VRR range (48 Hz is typical for HDMI TVs).\n\n") + L"Below it, frames get doubled (LFC), the worst cause of OLED flicker. " +
-            std::wstring(OtherCard() ? L"The " + std::wstring(TabLabel(kGsyncTab)) + L" tab shows the range your driver reports." : L"The G-SYNC tab sets how early NVIDIA starts doubling.")).c_str(), true);
+        c.vrrHint = AddText(p, kIdVrrHint, L"Bottom of your screen's VRR range, 48 Hz on most HDMI TVs. Below it, frames get doubled.", true);
         section(3);
         c.renderScaleLabel = AddLabel(p, kIdRenderScaleLabel, L"Render scale");
         c.renderScale = AddCombo(p, kIdRenderScale);
@@ -13596,7 +13512,7 @@ void CreateSettingsControls(HWND window) {
         c.showBuiltIn = AddButton(p, kIdShowBuiltIn, L"See built-in list…");
         c.browse = AddButton(p, kIdBrowseExe, L"Add app…");
         c.allowLabel = AddLabel(p, kIdAllowLabel, L"Always treat as games");
-        c.allowHint = AddText(p, kIdAllowHint, L"For games Flatline misses. These are always measured, even if a list above includes them.\nOne per line, or separated by commas.", true);
+        c.allowHint = AddText(p, kIdAllowHint, L"Always measured, even if a list above includes them. One per line.", true);
         c.allow = listField(kIdAllow, g_settings.alwaysGames);
         c.browseAllow = AddButton(p, kIdBrowseAllow, L"Add app…");
         section(4);
@@ -13613,8 +13529,9 @@ void CreateSettingsControls(HWND window) {
         c.antiCheatEngine = AddCombo(p, kIdAntiCheatEngine);
         for (const auto* item : {L"Driver cap", L"Game's own limiter"}) SendMessageW(c.antiCheatEngine, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.antiCheatEngine, CB_SETCURSEL, g_settings.antiCheatEngine == static_cast<int>(core::LimiterEngine::Game) ? 1 : 0, 0);
-        c.driverHint = AddText(p, kIdDriverHint, L"Driver caps stay in each game's NVIDIA profile after Flatline closes, until you pick Off for the game or remove them here.", true);
+        c.driverHint = AddText(p, kIdDriverHint, L"Driver caps stay in each game's NVIDIA profile until you pick Off or remove them here.", true);
         c.removeCaps = AddButton(p, kIdRemoveCaps, L"Remove all Flatline caps");
+        SetWindowPos(GuideLink(core::Guide::Limiter), c.removeCaps, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // Tab reaches it here.
         section(6);
         auto wattCombo = [&](HWND& label, HWND& combo, int labelId, int comboId, const wchar_t* text, int value) {
             label = AddLabel(p, labelId, text);
@@ -13657,10 +13574,9 @@ void CreateSettingsControls(HWND window) {
         c.powerCountdown = secondsCombo(kIdPowerCountdown, kPowerCountdowns, g_settings.powerCountdown, L"Off");
         c.powerHint = AddText(p, kIdPowerHint, PowerHintText().c_str(), true);
         section(kExperimentalSection);
-        c.expHint = AddText(p, kIdExpHint, (std::wstring(L"These features are still being tested. Each stays off until you turn it on. "
-                                            L"Turning it off, going back to Stable or uninstalling Flatline undoes what it changed.\n\n"
-                                            L"Where to turn them on: here (overlays, RGB and sensor apps)") +
+        c.expHint = AddText(p, kIdExpHint, (std::wstring(L"These features are still being tested. Turning one off, going back to Stable or uninstalling undoes its changes.\n\nWhere to turn them on: here (overlays, RGB and sensor apps)") +
                                             (AmdSwitchesAvailable() ? L", the Motion tab (motion clarity) and the FreeSync tab (AMD switches)." : L" and the Motion tab (motion clarity).")).c_str(), true);
+        SetWindowPos(GuideLink(core::Guide::Experimental), c.expHint, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // Tab reaches it here.
         c.expOverlayBlock = AddButton(p, kIdExpOverlayBlock, L"Keep overlays out of games (experimental)");
         c.expOverlayChoose = AddButton(p, kIdExpOverlayChoose, L"Choose overlays…");
         c.expBgApps = AddButton(p, kIdExpBgApps, L"Stop RGB and sensor apps (experimental)");
@@ -13668,22 +13584,21 @@ void CreateSettingsControls(HWND window) {
         c.expCompare = AddButton(p, kIdExpCompare, L"Before and after…");
         SyncExperimentalControls();
         section(kAboutSection);
-        c.aboutText = AddText(p, kIdAboutText, FLATLINE_TITLE_W L"\nDeveloped by EeK9X\nLicense: GPL-3.0 \u00B7 \u00A9 2026 EeK9X", false);
-        c.aboutSupport = AddLabel(p, kIdAboutSupport, kSupportText, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
-        SetWindowSubclass(c.aboutSupport, HandCursorSubclassProc, 1, 0);
-        c.aboutFeedback = AddLabel(p, kIdAboutFeedback, kFeedbackText, SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
-        SetWindowSubclass(c.aboutFeedback, HandCursorSubclassProc, 1, 0);
+        c.aboutText = AddText(p, kIdAboutText, FLATLINE_TITLE_W L"\n\u00A9 2026 EeK9X", false);
+        c.aboutSource = link(p, kIdAboutSource, L"Source code");
+        c.aboutLicense = link(p, kIdAboutLicense, L"License");
+        c.aboutFeedback = link(p, kIdAboutFeedback, kFeedbackText);
+        c.aboutSupport = AddButton(p, kIdAboutSupport, kSupportText);
         c.aboutChannelLabel = AddLabel(p, kIdAboutChannelLabel, L"Update channel");
         c.aboutChannel = AddCombo(p, kIdAboutChannel);
         for (const auto* item : {L"Stable", L"Experimental"}) SendMessageW(c.aboutChannel, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SyncChannelCombo();
+        c.aboutChannelNote = AddText(p, kIdAboutChannelNote, L"Click Check for updates on the Overview to get it.", true);
         c.aboutAuto = AddButton(p, kIdAboutAuto, L"Check at startup");
-        c.aboutCheck = AddButton(p, kIdAboutCheck, L"Check for updates");
-        c.aboutLicense = AddButton(p, kIdAboutLicense, L"View license");
         c.aboutAdmin = AddButton(p, kIdAboutAdmin, L"Why administrator rights?");
-        c.aboutStatus = AddText(p, kIdAboutStatus, L"", false);
-        c.aboutCredits = AddText(p, kIdAboutCredits, AboutCredits(), true);
-        SyncAboutControls();
+        c.aboutCreditsToggle = link(p, kIdAboutCreditsToggle, L"Show credits");
+        c.aboutCredits = AddText(p, kIdAboutCredits, kAboutCredits, true);
+        c.aboutNotices = link(p, kIdAboutNotices, L"Third-party licenses");
     }
     // G-SYNC.
     {
@@ -13706,13 +13621,13 @@ void CreateSettingsControls(HWND window) {
         c.presentLayered = AddButton(p, kIdPresentLayered, L"Prefer layered on DXGI swapchain");
         // 1.38: apps that flicker.
         c.flickerHeader = AddLabel(p, kIdFlickerHeader, OtherCard() ? L"Apps that flicker (experimental)" : L"Apps that flicker");
-        c.flickerHint = AddText(p, kIdFlickerHint, OtherCard() ? L"FreeSync turns off while a checked app is in front, which stops the constant flicker some apps cause on OLED VRR screens. It comes back when you switch to something else. Not tried on a real AMD card yet." : L"Checked apps run at a fixed refresh rate with G-SYNC off, which stops the constant flicker some apps cause on OLED VRR screens. Games aren't affected. Applies the next time each app starts.", true);
+        c.flickerHint = AddText(p, kIdFlickerHint, OtherCard() ? L"FreeSync turns off while a checked app is in front. Not tried on a real AMD card yet." : L"Checked apps run at a fixed refresh rate, which stops their flicker. Applies when each app next starts.", true);
         c.flickerAdd = AddButton(p, kIdFlickerAdd, L"Add an app…");
         c.flickerRemove = AddButton(p, kIdFlickerRemove, L"Remove an app…");
         c.flickerStatus = AddText(p, kIdFlickerStatus, L"", false);
         if (kExperimentalBuild) {   // 1.93: shown on an AMD card.
             c.amdCapHeader = AddLabel(p, kIdAmdCapHeader, L"Driver frame cap");
-            c.amdCapHint = AddText(p, kIdAmdCapHint, L"For games with anti-cheat, where Flatline's own limiter can't be used, and games set to Driver on the Overview.\n\nRadeon Chill holds the cap for the whole card while the game runs. Your own Chill setting comes back when it closes. Not tried on a real AMD card yet.", true);
+            c.amdCapHint = AddText(p, kIdAmdCapHint, L"Radeon Chill holds the cap for the whole card in anti-cheat games and games set to Driver. Your own Chill setting comes back after. Not tried on a real AMD card yet.", true);
             c.amdCap = AddButton(p, kIdAmdCap, L"Cap with Radeon Chill (experimental)");
         }
         ReadFlickerApps();
@@ -13757,8 +13672,6 @@ void CreateSettingsControls(HWND window) {
         c.motionStrobeLine = AddText(p, kIdMotionStrobeLine, L"", false);
         c.motionStrobeSetup = AddButton(p, kIdMotionStrobeSetup, L"Change display strobing\u2026");
         c.motionTest = AddButton(p, kIdMotionTest, L"Open test pattern…");
-        c.motionTipsHeader = AddLabel(p, kIdMotionTipsHeader, L"For the sharpest picture");
-        c.motionTips = AddText(p, kIdMotionTips, L"", true);
         c.motionHotkeyLabel = AddLabel(p, kIdMotionHotkeyLabel, L"On/off shortcut");
         c.motionHotkey = AddHotkeyField(p, kIdMotionHotkey, g_settings.motionHotkey);
         SyncMotionControls();
@@ -13766,10 +13679,11 @@ void CreateSettingsControls(HWND window) {
     // HDR (1.41).
     {
         HWND p = c.pages[kHdrTab];
-        c.hdrHint = AddText(p, kIdHdrHint, L"How your display and the game you play use HDR. Flatline only reads these values here and changes nothing.", true);
         c.hdrWarnings = AddText(p, kIdHdrWarnings, L"", false);
         c.hdrDisplayHeader = AddLabel(p, kIdHdrDisplayHeader, L"Display");
-        c.hdrDisplay = AddText(p, kIdHdrDisplay, L"", false);
+        c.hdrSwitch = AddButton(p, kIdHdrSwitch, L"Windows HDR");
+        c.hdrSwitchNote = AddText(p, kIdHdrSwitchNote, L"", true);
+        c.hdrDisplay = AddText(p, kIdHdrDisplay, L"", true);
         c.hdrNotes = AddText(p, kIdHdrNotes, L"", true);
         c.hdrCalibrate = AddButton(p, kIdHdrCalibrate, L"Get Windows HDR Calibration…");
         c.hdrWindowsSettings = AddButton(p, kIdHdrWindowsSettings, L"Windows HDR settings…");
@@ -13778,7 +13692,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrGameNotes = AddText(p, kIdHdrGameNotes, L"", true);
         // 1.42: fixes for HDR games.
         c.hdrFixHeader = AddLabel(p, kIdHdrFixHeader, L"Fixes for HDR games");
-        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For HDR that looks gray in the dark or loses detail in bright highlights: a game's own HDR, or a mod's in the game (RenoDX, Luma). Saved for each game, off by default. Works in most DirectX 11, 12 and Vulkan games. Not in games with anti-cheat.", true);
+        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"Fixes gray blacks and blown-out highlights in HDR games. Not with anti-cheat.", true);
         c.hdrFixOn = AddButton(p, kIdHdrFixOn, L"Fix this game's HDR");
         c.hdrFixBlack = AddButton(p, kIdHdrFixBlack, L"Deeper blacks (gamma 2.2)");
         c.hdrFixTonemap = AddButton(p, kIdHdrFixTonemap, L"Fit highlights to the display");
@@ -13795,7 +13709,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrFixStatus = AddText(p, kIdHdrFixStatus, L"", false);
         // 1.43: SDR to HDR.
         c.sdrHdrHeader = AddLabel(p, kIdSdrHdrHeader, L"SDR games in HDR");
-        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, L"Shows an SDR game in HDR with correct colors, and brighter highlights if you want them, like Windows Auto HDR. Saved for each game, off by default. Works in DirectX 11 and 12 games. Not in games with anti-cheat.", true);
+        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, L"Shows SDR games in HDR. DirectX 11 and 12, not with anti-cheat.", true);
         c.sdrHdrOn = AddButton(p, kIdSdrHdrOn, L"Make this game HDR");
         c.sdrHdrHighlightsLabel = AddLabel(p, kIdSdrHdrHighlightsLabel, L"Highlights");
         c.sdrHdrHighlights = AddCombo(p, kIdSdrHdrHighlights);
@@ -13809,11 +13723,11 @@ void CreateSettingsControls(HWND window) {
         c.sdrHdrStatus = AddText(p, kIdSdrHdrStatus, L"", false);
         // ReShade preset import (1.44).
         c.presetHeader = AddLabel(p, kIdPresetHeader, L"ReShade presets");
-        c.presetHint = AddText(p, kIdPresetHint, L"Already tuned AdvancedAutoHDR (Pumbo) or the RenoFX HDR Toolkit in ReShade? Import its preset to copy those settings into this game's HDR settings above. Flatline only reads the file; ReShade isn't needed.", true);
+        c.presetHint = AddText(p, kIdPresetHint, L"Copies a ReShade preset's HDR settings into this game's settings above.", true);
         c.presetImport = AddButton(p, kIdPresetImport, L"Import a ReShade preset…");
         c.presetStatus = AddText(p, kIdPresetStatus, L"", true);
         c.hdrModsHeader = AddLabel(p, kIdHdrModsHeader, L"HDR mods");
-        c.hdrModsHint = AddText(p, kIdHdrModsHint, L"RenoDX and Luma mods give many games real HDR, often better than RTX HDR or Windows Auto HDR. Flatline looks the game up in their lists on GitHub when you click.", true);
+        c.hdrModsHint = AddText(p, kIdHdrModsHint, L"Looks this game up in the RenoDX and Luma mod lists on GitHub.", true);
         c.hdrFind = AddButton(p, kIdHdrFind, L"Find HDR mods");
         c.hdrModsStatus = AddText(p, kIdHdrModsStatus, L"", true);
         c.hdrModsWarnings = AddText(p, kIdHdrModsWarnings, L"", true);
@@ -13829,45 +13743,44 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.limiterStatus, L" ");
     AddTooltip(c.pause, L"Pause measuring and the overlay. Caps stay on.");
     AddTooltip(c.modes[0], OffTooltip());
-    AddTooltip(c.modes[1], L"Just under your top refresh rate (138 fps at 144 Hz).\nNVIDIA's formula, the same one Reflex uses.");
+    AddTooltip(c.modes[1], L"Just under your top refresh rate (138 fps at 144 Hz), as NVIDIA Reflex does.");
     AddTooltip(c.modes[2], L"Your own cap.");
-    AddTooltip(c.pacings[0], L"Most even motion:\n\u2022 Frame times stay flat and steady.\n\u2022 Adds a little input lag.\n\u2022 Best for slower or story games.");
-    AddTooltip(c.pacings[1], L"Fastest response to your input:\n\u2022 Works much like NVIDIA Reflex, on any GPU.\n\u2022 Cuts lag most when the GPU is maxed out.\n\u2022 Costs a few % fps when it does.");
+    AddTooltip(c.pacings[0], L"Most even motion, with a little more input lag. Best for slower games.");
+    AddTooltip(c.pacings[1], L"Fastest response, on any graphics card. Costs a few % fps when the GPU is maxed out.");
     if (c.loadCap) {
-        AddTooltip(c.loadCap, L"When frames aren't ready in time for your cap, Flatline lowers it in a few steps and raises it again once there is room.\nFrame times stay even instead of jumping. Saved for this game, off by default.\nWorks with Flatline's limiter in DirectX 9 to 12, Vulkan and OpenGL games without frame generation or NVIDIA Reflex, and not while the NVIDIA driver paces.\nIf the game lowers its resolution by itself in heavy scenes, use only one of the two.");
-        AddTooltip(c.loadCapLow, L"The lowest cap Flatline goes down to.\nWith G-SYNC Pulsar, 90 fps or more keeps its motion clarity on.");
+        AddTooltip(c.loadCap, L"Lowers the cap when the game can't hold it, and raises it again when it can.");
+        AddTooltip(c.loadCapLow, L"The lowest cap Flatline goes down to. G-SYNC Pulsar needs 90 fps or more.");
     }
-    AddTooltip(c.engines[0], L"Flatline's own limiter, loaded into the game. Changes apply at once.\nNot for anti-cheat games: Settings > Limiter decides what they use.");
+    AddTooltip(c.engines[0], L"Flatline's own limiter, loaded into the game. Changes apply at once. Not for games with anti-cheat.");
     AddTooltip(c.engines[1], !OtherCard() ? L"NVIDIA driver cap. Safe with anti-cheat.\nApplies on the next game start."
                              : AmdSwitchesAvailable() ? L"Radeon Chill holds the cap (experimental). Turn it on in the FreeSync tab first."
                                                       : L"Needs an NVIDIA graphics card. Flatline's own limiter works on any card.");
-    AddTooltip(c.engines[2], L"Flatline sets no cap: set the target in the game's own settings.\nFlatline checks that the game holds it.\nSwitching back restores Flatline's cap.");
+    AddTooltip(c.engines[2], L"Flatline sets no cap: set it in the game's own settings, and Flatline checks that it holds.");
     AddTooltip(c.aboutSupport, L"Opens ko-fi.com/eek9x in your browser.");
-    AddTooltip(c.aboutFeedback, L"Opens a new GitHub issue in your browser, with your Flatline and Windows versions filled in.\nNothing is sent until you submit it there.");
-    AddTooltip(c.notGame, L"Stop treating this app as a game: no overlay, no measuring, no cap.\nAlso with your Not a game shortcut.\nUndo in Settings > Detection.");
+    AddTooltip(c.aboutFeedback, L"Opens a new GitHub issue with your Flatline and Windows versions filled in. You decide what to send.");
+    AddTooltip(c.notGame, L"No overlay, measuring or cap for this app. Undo in Settings > Detection.");
     AddTooltip(c.capSlider, L"Drag to set your own cap. Switches Limiter to Manual.");
     AddTooltip(c.capReadout, L"In Manual, click to type a cap.");
     AddTooltip(c.exportReport, L"Copy or save a text report.");
-    AddTooltip(c.motionMode, L"Saved for this game. Off by default.");
-    AddTooltip(c.motionRate, L"The game runs at this frame rate.\nAuto picks the full rate, or 60 fps at 120 Hz for 60 fps games.");
-    AddTooltip(c.motionGain, L"Sharpness or brightness, for SDR games.\nLower: sharper and dimmer.\nHigher: brighter, more blur on bright areas.\nHDR games always use 100%.");
-    AddTooltip(c.motionGamma, L"Keeps the dark refreshes free of bands in SDR games.\nMatch your TV's gamma.");
-    AddTooltip(c.hdrFixBlack, L"Many HDR games show dark scenes gray on OLED TVs.\nThis gives shadows the depth they have in SDR.\nUses the HDR standard white (203 nits).");
-    AddTooltip(c.hdrFixTonemap, L"For games that send brighter highlights than your display shows.\nKeeps detail in the sky, lights and the sun instead of a flat white.");
-    AddTooltip(c.hdrFixGain, L"The whole picture brighter or darker.\nUse the game's own HDR brightness first when it has one.");
-    AddTooltip(c.hdrFixGamePeak, L"The peak brightness set in the game's own HDR menu.\nWhen it already fits your display, Flatline leaves the highlights as they are.");
-    AddTooltip(c.sdrHdrLimit, L"Keeps mostly bright screens, such as snow or menus, from getting too bright as a whole.\nEasier on an OLED, which would dim them anyway.");
-    AddTooltip(c.presetImport, L"Reads a ReShade preset (.ini), for example ReShadePreset.ini in the game's folder.\nOnly AdvancedAutoHDR and RenoFX HDR Toolkit settings are used.");
-    AddTooltip(c.sdrHdrSrgb, L"For games made for the sRGB curve: dark areas a little lighter.\nOff: gamma 2.2, which most games are made for.");
-    AddTooltip(c.sdrHdrHighlights, L"Off (SDR brightness): fixes the washed-out look Windows gives SDR games in HDR, with no extra brightness.\nBrighter highlights: the brightest parts go up to Brightest highlights.\nBrighter highlights and colors: bright reds and blues glow too.");
-    AddTooltip(c.motionScan, L"How CRT beam draws each frame:\nTop to bottom: softer flicker, like a CRT.\nWhole screen at once: no bands on any display, more flicker.\nTop to bottom, sharper: most of the screen as sharp as Whole screen at once, fewer bands.\nSame for all games.");
-    AddTooltip(c.motionPanel, L"LCD: Flatline now and then shifts which refresh is lit, so long sessions don't leave a ghost image.\nOLED, plasma and CRT don't need this.");
-    AddTooltip(c.motionStrobeSetup, L"For the display this game is on. A test picture shows if it really flashes.\nThe choice is saved for this display model.");
-    AddTooltip(c.motionTest, L"Moving lines in a full-screen window. Keys:\n\u2022 1 to 3: mode, 4: Steady motion.\n\u2022 C: split screen.\n\u2022 F: frame rate (CRT beam).\n\u2022 G: scan (CRT beam).\n\u2022 Up and Down: speed.\n\u2022 Esc: close.");
-    AddTooltip(c.motionCompare, L"Left half: the game without motion clarity, at the same average brightness, so only the sharpness differs.");
-    AddTooltip(c.motionHotkey, L"Turns motion clarity on and off in the game.\nWorks while a game is in front; in other apps the keys stay theirs.\nBlank turns the shortcut off.");
-    AddTooltip(c.checkOverlays, L"Look for other frame limiters and overlays around the game, and how to fix any that get in the way.");
-    AddTooltip(c.resetItems, L"Restore the default items and appearance.\nThe corner stays.");
+    AddTooltip(c.motionRate, L"The rate the game runs at. Auto leaves it to the game.");
+    AddTooltip(c.motionGain, L"Lower: sharper and dimmer. Higher: brighter, with more blur on bright areas. SDR games only.");
+    AddTooltip(c.motionGamma, L"Match your TV's gamma, to keep SDR games free of bands.");
+    AddTooltip(c.hdrFixBlack, L"Gives dark scenes that look gray the depth they have in SDR.");
+    AddTooltip(c.hdrFixTonemap, L"Keeps detail in highlights brighter than your display can show, such as the sky or the sun.");
+    AddTooltip(c.hdrFixGain, L"Brightens or darkens the whole picture. Try the game's own HDR brightness first.");
+    AddTooltip(c.hdrFixGamePeak, L"The peak brightness set in the game's own HDR menu.");
+    AddTooltip(c.sdrHdrLimit, L"Keeps mostly bright screens, such as snow or menus, from getting too bright.");
+    AddTooltip(c.presetImport, L"Copies AdvancedAutoHDR or RenoFX HDR Toolkit settings from a ReShade preset. The file is only read.");
+    AddTooltip(c.sdrHdrSrgb, L"Makes dark areas a little lighter, for games made for the sRGB curve.");
+    AddTooltip(c.sdrHdrHighlights, L"Off: SDR brightness with correct colors. Brighter highlights: up to the value below. And colors: bright reds and blues glow too.");
+    AddTooltip(c.motionScan, L"How CRT beam draws each frame. Same for all games.");
+    AddTooltip(c.motionPanel, L"On an LCD, Flatline shifts which refresh is lit now and then, so no ghost image stays.");
+    AddTooltip(c.motionStrobeSetup, L"A test picture shows if this display really flashes. Saved for this display model.");
+    AddTooltip(c.motionTest, L"Moving lines, full screen. 1 to 4: mode. C: split screen. F: frame rate. G: scan. Up, Down: speed. Esc: close.");
+    AddTooltip(c.motionCompare, L"The left half shows the game without motion clarity, at the same brightness.");
+    AddTooltip(c.motionHotkey, L"Turns motion clarity on and off in the game in front. Backspace clears.");
+    AddTooltip(c.checkOverlays, L"Finds other limiters and overlays in the game, and says how to fix any that get in the way.");
+    AddTooltip(c.resetItems, L"Restores the default items and appearance. The corner stays.");
     for (int i = 0; i < core::kOsdPresetCount; ++i) {
         static constexpr const wchar_t* kPresetTips[] = {L"FPS only.", L"FPS, 1% low, frame time and graph.", L"Standard plus GPU, CPU and time."};
         AddTooltip(c.presets[static_cast<size_t>(i)], kPresetTips[i]);
@@ -13881,11 +13794,11 @@ void CreateSettingsControls(HWND window) {
         frameGenTip = FrameGenTip();
         AddTooltip(c.items[static_cast<size_t>(OsdItem::RealFps)], frameGenTip.c_str());
     }
-    AddTooltip(c.items[static_cast<size_t>(OsdItem::Latency)], L"Latency rows: Automatic, or the readings you tick under Latency shows.");
-    AddTooltip(c.overlayLatencyInput, L"Needed only for PC latency, input lag and click lag.\nRender lag and display wait (and Automatic's render lag) work without it.");
-    AddTooltip(c.tileTheme, L"Original: Flatline's first look, slate gray with a blue graph (Classic only).\nMono: grays only, no color except amber and red warnings.");
-    AddTooltip(c.hwTitle, L"Automatic shows:\n\u2022 GPU and CPU in one column.\n\u2022 The model name in two columns.\n\u2022 Both in Tiles.");
-    AddTooltip(c.latencyShow[0], L"One row with the best reading available:\n\u2022 PC latency in Reflex games.\n\u2022 Else input lag, while you move the mouse.\n\u2022 Else render lag (always available).");
+    AddTooltip(c.items[static_cast<size_t>(OsdItem::Latency)], L"Shows the readings you tick under Latency shows.");
+    AddTooltip(c.overlayLatencyInput, L"Only PC latency, input lag and click lag need this.");
+    AddTooltip(c.tileTheme, L"Original: slate gray with a blue graph (Classic only). Mono: grays, with amber and red warnings only.");
+    AddTooltip(c.hwTitle, L"Automatic: GPU and CPU in one column, model names in two, both in Tiles.");
+    AddTooltip(c.latencyShow[0], L"PC latency in Reflex games, else input lag while the mouse moves, else render lag.");
     for (int i = 0; i < core::kLatencyMetricCount; ++i) {
         if (static_cast<core::LatencyMetric>(i) == core::LatencyMetric::Pc) {
             static std::wstring pcTip;
@@ -13895,72 +13808,59 @@ void CreateSettingsControls(HWND window) {
             AddTooltip(c.latencyShow[static_cast<size_t>(i + 1)], core::LatencyMetricTip(static_cast<core::LatencyMetric>(i)));
         }
     }
-    AddTooltip(c.latencyInput, L"Measures input lag, click lag and NVIDIA's PC latency.\nOff by default: Windows' mouse events cost a little CPU while the mouse moves.");
-    AddTooltip(c.latencyBefore, L"Records 10 s of play without the overlay or filter, starting when the game is in front.");
-    AddTooltip(c.latencyAfter, L"Records 10 s of play with the overlay or filter, starting when the game is in front.");
-    AddTooltip(c.latencyClear, L"Empties both sides of the comparison.");
+    AddTooltip(c.latencyInput, L"For input lag, click lag and PC latency. Costs a little CPU while the mouse moves.");
+    AddTooltip(c.latencyBefore, L"Records 10 s of play without the overlay or filter, once the game is in front.");
+    AddTooltip(c.latencyAfter, L"Records 10 s of play with the overlay or filter, once the game is in front.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuUsage)], L"Whole CPU.");
-    AddTooltip(c.groupAll[static_cast<size_t>(core::OsdGroup::Cpu)], L"All CPU items.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::Warnings)], L"Lower display mode, anti-cheat, RTSS and similar tools.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::Notices)], L"Shows briefly after a report is saved.");
-    if (kOsdMotionOffered) AddTooltip(c.items[static_cast<size_t>(OsdItem::Motion)], L"The mode and frame rate, and whether it is showing. Only in games with a mode picked on the Motion tab.");
+    if (kOsdMotionOffered) AddTooltip(c.items[static_cast<size_t>(OsdItem::Motion)], L"The motion clarity mode and frame rate, in games that use it.");
     AddTooltip(c.marginSlider, L"Distance from the screen edge.");
     AddTooltip(c.gameName, L"Choose the app the limiter controls.");
     AddTooltip(c.capNewGames, L"Games without their own setting start at NVIDIA recommended.");
     if (c.expMotion) {
-        // 1.84: it does change something outside the game now (G-SYNC off in the NVIDIA driver).
-        const std::wstring driver = L"\u2022 On NVIDIA graphics cards, Flatline turns G-SYNC off (Fixed Refresh) in the driver for each game it is on in. "
-                                    L"Turning it off for the game, unchecking this box or uninstalling Flatline puts it back.";
-        const std::wstring tip = L"Makes motion clarity available. Turn it on for each game below or with the shortcut in the game.\n\u2022 DirectX 11 and 12 games in borderless or windowed mode.\n"
-                                 L"\u2022 Black frames and CRT beam flash on purpose. Don't use them if you are sensitive to flicker.\n" + driver;
-        AddTooltip(c.expMotion, tip.c_str());
+        // 1.84: it does change something outside the game (G-SYNC off in the NVIDIA driver).
+        AddTooltip(c.expMotion, L"Off by default for every game. In each game you turn it on for, Flatline turns G-SYNC off, and back on after.");
     }
-    AddTooltip(c.driverPacing, L"The NVIDIA driver caps the frame rate and starts each frame just in time, as RTSS's NVIDIA Reflex mode does.\n"
-        L"\u2022 One setting for all your games with Low latency pacing.\n"
-        L"\u2022 For 64-bit DirectX 11 and 12 games. One with NVIDIA Reflex of its own is left alone: turn it on in the game instead.\n"
-        L"\u2022 Nothing is saved in the driver: unchecking it or closing the game ends it.");
-    AddTooltip(c.gpuCut, L"Low latency pacing only.\nFrames no longer wait in line for the GPU, so your input shows up sooner.\n\u2022 Costs a few % fps.\n\u2022 Can rarely cause small stutters.");
-    AddTooltip(c.powerYellow, L"Overlay POWER value turns yellow at or above this. Color only, no alert.");
-    AddTooltip(c.powerRed, L"Overlay POWER value turns red at or above this. Color only, no alert.");
-    AddTooltip(c.powerAlertDelay, L"How long power must stay at or above the alert first.");
-    AddTooltip(c.powerCapDelay, L"How long power must stay at or above the alert first.");
-    AddTooltip(c.powerCloseDelay, L"How long power must stay at or above the alert before the countdown starts.");
-    AddTooltip(c.powerCountdown, L"Warning in the overlay after the delay, before the game is asked to close.\nThe overlay shortcut cancels it.");
+    AddTooltip(c.pacings[2], L"The NVIDIA driver paces the game, with the least input lag. For 64-bit DirectX 11 and 12 games without Reflex.");
+    AddTooltip(c.gpuCut, L"Less waiting in line for the GPU, for Low latency pacing. Costs a few % fps and can rarely stutter.");
+    AddTooltip(c.powerYellow, L"The overlay's POWER value turns yellow from here. No alert.");
+    AddTooltip(c.powerRed, L"The overlay's POWER value turns red from here. No alert.");
+    AddTooltip(c.powerAlertDelay, L"How long power must stay that high first.");
+    AddTooltip(c.powerCapDelay, L"How long power must stay that high first.");
+    AddTooltip(c.powerCloseDelay, L"How long power must stay that high before the countdown starts.");
+    AddTooltip(c.powerCountdown, L"A warning in the overlay before the game is asked to close. The overlay shortcut cancels it.");
     AddTooltip(c.powerOverlayAlert, L"Red line in the overlay while power is over the alert.");
-    AddTooltip(c.powerAlert, L"Starts the alert and the safeguards below.\nReads power even if POWER is hidden, which can cause stutter on some drivers.");
+    AddTooltip(c.powerAlert, L"Starts the alert and safeguards below. Reading power can cause stutter on some drivers.");
     AddTooltip(c.powerSound, L"Plays the Windows warning sound once when the alert starts.");
-    AddTooltip(c.powerCapGuard, L"Caps the game until it exits.\nNeeds the frame limiter on for this game.");
+    AddTooltip(c.powerCapGuard, L"Caps the game until it exits. Needs the frame limiter on for this game.");
     AddTooltip(c.powerClose, L"Asks the game to close. Unsaved progress may be lost.");
     AddTooltip(c.startWithWindows, L"Opens Flatline in the tray when you sign in to Windows.");
-    AddTooltip(c.aboutAuto, L"On (the default): about 10 seconds after Flatline starts, it looks once for a newer version, at most once a day. It only tells you here and on the tray icon; nothing is downloaded or installed until you click Check for updates.\nIt contacts GitHub (one small file), so GitHub sees your IP address. Nothing else is sent, and nothing runs between starts.\nOff: Flatline never looks by itself.");
-    AddTooltip(c.textSizeSlider, L"Size of Flatline's text and window, from 70% to 150% (100% is the default).\nFlatline always opens at this size.\nDragging the window's width or corner also resizes everything, until you close Flatline.");
-    AddTooltip(c.resetWindowSize, L"Puts the window back to its default size for your text size, after you dragged its edges or corner.");
+    AddTooltip(c.aboutAuto, L"Asks GitHub for a newer version once a day. Never installs by itself.");
+    AddTooltip(c.textSizeSlider, L"Sets the size of Flatline's text and window.");
+    AddTooltip(c.resetWindowSize, L"Undoes dragging the window's edges.");
     AddTooltip(c.openProfiles, L"App settings and one file per game.");
-    AddTooltip(c.settingsCopy, L"A copy of your settings and per-game caps outside this folder, updated on every change.\nIt survives deleting the folder, and the next Flatline offers to restore it.");
-    AddTooltip(c.restoreSettings, L"Load settings and per-game caps from a kept copy (a folder with Flatline.ini).");
-    AddTooltip(c.uninstall, L"Removes Flatline and everything it wrote.\nAsks first about your settings, reports and driver caps.");
+    AddTooltip(c.settingsCopy, L"Kept outside this folder, so your settings survive deleting it.");
+    AddTooltip(c.restoreSettings, L"Loads settings and per-game caps from a folder with Flatline.ini.");
+    AddTooltip(c.uninstall, L"Removes Flatline and everything it wrote. Asks about your settings, reports and driver caps first.");
     AddTooltip(c.layouts[0], L"One list.");
     AddTooltip(c.layouts[1], L"GPU and CPU side by side.");
-    AddTooltip(c.bgSlider, L"Background opacity.");
     for (HWND span : c.spans) AddTooltip(span, L"Graph history.");
     AddTooltip(c.analyzerVerify, L"Compare with PresentMon for 60 s.");
     AddTooltip(c.analyzerExport, L"Save every frame to a CSV file.");
-    AddTooltip(c.analyzerOpenLog, L"Open the session log folder.");
     AddTooltip(c.analyzerReset, L"Log this session and start a new one.");
-    AddTooltip(c.hotkey, L"Works while a game is in front; in other apps the keys stay theirs.\nClick, then press keys. Backspace clears.");
+    AddTooltip(c.hotkey, L"Works while a game is in front. Click, then press keys. Backspace clears.");
     AddTooltip(c.reportHotkey, L"Click, then press keys. Backspace clears.");
-    AddTooltip(c.inGameKeysOn, L"Change this game's cap and pacing without leaving the game; the overlay says what changed.\n"
-                                L"Works while a game is in front; in other apps the keys stay theirs.\nUnchecking it frees the keys.");
-    const wchar_t* tips[]{L"Raises this game's cap by 1 fps. Hold to keep going.\nClick, then press keys. Backspace clears.",
-                          L"Lowers this game's cap by 1 fps. Hold to keep going.\nClick, then press keys. Backspace clears.",
-                          L"Turns this game's cap off, and back on at the same number.\nClick, then press keys. Backspace clears.",
-                          L"Switches this game between Smooth and Low latency pacing.\nClick, then press keys. Backspace clears."};
+    AddTooltip(c.inGameKeysOn, L"Changes this game's cap and pacing without leaving the game. Unchecking frees the keys.");
+    const wchar_t* tips[]{L"Raises this game's cap by 1 fps. Hold to keep going.",
+                          L"Lowers this game's cap by 1 fps. Hold to keep going.",
+                          L"Turns this game's cap off, and back on at the same number.",
+                          L"Switches this game's pacing."};
     for (size_t i = 0; i < std::size(kInGameKeys); ++i) AddTooltip(c.inGameKeys[i], tips[i]);
     AddTooltip(c.reportAction, L"What the report shortcut does.");
-    AddTooltip(c.notGameHotkey, L"Stops treating the app in front as a game, or undoes it.\nClick, then press keys. Backspace clears.");
-    AddTooltip(c.antiCheatEngine, (L"What games with anti-cheat use (Flatline's own limiter can't load into them):\n\u2022 Driver cap: " + DriverCapText() + L"\n\u2022 Game's own limiter: Flatline sets no cap and shows the target to set in the game.").c_str());
+    AddTooltip(c.notGameHotkey, L"Stops treating the app in front as a game, or undoes it. Backspace clears.");
+    AddTooltip(c.antiCheatEngine, (L"What games with anti-cheat use. Driver cap: " + DriverCapText() + L" Game's own limiter: you set the cap in the game.").c_str());
     AddTooltip(c.renderScale, L"Used for the render size when the game doesn't report it.");
-    AddTooltip(c.reportFolder, L"Where reports are saved.");
     AddTooltip(c.fpsSizes[1], L"Larger FPS number in one column.");
     AddTooltip(c.compactRows, L"Pairs share a line when they fit.");
     for (HWND grip : c.groupGrips) AddTooltip(grip, L"Drag to move, or Alt+Up and Alt+Down.");
@@ -13969,15 +13869,14 @@ void CreateSettingsControls(HWND window) {
         AddTooltip(c.gsyncCombos[i], core::GsyncTweaks()[i].tip);
         AddTooltip(c.gsyncLabels[i], core::GsyncTweaks()[i].tip);
     }
-    AddTooltip(c.gsyncRestart, L"The driver reads these settings when it starts.\nRestarting it applies them without restarting Windows.");
+    AddTooltip(c.gsyncRestart, L"The driver reads these settings when it starts, so this saves you restarting Windows.");
     AddTooltip(c.presentHeader, core::PresentMethodTip());
     AddTooltip(c.presentStatus, core::PresentMethodTip());
-    AddTooltip(c.presentLayered, L"Sets the NVIDIA global Vulkan/OpenGL present method for all games.\nUnchecking it or uninstalling Flatline puts back what was there before.\nApplies the next time each game starts.");
-    AddTooltip(c.gsyncApplyAgain, L"Write your G-SYNC choices to the driver again.");
-    AddTooltip(c.gsyncDefaults, L"Remove Flatline's G-SYNC changes so the driver uses NVIDIA's own values.\nDoesn't change Apps that flicker: uncheck an app there.");
-    AddTooltip(c.flickerAdd, L"Pick an open app or a program on disk to add to the list and fix.");
-    if (c.amdCap) AddTooltip(c.amdCap, L"Turns on Radeon Chill with both limits at the game's cap.\nTurn off Radeon Anti-Lag and Radeon Boost in AMD Software first: the driver may refuse Chill with them.");
-    AddTooltip(c.flickerRemove, L"Take an app off the list. If it was checked, it gets G-SYNC back.\nThe built-in apps can come back with Restore built-in apps in this menu.");
+    AddTooltip(c.presentLayered, L"Sets the NVIDIA driver's global setting for all games. Unchecking or uninstalling puts it back.");
+    AddTooltip(c.gsyncDefaults, L"Goes back to NVIDIA's own values. Apps that flicker stay as they are.");
+    AddTooltip(c.flickerAdd, L"Adds an open app or a program on disk, and fixes it.");
+    if (c.amdCap) AddTooltip(c.amdCap, L"Radeon Chill with both limits at the game's cap. Turn off Radeon Anti-Lag and Boost first.");
+    AddTooltip(c.flickerRemove, L"Takes an app off the list and gives it G-SYNC back.");
     for (HWND check : c.flickerApps) AddTooltip(check, OtherCard() ? kFlickerTipAmd : kFlickerTip);
     RecreateUiFont();
     SendMessageW(c.presentationGrade, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
@@ -14142,7 +14041,7 @@ void StartupTaskRefused() {
 // 1.79: the tray tip also says when the check at start found a newer build.
 std::wstring TrayTipText() {
     std::wstring text = L"Flatline — monitoring";
-    if (!g_updateNoticeVersion.empty()) text += L". Update " + g_updateNoticeVersion + L" available (Settings > About)";
+    if (!g_updateNoticeVersion.empty()) text += L". Update " + g_updateNoticeVersion + L" available";
     return text.substr(0, 127);
 }
 
@@ -14802,8 +14701,7 @@ bool ClaimSettings(bool startup) {
         Sleep(100);   // It is closing, or still starting.
     }
     if (!startup)
-        spikebuster::dialogs::ThemedMessageBox(nullptr, L"Flatline is already starting or closing. If a Flatline window is open, answer it first. "
-            L"If nothing happens, end Flatline in Task Manager and start it again.", kAppName, MB_OK | MB_ICONINFORMATION);
+        spikebuster::dialogs::ThemedMessageBox(nullptr, L"Flatline is already starting or closing. If nothing happens, end it in Task Manager and start it again.", kAppName, MB_OK | MB_ICONINFORMATION);
     return false;
 }
 
@@ -14914,11 +14812,11 @@ bool InstalledFlatlineExists() {
 
 std::wstring StorageText() {
     if (!IsPortable())
-        return L"Installed copy: your settings are kept in your Windows user folder.\nUninstall removes Flatline and asks whether to keep them.";
+        return L"Installed copy: settings are in your Windows user folder. Uninstall asks whether to keep them.";
     std::wstring text = L"Portable copy: everything is kept in this folder.";
     const auto copy = SettingsCopyFolder();
     if (!copy.empty()) text += L"\nA copy of your settings is kept in " + copy.wstring() + L".";
-    text += L"\n\nTo remove Flatline completely, use Uninstall. Deleting the folder can leave Start with Windows, driver caps and G-SYNC settings behind.";
+    text += L"\n\nTo remove Flatline, use Uninstall instead of deleting the folder.";
     return text;
 }
 
@@ -14929,8 +14827,7 @@ int SettingsCopyChoice() {
 
 bool CleanRestoredSettings(bool& leftOut);
 void TellLeftOut(HWND parent) {
-    spikebuster::dialogs::ThemedMessageBox(parent, L"These settings named a folder on another computer. Flatline left that out, so settings from someone else can't make it connect there.\n\n"
-                    L"If the folder is yours, pick it again in Settings > Reports.", kAppName, MB_OK | MB_ICONINFORMATION);
+    spikebuster::dialogs::ThemedMessageBox(parent, L"A folder on another computer was left out of these settings, so they can't make Flatline connect there.\n\nIf it is yours, pick it again in Settings > Reports.", kAppName, MB_OK | MB_ICONINFORMATION);
 }
 
 // Asks whether to restore settings found in `from`; copies them into this copy's profiles.
@@ -15004,8 +14901,7 @@ void ChoosePortableStorage() {
     dialog.pszWindowTitle = L"Flatline";
     dialog.pszMainIcon = TD_INFORMATION_ICON;
     dialog.pszMainInstruction = L"Keep a copy of your settings outside this folder?";
-    dialog.pszContent = L"Flatline keeps everything in its own folder. A copy outside it survives deleting the folder, and the next Flatline offers to restore it.\n\n"
-                        L"You can change this later in Settings > General.";
+    dialog.pszContent = L"A copy of your settings outside Flatline's folder survives deleting it, and the next Flatline offers to restore it.\n\nYou can change this later in Settings > General.";
     dialog.pButtons = buttons; dialog.cButtons = 1; dialog.nDefaultButton = IDOK;
     dialog.pRadioButtons = radios; dialog.cRadioButtons = 3; dialog.nDefaultRadioButton = kNone;
     int pressed = IDCANCEL, radio = kNone;
@@ -15018,7 +14914,7 @@ void ChoosePortableStorage() {
     }
     // Settings there that aren't the ones in use from here on (Start fresh) are kept, not written over.
     if (!copy.empty() && copy != restored && HasProfiles(copy) && !core::SetAsideSettings(copy)) {
-        spikebuster::dialogs::ThemedMessageBox(nullptr, (L"Flatline couldn't move the earlier settings out of the way, so it keeps no copy for now. They are still in:\n\n" +
+        spikebuster::dialogs::ThemedMessageBox(nullptr, (L"Flatline couldn't move the earlier settings, so it keeps no copy for now. They are still in:\n\n" +
             copy.wstring() + L"\n\nYou can turn the copy on later in Settings > General.").c_str(), kAppName, MB_OK | MB_ICONWARNING);
         copy.clear();
     }
@@ -15234,9 +15130,7 @@ bool MoveToProgramFiles(std::wstring& problem) {
 bool AskStartupPlace(bool alreadyOn) {
     constexpr int kMove = 100, kStay = 101;
     const std::wstring target = ProgramFilesFlatline().wstring();
-    const std::wstring content = L"Start with Windows runs Flatline as administrator without asking you. In its current folder, any program on this PC could replace "
-        L"Flatline.exe and get those rights too. Only an administrator can change files in Program Files.\n\n"
-        L"Flatline would move to " + target + L" with its settings, logs and reports, then start again. Shortcuts to the old folder stop working.";
+    const std::wstring content = L"Flatline starts as administrator without asking, so any program here could replace Flatline.exe and get those rights. Program Files is protected from that.\n\nFlatline would move to " + target + L" and restart. Old shortcuts stop working.";
     TASKDIALOG_BUTTON buttons[] = {{kMove, alreadyOn ? L"Move Flatline (recommended)" : L"Move Flatline and turn it on (recommended)"},
                                    {kStay, alreadyOn ? L"Leave it here" : L"Turn it on without moving"}};
     TASKDIALOGCONFIG config{sizeof(config)};
@@ -15844,12 +15738,14 @@ int ScreenshotDemoTab() {
 
 // After the window exists (g_osdPreviewMode was set before it, so WM_CREATE started nothing).
 void ShowScreenshotDemo(int tab) {
+    g_sampleNvidiaPacing = true;
     if (tab == kHdrTab) SampleHdr(true);   // Calibrated display, no warnings, a mod found.
     else SampleOverviewGame(core::LimiterEngine::Live);
     pc::HostStatus live;   // Flatline's limiter running in the sample game.
     live.state = pc::HostState::Running; live.processId = g_limiterPid; live.pacerState = core::PacerState::Ready;
     live.lastHook = L"DXGI"; live.presents = live.pacedFrames = 1380;
     pc::SetSampleStatus(live);
+    g_sessionProcess = g_limiterExe;   // Named on the Analyzer.
     g_fastStats = g_analyzer.RecentStats(kFastWindowSeconds);   // As AnalyzerTick does with live frames.
     g_liveStats = g_analyzer.RecentStats(kLiveWindowSeconds);
     if (tab == kGsyncTab) SampleGsync();
@@ -15970,7 +15866,7 @@ int RunOsdPreview(const std::wstring& folder) {
             g_settings.gsyncKnown = true; g_settings.gsyncChoice = {}; g_settings.gsyncChoice[0] = 1; g_settings.gsyncPending = true;
             SyncGsyncControls();
         }
-        if (shot == 4) { g_sectionOpen = {}; g_sectionOpen[kAboutSection] = true; g_scroll[kSettingsTab] = 0; SyncAboutControls(); }
+        if (shot == 4) { g_sectionOpen = {}; g_sectionOpen[kAboutSection] = true; g_scroll[kSettingsTab] = 0; }
         if (shot == 5) {
             g_sectionOpen = {}; g_sectionOpen[0] = true; g_scroll[kSettingsTab] = 0;
             g_settings.themeMode = 1; g_settings.darkMode = false; ApplyDarkMode();
@@ -16076,8 +15972,8 @@ int RunOsdPreview(const std::wstring& folder) {
                 });
             }
         g_settings.themeMode = 0; g_settings.darkMode = true;
-        // 1.91: the NVIDIA driver's pacing offered under Low latency, and its room left free under Smooth.
-        g_sampleDriverPacing = true;
+        // 2.11: NVIDIA in the Pacing row.
+        g_sampleNvidiaPacing = true;
         const int defaultH = MulDiv(FullClientHeight(), 96, static_cast<int>(g_windowDpi));
         auto pacingSample = [](int pacing) {
             return [pacing] {
@@ -16087,12 +15983,11 @@ int RunOsdPreview(const std::wstring& folder) {
                 g_gameRules.Set(g_limiterExe, rule);
             };
         };
-        capture300(L"app-overview-driver-pacing-300pct.bmp", pacingSample(1), defaultH);
-        capture300(L"app-overview-driver-pacing-smooth-300pct.bmp", pacingSample(0), defaultH);
+        capture300(L"app-overview-driver-pacing-300pct.bmp", pacingSample(core::kPacingNvidia), defaultH);
         g_settings.themeMode = 1; g_settings.darkMode = false;
-        capture300(L"app-overview-driver-pacing-light-300pct.bmp", pacingSample(1), defaultH);
+        capture300(L"app-overview-driver-pacing-light-300pct.bmp", pacingSample(core::kPacingNvidia), defaultH);
         g_settings.themeMode = 0; g_settings.darkMode = true;
-        g_sampleDriverPacing = false;
+        g_sampleNvidiaPacing = false;
         capture300(L"app-overview-limiter-off-300pct.bmp", [] {
             FillPreviewData();
             g_activeTab = kOverviewTab;
@@ -16208,7 +16103,7 @@ int RunOsdPreview(const std::wstring& folder) {
             capture300(dark ? L"app-settings-reports-about-300pct.bmp" : L"app-settings-reports-about-light-300pct.bmp", [&] {
                 g_activeTab = kSettingsTab;
                 g_sectionOpen = {}; g_sectionOpen[4] = true; g_sectionOpen[kAboutSection] = true;
-                SyncAboutControls(); ShowActiveTab(); scrollTo(kSettingsTab, g_controls.sections[4]);
+                ShowActiveTab(); scrollTo(kSettingsTab, g_controls.sections[4]);
             });
         }
         g_settings.themeMode = 0; g_settings.darkMode = true;
@@ -16373,8 +16268,8 @@ int RunOsdPreview(const std::wstring& folder) {
             compare.pszWindowTitle = L"Before and after (experimental)";
             compare.pszMainIcon = TD_INFORMATION_ICON;
             compare.pszMainInstruction = L"Nothing to compare yet";
-            compare.pszContent = L"Turn on one of the experimental features above, then play as usual. Flatline compares each game's sessions from before the change with the ones after it.";
-            compare.pszExpandedInformation = L"Each side uses the newest 10 sessions of a minute or longer, and at least 3.";
+            compare.pszContent = L"Turn on one of the features above, then play as usual. Flatline compares each game's sessions before and after.";
+            compare.pszExpandedInformation = L"The newest 3 to 10 sessions of a minute or longer on each side.";
             compare.pszCollapsedControlText = L"How this is measured";
             compare.pszExpandedControlText = L"Hide";
             // 2.01: before a feature that loads into the game is turned on. Asked with the longest names.
@@ -16890,7 +16785,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdGsyncRestart: if (click) RestartGraphicsDriver(); return true;
     case kIdGsyncApplyAgain: if (click) ApplyGsyncAgain(); return true;
     case kIdGsyncDefaults: if (click) RestoreGsyncDefaults(); return true;
-    case kIdAboutCheck: if (click) CheckForUpdates(); return true;
+    case kIdUpdateLink: if (code == STN_CLICKED && ControlEnabled(g_controls.updateLink)) CheckForUpdates(); return true;
     case kIdAboutAuto: if (click) ToggleAutoUpdateCheck(); return true;
     case kIdAboutAdmin: if (click) ShowAdminReasons(); return true;
     case kIdExpOverlayBlock: if (click) ToggleOverlayBlock(); return true;
@@ -16905,15 +16800,6 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             LimiterTick();
         }
         return true;
-    case kIdDriverPacing:
-        if (click) {
-            SetExpValue(core::kDriverPacingSetting, ExpOn(core::kDriverPacingSetting) ? L"" : L"1");
-            InvalidateRect(control, nullptr, FALSE);
-            SaveSettings();
-            ApplyGpuCut();
-            UpdateLimiterUi();
-        }
-        return true;
     case kIdLoadCap: if (click) SaveLoadCapRule([](core::GameRule& rule) { rule.loadCap = !rule.loadCap; }); return true;
     case kIdLoadCapLow:
         if (code == CBN_SELCHANGE) {
@@ -16923,19 +16809,37 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         return true;
     case kIdExpMotion: if (click) ToggleExpMotion(); return true;
     case kIdInGameKeysOn: if (click) ToggleInGameKeys(); return true;
+    case kIdHdrSwitch: if (click) ToggleWindowsHdr(); return true;
     case kIdExpBgChoose: if (click) ChooseBackgroundApps(); return true;
     case kIdExpCompare: if (click) ShowBeforeAfter(); return true;
     case kIdAboutChannel: if (code == CBN_SELCHANGE) ChangeUpdateChannel(static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0))); return true;
-    case kIdAboutSupport: if (code == STN_CLICKED) OpenLink(kSupportUrl); return true;
-    case kIdAboutFeedback: if (code == STN_CLICKED) OpenLink(FeedbackLink()); return true;
-    case kIdAboutLicense:
-        if (click) {
-            const auto file = ExeFolder() / L"Flatline-LICENSE.txt";
-            if (!spikebuster::hdr::OpenTextFile(file))
-                spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, (L"Flatline couldn't open the license. It is here:\n\n" + file.wstring()).c_str(), kAppName, MB_OK | MB_ICONINFORMATION);
+    case kIdGuideFirst: case kIdGuideFirst + 1: case kIdGuideFirst + 2: case kIdGuideFirst + 3: case kIdGuideFirst + 4:
+        if (code == STN_CLICKED) OpenLink(core::GuideUrl(updater::kRepo, static_cast<core::Guide>(id - kIdGuideFirst)));
+        return true;
+    case kIdAboutSource: if (code == STN_CLICKED) OpenLink(L"https://github.com/" + std::wstring(updater::kRepo)); return true;
+    case kIdAboutSupport: if (click) OpenLink(kSupportUrl); return true;
+    case kIdAboutCreditsToggle:
+        if (code == STN_CLICKED) {
+            g_creditsOpen = !g_creditsOpen;
+            SetWindowTextW(g_controls.aboutCreditsToggle, g_creditsOpen ? L"Hide credits" : L"Show credits");
+            LayoutScrollPage(kSettingsTab);
         }
         return true;
-    case 2006: CheckForUpdates(); return true;
+    case kIdAboutFeedback: if (code == STN_CLICKED) OpenLink(FeedbackLink()); return true;
+    case kIdAboutLicense:
+    case kIdAboutNotices:
+        if (code == STN_CLICKED) {
+            const auto file = ExeFolder() / (id == kIdAboutLicense ? L"Flatline-LICENSE.txt" : L"THIRD-PARTY-NOTICES.txt");
+            if (!spikebuster::hdr::OpenTextFile(file))
+                spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, (L"Flatline couldn't open this file. It is here:\n\n" + file.wstring()).c_str(), kAppName, MB_OK | MB_ICONINFORMATION);
+        }
+        return true;
+    case 2006:   // From the tray: the answer shows on the Overview.
+        g_activeTab = kOverviewTab;
+        ShowActiveTab();
+        ShowSettings();
+        CheckForUpdates();
+        return true;
     case 2007: NotAGameFromApp(); return true;
     case 2001: ShowSettings(); return true;
     case 2002: ToggleOverlayShown(); return true;
@@ -16985,10 +16889,6 @@ void HandleSlider(HWND slider, int code) {
         const int standard = static_cast<int>(std::lround(core::MotionDefaultGain(mode, ratio, false) * 100.0));
         MotionGainSetting(mode) = position == standard ? 0 : position;
         SetTextIfChanged(c.motionGainReadout, std::to_wstring(position) + L"%");
-        if (ControlText(c.motionGainInfo) != MotionGainInfoText(mode, ratio, position, false)) {
-            SetTextIfChanged(c.motionGainInfo, MotionGainInfoText(mode, ratio, position, false));
-            if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
-        }
         ApplyMotion();
         ScheduleSave();
         return;
@@ -17054,7 +16954,7 @@ HBRUSH ColorStatic(HDC dc, HWND control) {
                 grade == PresentationGrade::Good ? FlickerRiskColorOnPage(core::FlickerRisk::Moderate) :
                 grade == PresentationGrade::Poor ? FlickerRiskColorOnPage(core::FlickerRisk::High) : MutedColor();
     } else if (control == c.gameName && !g_snapshot.valid) color = MutedColor();
-    else if (control == c.notGame || control == c.aboutSupport || control == c.aboutFeedback) color = AccentColor();
+    else if (std::find(g_links.begin(), g_links.end(), control) != g_links.end()) color = AccentColor();
     else if (control == c.motionWarning || control == c.hdrWarnings || control == c.hdrModsWarnings) color = FlickerRiskColorOnPage(core::FlickerRisk::Moderate);
     else if (control == c.motionStatus) {
         const auto live = pc::Status();
@@ -17273,6 +17173,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             return 0;
         }
         if (wParam == kFreeSyncTimer) { SwitchFreeSync(); return 0; }
+        if (wParam == kUpdateLineTimer) { ShowUpdateMessage(L""); return 0; }
         if (wParam == kSaveTimer) { KillTimer(window, kSaveTimer); SaveSettings(); return 0; }
         if (wParam == kOverlayBlockTimer) { KillTimer(window, kOverlayBlockTimer); ApplyOverlayBlocks(nullptr, nullptr); return 0; }
         if (wParam == kToastTimer) { KillTimer(window, kToastTimer); g_toast.clear(); RenderOverlay(); return 0; }
@@ -17298,6 +17199,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return 0;
     case WM_DISPLAYCHANGE:
         if (g_monitoring) SampleForeground();
+        g_hdrSwitchMessage.clear();
         g_hdrDisplayStale = true;   // HDR may have been turned on or off (read when the HDR tab shows).
         return 0;
     case WM_SETTINGCHANGE:
@@ -17345,7 +17247,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (g_settings.closeToTray) {
             if (!g_settings.trayReminderShown) {
                 spikebuster::dialogs::ThemedMessageBox(window,
-                    L"Flatline keeps running in the notification area, next to the clock.\n\nTo quit, right-click its icon there and choose Exit Flatline. You can change this in Settings > General.",
+                    L"Flatline keeps running next to the clock.\n\nTo quit, right-click its icon and choose Exit Flatline. You can change this in Settings > General.",
                     L"Flatline is still running", MB_OK | MB_ICONINFORMATION);
                 g_settings.trayReminderShown = true; SaveSettings();
             }
@@ -17429,7 +17331,6 @@ void OpenForTest(const core::TestOpenTarget& target) {
     if (target.section < 0) return;
     g_sectionOpen = {};
     HandleCommand(g_settingsWindow, kIdSectionFirst + target.section, BN_CLICKED, g_controls.sections[static_cast<size_t>(target.section)]);
-    if (target.section == kAboutSection) SyncAboutControls();
 }
 
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
@@ -17487,6 +17388,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     updater::ForgetOldToken();
     const bool updated = updater::CleanUpAfterUpdate(ExeFolder()) && commandLine.find(L"/updated") != std::wstring::npos;
     LoadGameRules();
+    if (core::MoveDriverPacing(g_settings.experimental, g_gameRules, g_settings.pacingPoint)) { SaveGameRules(); SaveSettings(); }   // 2.11
     if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) {
         ReadGsync();   // Once; the G-SYNC tab reads again when opened.
         // 1.93: left over from a Flatline that didn't close properly. The Stable build does this in StartExperimentalFeatures.

@@ -156,7 +156,7 @@ function Count-Files([string]$p) {
 }
 
 # ---- finding the apps ------------------------------------------------------------------------
-$FlatKnownFiles = @('Flatline.exe', 'SpikeBuster.exe', 'FlatlinePacer.dll', 'FlatlinePacer32.dll', 'Flatline-LICENSE.txt', 'CapFrameX-LICENSE.txt',
+$FlatKnownFiles = @('Flatline.exe', 'SpikeBuster.exe', 'FlatlinePacer.dll', 'FlatlinePacer32.dll', 'Flatline-LICENSE.txt', 'THIRD-PARTY-NOTICES.txt', 'CapFrameX-LICENSE.txt',
     'MinHook-LICENSE.txt', 'PresentMon-LICENSE.txt', 'Vulkan-Headers-LICENSE.md', 'CRT-Beam-Simulator-LICENSE.txt', 'Lottes-RBF-LICENSE.txt', 'PumboAutoHDR-LICENSE.md', 'Flatline-portable.ini')
 $PhosKnownFiles = @('Phosphor.exe', 'phosphor_layer.dll', 'phosphor_layer.json', 'phosphor_dx.dll', 'phosphor_dx32.dll', 'phosphor_load32.exe', 'README.txt')
 $SkipNames = @('windows', '$recycle.bin', 'system volume information', 'programdata', 'users', 'recovery', 'perflogs', 'node_modules', '.git', 'appdata')
@@ -623,7 +623,7 @@ foreach ($c in $flatCopies) {
         } catch { Warn ('The Flatline uninstaller did not run in ' + $dir) }
     }
     # Flatline's own PresentMon.exe sits next to its license file; a PresentMon you added yourself stays.
-    $ownPresentMon = File-Exists (Join-Path $dir 'PresentMon-LICENSE.txt')
+    $ownPresentMon = (File-Exists (Join-Path $dir 'THIRD-PARTY-NOTICES.txt')) -or (File-Exists (Join-Path $dir 'PresentMon-LICENSE.txt'))
     $known = @($FlatKnownFiles)
     if ($c.Installed) { $known += @('unins000.exe', 'unins000.dat', 'unins000.msg') }
     foreach ($f in $known) { Remove-File (Join-Path $dir $f) }

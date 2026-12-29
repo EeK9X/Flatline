@@ -10,7 +10,7 @@ mkdir -p "$out/window/lib" "$out/window/plugins" "$out/window/licenses"
 cp "$build/linux/flatline" "$out/"
 cp -r "$build/linux/share" "$out/"
 cp "$build/linux/window/flatline-window" "$out/window/"
-cp "$root/LICENSE.txt" "$out/"
+cp "$root/LICENSE.txt" "$root/THIRD-PARTY-NOTICES.txt" "$out/"
 cp "$root/docs/LINUX.md" "$out/README.md"
 printf '[Paths]\nPrefix = .\nPlugins = plugins\n' > "$out/window/qt.conf"
 

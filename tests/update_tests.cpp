@@ -194,8 +194,9 @@ TEST(BuildsFileAddresses) {
     CHECK(BuildsFileUrl(BuildsSource::Plain, L"EeK9X/Flatline", L"latest.json") == L"https://raw.githubusercontent.com/EeK9X/Flatline/builds/latest.json");
 }
 
-TEST(UpdateButtonSaysWhatFlatlineIsDoing) {
-    CHECK(std::wstring(UpdateButtonText(UpdateWork::None)) == L"Check for updates");
-    CHECK(std::wstring(UpdateButtonText(UpdateWork::Checking)) == L"Checking\u2026");
-    CHECK(std::wstring(UpdateButtonText(UpdateWork::Downloading)) == L"Downloading\u2026");
+TEST(UpdateLinkSaysWhatFlatlineIsDoing) {
+    CHECK(UpdateLinkText(UpdateWork::None, L"") == L"Check for updates");
+    CHECK(UpdateLinkText(UpdateWork::None, L"2.12.490 Experimental") == L"Update to 2.12.490 Experimental");
+    CHECK(UpdateLinkText(UpdateWork::Checking, L"2.12.490") == L"Checking\u2026");
+    CHECK(UpdateLinkText(UpdateWork::Downloading, L"2.12.490") == L"Downloading\u2026");
 }

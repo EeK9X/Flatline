@@ -123,9 +123,9 @@ Response GetBuildsFile(const std::wstring& name) {
 }
 
 std::wstring Problem(const Response& response, const wchar_t* what) {
-    if (!response.status) return L"Flatline couldn't reach GitHub. Check the internet connection and try again.";
-    if (core::GitHubLimited(response.status)) return L"GitHub is limiting requests right now. Try again in an hour.";
-    if (response.status == 404) return std::wstring(L"No ") + what + L" was found on GitHub. Try again later.";
+    if (!response.status) return L"Couldn't reach GitHub. Try again later.";
+    if (core::GitHubLimited(response.status)) return L"GitHub is busy. Try again in an hour.";
+    if (response.status == 404) return std::wstring(L"No ") + what + L" on GitHub. Try later.";
     return L"GitHub answered with error " + std::to_wstring(response.status) + L".";
 }
 
@@ -259,7 +259,7 @@ CheckResult Check(const std::string& currentVersion, bool runningExperimental, c
         std::optional<core::UpdateInfo> expInfo;
         if (exp.status == 200) {
             expInfo = core::ParseLatestJson(exp.body);
-            if (!expInfo) { result.message = L"The update information on GitHub couldn't be read."; return result; }
+            if (!expInfo) { result.message = L"Couldn't read the update information."; return result; }
         } else if (exp.status != 404) {
             result.message = Problem(exp, L"update information");
             return result;
@@ -267,11 +267,11 @@ CheckResult Check(const std::string& currentVersion, bool runningExperimental, c
         const Response stable = GetBuildsFile(Widen(core::LatestFileName(core::UpdateChannel::Stable)));
         const auto stableInfo = stable.status == 200 ? core::ParseLatestJson(stable.body) : std::nullopt;
         if (!expInfo && !stableInfo) {
-            result.message = stable.status == 200 ? L"The update information on GitHub couldn't be read." : Problem(stable, L"update information");
+            result.message = stable.status == 200 ? L"Couldn't read the update information." : Problem(stable, L"update information");
             return result;
         }
         if (stableInfo && core::ExperimentalFileMayBeBehind(expInfo, *stableInfo, t_limited)) {
-            result.message = L"GitHub is still updating its files. Check for updates again in 5 minutes.";
+            result.message = L"GitHub is still updating. Try in 5 minutes.";
             return result;
         }
         if (stableInfo && core::ExperimentalChannelEmpty(expInfo, *stableInfo)) {
@@ -285,14 +285,14 @@ CheckResult Check(const std::string& currentVersion, bool runningExperimental, c
         const Response response = GetBuildsFile(Widen(core::LatestFileName(channel)));
         if (response.status != 200) { result.message = Problem(response, L"update information"); return result; }
         info = core::ParseLatestJson(response.body);
-        if (!info) { result.message = L"The update information on GitHub couldn't be read."; return result; }
+        if (!info) { result.message = L"Couldn't read the update information."; return result; }
     }
     result.info = *info;
     switch (core::DecideUpdate(currentVersion, runningExperimental, channel, *info)) {
     case core::UpdateOffer::None: result.state = CheckResult::State::UpToDate; break;
     case core::UpdateOffer::Newer: result.state = CheckResult::State::Newer; break;
     case core::UpdateOffer::SwitchChannel: result.state = CheckResult::State::SwitchChannel; break;
-    case core::UpdateOffer::Mismatch: result.message = L"The update information on GitHub names the wrong kind of build, so nothing was offered."; break;
+    case core::UpdateOffer::Mismatch: result.message = L"GitHub named the wrong kind of build."; break;
     }
     return result;
 }
@@ -395,6 +395,7 @@ bool CleanUpAfterUpdate(const std::filesystem::path& appFolder) {
         if (!entry.is_regular_file(fileEc) || !core::IsOldProgramFile(entry.path().filename().wstring())) continue;
         if (!std::filesystem::remove(entry.path(), fileEc)) left = true;
     }
+    if (updated) core::RemoveRetiredFiles(appFolder);
     if (updated && !left) core::ClearUpdateFolder(g_data);
     return updated;
 }

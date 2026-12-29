@@ -1,8 +1,8 @@
 // Flatline core (1.57): NVIDIA driver low latency.
 //
-// With "Let the NVIDIA driver pace Low latency" on (Overview, under Pacing; 1.91),
-// Low latency pacing hands the cap to the NVIDIA driver instead of Flatline's
-// own timer, as RTSS's "NVIDIA Reflex" limiter mode does: FlatlinePacer.dll
+// With NVIDIA picked in a game's Pacing row (Overview; 2.11, a check box for every
+// game before), Low latency pacing hands the cap to the NVIDIA driver instead of
+// Flatline's own timer: FlatlinePacer.dll
 // calls NvAPI_D3D_SetSleepMode (low latency mode on, minimum frame interval =
 // the cap) and NvAPI_D3D_Sleep once per frame, right after the game's Present
 // (the start of its next frame). The driver then holds the game just long
@@ -18,9 +18,15 @@
 
 #include <cstdint>
 
+#include "core/pacer_protocol.h"
 #include "core/reflex.h"
 
 namespace spikebuster::core {
+
+// The Pacing row's choices, as saved in GameRule::pacing and the app-wide setting. NVIDIA is
+// Low latency (PacingPoint::LowLatency) with the driver's cap on top.
+inline constexpr int kPacingSmooth = 0, kPacingLowLatency = 1, kPacingNvidia = 2;
+constexpr PacingPoint PointOf(int pacing) { return pacing == kPacingSmooth ? PacingPoint::Smooth : PacingPoint::LowLatency; }
 
 // What the app asks the DLL to do (PacerBlock::driverPacing).
 enum class DriverPacingRequest : int32_t {
@@ -39,22 +45,20 @@ enum class DriverPacingState : int32_t {
     Failed = 5,        // The driver refused the setting: Flatline paces.
 };
 
-// The request for the current game. `settingOn`: the setting (off by default);
-// `lowLatency`: Low latency pacing; `capFps`: the live cap (0: no cap).
-DriverPacingRequest DriverPacingFor(bool settingOn, bool lowLatency, double capFps, ReflexSupport reflex);
+// The request for the current game with this pacing. `capFps`: the live cap (0: no cap).
+DriverPacingRequest DriverPacingFor(int pacing, double capFps, ReflexSupport reflex);
 
-// 1.91: whether the Overview offers the setting, under Pacing: only where it can work. While it is
-// on, Low latency on an NVIDIA PC is enough, so it can be turned off without starting a game.
+// Whether NVIDIA can be picked for the game (2.11). What isn't known yet (no game running, files
+// still being read) counts as fine: Flatline paces itself wherever the driver turns out not to.
 struct DriverPacingSituation {
-    bool settingOn = false;
-    bool flatlinePaces = false;    // A cap is on and Flatline's own limiter applies it.
-    bool lowLatency = false;       // Low latency pacing.
-    bool nvidia = false;           // An NVIDIA driver answered.
-    bool game64 = false;           // The game is a 64-bit program.
+    bool wow64 = false;            // A 32-bit game.
     uint32_t presentApi = 0;       // PacerBlock::presentApi (0: not known yet, or no game running).
     ReflexSupport reflex = ReflexSupport::Unknown;
 };
-bool DriverPacingOffered(const DriverPacingSituation& s);
+bool DriverPacingPossible(const DriverPacingSituation& s);
+
+// The pacing after the in-game shortcut: Smooth, Low latency, NVIDIA (where it can be picked), Smooth.
+int NextPacing(int pacing, bool nvidiaPossible);
 
 // The driver's minimum frame interval for a cap in 1/1000 fps, in whole
 // microseconds rounded to nearest (0: no cap).

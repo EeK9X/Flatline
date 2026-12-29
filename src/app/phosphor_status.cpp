@@ -9,7 +9,7 @@ namespace {
 
 constexpr uint32_t kMagic = 0x534F4850;   // "PHOS"
 
-// Phosphor's StatusBlock, layout version 3 (fields are only ever appended).
+// Phosphor's StatusBlock, layout version 4 (fields are only ever appended).
 #pragma pack(push, 4)
 struct Block {
     uint32_t magic;
@@ -25,9 +25,10 @@ struct Block {
     int32_t mask;
     uint32_t output;
     uint32_t api;        // Version 3.
+    uint32_t hdr;        // Version 4: 1 on, 2 on once the game resizes its picture; other values: not made by Phosphor.
 };
 #pragma pack(pop)
-static_assert(offsetof(Block, sequence) == 32 && offsetof(Block, filterOn) == 48 && offsetof(Block, api) == 60);
+static_assert(offsetof(Block, sequence) == 32 && offsetof(Block, filterOn) == 48 && offsetof(Block, api) == 60 && offsetof(Block, hdr) == 64);
 
 } // namespace
 
@@ -70,6 +71,7 @@ Status StatusReader::Read() const {
         s.drawing = copy.enabled != 0;
         s.filterOn = copy.version >= 2 ? copy.filterOn != 0 : s.drawing;
         s.gpuMs = copy.gpuMs;
+        s.makesHdr = copy.version >= 4 && (copy.hdr == 1 || copy.hdr == 2);
         copy.appVersion[sizeof(copy.appVersion) - 1] = 0;
         for (const char* c = copy.appVersion; *c; ++c) s.version += static_cast<wchar_t>(static_cast<unsigned char>(*c));
         return s;

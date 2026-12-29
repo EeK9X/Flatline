@@ -7,7 +7,7 @@
 // - Whether a Windows HDR Calibration profile is set for the display (Windows 11).
 // - Windows Auto HDR: on for all games, or forced for one game.
 //
-// Everything here only reads. Calls take a few milliseconds and run when the
+// Everything but SetWindowsHdr only reads. Calls take a few milliseconds and run when the
 // HDR tab opens, when a game starts and after a display change.
 #pragma once
 
@@ -21,6 +21,9 @@ namespace spikebuster::hdr {
 
 // The display `monitor` is on (the primary display when null).
 core::HdrDisplayFacts ReadDisplay(HMONITOR monitor);
+
+// Turns Windows HDR on or off for that display (2.11), as the switch in Windows Settings does. False: Windows refused.
+bool SetWindowsHdr(HMONITOR monitor, bool on);
 
 // Windows Auto HDR on for all games (Settings > System > Display > Graphics).
 bool AutoHdrGlobalOn();

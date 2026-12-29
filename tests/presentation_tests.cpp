@@ -104,7 +104,7 @@ TEST(SummaryCoversStates) {
     info.presentationModel = kLegacyFlip;
     CHECK(PresentationSummary(info).find(L"can't confirm") != std::wstring::npos);
     info.likelyExclusive = true;
-    CHECK(PresentationSummary(info).find(L"exclusive fullscreen, so frames go straight") != std::wstring::npos);
+    CHECK(PresentationSummary(info).find(L"Best path: exclusive fullscreen") != std::wstring::npos);
     info.presentationModel = L"Mystery";
     CHECK(PresentationSummary(info).find(L"can't grade yet") != std::wstring::npos);
 }

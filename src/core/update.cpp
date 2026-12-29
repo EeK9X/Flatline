@@ -10,8 +10,10 @@ bool AutoCheckDue(bool enabled, long long lastCheck, long long now) {
     return lastCheck <= 0 || lastCheck > now || now - lastCheck >= kAutoCheckIntervalSeconds;
 }
 
-const wchar_t* UpdateButtonText(UpdateWork work) {
-    return work == UpdateWork::Checking ? L"Checking\u2026" : work == UpdateWork::Downloading ? L"Downloading\u2026" : L"Check for updates";
+std::wstring UpdateLinkText(UpdateWork work, const std::wstring& found) {
+    if (work == UpdateWork::Checking) return L"Checking\u2026";
+    if (work == UpdateWork::Downloading) return L"Downloading\u2026";
+    return found.empty() ? L"Check for updates" : L"Update to " + found;
 }
 
 bool AutoNoticeWanted(UpdateOffer offer) { return offer == UpdateOffer::Newer; }
@@ -173,7 +175,7 @@ bool ExperimentalFileMayBeBehind(const std::optional<UpdateInfo>& experimental, 
 }
 
 std::wstring NoExperimentalText() {
-    return L"No experimental features right now, so the Experimental channel gives you the Stable build.";
+    return L"No experimental features right now, so this gives you the Stable build.";
 }
 
 std::wstring ToExperimentalText(const std::wstring& installed, const std::wstring& offered) {

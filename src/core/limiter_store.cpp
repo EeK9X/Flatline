@@ -120,7 +120,7 @@ void GameRules::Read(std::wistream& in) {
         if (f.size() >= 5) rule.engine = static_cast<LimiterEngine>(ToInt(f[4], 0, 0, 3));
         // Field 6: anti-cheat override (1.7).
         if (f.size() >= 6) rule.antiCheatOverride = ToInt(f[5], 0, 0, 1) != 0;
-        if (f.size() >= 7) rule.pacing = ToInt(f[6], -1, -1, 1);
+        if (f.size() >= 7) rule.pacing = ToInt(f[6], -1, -1, 2);
         // Fields 8 and 9: motion clarity mode and frame rate (1.24).
         if (f.size() >= 9) { rule.motionMode = ToInt(f[7], 0, 0, 5); rule.motionFps = ToInt(f[8], 0, 0, 1000); }
         // Field 10: the display rate for motion clarity (1.31; 0 or 120).
@@ -230,7 +230,7 @@ std::wstring WriteAppProfile(const std::wstring& exe, const GameRule& rule) {
     out << L"mode=" << (rule.mode == LimiterMode::Manual ? L"manual" : rule.mode == LimiterMode::Recommended ? L"nvidia" : L"off") << L"\n";
     out << L"fps=" << rule.manualFps << L"\n";
     out << L"method=" << (rule.engine == LimiterEngine::Driver ? L"driver" : rule.engine == LimiterEngine::Live ? L"in-game" : rule.engine == LimiterEngine::Game ? L"game" : L"default") << L"\n";
-    out << L"pacing=" << (rule.pacing == 0 ? L"smooth" : rule.pacing == 1 ? L"low-latency" : L"default") << L"\n";
+    out << L"pacing=" << (rule.pacing == 0 ? L"smooth" : rule.pacing == 1 ? L"low-latency" : rule.pacing == 2 ? L"nvidia" : L"default") << L"\n";
     out << L"anticheat-override=" << (rule.antiCheatOverride ? 1 : 0) << L"\n";
     out << L"motion=" << (rule.motionMode == 1 ? L"black-frames" : rule.motionMode == 2 ? L"crt-beam" : rule.motionMode == 3 ? L"pulsar" : rule.motionMode == 4 ? L"steady-motion" : rule.motionMode == 5 ? L"display-strobing" : L"off") << L"\n";
     out << L"motion-fps=" << rule.motionFps << L"\n";
@@ -271,7 +271,7 @@ bool ReadAppProfile(const std::wstring& text, std::wstring& exe, GameRule& rule)
         else if (key == L"mode") rule.mode = lower == L"manual" ? LimiterMode::Manual : lower == L"nvidia" ? LimiterMode::Recommended : LimiterMode::Off;
         else if (key == L"fps") rule.manualFps = ToInt(value, 0, 0, 1000);
         else if (key == L"method") rule.engine = lower == L"driver" ? LimiterEngine::Driver : lower == L"in-game" || lower == L"flatline" ? LimiterEngine::Live : lower == L"game" ? LimiterEngine::Game : LimiterEngine::Default;
-        else if (key == L"pacing") rule.pacing = lower == L"smooth" ? 0 : lower == L"low-latency" ? 1 : -1;
+        else if (key == L"pacing") rule.pacing = lower == L"smooth" ? 0 : lower == L"low-latency" ? 1 : lower == L"nvidia" ? 2 : -1;
         else if (key == L"anticheat-override") rule.antiCheatOverride = ToInt(value, 0, 0, 1) != 0;
         else if (key == L"motion") rule.motionMode = lower == L"black-frames" ? 1 : lower == L"crt-beam" ? 2 : lower == L"pulsar" ? 3 : lower == L"steady-motion" ? 4 : lower == L"display-strobing" ? 5 : 0;
         else if (key == L"motion-fps") rule.motionFps = ToInt(value, 0, 0, 1000);

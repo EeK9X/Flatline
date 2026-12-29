@@ -21,20 +21,15 @@ const wchar_t* LatencyMetricName(LatencyMetric metric) {
 const wchar_t* LatencyMetricTip(LatencyMetric metric) {
     switch (metric) {
     case LatencyMetric::Pc:
-        return L"NVIDIA's PC latency, as the NVIDIA app overlay shows it: from your input to the frame reaching the display.\n"
-               L"Only in games with NVIDIA Reflex. Needs Measure input lag.";
+        return L"From your input to the frame on screen, as NVIDIA measures it. Only in games with NVIDIA Reflex.";
     case LatencyMetric::Input:
-        return L"From Windows reading your mouse or keyboard to the frame that uses it reaching the display.\n"
-               L"Move the mouse to measure it (controllers aren't seen). Needs Measure input lag.";
+        return L"From your mouse or keyboard input to the frame on screen. Move the mouse to measure it.";
     case LatencyMetric::Click:
-        return L"Input lag for mouse clicks only: what you feel when you fire or select.\n"
-               L"Click a few times to measure it. Needs Measure input lag.";
+        return L"Input lag for mouse clicks only. Click a few times to measure it.";
     case LatencyMetric::Render:
-        return L"From the game starting a frame to that frame reaching the display.\n"
-               L"Works in every game at no extra cost. Filters inside the game, such as Phosphor, add to it.";
+        return L"From the game starting a frame to it reaching the display. Works in every game.";
     case LatencyMetric::Present:
-        return L"From the game finishing a frame to it reaching the display.\n"
-               L"Rises when another window or overlay makes Windows compose the screen.";
+        return L"From the game finishing a frame to it reaching the display.";
     default: return L"";
     }
 }
@@ -176,8 +171,7 @@ std::wstring LatencyFairnessNote(const LatencySummary& before, const LatencySumm
     const double diff = std::fabs(after.avgFps - before.avgFps) / before.avgFps;
     if (diff <= 0.03) return {};
     wchar_t text[200]{};
-    std::swprintf(text, 200, L"The frame rate changed (%.0f to %.0f fps), so part of the difference comes from that. "
-                             L"A frame cap keeps both sides equal.", before.avgFps, after.avgFps);
+    std::swprintf(text, 200, L"The frame rate changed (%.0f to %.0f fps), which explains part of the difference.", before.avgFps, after.avgFps);
     return text;
 }
 

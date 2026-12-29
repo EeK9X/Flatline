@@ -101,9 +101,9 @@ TEST(SaysWhenSteadyMotionIsTheBetterChoice) {
     CHECK(SteadyAsSharpAsBlackFrames(240, 480));
     CHECK(!SteadyAsSharpAsBlackFrames(120, 144));   // A TV with black frames at 120 Hz: 4.2 ms.
     const auto tv = DisplayStrobeSetupText(DisplayStrobeKind::BlackFrames, 60, 144);
-    CHECK(Has(tv, L"Steady motion at 144 Hz is likely the better choice"));
-    CHECK(Has(tv, L"6.9 ms") && Has(tv, L"8.3 ms") && Has(tv, L"epilepsy"));
-    CHECK(!Has(DisplayStrobeSetupText(DisplayStrobeKind::Backlight, 120, 240), L"better choice"));
+    CHECK(Has(tv, L"Steady motion at 144 Hz is about as sharp here, without the flicker"));
+    CHECK(Has(tv, L"epilepsy"));
+    CHECK(!Has(DisplayStrobeSetupText(DisplayStrobeKind::Backlight, 120, 240), L"Steady motion"));
     CHECK(Has(DisplayStrobeSetupText(DisplayStrobeKind::Pulsar, 360, 360), L"turn G-SYNC on"));
     CHECK(Has(DisplayStrobeSetupText(DisplayStrobeKind::Backlight, 120, 240), L"Turn G-SYNC, FreeSync or Adaptive Sync off"));
 }
@@ -111,11 +111,11 @@ TEST(SaysWhenSteadyMotionIsTheBetterChoice) {
 TEST(PulsarSaysWhenTheGameLeavesItsRange) {
     CHECK(Has(PulsarStatusText(0, 360), L"Ready"));
     CHECK(Has(PulsarStatusText(212, 360), L"On. The game draws 212 fps"));
-    CHECK(Has(PulsarStatusText(78, 360), L"turns itself off below 90"));
+    CHECK(Has(PulsarStatusText(78, 360), L"turns off below 90"));
     CHECK(Has(PulsarStatusText(360, 360), L"frame rate limit"));
     CHECK(Has(PulsarStatusText(342, 360), L"On."));   // NVIDIA's recommended cap at 360 Hz is lower still.
-    CHECK(Has(PulsarDriverText(true, true), L"Uncheck the game there"));
-    CHECK(Has(PulsarDriverText(true, false), L"nothing changed"));
+    CHECK(Has(PulsarDriverText(true, true), L"uncheck this game"));
+    CHECK(Has(PulsarDriverText(true, false), L"stays on for this game"));
     CHECK(Has(PulsarDriverText(false, false), L"needs an NVIDIA graphics card"));
 }
 
