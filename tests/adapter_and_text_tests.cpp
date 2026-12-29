@@ -219,3 +219,16 @@ TEST(SampleLineHasWholeEvenDashesAtEveryScale) {
         }
     }
 }
+
+// The overlay's graph tile: its sample beside TARGET ended in half a dash (4K, 2.11).
+TEST(OverlaySampleLineHasWholeEvenDashesAtEverySize) {
+    for (int em = 8; em <= 200; ++em) {
+        const int thick = std::max(2, em / 10), dash = thick * 2;
+        const int width = WholeDashesWidth(em * 12 / 10, dash, thick);
+        const auto bars = DashBars(0, width, dash, thick);
+        CHECK(bars.size() >= 2);
+        CHECK_EQ(bars.back().second, width);
+        for (const auto& [from, to] : bars) CHECK_EQ(to - from, dash);
+        if (bars.size() > 2) CHECK(width <= em * 12 / 10);
+    }
+}

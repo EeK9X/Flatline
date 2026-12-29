@@ -2078,6 +2078,8 @@ constexpr COLORREF kOsdCard = RGB(30, 34, 42);     // A group's card, a third mo
 constexpr COLORREF kOsdNotice = RGB(110, 180, 255);
 constexpr COLORREF kOsdTitle = RGB(167, 176, 190);   // Block titles (GAME, GPU, CPU, FRAMES).
 constexpr COLORREF kOsdWarning = RGB(245, 194, 66);
+constexpr COLORREF kOsdGraphTarget = RGB(255, 255, 255);     // The graph's dashed target line, over the frame times.
+constexpr COLORREF kOsdMonoGraphLine = RGB(132, 138, 147);   // Mono: the frame times, gray enough for the target to show on them.
 constexpr COLORREF kOsdDanger = RGB(239, 99, 99);
 
 // One overlay row: LABEL and value, a full-width line (warnings), or the graph.
@@ -2632,7 +2634,8 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
 
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ oldFont = labelFont ? SelectObject(dc, labelFont) : nullptr;
-    DashedLine(dc, r.left, r.right, yOf(target), std::max(2, px(4)), std::max(2, px(3)), std::max(1, px(1)), style.target);
+    // Drawn over the frame times: at the cap they lie right on the target and would hide it.
+    auto drawTarget = [&] { DashedLine(dc, r.left, r.right, yOf(target), std::max(2, px(4)), std::max(2, px(3)), std::max(1, px(1)), style.target); };
     if (style.stutter != CLR_INVALID) {
         HPEN pen = CreatePen(PS_SOLID, std::max(1, px(1)), style.stutter);
         HGDIOBJ previous = SelectObject(dc, pen);
@@ -2641,6 +2644,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
         SelectObject(dc, previous); DeleteObject(pen);
     }
     if (frames.size() < 2 || !g_analyzer.QpcFrequency()) {
+        drawTarget();
         if (labelFont) {
             SetTextColor(dc, style.text);
             RECT label = r;
@@ -2685,6 +2689,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
     }
     SelectObject(dc, previous);
     DeleteObject(linePen); DeleteObject(slowPen); DeleteObject(clipPen);
+    drawTarget();
     if (oldFont) SelectObject(dc, oldFont);
 }
 
@@ -3415,8 +3420,9 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
             {
                 const double target = GraphTargetMs();
                 const int right = x0 + fullW - padX, left = x0 + padX;
-                const int lineW = gm.em * 12 / 10, swatchGap = gm.em * 3 / 10, between = gm.em;
+                const int swatchGap = gm.em * 3 / 10, between = gm.em;
                 const int thick = std::max(2, gm.em / 10);
+                const int lineW = core::WholeDashesWidth(gm.em * 12 / 10, thick * 2, thick);   // Both swatches.
                 std::wstring targetText = L"TARGET " + GraphLegendMs(target), stutterText = L"STUTTER " + GraphLegendMs(target * core::kGraphStutterRatio);
                 auto fits = [&] { return lineW * 2 + swatchGap * 2 + between + labelW(gm, targetText) + labelW(gm, stutterText) <= right - left; };
                 // Narrower: values without "ms", then the names alone; the target is always named.
@@ -3425,10 +3431,10 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
                 if (!fits()) { targetText = L"TARGET"; stutterText = L"STUTTER"; }
                 const int midY = y + gm.tileLabelAscent * 6 / 10 - thick / 2;
                 if (!targetText.empty()) {
-                    // Target: a dashed gray swatch, then its text, at the left.
-                    for (int x = left; x < left + lineW; x += thick * 3) {
-                        OsdDraw dash{OsdDraw::Card, x, midY, std::min(thick * 2, left + lineW - x), thick};
-                        dash.fill = kOsdLabel; dash.alpha = 255; dash.radius = 0;
+                    // Target: a dashed swatch in the line's color, then its text, at the left.
+                    for (const auto& [from, to] : core::DashBars(left, left + lineW, thick * 2, thick)) {
+                        OsdDraw dash{OsdDraw::Card, from, midY, to - from, thick};
+                        dash.fill = kOsdGraphTarget; dash.alpha = 255; dash.radius = 0;
                         out.push_back(dash);
                     }
                     label(gm, left + lineW + swatchGap, y, targetText, m.tileLabel);
@@ -3742,7 +3748,7 @@ void RenderOverlayNow() {
             m.cardFill = m.tileFill;
             m.panelFill = black ? RGB(0, 0, 0) : kOsdPanel;
             m.titleColor = mono || black ? kOsdTitle : rgb(core::BlendRgb(hex(kOsdTitle), accent, 55));
-            m.graphLine = m.accent;
+            m.graphLine = mono ? kOsdMonoGraphLine : m.accent;
             m.mono = mono;
             if (mono) {   // Neutral grays: no blue tint in the cards and the panel either.
                 m.tileFill = m.cardFill = MonoColor(m.tileFill);
@@ -3969,9 +3975,9 @@ void RenderOverlayNow() {
                     GraphStyle style;
                     style.floor = 0.75;   // Frame times sit near the target: keep the line low, without empty space under it.
                     style.line = m.graphLine;
-                    if (d.tileGraph) { style.line = m.accent; style.stutter = kOsdWarning; }
+                    if (d.tileGraph) style.stutter = kOsdWarning;
                     if (mask) { style.line = style.slow = style.clip = style.target = style.text = RGB(255, 255, 255); if (d.tileGraph) style.stutter = RGB(255, 255, 255); }
-                    else style.target = kOsdLabel;
+                    else style.target = kOsdGraphTarget;
                     DrawFrameTimeGraph(dc, graph, dpi, g_settings.graphSpan, g_overlaySmallFont, style);
                     SetBkMode(dc, TRANSPARENT);
                     continue;
