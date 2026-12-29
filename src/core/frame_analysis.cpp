@@ -170,7 +170,7 @@ void FrameAnalyzer::Add(FrameRecord frame) {
             const double median = n % 2 ? chain.sorted[n / 2] : 0.5 * (static_cast<double>(chain.sorted[n / 2 - 1]) + chain.sorted[n / 2]);
             frame.flags |= kFrameRated;
             if (std::fabs(interval - median) <= m_config.flatToleranceMs) frame.flags |= kFrameFlat;
-            if (interval > median * m_config.spikeRatio && interval - median >= m_config.spikeMinExtraMs) frame.flags |= kFrameSpike;
+            if (IsSpike(interval, median, m_config)) frame.flags |= kFrameSpike;
         }
         // Short average for swing detection, kept for every displayed frame.
         const size_t swingFrames = std::max<size_t>(1, m_config.swingFrames);

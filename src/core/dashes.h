@@ -18,4 +18,7 @@ inline std::vector<std::pair<int, int>> DashBars(int left, int right, int dash, 
 // The width of a sample line of `count` whole dashes.
 constexpr int DashedWidth(int count, int dash, int gap) { return count * dash + (count - 1) * gap; }
 
+// The widest sample line of whole dashes that fits in `width`, two dashes at least.
+constexpr int WholeDashesWidth(int width, int dash, int gap) { return DashedWidth(std::max(2, (width + gap) / (dash + gap)), dash, gap); }
+
 }  // namespace spikebuster::core

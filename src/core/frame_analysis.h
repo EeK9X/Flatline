@@ -10,6 +10,7 @@
 // No Windows headers: this file builds and is unit tested on any platform.
 #pragma once
 
+#include <algorithm>
 #include "frame_gen.h"
 
 #include <cstddef>
@@ -90,6 +91,14 @@ struct AnalyzerConfig {
     // which costs it some time and memory. Off: Stats() goes through every frame.
     bool keepSessionStats = false;
 };
+
+// Whether a frame time is a spike (a stutter) next to the median of the frames before it, and the frame time where that starts.
+inline bool IsSpike(double ms, double medianMs, const AnalyzerConfig& config = {}) {
+    return ms > medianMs * config.spikeRatio && ms - medianMs >= config.spikeMinExtraMs;
+}
+inline double SpikeLimitMs(double medianMs, const AnalyzerConfig& config = {}) {
+    return std::max(medianMs * config.spikeRatio, medianMs + config.spikeMinExtraMs);
+}
 
 // 1.72: while Flatline's motion clarity window covers the game, the game's own frames are handed to
 // Flatline and never shown themselves, so the display timing PresentMon gives

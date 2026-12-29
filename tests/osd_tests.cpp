@@ -1,5 +1,6 @@
 #include "check.h"
 
+#include "core/frame_analysis.h"
 #include "core/osd.h"
 #include "core/osd_share.h"
 
@@ -100,6 +101,47 @@ TEST(GraphRangeIsTwiceTheTarget) {
     CHECK(std::abs(GraphTopMs(138, 0) - 2000.0 / 138) < 1e-9);
     CHECK(std::abs(GraphTopMs(0, 8.0) - 16.0) < 1e-9);
     CHECK(std::abs(GraphTopMs(0, 0) - 2000.0 / 60) < 1e-9);
+}
+
+TEST(GraphMakesRoomForAGameBelowItsCap) {
+    CHECK(std::abs(GraphTargetMs(138, 11.1) - 1000.0 / 138) < 1e-9);   // The dashed line stays at the cap.
+    CHECK(std::abs(GraphTopMs(138, 11.1) - 22.2) < 1e-9);
+    for (const double median : {1.0, 1.6, 2.0, 7.25, 16.7}) CHECK(GraphTopMs(0, median) > SpikeLimitMs(median));   // The Stutter line fits.
+}
+
+namespace {
+std::vector<GraphSample> Frames(size_t count, double ms, double ageOfLast) {
+    std::vector<GraphSample> out;
+    for (size_t i = 0; i < count; ++i) out.push_back({ageOfLast + static_cast<double>(count - 1 - i) * ms / 1000.0, ms});
+    return out;
+}
+}
+
+// A 138 fps cap and a steady 80 fps turned the whole graph yellow: each frame was held against the cap (up to 2.13).
+TEST(SteadyFramesBelowTheCapAreNoStutters) {
+    CHECK(StutterSamples(Frames(400, 12.5, 0)).empty());
+    // From 138 to 80 fps: only the first frames of the slower scene are late, until it is the normal pace.
+    auto samples = Frames(300, 7.25, 5.0);
+    for (const auto& s : Frames(400, 12.5, 0)) samples.push_back(s);
+    CHECK(StutterSamples(samples).size() <= 61);
+}
+
+TEST(GraphStuttersFollowTheAnalyzersSpikeRule) {
+    auto samples = Frames(200, 7.25, 1.0);
+    samples[50].ms = 10.8;    // Under 1.5 times the frames around it.
+    samples[100].ms = 11.0;   // Over it.
+    samples[150].ms = 2500;   // A pause, not a stutter.
+    const auto stutters = StutterSamples(samples);
+    CHECK_EQ(stutters.size(), size_t{1});
+    if (!stutters.empty()) CHECK_EQ(stutters[0].ms, 11.0);
+    // 500 fps: 3.5 ms is over 1.5 times 2 ms, but not 2 ms late.
+    samples = Frames(200, 2.0, 0);
+    samples[100].ms = 3.5;
+    CHECK(StutterSamples(samples).empty());
+    samples[100].ms = 4.1;
+    CHECK_EQ(StutterSamples(samples).size(), size_t{1});
+    CHECK(std::abs(SpikeLimitMs(7.25) - 10.875) < 1e-9);
+    CHECK(std::abs(SpikeLimitMs(2.0) - 4.0) < 1e-9);
 }
 
 TEST(OsdPresetsNest) {
