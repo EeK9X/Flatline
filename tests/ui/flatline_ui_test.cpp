@@ -46,7 +46,7 @@ constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
 constexpr int kIdAboutText = 1650, kIdUpdate = 1651, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
-constexpr int kIdGameName = 1100, kIdShowOverlay = 1105, kIdExport = 1106, kIdLimiterStatus = 1111, kIdNotGame = 1128, kIdFindConflicts = 1190, kIdCornerLabel = 1200, kIdDesignFirst = 1601, kIdStutterLine = 1707;   // Overview and Overlay
+constexpr int kIdGameName = 1100, kIdShowOverlay = 1105, kIdExport = 1106, kIdLimiterStatus = 1111, kIdNotGame = 1128, kIdFindConflicts = 1190, kIdCornerLabel = 1200, kIdDesignFirst = 1601, kIdStutterLine = 1707, kIdLatencyShowFirst = 1790;   // Overview and Overlay
 constexpr int kReportsSection = 4;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
@@ -1152,6 +1152,12 @@ int wmain(int argc, wchar_t** argv) {
         Click(main, kIdShowOverlay, 800);
         Check((SendMessageW(Control(main, kIdShowOverlay), BM_GETCHECK, 0, 0) == BST_CHECKED) != before, L"Overlay: Show overlay turns the overlay on and off");
         Click(main, kIdShowOverlay, 800);
+        // 2.15: Latency shows, two even columns of three.
+        bool even = true;
+        for (int i = 0; i < 3; ++i)
+            even = even && on(kIdLatencyShowFirst + i) && on(kIdLatencyShowFirst + 3 + i) && top(kIdLatencyShowFirst + i).top == top(kIdLatencyShowFirst + 3 + i).top
+                && top(kIdLatencyShowFirst + i).left == top(kIdLatencyShowFirst).left && top(kIdLatencyShowFirst + i).right < top(kIdLatencyShowFirst + 3 + i).left;
+        Check(even, L"Overlay: Latency shows has two even columns");
         // 2.14: the graph's Stutter line, on in Tiles and off in Classic, each with its own choice.
         const auto line = [&] { return SendMessageW(Control(main, kIdStutterLine), BM_GETCHECK, 0, 0) == BST_CHECKED; };
         Click(main, kIdDesignFirst, 500);

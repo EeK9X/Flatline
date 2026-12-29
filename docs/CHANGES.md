@@ -8,6 +8,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 ## 2.15
 ### Stable
 - Choices in the Uninstall and Start with Windows windows are centered
+- Latency shows, on the Overlay tab, has two even columns
 
 ### Experimental
 - Tidier windows for Keep overlays out of games and Stop RGB and sensor apps: even margins, no odd line breaks, and a long list fits a 4K TV at 300%

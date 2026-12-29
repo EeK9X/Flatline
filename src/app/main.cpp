@@ -8717,17 +8717,15 @@ int LayoutOverlayPage(int w) {
             y += Ui(4);
             Place(c.latencySourceLabel, indent, y + slide, w - indent, row);
             y += row;
-            // Automatic on its own row (the default), then the readings in columns, then the
-            // input measuring they depend on, all at the same indent.
+            // Automatic (the default) and the five readings: two even columns of three (2.15). Then
+            // the input measuring they depend on, all at the same indent.
             const int showX = indent + Ui(8), showW = w - showX;
-            Place(c.latencyShow[0], showX, y + slide, showW, itemH);
-            y += itemH + Ui(4);
-            const int metrics = static_cast<int>(c.latencyShow.size()) - 1;
-            const int showPerColumn = (metrics + columns - 1) / columns;
+            const int shows = static_cast<int>(c.latencyShow.size());
+            const int showPerColumn = (shows + columns - 1) / columns;
             const int showColW = columns == 2 ? (showW - Ui(8)) / 2 : showW;
-            for (int i = 0; i < metrics; ++i) {
+            for (int i = 0; i < shows; ++i) {
                 const int col = i / showPerColumn, r = i % showPerColumn;
-                Place(c.latencyShow[static_cast<size_t>(i + 1)], showX + col * (showColW + Ui(8)), y + r * itemH + slide, showColW, itemH);
+                Place(c.latencyShow[static_cast<size_t>(i)], showX + col * (showColW + Ui(8)), y + r * itemH + slide, showColW, itemH);
             }
             y += showPerColumn * itemH + Ui(8);
             Place(c.overlayLatencyInput, showX, y + slide, showW, itemH);
