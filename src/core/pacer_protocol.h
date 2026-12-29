@@ -320,6 +320,11 @@ struct PacerBlock {
     uint64_t steadyTorn;          // Game frames whose motion wasn't clear after a hitch: shown as they are.
     uint64_t steadyLate;          // Steady motion's pictures that came too late for their refresh (core::SteadyPace).
     uint64_t motionLandMillis;    // How long motionLandPictures were on the screen.
+
+    // 2.12 (DLL 2.12 and later), for the report: the mode DLSS was given (PacerQuality), which upscalerQuality
+    // leaves aside when it doesn't match the size (ShownDlssQuality), and 1 when a mod turned the game's FSR into DLSS.
+    int32_t upscalerGivenQuality;
+    uint32_t upscalerTranslated;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -518,6 +523,33 @@ constexpr int32_t PacerQualityFromNgx(int32_t value) {
     case 5: return kPacerQualityNative;            // DLAA
     default: return kPacerQualityUnknown;
     }
+}
+
+// The mode that fits the size: DLSS and FSR 2 name theirs by the scale per axis (1.5, 1.7, 2 and 3).
+// Unknown without both sizes.
+constexpr int32_t PacerQualityFromSize(uint32_t renderWidth, uint32_t outputWidth) {
+    if (!renderWidth || !outputWidth) return kPacerQualityUnknown;
+    const uint64_t scale = static_cast<uint64_t>(outputWidth) * 100 / renderWidth;
+    if (scale < 105) return kPacerQualityNative;
+    if (scale < 140) return kPacerQualityUltraQuality;
+    if (scale < 160) return kPacerQualityQuality;
+    if (scale < 185) return kPacerQualityBalanced;
+    if (scale < 250) return kPacerQualityPerformance;
+    return kPacerQualityUltraPerformance;
+}
+
+// The mode to show for DLSS. A game's own word counts, as its size may move within a mode (dynamic resolution).
+// Two cases go by the size: a mod that turns FSR into DLSS makes the mode up (OptiScaler before 0.9.5 can give Ultra
+// Performance for every size); and Ultra Performance has one fixed size, so any other size disproves it.
+constexpr int32_t ShownDlssQuality(int32_t given, bool translated, uint32_t renderWidth, uint32_t outputWidth) {
+    const int32_t bySize = PacerQualityFromSize(renderWidth, outputWidth);
+    if (bySize == kPacerQualityUnknown) return given;
+    return translated || given == kPacerQualityUltraPerformance ? bySize : given;
+}
+
+// DLSS's preset hint as the game set it: a letter (1 = A) or 0xFFFFFF, "Latest"; anything else is the default.
+constexpr int32_t DlssPresetHint(uint32_t value) {
+    return value <= 26 || value == 0xFFFFFF ? static_cast<int32_t>(value) : 0;
 }
 
 constexpr int32_t PacerQualityFromXess(int32_t value) {

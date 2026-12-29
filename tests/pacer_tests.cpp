@@ -4,6 +4,7 @@
 #include "core/frame_pacer.h"
 #include "core/game_filter.h"
 #include "core/limiter_store.h"
+#include "core/pacer_protocol.h"
 #include "core/upscaler.h"
 
 #include <cmath>
@@ -226,6 +227,31 @@ TEST(UpscalerIsFoundFromModules) {
     CHECK_EQ(DetectUpscaler({L"libxess.dll"}).name, std::wstring(L"XeSS"));
     CHECK_EQ(DetectUpscaler({L"amd_fidelityfx_dx12.dll"}).name, std::wstring(L"FSR"));
     CHECK(DetectUpscaler({L"kernel32.dll"}).name.empty());
+}
+
+TEST(DlssModeFollowsTheSizeWhenAModTurnsFsrIntoDlss) {
+    // Dead Island 2 with OptiScaler at 4K: DLSS is given Ultra Performance in all three modes.
+    for (const bool translated : {true, false}) {
+        CHECK_EQ(ShownDlssQuality(kPacerQualityUltraPerformance, translated, 2560, 3840), int32_t{kPacerQualityQuality});
+        CHECK_EQ(ShownDlssQuality(kPacerQualityUltraPerformance, translated, 2259, 3840), int32_t{kPacerQualityBalanced});
+        CHECK_EQ(ShownDlssQuality(kPacerQualityUltraPerformance, translated, 1920, 3840), int32_t{kPacerQualityPerformance});
+        CHECK_EQ(ShownDlssQuality(kPacerQualityUltraPerformance, translated, 1280, 3840), int32_t{kPacerQualityUltraPerformance});
+    }
+    // The mode kept from before a change in the game's menu.
+    CHECK_EQ(ShownDlssQuality(kPacerQualityPerformance, true, 2560, 3840), int32_t{kPacerQualityQuality});
+    // DLSS's own sizes at 4K and 1440p, and native.
+    CHECK_EQ(PacerQualityFromSize(2227, 3840), int32_t{kPacerQualityBalanced});
+    CHECK_EQ(PacerQualityFromSize(1485, 2560), int32_t{kPacerQualityBalanced});
+    CHECK_EQ(PacerQualityFromSize(853, 2560), int32_t{kPacerQualityUltraPerformance});
+    CHECK_EQ(PacerQualityFromSize(2954, 3840), int32_t{kPacerQualityUltraQuality});
+    CHECK_EQ(PacerQualityFromSize(3840, 3840), int32_t{kPacerQualityNative});
+    // A DLSS game's own word stands while dynamic resolution moves the size, and without a size.
+    CHECK_EQ(ShownDlssQuality(kPacerQualityQuality, false, 1920, 3840), int32_t{kPacerQualityQuality});
+    CHECK_EQ(ShownDlssQuality(kPacerQualityUltraPerformance, true, 0, 3840), int32_t{kPacerQualityUltraPerformance});
+    // The preset hint: a letter or "Latest", which showed as "Default" before.
+    CHECK_EQ(DlssPresetHint(11), 11);
+    CHECK_EQ(DlssPresetHint(0xFFFFFF), 0xFFFFFF);
+    CHECK_EQ(DlssPresetHint(500), 0);
 }
 
 TEST(DlssPresetsPerPart) {

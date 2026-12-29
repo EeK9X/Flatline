@@ -523,6 +523,7 @@ Controls g_controls;
 Settings g_settings;
 bool g_startWithWindows = false;
 int g_dlssPresetOverride = -1;     // NVIDIA app DLSS preset for the limiter's game (driver profile); -1 none.
+std::wstring g_dlssProfile;        // The game's own driver profile, for the report.
 int g_dlssRrPresetOverride = -1;   // The same for Ray Reconstruction.
 int g_dlssFgPresetOverride = -1;   // The same for Frame Generation.
 int g_rtxHdr = -1;                 // 1.41: RTX HDR on for the game in its driver profile (1/0), -1 not read (no NVIDIA card).
@@ -6123,6 +6124,7 @@ void ResetLimiterState() {
     g_limiterReadDone = false;
     g_driverCapFps = -1;
     g_dlssPresetOverride = -1;
+    g_dlssProfile.clear();
     g_dlssRrPresetOverride = -1;
     g_dlssFgPresetOverride = -1;
     g_rtxHdr = -1;
@@ -6899,7 +6901,7 @@ void LimiterStep() {
         g_driverCapTick = GetTickCount64();
         g_limiterNeedsRestart = false;
         g_limiterOverSince = 0;
-        if (!g_limiterExe.empty()) nv::RequestRead(g_limiterExe);
+        if (!g_limiterExe.empty()) nv::RequestRead(g_limiterExe, ProcessPath(g_limiterPid));
     } else if (!targetPid && g_limiterPid && !IsProcessAlive(g_limiterPid)) {
         if (pc::AttachedProcess() == g_limiterPid) pc::Detach();   // Not a game that is starting now.
         g_limiterPid = 0;   // The game closed; a driver cap stays in the profile.
@@ -7083,13 +7085,13 @@ void HandleDrsResults() {
             g_limiterError = !r.ok;
             g_limiterMessage = r.ok ? L"" : r.message;
             g_limiterRequestedFps = 0;
-            nv::RequestRead(g_limiterExe);
+            nv::RequestRead(g_limiterExe, ProcessPath(g_limiterPid));
             break;
         case Kind::RestoreAll:
             g_limiterError = !r.ok;
             g_limiterMessage = r.message;
             g_limiterRequestedFps = 0;
-            if (!g_limiterExe.empty()) nv::RequestRead(g_limiterExe);
+            if (!g_limiterExe.empty()) nv::RequestRead(g_limiterExe, ProcessPath(g_limiterPid));
             break;
         case Kind::FixedRefresh:
         case Kind::FixedRefreshAll:
@@ -7111,6 +7113,7 @@ void HandleDrsResults() {
             if (r.ok) {
                 g_driverCapFps = r.fps;
                 g_dlssPresetOverride = r.dlssPresetOverride;
+                g_dlssProfile = r.dlssProfile;
                 g_dlssRrPresetOverride = r.dlssRrPresetOverride;
                 g_dlssDriverMask = r.dlssDriverMask;
                 g_dlssFgPresetOverride = r.dlssFgPresetOverride;
@@ -14273,6 +14276,16 @@ std::wstring DiagnosticsReport() {
     out << L"Title: " << g_snapshot.title << L"\n";
     out << L"Highest refresh rate: " << g_snapshot.maxRefreshHz << L" Hz\n";
     out << L"Snapshot: " << SnapshotJson(g_snapshot) << L"\n";
+    if (const auto live = spikebuster::pacer::Status(); live.upscaleTickMs && live.upscaler != core::kPacerUpscalerXess) {
+        // What DLSS was given and what the driver sets, for a quality or preset that looks wrong.
+        const auto name = [](const std::wstring& text) { return text.empty() ? std::wstring(L"unknown") : text; };
+        out << L"DLSS in the game: mode given " << name(core::UpscalerQualityName(live.upscalerGivenQuality, true))
+            << L", preset given " << name(core::DlssPresetName(live.upscalerPreset))
+            << L", turned from FSR by a mod: " << (live.upscalerTranslated ? L"yes" : L"no") << L"\n";
+        out << L"DLSS in the driver: preset set " << (g_dlssPresetOverride < 0 ? std::wstring(L"none") : name(core::DlssPresetName(g_dlssPresetOverride)))
+            << L", preset applied " << (g_ngx.srPreset < 0 ? std::wstring(L"none") : name(core::DlssPresetName(g_ngx.srPreset)))
+            << (g_ngx.read ? L"" : L" (the driver didn't say)") << L", the game's profile " << (g_dlssProfile.empty() ? std::wstring(L"none") : g_dlssProfile) << L"\n";
+    }
 
     out << L"\n== Presentation ==\n" << PresentationHeading(g_snapshot) << L"\n" << PresentationSummary(g_snapshot) << L"\n"
         << PresentationPathText(g_snapshot) << L"\n";

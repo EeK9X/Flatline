@@ -1336,7 +1336,8 @@ unsigned int GetValue(const Parameter* parameters, const char* name, bool* found
 struct Feature {
     unsigned int id = 0;
     int kind = 0;            // kPacerUpscalerDlss or kPacerUpscalerDlssRr.
-    int32_t quality = 0;     // PacerQuality.
+    int32_t quality = 0;     // PacerQuality DLSS was given.
+    bool translated = false; // A mod turned the game's FSR into this DLSS.
     int32_t preset = -1;
     unsigned int width = 0, height = 0, outWidth = 0, outHeight = 0;
     bool used = false;
@@ -1374,7 +1375,7 @@ Feature Describe(unsigned int id, int kind, const Parameter* parameters) {
     f.outHeight = GetValue(parameters, "OutHeight");
     if (const char* key = PresetKey(kind, f.quality)) {
         const unsigned int preset = GetValue(parameters, key, &found);
-        f.preset = found && preset < 27 ? static_cast<int32_t>(preset) : 0;
+        f.preset = found ? core::DlssPresetHint(preset) : 0;
     }
     return f;
 }
@@ -1436,7 +1437,16 @@ void OnEvaluate(const Handle* handle, const Parameter* parameters) {
     unsigned int w = GetValue(parameters, "DLSS.Render.Subrect.Dimensions.Width");
     unsigned int h = GetValue(parameters, "DLSS.Render.Subrect.Dimensions.Height");
     if (!Plausible(w, h)) { w = f.width; h = f.height; }
-    Publish(static_cast<uint32_t>(f.kind), f.quality, f.preset, w, h, f.outWidth, f.outHeight);
+    if (!f.translated) {
+        // OptiScaler hands over FSR's camera values, which no DLSS game sets, from the first frame on.
+        GetValue(parameters, "FSR.cameraNear", &f.translated);
+        if (f.translated) Remember(f);
+    }
+    if (core::PacerBlock* block = g_block) {
+        block->upscalerGivenQuality = f.quality;
+        block->upscalerTranslated = f.translated ? 1u : 0u;
+    }
+    Publish(static_cast<uint32_t>(f.kind), core::ShownDlssQuality(f.quality, f.translated, w, f.outWidth), f.preset, w, h, f.outWidth, f.outHeight);
 }
 
 using CreateFn = Result(*)(void*, int, Parameter*, Handle**);

@@ -549,6 +549,10 @@ HostStatus Status() {
             copy.upscalerHooks = b->upscalerHooks;
             copy.upscaleTickMs = b->upscaleTickMs;
         }
+        if (b->dllVersion >= 21200) {
+            copy.upscalerGivenQuality = b->upscalerGivenQuality;
+            copy.upscalerTranslated = b->upscalerTranslated != 0;
+        }
         if (b->dllVersion >= 12400) {
             copy.motionCapable = b->dllVersion >= core::kMotionPresenterDll;
             copy.motionState = static_cast<core::MotionState>(b->motionState);

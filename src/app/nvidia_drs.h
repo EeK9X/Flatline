@@ -39,6 +39,7 @@ struct DrsResult {
     // Read only: the DLSS Super Resolution preset the NVIDIA app forces for this
     // game (or for all games). -1 none, 1 = A ... 26 = Z, 0xFFFFFF = latest.
     int dlssPresetOverride = -1;
+    std::wstring dlssProfile;    // The game's own driver profile; empty: it has none.
     // Same for Ray Reconstruction (0x10E41DF7).
     int dlssRrPresetOverride = -1;
     // DLSS the driver supplies instead of the game's file (NVIDIA app DLSS
@@ -79,7 +80,7 @@ DriverInfo Driver();
 void RequestApply(const std::wstring& exe, int fps);
 void RequestRestore(const std::wstring& exe);
 void RequestRestoreAll();
-void RequestRead(const std::wstring& exe);
+void RequestRead(const std::wstring& exe, const std::wstring& path);   // `path`: the running game's full path, empty when unknown.
 // The driver's DLSS override state for a running game (see DrsResult::NgxState).
 void RequestNgxState(DWORD pid);
 
