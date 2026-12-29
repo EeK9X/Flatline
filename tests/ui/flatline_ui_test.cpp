@@ -507,7 +507,7 @@ std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<
     HFONT font = CreateFontW(-px(14), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET, 0, 0, 0, 0, L"Segoe UI");
     HGDIOBJ oldFont = SelectObject(dc, font);
     for (const auto& a : items) {
-        if (!a.text || a.label.empty()) continue;
+        if (!a.text || a.label.empty() || a.id == kIdGameName) continue;   // The game's name is a menu itself, not the name of Pause.
         const LayoutItem* next = nullptr;
         for (const auto& b : items)
             if (b.boxed && sameRow(a, b) && b.r.left >= a.r.right - 1 && (!next || b.r.left < next->r.left)) next = &b;
