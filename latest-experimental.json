@@ -1,7 +1,7 @@
 {
-  "version": "2.13.500",
-  "zip": "Flatline-2.13.500-experimental-portable.zip",
-  "sha256": "a759588fd4dec80d54407fded7ceb2cad42956cd795ffa57a063fdc8d5489455",
+  "version": "2.14.505",
+  "zip": "Flatline-2.14.505-experimental-portable.zip",
+  "sha256": "876ff08c067f8506c18e85ec8673ed28d330493f2041bd73dc3234d6c55527c3",
   "channel": "experimental",
-  "notes": "- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.13"
+  "notes": "- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.14"
 }

@@ -1,6 +1,6 @@
 {
-  "version": "2.13.500",
-  "zip": "Flatline-2.13.500-portable.zip",
-  "sha256": "45f9b8c656ba61e88f42505c92ddef3cb48bc513bf65edc17d8fb1ab15b7a7b6",
-  "notes": "- Not a game is now a check box next to the game's name. The app stays on the Overview after you check it, so you can undo it there\n- Check for updates is a normal button that turns blue when there's a newer version\n- Check other apps is now called Find conflicts\n- Show overlay moved to the top of the Overlay tab, and Export report to Settings > Reports\n- Check boxes line up with the text above and below them"
+  "version": "2.14.505",
+  "zip": "Flatline-2.14.505-portable.zip",
+  "sha256": "e28e6f115236b7a495edd1891898bcb7bd32c05b9def5b18b3920771947add7a",
+  "notes": "- The overlay's graph no longer shows steady low FPS as stutter. A frame turns yellow when it takes much longer than the ones just before it, the same rule the Analyzer uses\n- New: a check box on the Overlay tab for the graph's yellow Stutter line. It works in both styles: on in Tiles, off in Classic until you turn it on\n- Fixed: the graph's Target line was hidden behind the frame times, and the end of its sample in Tiles was cut off\n- Fixed: a stutter's spike in the graph was yellow on one side only, so it was easy to miss"
 }
