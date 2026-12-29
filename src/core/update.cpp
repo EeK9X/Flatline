@@ -10,10 +10,10 @@ bool AutoCheckDue(bool enabled, long long lastCheck, long long now) {
     return lastCheck <= 0 || lastCheck > now || now - lastCheck >= kAutoCheckIntervalSeconds;
 }
 
-std::wstring UpdateLinkText(UpdateWork work, const std::wstring& found) {
+std::wstring UpdateButtonText(UpdateWork work, const std::wstring& found) {
     if (work == UpdateWork::Checking) return L"Checking\u2026";
     if (work == UpdateWork::Downloading) return L"Downloading\u2026";
-    return found.empty() ? L"Check for updates" : L"Update to " + found;
+    return found.empty() ? L"Check for updates" : L"Update to " + found.substr(0, found.find(L' '));   // The dialog names the channel.
 }
 
 bool AutoNoticeWanted(UpdateOffer offer) { return offer == UpdateOffer::Newer; }

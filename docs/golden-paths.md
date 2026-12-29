@@ -30,7 +30,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Unit: RecommendedCapMatchesTheReflexFormula, PropertyRecommendedCapStaysBelowRefreshAndRisesWithIt.
 11. Desktop apps are never treated as games, and your own allow and block lists always win.
     Unit: ClassifyFollowsAllowThenBlockThenBuiltInThenWindowsFolder, EmulatorsAreBuiltInGamesButUserListsWin.
-12. Check other apps: RivaTuner with its own limit is a conflict; ReShade and Steam never are.
+12. Find conflicts: RivaTuner with its own limit is a conflict; ReShade and Steam never are.
     Unit: RtssWithLimitIsConflictClosableOnlyWithoutAfterburner, ReshadeAndSteamAreNeverConflicts.
 13. The overlay's default set is the short one and lists every item once. Unit: OsdDefaultsAreTheShortSet,
     OsdGroupsListEveryItemOnce. Self-test: `--osd-preview` pictures.
@@ -111,11 +111,15 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     preset, and the report says what the game and the driver ask for (2.12). Unit:
     DlssModeFollowsTheSizeWhenAModTurnsFsrIntoDlss. The driver's per-game preset, read by the game's full path: no NVIDIA
     card on CI.
+69. Not a game, the check box beside the game's name, stops measuring the app and saves it. The app stays on the Overview until
+    a game is measured, so another click undoes it (2.13). UI: `--other-gpu` run (Not a game).
+70. Show overlay is the first setting on the Overlay tab, Export report is in Settings > Reports, and the Overview ends in two
+    equal buttons (2.13). UI: Overview and Overlay rows.
 
 ## Updates
 
-59. The update link at the bottom of the Overview says whether Flatline is checking or downloading (bug fixed in 2.06), and
-    names a newer version when there is one (2.11). Unit: UpdateLinkSaysWhatFlatlineIsDoing. UI: Check at start, on a test clock.
+59. The update button at the bottom of the Overview says whether Flatline is checking or downloading (bug fixed in 2.06), and
+    names a newer version when there is one (2.11). Unit: UpdateButtonSaysWhatFlatlineIsDoing. UI: Check at start, on a test clock.
 18. Check for updates offers only a newer build on your own channel, never an older one or the wrong kind of
     zip. Unit: update_tests, PropertyStableUpdateOffersExactlyNewerVersions, PropertyVersionOrderIsATotalOrder.
 19. Check at startup is on by default, runs at most once a day, never downloads, and off is saved.
