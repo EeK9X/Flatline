@@ -11910,8 +11910,8 @@ int HdrGamePeakIndex(int nits) {
 void FillHdrGamePeaks() {
     HWND combo = g_controls.hdrFixGamePeak;
     if (!combo) return;
-    const std::wstring display = L"Same as this display (" + NitsText(HdrDisplayPeak()) + L")";
-    std::vector<std::wstring> items{L"No setting in the game (10,000 nits)", display};
+    const std::wstring display = L"This display (" + NitsText(HdrDisplayPeak()) + L")";
+    std::vector<std::wstring> items{L"Not set (10,000 nits)", display};
     for (int nits : kHdrGamePeaks) items.push_back(NitsText(nits));
     // Refilled only when the display's peak changes (the second item).
     wchar_t current[96]{};
@@ -12156,7 +12156,7 @@ void SyncSdrHdrControls() {
     const int peak = core::SdrHdrPeakFor(rule.sdrHdrPeakNits, maxPeak);
     if (static_cast<int>(SendMessageW(c.sdrHdrPeak, TBM_GETPOS, 0, 0)) != peak) SendMessageW(c.sdrHdrPeak, TBM_SETPOS, TRUE, peak);
     SetTextIfChanged(c.sdrHdrPeakReadout, std::to_wstring(peak) + L" nits");
-    SetTextIfChanged(c.sdrHdrPeakInfo, L"Only the brightest parts go up to this. White stays at " + std::to_wstring(SdrWhiteNits()) + L" nits.");
+    SetTextIfChanged(c.sdrHdrPeakInfo, L"For the brightest parts. White stays at " + std::to_wstring(SdrWhiteNits()) + L" nits.");
     SetTextIfChanged(c.sdrHdrStatus, SdrHdrStatusText());
 }
 
