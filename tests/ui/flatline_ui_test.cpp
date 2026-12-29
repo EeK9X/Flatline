@@ -538,11 +538,13 @@ std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<
         if (alone && a.text && boxHeight && a.r.bottom - a.r.top > boxHeight && a.r.right < pageRight - px(8)) problems.push_back(L"wraps before the page's edge: " + name(a));
     }
     // A row of buttons fills the page's width (EeK: two buttons and a third of another width below looked uneven).
+    LONG edge = 0;   // Without the Guide link, whose window reaches 4 past the edge so that its text ends there.
+    for (const auto& a : items) if (a.label != L"Guide") edge = std::max(edge, a.r.right);
     for (const auto& a : items) {
         const auto button = [](const LayoutItem& i) { return i.boxed && !i.list; };
         const auto inRow = [&](const LayoutItem& b) { return &a != &b && sameRow(a, b); };
         const bool row = button(a) && std::any_of(items.begin(), items.end(), inRow) && std::all_of(items.begin(), items.end(), [&](const auto& b) { return !inRow(b) || (button(b) && b.r.left < a.r.left); });
-        if (row && std::abs(a.r.right - pageRight) > 1) problems.push_back(std::to_wstring(pageRight - a.r.right) + L" px free after the buttons that end with " + name(a));
+        if (row && std::abs(a.r.right - edge) > 1) problems.push_back(std::to_wstring(edge - a.r.right) + L" px free after the buttons that end with " + name(a));
     }
     // Left edges of what starts a row, and of the first box in it.
     std::vector<const LayoutItem*> starts;
