@@ -128,6 +128,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 73. The Overlay tab has three groups, On-Screen Display, Look and Items, that close with their title and stay closed after a
     restart. The items are in groups that open with a click, a setting shows only while the item or style it belongs to is on,
     and the rest is under More options (2.15). UI: Overview and Overlay rows.
+74. Settings that turn a whole feature on or off are switches: the overlay, Windows HDR, the two HDR features of a game, motion
+    clarity, the in-game shortcuts, and the two features that stop other apps (2.15). UI: each one's own clicks.
 71. The overlay's graph marks a frame yellow, or red past its top, by the Analyzer's spike rule, against the frames before it: a
     game running steadily below its cap has none (bug fixed in 2.14). The Stutter line has a check box, on in Tiles and off in
     Classic. Unit: SteadyFramesBelowTheCapAreNoStutters, GraphStuttersFollowTheAnalyzersSpikeRule,

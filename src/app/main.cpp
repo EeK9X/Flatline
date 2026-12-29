@@ -4485,6 +4485,8 @@ bool IsPresetId(int id) { return id >= kIdPresetFirst && id < kIdPresetFirst + c
 bool IsGroupId(int id) { return id >= kIdGroupFirst && id < kIdGroupFirst + core::kOsdGroupCount; }
 bool IsGroupAllId(int id) { return id >= kIdGroupAllFirst && id < kIdGroupAllFirst + core::kOsdGroupCount; }
 bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlickerAppFirst + kMaxFlickerApps; }
+// Turns a whole feature on or off: drawn as a switch. Check boxes are for lists and details.
+bool IsSwitchId(int id) { return id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdInGameKeysOn || id == kIdExpOverlayBlock || id == kIdExpBgApps; }
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdStutterLine || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
@@ -5092,29 +5094,53 @@ void FillDisc(HDC dc, double cx, double cy, double radius, COLORREF color) {
     }
 }
 
-// An on / off switch at the row's left edge, with its state in words next to it.
+// An on / off switch, drawn at `left` in the middle of the row: 40 by 20.
+constexpr int kSwitchW = 40;
+void DrawSwitch(HDC dc, const RECT& row, int left, bool on, bool hovered, bool disabled) {
+    const int h = Ui(20), w = Ui(kSwitchW), top = (row.top + row.bottom - h) / 2;
+    const auto pill = [&](int inset, COLORREF color) {
+        const double cy = top + h / 2.0, radius = h / 2.0 - inset;
+        FillDisc(dc, left + h / 2.0, cy, radius, color);
+        FillDisc(dc, left + w - h / 2.0, cy, radius, color);
+        Fill(dc, RECT{left + h / 2, top + inset, left + w - h / 2, top + h - inset}, color);
+    };
+    const bool filled = on && !disabled;
+    pill(0, filled ? AccentFill() : disabled ? DisabledColor() : BorderColor());
+    if (!filled) pill(std::max(1, Ui(1)), hovered && !disabled ? HoverBg() : SurfaceBg());
+    FillDisc(dc, on ? left + w - h / 2.0 : left + h / 2.0, top + h / 2.0, Ui(6), filled ? RGB(255, 255, 255) : disabled ? DisabledColor() : MutedColor());
+}
+
+// The overlay's switch: at the row's left edge, with its state in words next to it.
 void PaintSwitch(const DRAWITEMSTRUCT* draw, bool on) {
     RECT row = draw->rcItem;
     Fill(draw->hDC, row, PageBg());
-    const int h = Ui(20), w = Ui(40), top = (row.top + row.bottom - h) / 2;
-    const bool hovered = draw->hwndItem == g_hoverButton;
-    const auto pill = [&](int inset, COLORREF color) {
-        const double cy = top + h / 2.0, radius = h / 2.0 - inset;
-        FillDisc(draw->hDC, row.left + h / 2.0, cy, radius, color);
-        FillDisc(draw->hDC, row.left + w - h / 2.0, cy, radius, color);
-        Fill(draw->hDC, RECT{row.left + h / 2, top + inset, row.left + w - h / 2, top + h - inset}, color);
-    };
-    pill(0, on ? AccentFill() : BorderColor());
-    if (!on) pill(std::max(1, Ui(1)), hovered ? HoverBg() : SurfaceBg());
-    FillDisc(draw->hDC, on ? row.left + w - h / 2.0 : row.left + h / 2.0, top + h / 2.0, Ui(6), on ? RGB(255, 255, 255) : MutedColor());
+    DrawSwitch(draw->hDC, row, row.left, on, draw->hwndItem == g_hoverButton, false);
     std::array<wchar_t, 16> text{}; GetWindowTextW(draw->hwndItem, text.data(), static_cast<int>(text.size()));
     SetBkMode(draw->hDC, TRANSPARENT);
     SetTextColor(draw->hDC, TextColor());
-    RECT label = row; label.left += w + Ui(12);
+    RECT label = row; label.left += Ui(kSwitchW) + Ui(12);
     DrawTextW(draw->hDC, text.data(), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) {
         label.left -= Ui(6);   // Around the text, like a check box: the switch has no room to its left.
         FocusRing(draw->hDC, label, CLR_INVALID, 0);
+    }
+}
+
+// A row that turns a whole feature on or off (IsSwitchId): its name on the left, the switch at the right edge.
+void PaintSwitchRow(const DRAWITEMSTRUCT* draw) {
+    const RECT& row = draw->rcItem;
+    const bool disabled = (draw->itemState & ODS_DISABLED) != 0;
+    Fill(draw->hDC, row, PageBg());
+    const int left = row.right - Ui(kSwitchW);
+    DrawSwitch(draw->hDC, row, left, CheckState(static_cast<int>(draw->CtlID)), draw->hwndItem == g_hoverButton, disabled);
+    std::array<wchar_t, 96> text{}; GetWindowTextW(draw->hwndItem, text.data(), static_cast<int>(text.size()));
+    SetBkMode(draw->hDC, TRANSPARENT);
+    SetTextColor(draw->hDC, disabled ? DisabledColor() : TextColor());
+    RECT label = row; label.right = left - Ui(12);
+    DrawTextW(draw->hDC, text.data(), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) {
+        const int mid = (row.top + row.bottom) / 2;   // Around the switch.
+        FocusRing(draw->hDC, RECT{left - Ui(4), mid - Ui(14), row.right, mid + Ui(14)}, CLR_INVALID, 0);
     }
 }
 
@@ -8751,7 +8777,7 @@ int LayoutOverlayPage(int w) {
     const int slot = core::OsdStyleSlot(g_settings.overlayItems);
     if (title(c.screenHeader, 1, {c.showOverlayLabel, c.showOverlay, c.cornerLabel, c.corners[0], c.corners[1], c.corners[2], c.corners[3], c.marginLabel, c.marginSlider, c.marginReadout})) {
         Place(c.showOverlayLabel, 0, y, labelW, row);
-        Place(c.showOverlay, labelW, y, Ui(40) + Ui(12) + MaxTextWidth({L"On", L"Off"}) + Ui(8), row);   // The switch and its text.
+        Place(c.showOverlay, labelW, y, Ui(kSwitchW) + Ui(12) + MaxTextWidth({L"On", L"Off"}) + Ui(8), row);   // The switch and its text.
         y += row + RowGap();
         // Four small squares, placed like the screen's corners.
         const int cornerW = Ui(28), cornerH = Ui(20), cornerGap = Ui(4), cornersH = 2 * cornerH + cornerGap;
@@ -14046,7 +14072,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.analyzerReset, L"Log this session and start a new one.");
     AddTooltip(c.hotkey, L"Works while a game is in front. Click, then press keys. Backspace clears.");
     AddTooltip(c.reportHotkey, L"Click, then press keys. Backspace clears.");
-    AddTooltip(c.inGameKeysOn, L"Changes this game's cap and pacing without leaving the game. Unchecking frees the keys.");
+    AddTooltip(c.inGameKeysOn, L"Changes this game's cap and pacing without leaving the game. Turning it off frees the keys.");
     const wchar_t* tips[]{L"Raises this game's cap by 1 fps. Hold to keep going.",
                           L"Lowers this game's cap by 1 fps. Hold to keep going.",
                           L"Turns this game's cap off, and back on at the same number.",
@@ -17421,6 +17447,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         else if (IsSpanId(id)) PaintSegment(draw, std::array<int, 3>{5, 10, 20}[static_cast<size_t>(id - kIdSpanFirst)] == g_settings.graphSpan);
         else if (IsThemeId(id)) PaintSegment(draw, id - kIdThemeFirst == g_settings.themeMode);
         else if (IsCornerId(id)) PaintCorner(draw, id - kIdCornerFirst);
+        else if (IsSwitchId(id)) PaintSwitchRow(draw);
         else if (IsCheckId(id)) PaintCheck(draw);
         else if (IsSectionId(id)) PaintSection(draw, g_sectionOpen[static_cast<size_t>(id - kIdSectionFirst)]);
         else if (id == kIdPresentationHeader) PaintSection(draw, g_presentationOpen);
