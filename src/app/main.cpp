@@ -160,6 +160,7 @@ enum : int {
     kIdRateLabel = 1605, kIdRateFirst = 1606,       // 10/s, 5/s, 2/s, 1/s
     kIdScreenHeader = 1610, kIdOledShift = 1611,
     kIdStorageInfo = 1612, kIdRestoreSettings = 1613, kIdUninstall = 1614, kIdSettingsCopyLabel = 1615, kIdSettingsCopy = 1616,
+    kIdOpenProfilesLabel = 1617, kIdRestoreLabel = 1618, kIdUninstallLabel = 1619,
     kIdItemFirst = 1240,                 // One per OsdItem (up to 40: 1240-1279)
     kIdGroupFirst = 1280,                // Frames, GPU, CPU, Game and display, Notices and time
     kIdPresetFirst = 1285,               // FPS only, Standard, Detailed
@@ -491,7 +492,7 @@ struct Controls {
     HWND inGameKeyLabels[4]{}, inGameKeys[4]{};
     HWND expMotion{};         // 1.60, Experimental build only.
     HWND notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
-    HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{};
+    HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{}, openProfilesLabel{}, restoreLabel{}, uninstallLabel{};
     HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
     HWND pacingLabel{};
     std::array<HWND, 3> pacings{};       // Smooth, Low latency, NVIDIA
@@ -1020,7 +1021,7 @@ void LoadSettings() {
         g_settings.overlayOpacityPct = std::clamp(static_cast<int>(std::lround(legacyOpacity * 100.0 / 255.0 / 5.0)) * 5, 0, 100);
 }
 
-// The settings files on disk belong to the Flatline started next (Restore settings, the move to Program Files).
+// The settings files on disk belong to the Flatline started next (Restore, the move to Program Files).
 bool g_settingsFrozen = false;
 
 bool SaveSettings() {
@@ -10092,7 +10093,7 @@ int LayoutSettingsPage(int w) {
     bool open = header(0);
     SetVisible({c.textSizeLabel, c.textSizeSlider, c.textSizeReadout, c.resetWindowSize}, open);
     SetVisible({c.themeLabel, c.themes[0], c.themes[1], c.themes[2], c.closeToTray, c.startWithWindows, c.openProfiles, c.storageInfo, c.uninstall}, open);
-    SetVisible(c.restoreSettings, open);
+    SetVisible({c.restoreSettings, c.openProfilesLabel, c.restoreLabel, c.uninstallLabel}, open);
     SetVisible({c.settingsCopyLabel, c.settingsCopy}, open && IsPortable());
     if (open) {
         // Dark and Light share a width; Match Windows is wider. Together as wide as the slider's row below,
@@ -10115,8 +10116,8 @@ int LayoutSettingsPage(int w) {
             x = labelW;
             y += row + RowGap();
         }
-        // Reset window size (1.37): under the text sizes, lined up with them, as wide as its text.
-        Place(c.resetWindowSize, x, y, std::min(w - x, UiTextWidth(L"Reset window size") + Ui(24)), row);
+        // Reset window size (1.37): under the text sizes, as wide as they are.
+        Place(c.resetWindowSize, x, y, w - x, row);
         y += row + RowGap();
         Place(c.closeToTray, 0, y, w, row);
         y += row + RowGap();
@@ -10131,7 +10132,9 @@ int LayoutSettingsPage(int w) {
             PlaceCombo(c.settingsCopy, labelW, y, ctrlW, row);
             y += row + RowGap();
         }
-        y = FlowButtons({c.openProfiles, c.restoreSettings, c.uninstall}, y, w) + Ui(8);
+        // Each button has its name in front, like the lists above (EeK).
+        for (const auto& [label, button] : {std::pair{c.openProfilesLabel, c.openProfiles}, {c.restoreLabel, c.restoreSettings}, {c.uninstallLabel, c.uninstall}})
+            labelRow(label, button, ctrlW);
     }
     open = header(1);
     SetVisible({c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction, c.inGameKeysOn}, open);
@@ -13756,14 +13759,17 @@ void CreateSettingsControls(HWND window) {
         c.resetWindowSize = AddButton(p, kIdResetWindowSize, L"Reset window size");
         c.closeToTray = AddButton(p, kIdCloseToTray, L"Close to tray");
         c.startWithWindows = AddButton(p, kIdStartWithWindows, L"Start with Windows");
-        c.openProfiles = AddButton(p, kIdOpenProfiles, L"Open profiles");
+        c.openProfilesLabel = AddLabel(p, kIdOpenProfilesLabel, L"Profiles");
+        c.restoreLabel = AddLabel(p, kIdRestoreLabel, L"Restore");
+        c.uninstallLabel = AddLabel(p, kIdUninstallLabel, L"Uninstall");
+        c.openProfiles = AddButton(p, kIdOpenProfiles, L"Open folder");
         c.storageInfo = AddText(p, kIdStorageInfo, StorageText().c_str(), true);
         c.settingsCopyLabel = AddLabel(p, kIdSettingsCopyLabel, L"Settings copy");
         c.settingsCopy = AddCombo(p, kIdSettingsCopy);
         for (const auto* item : {L"None", L"AppData (recommended)", L"A folder I choose"}) SendMessageW(c.settingsCopy, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.settingsCopy, CB_SETCURSEL, static_cast<WPARAM>(SettingsCopyChoice()), 0);
-        c.restoreSettings = AddButton(p, kIdRestoreSettings, L"Restore settings");
-        c.uninstall = AddButton(p, kIdUninstall, L"Uninstall");
+        c.restoreSettings = AddButton(p, kIdRestoreSettings, L"Choose a folder");
+        c.uninstall = AddButton(p, kIdUninstall, L"Uninstall Flatline");
         section(1);
         c.hotkeyLabel = AddLabel(p, kIdHotkeyLabel, L"Overlay");
         c.hotkey = AddHotkeyField(p, kIdHotkey, g_settings.hotkey);
@@ -15241,7 +15247,7 @@ void ChangeSettingsCopy(int choice) {
     }
     if (!copy.empty() && copy != SettingsCopyFolder() && HasProfiles(copy) &&
         spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, (L"There is already a copy of Flatline settings in:\n\n" + copy.wstring() + L"\n\nReplace it with the settings you use now?\n\n"
-            L"To use the older ones instead, choose Cancel, then Restore settings.").c_str(), kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) { keepChoice(); return; }
+            L"To use the older ones instead, choose Cancel, then Restore in Settings > General.").c_str(), kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) { keepChoice(); return; }
     SaveSettings();
     SaveGameRules();
     if (!SetSettingsCopy(copy)) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"Flatline couldn't save this choice in its folder.", kAppName, MB_OK | MB_ICONWARNING);
@@ -15275,7 +15281,7 @@ bool RecoverFromCopy(bool& leftOut) {
     return back;
 }
 
-// Settings > General > Restore settings: copies Flatline.ini and the per-game
+// Settings > General > Restore: copies Flatline.ini and the per-game
 // profiles from a kept copy, then starts Flatline again so everything is read fresh.
 void RestoreSettingsFromFolder() {
     auto folder = PickFolder(L"Pick the folder with your Flatline settings (Flatline.ini)");
