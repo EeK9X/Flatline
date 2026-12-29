@@ -50,7 +50,7 @@ constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8, kSectionCount = 9;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
 constexpr int kIdAboutText = 1650, kIdUpdate = 1651, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
-constexpr int kIdGameName = 1100, kIdShowOverlay = 1105, kIdExport = 1106, kIdLimiterStatus = 1111, kIdNotGame = 1128, kIdFindConflicts = 1190, kIdCornerLabel = 1200, kIdDesignFirst = 1601, kIdStutterLine = 1707, kIdGroupFirst = 1280, kGroupCount = 5, kIdOverlayMore = 1709, kIdLayoutFirst = 1226, kIdHdrMore = 2125, kIdLatencyShowFirst = 1790;   // Overview and Overlay
+constexpr int kIdGameName = 1100, kIdShowOverlay = 1105, kIdShowOverlayLabel = 1725, kIdScreenHeader = 1610, kIdLookHeader = 1233, kIdItemsHeader = 1211, kIdExport = 1106, kIdLimiterStatus = 1111, kIdNotGame = 1128, kIdFindConflicts = 1190, kIdCornerLabel = 1200, kIdCornerFirst = 1220, kIdPresetFirst = 1285, kIdDesignFirst = 1601, kIdStutterLine = 1707, kIdGroupFirst = 1280, kGroupCount = 5, kIdOverlayMore = 1709, kIdLayoutFirst = 1226, kIdHdrMore = 2125, kIdLatencyShowFirst = 1790;   // Overview and Overlay
 constexpr int kReportsSection = 4;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
@@ -442,7 +442,9 @@ BOOL CALLBACK CollectLayout(HWND hwnd, LPARAM param) {
     wchar_t cls[32] = {};
     GetClassNameW(hwnd, cls, 32);
     if (_wcsicmp(cls, L"msctls_trackbar32") == 0) return TRUE;   // Its window reaches past the line it draws.
-    LayoutItem item{GetDlgCtrlID(hwnd), false, false, false, _wcsicmp(cls, L"Static") == 0, false, {}, {}};
+    const int id = GetDlgCtrlID(hwnd);
+    if (id >= kIdCornerFirst && id < kIdCornerFirst + 4) return TRUE;   // Small on purpose (EeK), checked with the Overlay rows.
+    LayoutItem item{id, false, false, false, _wcsicmp(cls, L"Static") == 0, false, {}, {}};
     GetWindowRect(hwnd, &item.r);
     MapWindowPoints(nullptr, p->page, reinterpret_cast<POINT*>(&item.r), 2);
     if (item.r.right <= item.r.left || item.r.bottom <= item.r.top) return TRUE;
@@ -1282,14 +1284,39 @@ int wmain(int argc, wchar_t** argv) {
         Check(left.top == right.top && left.right < right.left && left.right - left.left == right.right - right.left, L"Overview: the two buttons share the bottom row, equally wide");
         Check(!on(kIdShowOverlay) && !on(kIdExport) && !on(kIdNotGame), L"Overview: no Show overlay or Export report, and no Not a game without an app");
         Click(main, kIdTabFirst + kOverlayTab, 800);
-        Check(on(kIdShowOverlay) && top(kIdShowOverlay).bottom <= top(kIdCornerLabel).top && top(kIdShowOverlay).left == top(kIdCornerLabel).left, L"Overlay: Show overlay is the first setting");
-        const bool before = SendMessageW(Control(main, kIdShowOverlay), BM_GETCHECK, 0, 0) == BST_CHECKED;
+        Check(on(kIdShowOverlay) && top(kIdScreenHeader).bottom <= top(kIdShowOverlay).top && top(kIdShowOverlayLabel).top == top(kIdShowOverlay).top && top(kIdShowOverlay).bottom <= top(kIdCornerLabel).top
+                  && top(kIdShowOverlay).left == top(kIdDesignFirst).left, L"Overlay: its switch is the first setting");
+        Check(Text(Control(main, kIdShowOverlayLabel)) == L"Overlay (Alt+F)", L"Overlay: the name has the shortcut (is \"" + Text(Control(main, kIdShowOverlayLabel)) + L"\")");
+        const RECT corners[] = {top(kIdCornerFirst), top(kIdCornerFirst + 1), top(kIdCornerFirst + 2), top(kIdCornerFirst + 3)};
+        const LONG across = corners[1].left - corners[0].right, down = corners[2].top - corners[0].bottom;
+        Check(across > 0 && across == down && corners[0].top == corners[1].top && corners[0].left == corners[2].left && corners[3].left == corners[1].left && corners[3].top == corners[2].top
+                  && corners[0].left == top(kIdDesignFirst).left, L"Overlay: the four corners are an even square that starts where the rows start");
+        const auto shows = [&] { return SendMessageW(Control(main, kIdShowOverlay), BM_GETCHECK, 0, 0) == BST_CHECKED; };
+        const auto says = [&](const wchar_t* text) { return Text(Control(main, kIdShowOverlay)) == text; };
+        const bool before = shows() && says(L"On");
         Click(main, kIdShowOverlay, 800);
-        Check((SendMessageW(Control(main, kIdShowOverlay), BM_GETCHECK, 0, 0) == BST_CHECKED) != before, L"Overlay: Show overlay turns the overlay on and off");
+        Check(before && !shows() && says(L"Off"), L"Overlay: its switch turns the overlay off and says Off");
         Click(main, kIdShowOverlay, 800);
+        Check(shows() && says(L"On"), L"Overlay: its switch turns the overlay on again");
+        // Each group closes with its title. All start open.
+        const int titles[][2] = {{kIdScreenHeader, kIdCornerLabel}, {kIdLookHeader, kIdDesignFirst}, {kIdItemsHeader, kIdGroupFirst}};
+        for (const auto& [title, inside] : titles) {
+            const std::wstring name = Text(Control(main, title));
+            const bool open = on(inside);
+            const LONG more = top(kIdOverlayMore).top;
+            Click(main, title, 500);
+            const bool closed = !on(inside) && top(kIdOverlayMore).top < more;
+            if (title == kIdLookHeader) {
+                const auto saved = [&] { return Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"overlayClosed=2"); };
+                for (int i = 0; i < 30 && !saved(); ++i) Sleep(200);
+                Check(saved(), L"Overlay: a closed group is saved");
+            }
+            Click(main, title, 500);
+            Check(open && closed && on(inside) && top(kIdOverlayMore).top == more, L"Overlay: a click on \"" + name + L"\" closes the group, another opens it");
+        }
         // 2.15 (EeK): the main choices first, everything else one click away or only there while it does something.
-        Check(top(kIdShowOverlay).bottom <= top(kIdDesignFirst).top && top(kIdDesignFirst).bottom <= top(kIdCornerLabel).top && top(kIdCornerLabel).bottom <= top(kIdGroupFirst).top
-                  && top(kIdGroupFirst).bottom <= top(kIdOverlayMore).top, L"Overlay: Style comes first, then Position, Items and More options");
+        Check(corners[2].bottom <= top(kIdDesignFirst).top && top(kIdDesignFirst).bottom <= top(kIdPresetFirst).top && top(kIdPresetFirst).bottom <= top(kIdGroupFirst).top
+                  && top(kIdGroupFirst).bottom <= top(kIdOverlayMore).top, L"Overlay: Position comes first, then Style, Preset right above the items, and More options");
         Check(!on(kIdOsdItemGraph) && !on(kIdStutterLine) && !on(kIdLatencyShowFirst) && !on(kIdLayoutFirst), L"Overlay: the items and More options are closed at first");
         const auto checked = [&](int id) { return SendMessageW(Control(main, id), BM_GETCHECK, 0, 0) == BST_CHECKED; };
         Click(main, kIdGroupFirst, 500);

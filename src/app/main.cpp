@@ -157,7 +157,7 @@ enum : int {
     kIdDesignLabel = 1600, kIdDesignFirst = 1601,   // Classic, Tiles
     kIdTileThemeLabel = 1603, kIdTileTheme = 1604,
     kIdRateLabel = 1605, kIdRateFirst = 1606,       // 10/s, 5/s, 2/s, 1/s
-    kIdPositionHeader = 1610, kIdOledShift = 1611,
+    kIdScreenHeader = 1610, kIdOledShift = 1611,
     kIdStorageInfo = 1612, kIdRestoreSettings = 1613, kIdUninstall = 1614, kIdSettingsCopyLabel = 1615, kIdSettingsCopy = 1616,
     kIdItemFirst = 1240,                 // One per OsdItem (up to 40: 1240-1279)
     kIdGroupFirst = 1280,                // Frames, GPU, CPU, Game and display, Notices and time
@@ -206,6 +206,7 @@ enum : int {
     kIdGroupScaleLabelFirst = 1710,      // Text size per group (core::OsdGroup order): label, slider, readout.
     kIdGroupScaleFirst = 1715,
     kIdGroupScaleReadoutFirst = 1720,
+    kIdShowOverlayLabel = 1725,
     // Motion tab (1.24).
     kIdMotionHint = 1730, kIdMotionWarning, kIdMotionGame, kIdMotionModeLabel, kIdMotionMode, kIdMotionModeInfo,
     kIdMotionRateLabel, kIdMotionRate, kIdMotionGainLabel, kIdMotionGain, kIdMotionGainReadout, kIdMotionGammaLabel, kIdMotionGamma,
@@ -293,6 +294,7 @@ struct Settings {
     int graphSpan = kDefaultGraphSpan;                  // Seconds: 5, 10 or 20.
     bool overlayShown = true;
     // 1.15 (ideas from CapFrameX 1.9.2). Classic is the 1.14 overlay, kept as it was.
+    int overlayClosed = 0;        // Overlay tab: the groups closed with their title (2.15): 1 On-Screen Display, 2 Look, 4 Items.
     int overlayDesign = 0;        // core::OsdDesign: 0 Classic, 1 Tiles.
     int overlayTheme = 0;         // core::OsdTheme for Tiles.
     // 1.22: Classic's colors: 0 Original (the 1.14 grays), otherwise core::OsdTheme + 1.
@@ -437,7 +439,7 @@ struct Controls {
     std::array<HWND, kTabCount> tabs{};
     std::array<HWND, kTabCount> pages{};
     // Overview.
-    HWND gameName{}, liveBadge{}, pause{}, tiles{}, sparkline{}, showOverlay{}, exportReport{}, checkOverlays{};
+    HWND gameName{}, liveBadge{}, pause{}, tiles{}, sparkline{}, exportReport{}, checkOverlays{};
     HWND limiterLabel{}, capLabel{}, capSlider{}, capReadout{}, limiterStatus{}, capEdit{};
     std::array<HWND, 3> modes{};
     HWND engineLabel{};
@@ -447,10 +449,11 @@ struct Controls {
     HWND update{};                       // Check for updates (2.11).
     HWND reportMessage{};                // What Export report did (2.13).
     // Overlay.
+    HWND screenHeader{}, showOverlayLabel{}, showOverlay{};
     HWND cornerLabel{}, marginLabel{}, marginSlider{}, marginReadout{}, textLabel{}, textSlider{}, textReadout{};
     HWND bgLabel{}, bgSlider{}, bgReadout{}, spanLabel{}, itemsHeader{}, resetItems{};
     std::array<HWND, 4> corners{};
-    HWND layoutLabel{}, presetLabel{}, overlayMore{}, styleHeader{}, positionHeader{}, fpsSizeLabel{}, compactRows{}, tooTall{};
+    HWND layoutLabel{}, presetLabel{}, overlayMore{}, styleHeader{}, fpsSizeLabel{}, compactRows{}, tooTall{};
     std::array<HWND, 2> fpsSizes{};
     std::array<HWND, 2> layouts{};
     std::array<HWND, 3> spans{};
@@ -882,7 +885,7 @@ constexpr SavedFlag kSavedFlags[]{
     {L"gpuCut", &Settings::gpuCut},
 };
 constexpr SavedNumber kSavedNumbers[]{
-    {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
+    {L"overlayClosed", &Settings::overlayClosed, 0, 7}, {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
     {L"overlayTheme", &Settings::overlayTheme, 0, core::kOsdThemeCount - 1}, {L"classicTheme", &Settings::classicTheme, 0, core::kOsdThemeCount},
     {L"hwTitle", &Settings::hwTitle, 0, core::kOsdHwTitleCount - 1}, {L"overlayRate", &Settings::overlayRate, 0, core::kOsdRateCount - 1},
     {L"powerYellowW", &Settings::powerYellowW, 0, 1000}, {L"powerRedW", &Settings::powerRedW, 0, 1000}, {L"powerAlertW", &Settings::powerAlertW, 0, 1000},
@@ -4473,6 +4476,7 @@ bool IsFpsSizeId(int id) { return id >= kIdFpsSizeFirst && id < kIdFpsSizeFirst 
 bool IsDesignId(int id) { return id >= kIdDesignFirst && id < kIdDesignFirst + core::kOsdDesignCount; }
 bool IsRateId(int id) { return id >= kIdRateFirst && id < kIdRateFirst + core::kOsdRateCount; }
 bool IsThemeId(int id) { return id >= kIdThemeFirst && id < kIdThemeFirst + 3; }
+int OverlayTitleBit(int id) { return id == kIdScreenHeader ? 1 : id == kIdStyleHeader ? 2 : id == kIdItemsHeader ? 4 : 0; }   // In overlayClosed.
 bool IsCornerId(int id) { return id >= kIdCornerFirst && id < kIdCornerFirst + 4; }
 bool IsItemId(int id) { return id >= kIdItemFirst && id < kIdItemFirst + core::kOsdItemCount; }
 bool IsLatencyShowId(int id) { return id >= kIdLatencyShowFirst && id <= kIdLatencyShowFirst + core::kLatencyMetricCount; }
@@ -4481,7 +4485,7 @@ bool IsPresetId(int id) { return id >= kIdPresetFirst && id < kIdPresetFirst + c
 bool IsGroupId(int id) { return id >= kIdGroupFirst && id < kIdGroupFirst + core::kOsdGroupCount; }
 bool IsGroupAllId(int id) { return id >= kIdGroupAllFirst && id < kIdGroupAllFirst + core::kOsdGroupCount; }
 bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlickerAppFirst + kMaxFlickerApps; }
-bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
+bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdStutterLine || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
     id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdHdrSwitch || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto || id == kIdAmdCap; }
@@ -4566,7 +4570,7 @@ void RecreateUiFont() {
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
     for (HWND link : g_links) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), FALSE);
     SyncUpdateButton();   // Bold while it names a newer version.
-    for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.amdCapHeader, g_controls.itemsHeader, g_controls.styleHeader, g_controls.positionHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
+    for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.amdCapHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
                       g_controls.motionGame, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.presetHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
         if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
     // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font. Sliders (all, 2.15): the circle.
@@ -4896,7 +4900,6 @@ bool CheckState(int id) {
     if (IsGroupAllId(id)) return GroupAllState(id - kIdGroupAllFirst) == 1;
     if (IsLatencyShowId(id)) { const int i = id - kIdLatencyShowFirst; return i == 0 ? g_settings.latencyShow == 0 : (g_settings.latencyShow & (1 << (i - 1))) != 0; }
     switch (id) {
-    case kIdShowOverlay: return g_settings.overlayShown;
     case kIdNotGame: return MarkedNotAGame();
     case kIdCloseToTray: return g_settings.closeToTray;
     case kIdStartWithWindows: return g_startWithWindows;
@@ -5019,7 +5022,7 @@ void PaintCorner(const DRAWITEMSTRUCT* draw, int index) {
     Fill(draw->hDC, draw->rcItem, PageBg());
     Fill(draw->hDC, draw->rcItem, selected ? AccentFill() : hovered ? HoverBg() : SurfaceBg());
     Frame(draw->hDC, draw->rcItem, selected ? AccentFill() : BorderColor(), std::max(1, Ui(1)));
-    const int dot = Ui(6), inset = Ui(6);
+    const int dot = Ui(6), inset = Ui(4);
     RECT mark{};
     mark.left = (index == 0 || index == 2) ? draw->rcItem.left + inset : draw->rcItem.right - inset - dot;
     mark.top = (index == 0 || index == 1) ? draw->rcItem.top + inset : draw->rcItem.bottom - inset - dot;
@@ -5089,6 +5092,32 @@ void FillDisc(HDC dc, double cx, double cy, double radius, COLORREF color) {
     }
 }
 
+// An on / off switch at the row's left edge, with its state in words next to it.
+void PaintSwitch(const DRAWITEMSTRUCT* draw, bool on) {
+    RECT row = draw->rcItem;
+    Fill(draw->hDC, row, PageBg());
+    const int h = Ui(20), w = Ui(40), top = (row.top + row.bottom - h) / 2;
+    const bool hovered = draw->hwndItem == g_hoverButton;
+    const auto pill = [&](int inset, COLORREF color) {
+        const double cy = top + h / 2.0, radius = h / 2.0 - inset;
+        FillDisc(draw->hDC, row.left + h / 2.0, cy, radius, color);
+        FillDisc(draw->hDC, row.left + w - h / 2.0, cy, radius, color);
+        Fill(draw->hDC, RECT{row.left + h / 2, top + inset, row.left + w - h / 2, top + h - inset}, color);
+    };
+    pill(0, on ? AccentFill() : BorderColor());
+    if (!on) pill(std::max(1, Ui(1)), hovered ? HoverBg() : SurfaceBg());
+    FillDisc(draw->hDC, on ? row.left + w - h / 2.0 : row.left + h / 2.0, top + h / 2.0, Ui(6), on ? RGB(255, 255, 255) : MutedColor());
+    std::array<wchar_t, 16> text{}; GetWindowTextW(draw->hwndItem, text.data(), static_cast<int>(text.size()));
+    SetBkMode(draw->hDC, TRANSPARENT);
+    SetTextColor(draw->hDC, TextColor());
+    RECT label = row; label.left += w + Ui(12);
+    DrawTextW(draw->hDC, text.data(), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) {
+        label.left -= Ui(6);   // Around the text, like a check box: the switch has no room to its left.
+        FocusRing(draw->hDC, label, CLR_INVALID, 0);
+    }
+}
+
 // Sliders: a thin track filled up to the thumb, and a round thumb. Same in both themes.
 LRESULT CustomDrawSlider(NMCUSTOMDRAW* draw) {
     if (draw->dwDrawStage == CDDS_PREPAINT) return CDRF_NOTIFYITEMDRAW;
@@ -5142,6 +5171,7 @@ LRESULT CALLBACK ButtonSubclassProc(HWND window, UINT message, WPARAM wParam, LP
         // screen readers and the UI test see the same thing as the user.
         const int id = GetDlgCtrlID(window);
         if (IsCheckId(id)) return CheckState(id) ? BST_CHECKED : BST_UNCHECKED;
+        if (id == kIdShowOverlay) return g_settings.overlayShown ? BST_CHECKED : BST_UNCHECKED;
     } else if (message == spikebuster::dialogs::kUnboxedMessage) {
         return IsCheckId(GetDlgCtrlID(window)) ? 1 : IsGroupId(GetDlgCtrlID(window)) ? 2 : 0;
     }
@@ -8234,6 +8264,18 @@ LRESULT CALLBACK CustomPaintSubclassProc(HWND window, UINT message, WPARAM wPara
 
 void PlaceHeader();
 
+// "Overlay (Alt+F)" and its switch. A shortcut too long for the names' column stays out of the name.
+void SyncShowOverlay() {
+    if (!g_controls.showOverlay) return;
+    const std::wstring key = Trim(g_settings.hotkey), full = L"Overlay (" + key + L")";
+    const std::wstring name = key.empty() || UiTextWidth(full.c_str()) > Ui(130) ? std::wstring(L"Overlay") : full;
+    const bool renamed = ControlText(g_controls.showOverlayLabel) != name;
+    SetTextIfChanged(g_controls.showOverlayLabel, name);
+    SetTextIfChanged(g_controls.showOverlay, g_settings.overlayShown ? L"On" : L"Off");
+    InvalidateRect(g_controls.showOverlay, nullptr, FALSE);
+    if (renamed && g_activeTab == kOverlayTab) LayoutSettingsControls(g_settingsWindow);   // The names' column follows the longest.
+}
+
 void UpdateHeader() {
     if (!g_controls.gameName) return;
     if (g_pinnedPid || g_snapshot.valid) g_toggledApp = {};
@@ -8242,9 +8284,7 @@ void UpdateHeader() {
     InvalidateRect(g_controls.pause, nullptr, FALSE);
     InvalidateRect(g_controls.liveBadge, nullptr, FALSE);
     InvalidateRect(g_controls.notGame, nullptr, FALSE);
-    const std::wstring overlay = Trim(g_settings.hotkey).empty() ? std::wstring(L"Show overlay") : L"Show overlay (" + g_settings.hotkey + L")";
-    SetTextIfChanged(g_controls.showOverlay, overlay);
-    InvalidateRect(g_controls.showOverlay, nullptr, FALSE);
+    SyncShowOverlay();
 }
 
 const wchar_t* OffTooltip() {
@@ -8663,7 +8703,7 @@ int GroupAnimOffset(size_t g) {
     return static_cast<int>(std::lround(g_groupAnimFrom[g] * (1.0 - ease)));
 }
 
-// 2.15: what most people change first (preset, look, position), then the items by group, closed
+// 2.15: what most people change first (position, look), then the preset and the items by group, closed
 // until opened, then the rest under More options. A setting shows only where it has an effect:
 // Classic's own while Classic is chosen, the graph's and the latency rows' while those items are on.
 int LayoutOverlayPage(int w) {
@@ -8672,8 +8712,8 @@ int LayoutOverlayPage(int w) {
     int y = -g_scroll[kOverlayTab];
     const int indent = Ui(24);   // Under a group's check box text.
     // One label column for the page, wide enough for the indented rows too.
-    const int labelW = std::max(MaxTextWidth({L"Preset", L"Corner", L"Layout", L"Margin", L"Text size", L"Background", L"FPS number", L"Style", L"Colors", L"Updates", L"Titles"}),
-                                indent + MaxTextWidth({L"Size", L"Graph span"})) + Ui(12);
+    const int labelW = std::max(MaxTextWidth({L"Position", L"Preset", L"Layout", L"Margin", L"Text size", L"Background", L"FPS number", L"Style", L"Colors", L"Updates", L"Titles"}),
+                                std::max(indent + MaxTextWidth({L"Size", L"Graph span"}), UiTextWidth(ControlText(c.showOverlayLabel).c_str()))) + Ui(12);
     const int ctrlW = std::max(Ui(140), w - labelW);
     const int readW = SliderReadoutWidth();
     const int trackW = ctrlW - readW - RowGap();
@@ -8699,31 +8739,46 @@ int LayoutOverlayPage(int w) {
         y += row + RowGap();
     };
     auto check = [&](HWND box) { Place(box, 0, y, w, row); y += row + RowGap(); };
-    auto header = [&](HWND label) {
-        y += Ui(8);
-        Place(label, 0, y, w, row);
-        y += row + Ui(4);
+    // A group's title: a click closes or opens it (overlayClosed). Returns whether it is open.
+    auto title = [&](HWND bar, int bit, std::initializer_list<HWND> rows) {
+        const bool open = (g_settings.overlayClosed & bit) == 0;
+        Place(bar, 0, y, w, row);
+        y += row + RowGap();
+        SetVisible(rows, open);
+        return open;
     };
     const bool tiles = g_settings.overlayDesign == static_cast<int>(core::OsdDesign::Tiles);
     const int slot = core::OsdStyleSlot(g_settings.overlayItems);
-    check(c.showOverlay);
-    segments(c.presetLabel, c.presets);   // Selected while the items match it exactly.
-    header(c.styleHeader);
-    segments(c.designLabel, c.designs);
-    combo(c.tileThemeLabel, c.tileTheme);
-    slider(c.textLabel, c.textSlider, c.textReadout);
-    slider(c.bgLabel, c.bgSlider, c.bgReadout);
-    SetVisible(c.tooTall, g_overlayTooTall);
-    if (g_overlayTooTall) {
-        const int noteH = UiWrappedTextHeight(ControlText(c.tooTall), w);
-        Place(c.tooTall, 0, y, w, noteH);
-        y += noteH + RowGap();
+    if (title(c.screenHeader, 1, {c.showOverlayLabel, c.showOverlay, c.cornerLabel, c.corners[0], c.corners[1], c.corners[2], c.corners[3], c.marginLabel, c.marginSlider, c.marginReadout})) {
+        Place(c.showOverlayLabel, 0, y, labelW, row);
+        Place(c.showOverlay, labelW, y, Ui(40) + Ui(12) + MaxTextWidth({L"On", L"Off"}) + Ui(8), row);   // The switch and its text.
+        y += row + RowGap();
+        // Four small squares, placed like the screen's corners.
+        const int cornerW = Ui(28), cornerH = Ui(20), cornerGap = Ui(4), cornersH = 2 * cornerH + cornerGap;
+        const int cornersRow = std::max(row, cornersH);
+        Place(c.cornerLabel, 0, y + (cornersRow - row) / 2, labelW, row);
+        for (int i = 0; i < 4; ++i)
+            Place(c.corners[static_cast<size_t>(i)], labelW + i % 2 * (cornerW + cornerGap), y + (cornersRow - cornersH) / 2 + i / 2 * (cornerH + cornerGap), cornerW, cornerH);
+        y += cornersRow + RowGap();
+        slider(c.marginLabel, c.marginSlider, c.marginReadout);
+        y += Ui(8);
     }
-    header(c.positionHeader);
-    segments(c.cornerLabel, c.corners);
-    slider(c.marginLabel, c.marginSlider, c.marginReadout);
-    header(c.itemsHeader);
-    y -= Ui(8);   // The first group starts with its own divider.
+    const bool lookOpen = title(c.styleHeader, 2, {c.designLabel, c.designs[0], c.designs[1], c.tileThemeLabel, c.tileTheme, c.textLabel, c.textSlider, c.textReadout, c.bgLabel, c.bgSlider, c.bgReadout});
+    SetVisible(c.tooTall, lookOpen && g_overlayTooTall);
+    if (lookOpen) {
+        segments(c.designLabel, c.designs);
+        combo(c.tileThemeLabel, c.tileTheme);
+        slider(c.textLabel, c.textSlider, c.textReadout);
+        slider(c.bgLabel, c.bgSlider, c.bgReadout);
+        if (g_overlayTooTall) {
+            const int noteH = UiWrappedTextHeight(ControlText(c.tooTall), w);
+            Place(c.tooTall, 0, y, w, noteH);
+            y += noteH + RowGap();
+        }
+        y += Ui(8);
+    }
+    const bool itemsOpen = title(c.itemsHeader, 4, {c.presetLabel, c.presets[0], c.presets[1], c.presets[2]});
+    if (itemsOpen) segments(c.presetLabel, c.presets);   // Selected while the items match it exactly.
     int widest = 0;
     for (int i = 0; i < core::kOsdItemCount; ++i) widest = std::max(widest, UiTextWidth(core::OsdItemName(static_cast<OsdItem>(i))));
     const int itemW = widest + Ui(30);
@@ -8732,12 +8787,13 @@ int LayoutOverlayPage(int w) {
     const int gripW = Ui(28);
     for (const core::OsdGroup group : g_settings.overlayOrder) {
         const size_t g = static_cast<size_t>(group);
+        SetVisible({c.groupLines[g], c.groupAll[g], c.groups[g], c.groupGrips[g]}, itemsOpen);
         // A 1 DIP divider, then one row: the group's own check box (on, off or a dash for some),
         // how many of its items show, and the handle. Opened, its items are indented under it.
         // While a group slides (reordering), its controls are drawn `slide` away from their place.
         const int slide = GroupAnimOffset(g);
         const bool lifted = g_groupDrag.active && g_groupDrag.group == group;   // Dragged: a gap stands in.
-        const bool open = g_groupOpen[g];
+        const bool open = itemsOpen && g_groupOpen[g];
         const int groupTop = y;
         y += Ui(4);
         Place(c.groupLines[g], 0, y + slide, w, std::max(1, Ui(1)));
@@ -8795,6 +8851,7 @@ int LayoutOverlayPage(int w) {
                 y += itemH + Ui(4);
             }
         }
+        if (!itemsOpen) y = groupTop;
         g_groupTop[g] = groupTop + g_scroll[kOverlayTab];
         g_groupBottom[g] = y + g_scroll[kOverlayTab];
         if (lifted) {
@@ -8811,7 +8868,7 @@ int LayoutOverlayPage(int w) {
             }
         }
     }
-    y += Ui(16);
+    if (itemsOpen) y += Ui(16);
     Place(c.overlayMore, 0, y, w, row);
     y += row + RowGap();
     // Rarely changed. Tiles have their own grid, so Classic's rows show only there; two columns
@@ -13478,11 +13535,15 @@ void CreateSettingsControls(HWND window) {
     {
         HWND p = c.pages[kOverlayTab];
         // Made in the order they are read, which is the Tab key's order too.
-        c.showOverlay = AddButton(p, kIdShowOverlay, L"Show overlay");
-        c.presetLabel = AddLabel(p, kIdOverlayPresetLabel, L"Preset");
-        for (int i = 0; i < core::kOsdPresetCount; ++i)
-            c.presets[static_cast<size_t>(i)] = AddButton(p, kIdPresetFirst + i, core::OsdPresetName(static_cast<core::OsdPreset>(i)));
-        c.styleHeader = AddLabel(p, kIdStyleHeader, L"Look");
+        c.screenHeader = AddButton(p, kIdScreenHeader, L"On-Screen Display");
+        c.showOverlayLabel = AddLabel(p, kIdShowOverlayLabel, L"Overlay");
+        c.showOverlay = AddButton(p, kIdShowOverlay, L"On");
+        c.cornerLabel = AddLabel(p, kIdCornerLabel, L"Position");
+        for (int i = 0; i < 4; ++i) c.corners[static_cast<size_t>(i)] = AddButton(p, kIdCornerFirst + i, L"");
+        c.marginLabel = AddLabel(p, kIdMarginLabel, L"Margin");
+        c.marginSlider = AddSlider(p, kIdMarginSlider, 0, 64, g_settings.overlayMargin, 2);
+        c.marginReadout = AddLabel(p, kIdMarginReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
+        c.styleHeader = AddButton(p, kIdStyleHeader, L"Look");
         c.designLabel = AddLabel(p, kIdDesignLabel, L"Style");
         c.designs[0] = AddButton(p, kIdDesignFirst, L"Classic");
         c.designs[1] = AddButton(p, kIdDesignFirst + 1, L"Tiles");
@@ -13495,13 +13556,10 @@ void CreateSettingsControls(HWND window) {
         c.bgSlider = AddSlider(p, kIdBgSlider, 0, 100, g_settings.overlayOpacityPct, 5);
         c.bgReadout = AddLabel(p, kIdBgReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.tooTall = AddText(p, kIdTooTall, L"Taller than the screen: use smaller text or fewer items.", true);
-        c.positionHeader = AddLabel(p, kIdPositionHeader, L"Position");
-        c.cornerLabel = AddLabel(p, kIdCornerLabel, L"Corner");
-        for (int i = 0; i < 4; ++i) c.corners[static_cast<size_t>(i)] = AddButton(p, kIdCornerFirst + i, L"");
-        c.marginLabel = AddLabel(p, kIdMarginLabel, L"Margin");
-        c.marginSlider = AddSlider(p, kIdMarginSlider, 0, 64, g_settings.overlayMargin, 2);
-        c.marginReadout = AddLabel(p, kIdMarginReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
-        c.itemsHeader = AddLabel(p, kIdItemsHeader, L"Items");
+        c.itemsHeader = AddButton(p, kIdItemsHeader, L"Items");
+        c.presetLabel = AddLabel(p, kIdOverlayPresetLabel, L"Preset");
+        for (int i = 0; i < core::kOsdPresetCount; ++i)
+            c.presets[static_cast<size_t>(i)] = AddButton(p, kIdPresetFirst + i, core::OsdPresetName(static_cast<core::OsdPreset>(i)));
         for (const core::OsdGroup group : g_settings.overlayOrder) {
             const int id = static_cast<int>(group);
             const auto g = static_cast<size_t>(group);
@@ -16551,7 +16609,7 @@ RECT InitialWindowRect(DWORD style, DWORD exStyle) {
 void ToggleOverlayShown() {
     g_settings.overlayShown = !g_settings.overlayShown;
     ScheduleSave();
-    InvalidateRect(g_controls.showOverlay, nullptr, FALSE);
+    SyncShowOverlay();
     RenderOverlay();
 }
 
@@ -16739,6 +16797,13 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdExport: if (click) PromptExportReport(); return true;
     case kIdCheckOverlays: if (click) ShowOverlayCheck(); return true;
     case kIdShowOverlay: if (click) ToggleOverlayShown(); return true;
+    case kIdScreenHeader: case kIdStyleHeader: case kIdItemsHeader:
+        if (click) {
+            g_settings.overlayClosed ^= OverlayTitleBit(id);
+            ScheduleSave();
+            RefreshOverlayPage();
+        }
+        return true;
     case kIdOledShift:
         if (click) { g_settings.oledShift = !g_settings.oledShift; InvalidateRect(control, nullptr, FALSE); ScheduleSave(); RenderOverlay(); }
         return true;
@@ -16843,7 +16908,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdLatencyAfter: if (click) { StartLatencyRecording(1); UpdateLatencyPage(); } return true;
     case kIdLatencyClear: if (click) { ResetLatencyComparison(); UpdateLatencyPage(); } return true;
     case kIdOverlayMore:
-        if (click) { g_overlayMoreOpen = !g_overlayMoreOpen; InvalidateRect(control, nullptr, FALSE); LayoutSettingsControls(window); }
+        if (click) { g_overlayMoreOpen = !g_overlayMoreOpen; RefreshOverlayPage(); }
         return true;
     case kIdHdrMore:
         if (click) { g_hdrMoreOpen = !g_hdrMoreOpen; InvalidateRect(control, nullptr, FALSE); LayoutSettingsControls(window); }
@@ -17346,6 +17411,8 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (TabIndexForId(id) >= 0) PaintTab(draw, TabIndexForId(id));
         else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
         else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());
+        else if (id == kIdShowOverlay) PaintSwitch(draw, g_settings.overlayShown);
+        else if (OverlayTitleBit(id)) PaintSection(draw, (g_settings.overlayClosed & OverlayTitleBit(id)) == 0);
         else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));
         else if (IsLayoutId(id)) PaintSegment(draw, id - kIdLayoutFirst == g_settings.overlayLayout);
         else if (IsDesignId(id)) PaintSegment(draw, id - kIdDesignFirst == g_settings.overlayDesign);

@@ -37,7 +37,7 @@ All three hold the same cap. They wait at different moments.
 
 ## Overlay
 
-**Preset** picks a ready set of items. Under **Items** you can change it: check a group to show all of it, click its count to choose single items, and drag the dots to move the group.
+Click a title, such as **Look**, to close or open its settings. **Preset** picks a ready set of items. Under **Items** you can change it: check a group to show all of it, click its count to choose single items, and drag the dots to move the group.
 
 Some settings appear only while they do something. **Graph span** and **Stutter line** are inside the Frames group while *Frame time graph* is checked, and **Latency shows** while *Latency* is. **More options** has the layout, titles, update speed, vendor colors and OLED care. The layout and card settings are only there in the Classic style, because Tiles doesn't use them.
 

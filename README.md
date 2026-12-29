@@ -19,7 +19,7 @@ Flatline at 4K, Dark theme, with sample data (made-up game and values). Click a 
 <td width="50%" valign="top"><a href="docs/screenshots/analyzer.png"><img src="docs/screenshots/analyzer.png" width="400" alt="Analyzer tab: frame-time graph with display and present lines, and a table of frame metrics for the last 10 seconds and the whole session"></a><br><b>Analyzer</b>: a frame-time graph and every figure of the session: dropped frames, 1% lows, display rate, flatness, spikes and LFC.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/overlay.png"><img src="docs/screenshots/overlay.png" width="400" alt="Overlay tab: Show overlay, presets, style, colors, text size, background, corner and margin"></a><br><b>Overlay</b>: choose what the in-game overlay shows, where it sits and how often it updates.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/overlay.png"><img src="docs/screenshots/overlay.png" width="400" alt="Overlay tab: the overlay's switch, position, margin, style, colors, text size, background and presets"></a><br><b>Overlay</b>: choose what the in-game overlay shows, where it sits and how often it updates.</td>
 <td width="50%" valign="top"><a href="docs/screenshots/gsync.png"><img src="docs/screenshots/gsync.png" width="400" alt="G-SYNC tab: frame doubling, frame smoothing and cursor refresh rate settings for an NVIDIA GeForce RTX 4090"></a><br><b>G-SYNC</b>: NVIDIA driver settings that reduce G-SYNC flicker on OLED screens, backed up first and undone with one click.</td>
 </tr>
 <tr>

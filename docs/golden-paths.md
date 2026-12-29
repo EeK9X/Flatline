@@ -117,7 +117,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     card on CI.
 69. Not a game, the check box beside the game's name, stops measuring the app and saves it. The app stays on the Overview until
     a game is measured, so another click undoes it (2.13). UI: `--other-gpu` run (Not a game).
-70. Show overlay is the first setting on the Overlay tab, Export report is in Settings > Reports, and the Overview ends in two
+70. The overlay's switch is the first setting on the Overlay tab, Export report is in Settings > Reports, and the Overview ends in two
     equal buttons (2.13). UI: Overview and Overlay rows.
 72. On every tab and in every Settings section, buttons, lists and fields are 32 px tall and at least 8 px apart, rows start at the same left
     edges, columns of check boxes are even, and no text is over 15 words. A pop-up has at most 35 words before its choices, and
@@ -125,8 +125,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     `--osd-preview` dialog-check.txt. Lint: no ellipsis on buttons and menu items.
     The arrow after the game's name is never cut off, and every slider sits level with its label (2.15). `--osd-preview`
     textsize-check.txt. UI: every slider has the same circle.
-73. The Overlay tab shows Preset, Look and Position first. The items are in groups that open with a click, a setting shows only
-    while the item or style it belongs to is on, and the rest is under More options (2.15). UI: Overview and Overlay rows.
+73. The Overlay tab has three groups, On-Screen Display, Look and Items, that close with their title and stay closed after a
+    restart. The items are in groups that open with a click, a setting shows only while the item or style it belongs to is on,
+    and the rest is under More options (2.15). UI: Overview and Overlay rows.
 71. The overlay's graph marks a frame yellow, or red past its top, by the Analyzer's spike rule, against the frames before it: a
     game running steadily below its cap has none (bug fixed in 2.14). The Stutter line has a check box, on in Tiles and off in
     Classic. Unit: SteadyFramesBelowTheCapAreNoStutters, GraphStuttersFollowTheAnalyzersSpikeRule,

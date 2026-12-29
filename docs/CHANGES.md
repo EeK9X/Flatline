@@ -7,7 +7,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 
 ## 2.15
 ### Stable
-- The Overlay tab is much shorter. Preset, style, colors and position come first; the items are in five groups that open with a click, and the rarely used settings are under More options
+- The Overlay tab is much shorter. It has three parts you can close: On-Screen Display, Look and Items. The items open by group, and rarely used settings are under More options
 - Settings that do nothing at the moment are hidden, on the Overlay, HDR and Motion tabs
 - Lists, fields and buttons look the same everywhere, line up at both edges and have the same space between them
 - Shorter hints and pop-ups. The longer explanations are in the guide
