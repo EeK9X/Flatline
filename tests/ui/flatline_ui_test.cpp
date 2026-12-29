@@ -29,6 +29,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -37,16 +38,16 @@ namespace {
 
 // From src/app/main.cpp and src/app/themed_dialog.h (kept in step by the test failing when they change).
 constexpr UINT kPressMessage = WM_APP + 0x3A1;
-constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3;
+constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3, kUnboxedMessage = WM_APP + 0x3A4;
 constexpr int kIdTabFirst = 1001, kIdPageFirst = 1011, kTabCount = 7;
 constexpr int kSettingsTab = 6;
 constexpr int kHdrTab = 5, kIdHdrFixOn = 1982, kIdSdrHdrOn = 2102;   // 1.42, 1.43
 constexpr int kIdExclusions = 1415, kIdAllow = 1673;   // Never and Always treat as games
 constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
-constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
+constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8, kSectionCount = 9;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
 constexpr int kIdAboutText = 1650, kIdUpdate = 1651, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
-constexpr int kIdGameName = 1100, kIdShowOverlay = 1105, kIdExport = 1106, kIdLimiterStatus = 1111, kIdNotGame = 1128, kIdFindConflicts = 1190, kIdCornerLabel = 1200, kIdDesignFirst = 1601, kIdStutterLine = 1707, kIdLatencyShowFirst = 1790;   // Overview and Overlay
+constexpr int kIdGameName = 1100, kIdShowOverlay = 1105, kIdExport = 1106, kIdLimiterStatus = 1111, kIdNotGame = 1128, kIdFindConflicts = 1190, kIdCornerLabel = 1200, kIdDesignFirst = 1601, kIdStutterLine = 1707, kIdGroupFirst = 1280, kGroupCount = 5, kIdOverlayMore = 1709, kIdLayoutFirst = 1226, kIdHdrMore = 2125, kIdLatencyShowFirst = 1790;   // Overview and Overlay
 constexpr int kReportsSection = 4;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
@@ -56,7 +57,7 @@ constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMot
 constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1759, kIdMotionStrobeLine = 1760, kIdMotionStrobeSetup = 1761;   // 1.84: per game, first.
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
 constexpr int kIdOsdItemRealFps = 1240 + 35;                 // main.cpp kIdItemFirst + OsdItem::RealFps (2.02)
-constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
+constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34, kIdOsdItemGraph = 1240 + 3, kIdOsdItemLatency = 1240 + 31;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
 constexpr int kIdPacingFirst = 1475;   // Smooth, Low latency, NVIDIA (2.11).
@@ -423,6 +424,108 @@ BOOL CALLBACK FindDisabledText(HWND hwnd, LPARAM param) {
     if (Text(hwnd).empty()) return TRUE;
     if (!d->count++) d->first = L"id " + std::to_wstring(GetDlgCtrlID(hwnd)) + L" \"" + Text(hwnd).substr(0, 40) + L"\"";
     return TRUE;
+}
+
+// 2.15 (EeK): the layout rules, on every control a page shows. Boxes (buttons, lists, fields) are at least 8 DIP
+// apart or touch side by side; what starts a row starts at one of the page's few left edges, never a few pixels off;
+// check boxes in columns come out even; a text is at most 15 words. `problems` gets one line per miss.
+struct LayoutItem { int id; bool boxed, check, list, text; RECT r; std::wstring label; };
+struct LayoutPage { HWND page; std::vector<LayoutItem> items; };
+BOOL CALLBACK CollectLayout(HWND hwnd, LPARAM param) {
+    auto* p = reinterpret_cast<LayoutPage*>(param);
+    if (GetParent(hwnd) != p->page || !IsWindowVisible(hwnd)) return TRUE;
+    wchar_t cls[32] = {};
+    GetClassNameW(hwnd, cls, 32);
+    if (_wcsicmp(cls, L"msctls_trackbar32") == 0) return TRUE;   // Its window reaches past the line it draws.
+    LayoutItem item{GetDlgCtrlID(hwnd), false, false, false, _wcsicmp(cls, L"Static") == 0, {}, {}};
+    GetWindowRect(hwnd, &item.r);
+    MapWindowPoints(nullptr, p->page, reinterpret_cast<POINT*>(&item.r), 2);
+    if (item.r.right <= item.r.left || item.r.bottom <= item.r.top) return TRUE;
+    item.label = Text(hwnd);
+    item.list = _wcsicmp(cls, L"ComboBox") == 0 || _wcsicmp(cls, L"Edit") == 0;
+    const bool button = _wcsicmp(cls, L"Button") == 0;
+    const LRESULT unboxed = button ? SendMessageW(hwnd, kUnboxedMessage, 0, 0) : 0;
+    item.check = unboxed == 1;
+    item.boxed = item.list || (button && !unboxed);
+    p->items.push_back(std::move(item));
+    return TRUE;
+}
+
+int WordCount(const std::wstring& text) {
+    std::wistringstream in(text);
+    int count = 0;
+    for (std::wstring word; in >> word;) count += std::any_of(word.begin(), word.end(), [](wchar_t c) { return iswalnum(c) != 0; });
+    return count;
+}
+
+std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<int>& longTexts = {}) {
+    LayoutPage p{page, {}};
+    EnumChildWindows(page, CollectLayout, reinterpret_cast<LPARAM>(&p));
+    std::vector<std::wstring> problems;
+    const auto px = [&](int dip) { return MulDiv(dip, static_cast<int>(dpi), 96); };
+    const auto name = [](const LayoutItem& i) { return L"id " + std::to_wstring(i.id) + L" \"" + i.label.substr(0, 30) + L"\""; };
+    const auto sameRow = [](const LayoutItem& a, const LayoutItem& b) {
+        const LONG shared = std::min(a.r.bottom, b.r.bottom) - std::max(a.r.top, b.r.top);
+        return shared > std::min(a.r.bottom - a.r.top, b.r.bottom - b.r.top) / 2;
+    };
+    auto& items = p.items;
+    std::sort(items.begin(), items.end(), [](const auto& a, const auto& b) { return a.r.top != b.r.top ? a.r.top < b.r.top : a.r.left < b.r.left; });
+    for (size_t i = 0; i < items.size(); ++i) {
+        const auto& a = items[i];
+        if (a.text && WordCount(a.label) > 15 && std::find(longTexts.begin(), longTexts.end(), a.id) == longTexts.end())
+            problems.push_back(std::to_wstring(WordCount(a.label)) + L" words in " + name(a));
+        for (size_t j = i + 1; j < items.size() && a.boxed; ++j) {
+            const auto& b = items[j];
+            if (!b.boxed) continue;
+            const LONG across = std::max(a.r.left, b.r.left) - std::min(a.r.right, b.r.right), down = std::max(a.r.top, b.r.top) - std::min(a.r.bottom, b.r.bottom);
+            const LONG gap = sameRow(a, b) ? across : across < 0 ? down : px(8);
+            if (sameRow(a, b) && gap >= -1 && gap <= 1) continue;   // One row of choices: they share a border.
+            if (gap < px(8) - 1) problems.push_back(std::to_wstring(gap) + L" px between " + name(a) + L" and " + name(b));
+        }
+    }
+    // Left edges of what starts a row, and of the first box in it.
+    std::vector<const LayoutItem*> starts;
+    for (const auto& a : items) {
+        bool first = true, firstBox = a.boxed;
+        for (const auto& b : items) {
+            if (&a == &b || !sameRow(a, b) || b.r.left >= a.r.left) continue;
+            first = false;
+            if (b.boxed) firstBox = false;
+        }
+        if (first || firstBox) starts.push_back(&a);
+    }
+    for (size_t i = 0; i < starts.size(); ++i)
+        for (size_t j = i + 1; j < starts.size(); ++j) {
+            const LONG off = std::abs(starts[i]->r.left - starts[j]->r.left);
+            if (off >= 1 && off <= px(7)) problems.push_back(std::to_wstring(off) + L" px off: the left edges of " + name(*starts[i]) + L" and " + name(*starts[j]));
+        }
+    // Lists and fields that end a few pixels apart.
+    for (size_t i = 0; i < items.size(); ++i)
+        for (size_t j = i + 1; j < items.size(); ++j) {
+            const LONG off = std::abs(items[i].r.right - items[j].r.right);
+            if (items[i].list && items[j].list && off >= 1 && off <= px(7)) problems.push_back(std::to_wstring(off) + L" px off: the right edges of " + name(items[i]) + L" and " + name(items[j]));
+        }
+    // Check boxes in columns: rows of the same width, one after the other. Only the last may be shorter, by one.
+    std::vector<size_t> rows;
+    const auto even = [&] {
+        for (size_t k = 0; k < rows.size(); ++k)
+            if (*std::max_element(rows.begin(), rows.end()) > 1 && rows[k] < rows.front() - (k + 1 == rows.size() && rows.front() > 1 ? 1 : 0)) return false;
+        return true;
+    };
+    LONG left = -1, bottom = 0;
+    for (size_t i = 0; i < items.size(); ++i) {
+        if (!items[i].check) continue;
+        if (std::any_of(items.begin(), items.end(), [&](const auto& b) { return b.check && &b != &items[i] && sameRow(b, items[i]) && b.r.left < items[i].r.left; })) continue;
+        const size_t width = static_cast<size_t>(std::count_if(items.begin(), items.end(), [&](const auto& b) { return b.check && sameRow(b, items[i]); }));
+        if (left != items[i].r.left || items[i].r.top > bottom + px(6)) {
+            if (!even()) problems.push_back(L"uneven columns of check boxes above " + name(items[i]));
+            rows.clear();
+        }
+        rows.push_back(width);
+        left = items[i].r.left; bottom = items[i].r.bottom;
+    }
+    if (!even()) problems.push_back(L"uneven columns of check boxes at the end");
+    return problems;
 }
 
 DWORD Pid(HANDLE process) { return process ? GetProcessId(process) : 0; }
@@ -1152,6 +1255,25 @@ int wmain(int argc, wchar_t** argv) {
         Click(main, kIdShowOverlay, 800);
         Check((SendMessageW(Control(main, kIdShowOverlay), BM_GETCHECK, 0, 0) == BST_CHECKED) != before, L"Overlay: Show overlay turns the overlay on and off");
         Click(main, kIdShowOverlay, 800);
+        // 2.15 (EeK): the main choices first, everything else one click away or only there while it does something.
+        Check(top(kIdShowOverlay).bottom <= top(kIdDesignFirst).top && top(kIdDesignFirst).bottom <= top(kIdCornerLabel).top && top(kIdCornerLabel).bottom <= top(kIdGroupFirst).top
+                  && top(kIdGroupFirst).bottom <= top(kIdOverlayMore).top, L"Overlay: Style comes first, then Position, Items and More options");
+        Check(!on(kIdOsdItemGraph) && !on(kIdStutterLine) && !on(kIdLatencyShowFirst) && !on(kIdLayoutFirst), L"Overlay: the items and More options are closed at first");
+        const auto checked = [&](int id) { return SendMessageW(Control(main, id), BM_GETCHECK, 0, 0) == BST_CHECKED; };
+        Click(main, kIdGroupFirst, 500);
+        Check(on(kIdOsdItemGraph) && on(kIdOsdItemLatency), L"Overlay: a click opens a group's items");
+        for (const auto& [item, child, what] : {std::tuple{kIdOsdItemGraph, kIdStutterLine, L"the graph's settings"}, std::tuple{kIdOsdItemLatency, kIdLatencyShowFirst, L"Latency shows"}}) {
+            const bool was = checked(item);
+            Check(on(child) == was, std::wstring(L"Overlay: ") + what + L" show only while the item is on");
+            Click(main, item, 500);
+            Check(on(child) != was, std::wstring(L"Overlay: ") + what + L" follow the item's check box");
+            if (was) Click(main, item, 500);   // Both on for what follows.
+        }
+        Click(main, kIdDesignFirst + 1, 500);
+        Click(main, kIdOverlayMore, 500);
+        Check(!on(kIdLayoutFirst), L"Overlay: Tiles hides what only Classic uses");
+        Click(main, kIdDesignFirst, 500);
+        Check(on(kIdLayoutFirst), L"Overlay: More options has Classic's layout");
         // 2.15: Latency shows, two even columns of three.
         bool even = true;
         for (int i = 0; i < 3; ++i)
@@ -1174,6 +1296,7 @@ int wmain(int argc, wchar_t** argv) {
         Click(main, kIdStutterLine, 500);
         Click(main, kIdDesignFirst, 500);
         Click(main, kIdStutterLine, 500);
+        for (int g = 1; g < kGroupCount; ++g) Click(main, kIdGroupFirst + g, 200);   // All open for the checks of every tab.
         Click(main, kIdTabFirst + kSettingsTab, 800);
         Check(!on(kIdExport), L"Settings: Export report is inside Reports");
         Click(main, kIdSectionFirst + kReportsSection, 800);
@@ -1204,6 +1327,26 @@ int wmain(int argc, wchar_t** argv) {
                                  + (fit.outside ? L" (" + std::to_wstring(fit.outside) + L" outside, first " + fit.first + L")" : L""));
         DisabledText disabled{0, {}};
         if (page) EnumChildWindows(page, FindDisabledText, reinterpret_cast<LPARAM>(&disabled));
+        const auto checkLayout = [&](const std::wstring& what) {
+            const auto problems = LayoutProblems(page, dpi);
+            Check(page && problems.empty(), L"layout, " + what + L": boxes 8 px apart, edges in line, even columns, short texts (" + std::to_wstring(problems.size()) + L" misses)");
+            for (const auto& problem : problems) Log(L"    " + problem);
+        };
+        if (tab == kHdrTab) Click(main, kIdHdrMore, 500);
+        checkLayout(L"tab " + std::wstring(kTabNames[tab]));
+        if (tab == kOverlayTab) {
+            Click(main, kIdDesignFirst + 1, 500);
+            checkLayout(L"tab overlay in Tiles");
+            Click(main, kIdDesignFirst, 500);
+        }
+        if (tab == kHdrTab) Click(main, kIdHdrMore, 500);
+        if (tab == kSettingsTab)
+            for (int section = 0; section < kSectionCount; ++section) {
+                if (!Control(main, kIdSectionFirst + section)) continue;
+                Click(main, kIdSectionFirst + section, 400);
+                checkLayout(L"Settings > " + Text(Control(main, kIdSectionFirst + section)));
+                Click(main, kIdSectionFirst + section, 200);
+            }
         if (tab == 0) {
             // 1.90: the load-based cap is per game, off, and only in the Experimental build.
             HWND box = Control(main, kIdLoadCap), low = Control(main, kIdLoadCapLow);
@@ -1590,8 +1733,7 @@ int wmain(int argc, wchar_t** argv) {
             Check(gameLine && Text(gameLine).rfind(L"This game: none yet", 0) == 0, L"Motion: with no game it says to start one (is \"" + (gameLine ? Text(gameLine) : std::wstring()) + L"\")");
             Check(gameLine && motionHint && motionMode && gameRect.bottom <= modeRect.top && modeRect.bottom <= hintRect.top,
                   L"Motion: the game and its mode come before the explanation");
-            Check(games && IsWindowVisible(games) && Text(games) == L"Motion clarity is on in: none", L"Motion: lists the games it is on in");
-            Check(gamesOff && IsWindowVisible(gamesOff) && !IsWindowEnabled(gamesOff), L"Motion: Turn off in a game… waits for a game to turn off");
+            Check(games && gamesOff && !IsWindowVisible(games) && !IsWindowVisible(gamesOff), L"Motion: no list of games and no Turn off in a game while it is on in none");
         }
         {
             HWND keys = Control(main, kIdMotionHotkey);
@@ -1604,6 +1746,9 @@ int wmain(int argc, wchar_t** argv) {
         FitCheck on{main, ClientSize(main).cx, 0, 0, {}};
         if (motionPage) EnumChildWindows(motionPage, CheckFit, reinterpret_cast<LPARAM>(&on));
         Check(on.count > 0 && on.outside == 0, L"Motion (on): every control fits inside the window" + (on.outside ? L" (" + std::to_wstring(on.outside) + L" outside, first " + on.first + L")" : L""));
+        const auto motionLayout = LayoutProblems(motionPage, dpi);
+        Check(motionPage && motionLayout.empty(), L"layout, Motion (on): boxes 8 px apart, edges in line, even columns, short texts (" + std::to_wstring(motionLayout.size()) + L" misses)");
+        for (const auto& problem : motionLayout) Log(L"    " + problem);
         Shot(main, L"02-tab-4-motion-on-dark");
         Click(main, kIdExpMotion, 1000);
         Check(motionMode && !IsWindowVisible(motionMode) && motionHint && Contains(Text(motionHint), L"Motion clarity is off"), L"Motion: its switch turns it off again");
@@ -1696,7 +1841,7 @@ int wmain(int argc, wchar_t** argv) {
         HWND added = Control(main, kIdFlickerAppFirst + 3), remove = Control(main, kIdFlickerRemove);
         Check(added && Text(added) == L"Snippingtool", L"Apps that flicker: an app added by hand is listed after the common ones");
         Check(!Control(main, kIdFlickerAppFirst + 4) && !Contains(Text(Control(main, kIdFlickerStatus)), L"Discord"), L"Apps that flicker: a built-in app that was removed stays off the list");
-        Check(remove && IsWindowVisible(remove) && Text(remove) == L"Remove an app\u2026", L"Apps that flicker: Remove an app… shows when an app was added by hand");
+        Check(remove && IsWindowVisible(remove) && Text(remove) == L"Remove an app", L"Apps that flicker: Remove an app shows when an app was added by hand");
         HWND status = Control(main, kIdFlickerStatus);
         const std::wstring statusText = status ? Text(status) : L"";
         Log(L"  flicker status: " + statusText);

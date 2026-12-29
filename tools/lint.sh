@@ -45,6 +45,9 @@ done
 grep -qE '#[a-z0-9-]+"' src/core/guide.h || missing="no links found in src/core/guide.h"
 report "every Guide link has its section" "$missing"
 
+# No ellipsis on buttons and menu items (APP_RULES 1a, 2.15).
+report "no ellipsis on buttons and menu items" "$(grep -nE '(AddButton|AppendMenuW|InsertMenuW|TASKDIALOG_BUTTON|push_back\(\{k[A-Z])[^;]*L"[^"]*(…|\\u2026|\.\.\.)"' src/app/*.cpp)"
+
 # Merging a version publishes it with its notes (tools/publish.sh), so they have to be there.
 report "docs/CHANGES.md has notes for this version" "$(bash tools/release-files.sh --check 2>&1)"
 

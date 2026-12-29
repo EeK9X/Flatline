@@ -118,7 +118,13 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 69. Not a game, the check box beside the game's name, stops measuring the app and saves it. The app stays on the Overview until
     a game is measured, so another click undoes it (2.13). UI: `--other-gpu` run (Not a game).
 70. Show overlay is the first setting on the Overlay tab, Export report is in Settings > Reports, and the Overview ends in two
-    equal buttons (2.13). Latency shows has two even columns (2.15). UI: Overview and Overlay rows.
+    equal buttons (2.13). UI: Overview and Overlay rows.
+72. On every tab and in every Settings section, buttons, lists and fields are at least 8 px apart, rows start at the same left
+    edges, columns of check boxes are even, and no text is over 15 words. A pop-up has at most 35 words before its choices, and
+    no button has an ellipsis (2.15, bugs EeK found on the Overlay tab). UI: Every tab (layout), Experimental section (Motion).
+    `--osd-preview` dialog-check.txt. Lint: no ellipsis on buttons and menu items.
+73. The Overlay tab shows Preset, Look and Position first. The items are in groups that open with a click, a setting shows only
+    while the item or style it belongs to is on, and the rest is under More options (2.15). UI: Overview and Overlay rows.
 71. The overlay's graph marks a frame yellow, or red past its top, by the Analyzer's spike rule, against the frames before it: a
     game running steadily below its cap has none (bug fixed in 2.14). The Stutter line has a check box, on in Tiles and off in
     Classic. Unit: SteadyFramesBelowTheCapAreNoStutters, GraphStuttersFollowTheAnalyzersSpikeRule,

@@ -177,6 +177,9 @@ TEST(DialogWrapEvensOnlyShortLastLines) {
     CHECK_EQ(plain[0], std::wstring(L"Each side uses the newest ten sessions"));
     CHECK(Chars(plain.back()) >= 16);
     for (const auto& line : plain) CHECK(Chars(line) <= 40);
+    // 0.2 (dialogs since 2.15): only as many words move down as the last line needs, so the line above still fills the width.
+    CHECK_EQ(BalanceWrap(L"Each side uses the newest ten sessions here.", 40, Chars, 0.2),
+             std::wstring(L"Each side uses the newest ten\nsessions here."));
     // 0 (a choice's note, 2.15): lines are filled even when the last one is short.
     CHECK_EQ(BalanceWrap(lone, 40, Chars, 0), std::wstring(L"Flatline sets no cap. Set the target in\nthe game's own settings."));
 }

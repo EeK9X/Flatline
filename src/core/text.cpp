@@ -153,6 +153,21 @@ std::wstring BalanceWrap(const std::wstring& text, int maxWidth, const std::func
             for (const auto& part : plain) out.push_back(part);
             continue;
         }
+        if (shortLast < 1) {
+            // Dialogs (2.15): only as many words move down as the last line needs, so the lines
+            // above still fill the width.
+            auto best = plain;
+            for (int width = maxWidth; measure(best.back()) < shortLast * maxWidth;) {
+                int widest = 0;
+                for (size_t i = 0; i + 1 < best.size(); ++i) widest = std::max(widest, measure(best[i]));
+                width = std::min(width, widest) - 1;
+                auto next = width > 0 ? wrap(width) : std::vector<std::wstring>{};
+                if (next.empty() || next.size() > count) { best = plain; break; }
+                best = std::move(next);
+            }
+            for (auto& part : best) out.push_back(std::move(part));
+            continue;
+        }
         // The narrowest width that still needs no more lines: the lines come out even.
         int low = 1, high = maxWidth;
         while (low < high) {

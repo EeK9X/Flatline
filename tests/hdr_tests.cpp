@@ -104,7 +104,7 @@ TEST(HdrSummariesReadWell) {
     display.fullFrameNits = 250;
     display.sdrWhiteNits = 240;
     display.calibrated = 1;
-    CHECK(HdrDisplaySummary(display) == L"Peak 1000 nits, full screen 250 nits, SDR content 240 nits, calibrated.");
+    CHECK(HdrDisplaySummary(display) == L"Peak 1000 nits, full screen 250 nits, SDR 240 nits, calibrated.");
     display.hdrOn = false;   // The switch says it.
     CHECK(HdrDisplaySummary(display).empty());
     HdrGameFacts game;

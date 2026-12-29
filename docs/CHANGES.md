@@ -7,8 +7,12 @@ Say what changed for people using Flatline, one short line each. "none" under St
 
 ## 2.15
 ### Stable
-- Choices in the Uninstall and Start with Windows windows are centered
-- Latency shows, on the Overlay tab, has two even columns
+- The Overlay tab is much shorter. Preset, style, colors and position come first; the items are in five groups that open with a click, and the rarely used settings are under More options
+- Settings that do nothing at the moment are hidden, on the Overlay, HDR and Motion tabs
+- Lists, fields and buttons look the same everywhere, line up at both edges and have the same space between them
+- Shorter hints and pop-ups. The longer explanations are in the guide
+- Choices in the Uninstall and Start with Windows windows are centered, and pop-ups no longer break lines early
+- Fixed: "Waiting for frames" was drawn over the target line
 
 ### Experimental
 - Tidier windows for Keep overlays out of games and Stop RGB and sensor apps: even margins, no odd line breaks, and a long list fits a 4K TV at 300%

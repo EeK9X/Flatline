@@ -141,7 +141,7 @@ TEST(PumboColorMethodsBecomeBrightColors) {
     CHECK(Has(luma.applied, L"Highlights: Brighter highlights"));
     const auto blend = ImportReShadePreset("Techniques=AdvancedAutoHDR@AdvancedAutoHDR.fx\n[AdvancedAutoHDR.fx]\nAUTO_HDR_METHOD=6\n");
     CHECK(blend.sdrHdrHighlights == 2);
-    CHECK(Has(blend.applied, L"Highlights: Brighter highlights and colors"));
+    CHECK(Has(blend.applied, L"Highlights: Highlights and colors"));
     GameRule rule;
     ApplyPresetImport(blend, rule);
     CHECK(rule.sdrHdr && rule.sdrHdrHighlights == 2);

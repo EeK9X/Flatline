@@ -158,11 +158,11 @@ int DrawnWidth(HDC dc, HFONT font, const std::wstring& text) {
 // than it drew, and the link lost its last letter ("Show me how to fix it mysel").
 int TextWidth(HDC dc, HFONT font, const std::wstring& text) { return DrawnWidth(dc, font, text); }
 
-// A paragraph's line breaks for `width`: a plain wrap, evened out when it would end on
-// a short last line (a lone word or two, under 40% of the width), as tooltips do.
+// A paragraph's line breaks for `width`: a plain wrap, with a word or two moved down when
+// it would end on a very short last line (under 20% of the width).
 // shortLast 0 keeps the plain wrap: inside a command link's frame, evened-out lines
 // stop halfway and look like wrong line breaks (2.15).
-const std::wstring& Wrapped(State& s, HDC dc, HFONT font, const std::wstring& text, int width, double shortLast = 0.4) {
+const std::wstring& Wrapped(State& s, HDC dc, HFONT font, const std::wstring& text, int width, double shortLast = 0.2) {
     auto key = std::make_tuple(font, width, shortLast, text);
     auto found = s.wrapped.find(key);
     if (found != s.wrapped.end()) return found->second;
@@ -233,7 +233,7 @@ int Layout(State& s, HDC dc, bool paint) {
     // Body: short paragraphs and bullets, aligned with the heading text, or with the
     // command links when there are any (2.15).
     const int left = s.commands.empty() ? textLeft : pad, width = w - pad - left;
-    const double shortLast = s.commands.empty() ? 0.4 : 0;   // Above the wide frames, lines fill the width too.
+    const double shortLast = s.commands.empty() ? 0.2 : 0;   // Above the wide frames, lines fill the width too.
     if (!s.body.empty()) y += Dip(s, 12);
     for (size_t i = 0; i < s.body.size(); ++i) {
         const auto& b = s.body[i];

@@ -249,7 +249,7 @@ std::wstring HdrDisplaySummary(const HdrDisplayFacts& d) {
     };
     add(L"Peak", d.peakNits);
     add(L"full screen", d.fullFrameNits);
-    add(L"SDR content", d.sdrWhiteNits);
+    add(L"SDR", d.sdrWhiteNits);
     if (d.calibrated >= 0) s += (s.empty() ? L"" : L", ") + std::wstring(d.calibrated == 1 ? L"calibrated" : L"not calibrated");
     if (!s.empty()) s += L".";
     return s;
