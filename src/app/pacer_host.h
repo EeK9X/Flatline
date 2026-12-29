@@ -50,6 +50,8 @@ struct HostStatus {
     uint32_t renderWidth = 0, renderHeight = 0, outputWidth = 0, outputHeight = 0;
     uint32_t upscalerHooks = 0;
     uint64_t upscaleTickMs = 0;
+    int32_t upscalerGivenQuality = 0;   // 2.12, for the report.
+    bool upscalerTranslated = false;
     // Motion clarity (DLL 1.24 and later; see core/motion.h).
     bool motionCapable = false;     // The DLL in the game has the display-paced presenter (1.60 and later).
     core::MotionState motionState = core::MotionState::Off;

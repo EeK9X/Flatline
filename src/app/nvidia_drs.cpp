@@ -41,6 +41,7 @@ struct Request {
     DrsResult::Kind kind;
     std::wstring exe;
     int fps = 0;
+    std::wstring path;   // Read: the game's full path.
 };
 std::deque<Request> g_queue;
 std::vector<DrsResult> g_results;
@@ -561,7 +562,7 @@ DrsResult PresentMethodNow(int action) {
     return r;
 }
 
-DrsResult ReadNow(const std::wstring& exe) {
+DrsResult ReadNow(const std::wstring& exe, const std::wstring& path) {
     DrsResult r;
     r.kind = DrsResult::Kind::Read;
     r.exe = exe;
@@ -574,6 +575,18 @@ DrsResult ReadNow(const std::wstring& exe) {
     bool created = false;
     status = FindOrCreateProfile(session.Handle(), exe, false, profile, created);
     r.ok = true;
+    // The driver matches a game by its full path, and a bare name can find another profile or none
+    // (NvAPI_DRS_FindApplicationByName). The cap keeps the profile its undo note names.
+    NvDRSProfileHandle gameProfile{};
+    if (!path.empty()) {
+        std::wstring slashes = path;
+        std::replace(slashes.begin(), slashes.end(), L'\\', L'/');
+        NvDRSProfileHandle byPath{};
+        bool ignored = false;
+        if (FindOrCreateProfile(session.Handle(), slashes, false, byPath, ignored) == NVAPI_OK) gameProfile = byPath;
+    }
+    if (!gameProfile && status == NVAPI_OK) gameProfile = profile;
+    if (gameProfile) r.dlssProfile = ProfileName(session.Handle(), gameProfile);
     // The NVIDIA app's DLSS override (also DLSSX): the game's profile first, then the global one.
     constexpr NvU32 kSrPresetId = 0x10E41DF3;   // NGX_DLSS_SR_OVERRIDE_RENDER_PRESET_SELECTION_ID
     constexpr NvU32 kRrPresetId = 0x10E41DF7;   // NGX_DLSS_RR_OVERRIDE_RENDER_PRESET_SELECTION_ID
@@ -594,7 +607,7 @@ DrsResult ReadNow(const std::wstring& exe) {
                 return static_cast<int>(value.u32CurrentValue);
             return -1;
         };
-        int v = status == NVAPI_OK ? one(profile) : -1;
+        int v = gameProfile ? one(gameProfile) : -1;
         if (v < 0 && hasGlobal) v = one(global);
         if (v < 0 && hasBase) v = one(base);
         return v;
@@ -706,7 +719,7 @@ void WorkerLoop() {
         case DrsResult::Kind::Apply: result = ApplyNow(request.exe, request.fps); break;
         case DrsResult::Kind::Restore: result = RestoreNow(request.exe, false); break;
         case DrsResult::Kind::RestoreAll: result = RestoreNow(L"", true); break;
-        case DrsResult::Kind::Read: result = ReadNow(request.exe); break;
+        case DrsResult::Kind::Read: result = ReadNow(request.exe, request.path); break;
         case DrsResult::Kind::NgxState: result = NgxStateNow(static_cast<DWORD>(request.fps)); break;
         case DrsResult::Kind::FixedRefresh: result = FixedRefreshNow(request.exe, request.fps != 0, false); break;
         case DrsResult::Kind::FixedRefreshAll: result = FixedRefreshNow(L"", false, true); break;
@@ -728,7 +741,7 @@ void Enqueue(Request request) {
         }
         if (request.kind == DrsResult::Kind::Apply || request.kind == DrsResult::Kind::Read) {
             for (auto& pending : g_queue) {
-                if (pending.kind == request.kind && core::LowerName(pending.exe) == core::LowerName(request.exe)) { pending.fps = request.fps; return; }
+                if (pending.kind == request.kind && core::LowerName(pending.exe) == core::LowerName(request.exe)) { pending.fps = request.fps; pending.path = request.path; return; }
             }
         }
         g_queue.push_back(std::move(request));
@@ -766,7 +779,7 @@ DriverInfo Driver() {
 void RequestApply(const std::wstring& exe, int fps) { Enqueue({DrsResult::Kind::Apply, exe, fps}); }
 void RequestRestore(const std::wstring& exe) { Enqueue({DrsResult::Kind::Restore, exe, 0}); }
 void RequestRestoreAll() { Enqueue({DrsResult::Kind::RestoreAll, L"", 0}); }
-void RequestRead(const std::wstring& exe) { Enqueue({DrsResult::Kind::Read, exe, 0}); }
+void RequestRead(const std::wstring& exe, const std::wstring& path) { Enqueue({DrsResult::Kind::Read, exe, 0, path}); }
 void RequestNgxState(DWORD pid) { if (pid) Enqueue({DrsResult::Kind::NgxState, L"", static_cast<int>(pid)}); }
 void RequestFixedRefresh(const std::wstring& exe, bool on) { Enqueue({DrsResult::Kind::FixedRefresh, exe, on ? 1 : 0}); }
 void RequestFixedRefreshOffAll() { Enqueue({DrsResult::Kind::FixedRefreshAll, L"", 0}); }

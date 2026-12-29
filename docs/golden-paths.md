@@ -107,6 +107,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     every Guide link has its section.
 67. The download's THIRD-PARTY-NOTICES.txt has the license of everything Flatline includes, and an update removes the seven
     files it replaces (2.11). Lint: THIRD-PARTY-NOTICES.txt names every vendored license.
+68. With a mod that turns FSR into DLSS (OptiScaler), the quality shown is the one that fits the resolution, "Latest" shows as a
+    preset, and the report says what the game and the driver ask for (2.12). Unit:
+    DlssModeFollowsTheSizeWhenAModTurnsFsrIntoDlss. The driver's per-game preset, read by the game's full path: no NVIDIA
+    card on CI.
 
 ## Updates
 
