@@ -26,6 +26,7 @@
 #include <map>
 #include <ctime>
 #include <memory>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <string>
@@ -1019,7 +1020,7 @@ void LoadSettings() {
         g_settings.overlayOpacityPct = std::clamp(static_cast<int>(std::lround(legacyOpacity * 100.0 / 255.0 / 5.0)) * 5, 0, 100);
 }
 
-// The settings files on disk belong to the Flatline started next (Restore from a folder, the move to Program Files).
+// The settings files on disk belong to the Flatline started next (Restore settings, the move to Program Files).
 bool g_settingsFrozen = false;
 
 bool SaveSettings() {
@@ -8942,18 +8943,35 @@ int LayoutOverlayPage(int w) {
     return y + g_scroll[kOverlayTab];
 }
 
-// Buttons in one row, wrapping when the page is narrow. Returns the y below them.
-int FlowButtons(std::initializer_list<HWND> buttons, int y, int w) {
-    const int row = RowH();
-    int x = 0;
-    for (HWND button : buttons) {
-        const auto text = ControlText(button);
-        const int bw = ButtonW(text.c_str());
-        if (x > 0 && x + bw > w) { x = 0; y += row + RowGap(); }
-        Place(button, x, y, bw, row);
-        x += bw + RowGap();
+// Two or more buttons fill the row, equally wide (EeK); when the longest name doesn't fit that way, each gets the same
+// extra room, and a page too narrow for them all gets fewer per row. One button is as wide as its name.
+// Returns the y below them.
+int FlowButtons(std::initializer_list<HWND> list, int y, int w) {
+    const std::vector<HWND> buttons(list);
+    const int row = RowH(), gap = RowGap(), count = static_cast<int>(buttons.size());
+    std::vector<int> need;
+    for (HWND button : buttons) need.push_back(ButtonW(ControlText(button).c_str()));
+    if (count == 1) { Place(buttons[0], 0, y, std::min(w, need[0]), row); return y + row; }
+    const auto together = [&](int first, int last) { return std::accumulate(need.begin() + first, need.begin() + last, 0) + gap * (last - first - 1); };
+    int perRow = count;
+    const auto fits = [&] {
+        for (int first = 0; first < count; first += perRow) if (together(first, std::min(count, first + perRow)) > w) return false;
+        return true;
+    };
+    while (perRow > 1 && !fits()) perRow = (perRow + 1) / 2;
+    const int equal = (w - gap * (perRow - 1)) / perRow;
+    const bool even = *std::max_element(need.begin(), need.end()) <= equal;
+    for (int first = 0; first < count; first += perRow) {
+        const int last = std::min(count, first + perRow), extra = (w - together(first, last)) / (last - first);
+        int x = 0;
+        for (int i = first; i < last; ++i) {
+            const int bw = i == last - 1 && last - first == perRow ? w - x : even ? equal : need[static_cast<size_t>(i)] + extra;
+            Place(buttons[static_cast<size_t>(i)], x, y, bw, row);
+            x += bw + gap;
+        }
+        y += row + gap;
     }
-    return y + row;
+    return y - gap;
 }
 
 int LayoutAnalyzerPage(int w) {
@@ -10102,8 +10120,7 @@ int LayoutSettingsPage(int w) {
             PlaceCombo(c.settingsCopy, labelW, y, ctrlW, row);
             y += row + RowGap();
         }
-        y = FlowButtons({c.openProfiles, c.restoreSettings}, y, w) + Ui(12);
-        y = FlowButtons({c.uninstall}, y, w) + Ui(8);   // Its own row, apart from the everyday buttons; it asks before removing anything.
+        y = FlowButtons({c.openProfiles, c.restoreSettings, c.uninstall}, y, w) + Ui(8);
     }
     open = header(1);
     SetVisible({c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction, c.inGameKeysOn}, open);
@@ -13729,14 +13746,14 @@ void CreateSettingsControls(HWND window) {
         c.resetWindowSize = AddButton(p, kIdResetWindowSize, L"Reset window size");
         c.closeToTray = AddButton(p, kIdCloseToTray, L"Keep running in the tray when closed");
         c.startWithWindows = AddButton(p, kIdStartWithWindows, L"Start with Windows");
-        c.openProfiles = AddButton(p, kIdOpenProfiles, L"Open profiles folder");
+        c.openProfiles = AddButton(p, kIdOpenProfiles, L"Open profiles");
         c.storageInfo = AddText(p, kIdStorageInfo, StorageText().c_str(), true);
         c.settingsCopyLabel = AddLabel(p, kIdSettingsCopyLabel, L"Settings copy");
         c.settingsCopy = AddCombo(p, kIdSettingsCopy);
         for (const auto* item : {L"None", L"AppData (recommended)", L"A folder I choose"}) SendMessageW(c.settingsCopy, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.settingsCopy, CB_SETCURSEL, static_cast<WPARAM>(SettingsCopyChoice()), 0);
-        c.restoreSettings = AddButton(p, kIdRestoreSettings, L"Restore from a folder");
-        c.uninstall = AddButton(p, kIdUninstall, L"Uninstall Flatline");
+        c.restoreSettings = AddButton(p, kIdRestoreSettings, L"Restore settings");
+        c.uninstall = AddButton(p, kIdUninstall, L"Uninstall");
         section(1);
         c.hotkeyLabel = AddLabel(p, kIdHotkeyLabel, L"Overlay");
         c.hotkey = AddHotkeyField(p, kIdHotkey, g_settings.hotkey);
@@ -15213,7 +15230,7 @@ void ChangeSettingsCopy(int choice) {
     }
     if (!copy.empty() && copy != SettingsCopyFolder() && HasProfiles(copy) &&
         spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, (L"There is already a copy of Flatline settings in:\n\n" + copy.wstring() + L"\n\nReplace it with the settings you use now?\n\n"
-            L"To use the older ones instead, choose Cancel, then Restore from a folder.").c_str(), kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) { keepChoice(); return; }
+            L"To use the older ones instead, choose Cancel, then Restore settings.").c_str(), kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) { keepChoice(); return; }
     SaveSettings();
     SaveGameRules();
     if (!SetSettingsCopy(copy)) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"Flatline couldn't save this choice in its folder.", kAppName, MB_OK | MB_ICONWARNING);
@@ -15247,7 +15264,7 @@ bool RecoverFromCopy(bool& leftOut) {
     return back;
 }
 
-// Settings > General > Restore from a folder: copies Flatline.ini and the per-game
+// Settings > General > Restore settings: copies Flatline.ini and the per-game
 // profiles from a kept copy, then starts Flatline again so everything is read fresh.
 void RestoreSettingsFromFolder() {
     auto folder = PickFolder(L"Pick the folder with your Flatline settings (Flatline.ini)");

@@ -10,7 +10,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - The Overlay tab is much shorter. It has three parts you can close: On-Screen Display, Look and Items. The items open by group, and rarely used settings are under More options
 - The HDR and G-SYNC tabs have parts you can close too
 - Settings that do nothing at the moment are hidden, on the Overlay, HDR and Motion tabs
-- Lists, fields and buttons look the same everywhere, line up at both edges and have the same space between them
+- Lists, fields and buttons look the same everywhere, line up at both edges and have the same space between them, and buttons in a row are even
 - Settings that turn a whole feature on or off are switches now, such as the overlay and Windows HDR
 - Shorter hints and pop-ups. The longer explanations are in the guide
 - Choices in the Uninstall and Start with Windows windows are centered, and pop-ups no longer break lines early

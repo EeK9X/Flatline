@@ -116,7 +116,7 @@ To look yourself, click **Check for updates** at the bottom of the Overview. Whe
 
 ## Uninstall
 
-Settings > General > **Uninstall Flatline** (or `Flatline.exe --uninstall`) asks whether to keep your settings or delete everything, and reverts every change Flatline made to the system, including NVIDIA and AMD driver settings. Deleting the folder also removes the app.
+Settings > General > **Uninstall** (or `Flatline.exe --uninstall`) asks whether to keep your settings or delete everything, and reverts every change Flatline made to the system, including NVIDIA and AMD driver settings. Deleting the folder also removes the app.
 
 ## More
 

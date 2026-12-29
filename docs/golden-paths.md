@@ -121,7 +121,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     equal buttons (2.13). UI: Overview and Overlay rows.
 72. On every tab and in every Settings section, buttons, lists and fields are 32 px tall and at least 8 px apart, rows start at the same left
     edges, columns of check boxes are even, and no text is over 15 words. A pop-up has at most 35 words before its choices, and
-    no button has an ellipsis (2.15, bugs EeK found on the Overlay tab). UI: Every tab (layout), Experimental section (Motion).
+    no button has an ellipsis, and a row of buttons fills the page (2.15, bugs EeK found on the Overlay tab). UI: Every tab (layout), Experimental section (Motion).
     `--osd-preview` dialog-check.txt. Lint: no ellipsis on buttons and menu items.
     The arrow after the game's name is never cut off, and every slider sits level with its label (2.15). `--osd-preview`
     textsize-check.txt. UI: every slider has the same circle.
