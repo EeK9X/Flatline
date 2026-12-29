@@ -252,7 +252,7 @@ TEST(OledTextFixesAreRecognizedAndExplained) {
     CHECK(ConflictNames(all).empty());
 }
 
-// 1.56: Check other apps shows what Phosphor's filter adds per frame (EeK asked for
+// 1.56: Find conflicts shows what Phosphor's filter adds per frame (EeK asked for
 // Phosphor's "Filter on (0.xx ms per frame)" in Flatline too).
 TEST(PhosphorFilterCostIsListedAsFineToKeep) {
     OverlayState s;

@@ -19,7 +19,7 @@ Flatline at 4K, Dark theme, with sample data (made-up game and values). Click a 
 <td width="50%" valign="top"><a href="docs/screenshots/analyzer.png"><img src="docs/screenshots/analyzer.png" width="400" alt="Analyzer tab: frame-time graph with display and present lines, and a table of frame metrics for the last 10 seconds and the whole session"></a><br><b>Analyzer</b>: a frame-time graph and every figure of the session: dropped frames, 1% lows, display rate, flatness, spikes and LFC.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/overlay.png"><img src="docs/screenshots/overlay.png" width="400" alt="Overlay tab: corner, margin, graph span, update rate, OLED care, style and colors of the in-game overlay"></a><br><b>Overlay</b>: choose what the in-game overlay shows, where it sits and how often it updates.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/overlay.png"><img src="docs/screenshots/overlay.png" width="400" alt="Overlay tab: Show overlay, corner, margin, graph span, update rate, OLED care, style and colors of the in-game overlay"></a><br><b>Overlay</b>: choose what the in-game overlay shows, where it sits and how often it updates.</td>
 <td width="50%" valign="top"><a href="docs/screenshots/gsync.png"><img src="docs/screenshots/gsync.png" width="400" alt="G-SYNC tab: frame doubling, frame smoothing and cursor refresh rate settings for an NVIDIA GeForce RTX 4090"></a><br><b>G-SYNC</b>: NVIDIA driver settings that reduce G-SYNC flicker on OLED screens, backed up first and undone with one click.</td>
 </tr>
 <tr>
@@ -112,7 +112,7 @@ If you turn on **Start with Windows**, Flatline offers to move itself to `C:\Pro
 
 Flatline asks GitHub for a newer version once a day when it starts, and only tells you: nothing is downloaded or installed until you click. That is one small file, and GitHub sees your IP address. Turn it off with **Settings > About > Check at startup**.
 
-To look yourself, click **Check for updates** at the bottom of the Overview. When there is a newer version, the same link installs it and keeps your settings. **Settings > About > Update channel** picks Stable (the default) or Experimental.
+To look yourself, click **Check for updates** at the bottom of the Overview. When there is a newer version, the button turns blue and installs it and keeps your settings. **Settings > About > Update channel** picks Stable (the default) or Experimental.
 
 ## Uninstall
 

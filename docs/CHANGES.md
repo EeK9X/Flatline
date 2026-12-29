@@ -5,6 +5,18 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.13
+### Stable
+- Not a game is now a check box next to the game's name. The app stays on the Overview after you check it, so you can undo it there
+- Check for updates is a normal button that turns blue when there's a newer version
+- Check other apps is now called Find conflicts
+- Show overlay moved to the top of the Overlay tab, and Export report to Settings > Reports
+- Check boxes line up with the text above and below them
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.13
+
 ## 2.12
 ### Stable
 - Fixed: with a mod that turns a game's FSR into DLSS (OptiScaler), the overlay could show Ultra Performance in every mode. It now shows the mode that fits the resolution

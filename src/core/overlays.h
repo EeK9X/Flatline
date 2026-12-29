@@ -97,7 +97,7 @@ struct OverlayState {
     float phosphorGpuMs = -1;
 };
 
-// "Phosphor's CRT filter is on: it adds about 0.42 ms per frame." (Check other apps).
+// "Phosphor's CRT filter is on: it adds about 0.42 ms per frame." (Find conflicts).
 std::wstring PhosphorCostText(int filter, float gpuMs);
 
 struct OverlayFinding {
