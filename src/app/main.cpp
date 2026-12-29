@@ -5210,13 +5210,18 @@ LRESULT CALLBACK CenteredEditSubclassProc(HWND window, UINT message, WPARAM wPar
         RECT bottom{windowRect.left, client.bottom, windowRect.right, windowRect.bottom};
         FillRect(dc, &top, brush);
         FillRect(dc, &bottom, brush);
-        // 2.15: the same border as buttons and lists.
+        // 2.15: the same border as buttons and lists, blue while typing.
         for (int i = 1; i <= edge; ++i) {
             InflateRect(&windowRect, 1, 1);
             if (i <= edge - std::max(1, Ui(1))) FrameRect(dc, &windowRect, brush);
-            else Frame(dc, windowRect, BorderColor(), 1);
+            else Frame(dc, windowRect, GetFocus() == window ? AccentColor() : BorderColor(), 1);
         }
         ReleaseDC(window, dc);
+        return result;
+    }
+    case WM_SETFOCUS: case WM_KILLFOCUS: {
+        const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+        RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
         return result;
     }
     case WM_SETFONT: {
