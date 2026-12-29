@@ -201,6 +201,7 @@ enum : int {
     kIdNotGameHotkeyLabel = 1680, kIdNotGameHotkey, kIdAntiCheatLabel, kIdAntiCheatEngine,
     // 1.22 Overlay: cards only, GPU and CPU titles, vendor colors, latency source, input lag.
     kIdCardsOnly = 1700, kIdHwTitleLabel, kIdHwTitle, kIdBrandColors, kIdLatencySourceLabel, kIdLatencySourceUnused, kIdOverlayLatencyInput,
+    kIdStutterLine,                      // 2.14
     kIdGroupScaleLabelFirst = 1710,      // Text size per group (core::OsdGroup order): label, slider, readout.
     kIdGroupScaleFirst = 1715,
     kIdGroupScaleReadoutFirst = 1720,
@@ -294,6 +295,7 @@ struct Settings {
     int overlayTheme = 0;         // core::OsdTheme for Tiles.
     // 1.22: Classic's colors: 0 Original (the 1.14 grays), otherwise core::OsdTheme + 1.
     int classicTheme = 0;
+    bool stutterLineClassic = false, stutterLineTiles = true;   // 2.14: the graph's Stutter line, for each style.
     bool cardsOnly = false;       // Classic: the group cards alone, no panel around them.
     int hwTitle = 0;              // core::OsdHwTitle for the GPU and CPU titles.
     bool brandColors = false;     // GPU and CPU titles in the vendor's color.
@@ -460,7 +462,7 @@ struct Controls {
     std::array<HWND, core::kOsdGroupCount> groupGrips{};
     std::array<HWND, core::kOsdGroupCount> groupLines{};
     std::array<HWND, core::kOsdGroupCount> groupScaleLabels{}, groupScales{}, groupScaleReadouts{};
-    HWND cardsOnly{}, hwTitleLabel{}, hwTitle{}, brandColors{}, latencySourceLabel{}, overlayLatencyInput{};
+    HWND stutterLine{}, cardsOnly{}, hwTitleLabel{}, hwTitle{}, brandColors{}, latencySourceLabel{}, overlayLatencyInput{};
     std::array<HWND, 1 + core::kLatencyMetricCount> latencyShow{};   // Automatic, then one per core::LatencyMetric (1.30).
     // Analyzer.
     HWND analyzerStatus{}, analyzerGraph{}, analyzerLive{}, analyzerVerify{}, analyzerExport{}, analyzerOpenLog{}, analyzerReset{};
@@ -867,7 +869,8 @@ struct SavedNumber { const wchar_t* key; int Settings::*field; int low, high; };
 struct SavedText { const wchar_t* key; std::wstring Settings::*field; };
 constexpr SavedFlag kSavedFlags[]{
     {L"compactOne", &Settings::compactOne}, {L"compactTwo", &Settings::compactTwo}, {L"fpsLarge", &Settings::fpsLarge}, {L"fpsOnlyLarge", &Settings::fpsOnlyLarge},
-    {L"overlayShown", &Settings::overlayShown}, {L"cardsOnly", &Settings::cardsOnly}, {L"brandColors", &Settings::brandColors}, {L"oledShift", &Settings::oledShift},
+    {L"overlayShown", &Settings::overlayShown}, {L"cardsOnly", &Settings::cardsOnly},
+    {L"stutterLineClassic", &Settings::stutterLineClassic}, {L"stutterLineTiles", &Settings::stutterLineTiles}, {L"brandColors", &Settings::brandColors}, {L"oledShift", &Settings::oledShift},
     {L"latencyInput", &Settings::latencyInput}, {L"closeToTray", &Settings::closeToTray}, {L"powerSound", &Settings::powerSound},
     {L"powerCapGuard", &Settings::powerCapGuard}, {L"powerOverlayAlert", &Settings::powerOverlayAlert}, {L"powerCloseGuard", &Settings::powerCloseGuard},
     {L"trayReminderShown", &Settings::trayReminderShown}, {L"liveConsent", &Settings::liveConsent},
@@ -2590,7 +2593,9 @@ void EnsureOverlayFonts(UINT dpi) {
 core::LimiterMode CurrentLimiterMode();
 
 // Cap that the graph's target line shows: the driver cap of the game in the graph, if any.
+int g_previewCap = 0;   // --osd-preview: a cap for the sample game.
 int GraphCapFps() {
+    if (g_previewCap) return g_previewCap;
     const int cap = std::max(g_driverCapFps, g_amdCapFps);
     if (CurrentLimiterMode() == core::LimiterMode::Off || cap <= 0 || !g_sessionPid || g_sessionPid != g_limiterPid) return 0;
     return cap;
@@ -2599,17 +2604,21 @@ int GraphCapFps() {
 struct GraphStyle {
     COLORREF line = RGB(74, 166, 255);
     double floor = 0.0;   // Bottom of the range as a share of the target frame time (the overlay starts at 0.75).
-    COLORREF slow = RGB(245, 194, 66);     // Frames over 1.5x the target.
-    COLORREF clip = RGB(255, 90, 90);      // Frames above the top of the graph.
+    COLORREF slow = RGB(245, 194, 66);     // Stutters (core::StutterSamples).
+    COLORREF clip = RGB(255, 90, 90);      // Stutters above the top of the graph.
     COLORREF target = RGB(140, 150, 163);
     COLORREF text = RGB(166, 174, 187);
-    COLORREF stutter = CLR_INVALID;        // Tiles: a solid line at the stutter threshold (CapFrameX "Stutter Threshold").
+    COLORREF stutter = CLR_INVALID;        // The overlay's Stutter line, when it's on.
 };
 
-// The graph's dashed line: the cap's frame time, or about the median; the graph is twice as tall.
-double GraphTargetMs() {
-    const double median = g_liveStats.p50FrameTimeMs > 0 ? g_liveStats.p50FrameTimeMs : 1000.0 / 60.0;
-    return core::GraphTopMs(GraphCapFps(), median) / 2.0;
+// The graph's dashed line: the cap's frame time, or about the median.
+double GraphTargetMs() { return core::GraphTargetMs(GraphCapFps(), g_liveStats.p50FrameTimeMs); }
+double GraphTopMs() { return core::GraphTopMs(GraphCapFps(), g_liveStats.p50FrameTimeMs); }
+// The Stutter line: how long a frame must take now to count as a stutter.
+double GraphStutterMs() { return core::SpikeLimitMs(g_liveStats.p50FrameTimeMs > 0 ? g_liveStats.p50FrameTimeMs : GraphTargetMs()); }
+// The Stutter line check box: each style keeps its own.
+bool& StutterLineSetting() {
+    return g_settings.overlayDesign == static_cast<int>(core::OsdDesign::Tiles) ? g_settings.stutterLineTiles : g_settings.stutterLineClassic;
 }
 
 void DashedLine(HDC dc, int left, int right, int y, int dash, int gap, int thickness, COLORREF color) {
@@ -2624,7 +2633,7 @@ void DashedLine(HDC dc, int left, int right, int y, int dash, int gap, int thick
 
 // Frame times of the last `span` seconds, newest at the right, one value per pixel
 // column (the longest frame in it, so a spike is never averaged away). The range is
-// 0 to twice the target frame time; the dashed line is the target.
+// 0 to GraphTopMs(); the dashed line is the target.
 void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labelFont, const GraphStyle& style) {
     const int w = r.right - r.left, h = r.bottom - r.top;
     if (w <= 2 || h <= 4) return;
@@ -2632,7 +2641,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
     std::vector<core::FrameRecord> frames;
     if (g_sessionPid) frames = g_analyzer.RecentFrames(span);
     const double target = GraphTargetMs();
-    const double top = target * 2.0, bottom = target * style.floor;
+    const double top = GraphTopMs(), bottom = target * style.floor;
     auto yOf = [&](double ms) { return r.bottom - 1 - static_cast<int>(std::lround(std::clamp((ms - bottom) / (top - bottom), 0.0, 1.0) * (h - 2))); };
 
     SetBkMode(dc, TRANSPARENT);
@@ -2642,7 +2651,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
     if (style.stutter != CLR_INVALID) {
         HPEN pen = CreatePen(PS_SOLID, std::max(1, px(1)), style.stutter);
         HGDIOBJ previous = SelectObject(dc, pen);
-        const int y = yOf(target * core::kGraphStutterRatio);
+        const int y = yOf(GraphStutterMs());
         MoveToEx(dc, r.left, y, nullptr); LineTo(dc, r.right, y);
         SelectObject(dc, previous); DeleteObject(pen);
     }
@@ -2666,6 +2675,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
         if (ms > 0) samples.push_back({static_cast<double>(newest - std::min(newest, f.presentQpc)) / frequency, ms});
     }
     const auto columns = core::MaxPerColumn(samples, span, w);
+    const auto stutters = core::MaxPerColumn(core::StutterSamples(samples), span, w);
     const int thickness = std::max(1, static_cast<int>(std::lround(1.5 * dpi / 96.0)));
     HPEN linePen = CreatePen(PS_SOLID, thickness, style.line);
     HPEN slowPen = CreatePen(PS_SOLID, thickness, style.slow);
@@ -2677,12 +2687,13 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
         const double v = columns[static_cast<size_t>(c)];
         if (v < 0) continue;
         const POINT p{r.left + c, yOf(v)};
+        const bool stutter = stutters[static_cast<size_t>(c)] >= 0;
         if (havePoint) {
-            SelectObject(dc, v > target * core::kGraphStutterRatio ? slowPen : linePen);
+            SelectObject(dc, stutter ? slowPen : linePen);
             MoveToEx(dc, last.x, last.y, nullptr);
             LineTo(dc, p.x, p.y);
         }
-        if (v > top) {
+        if (stutter && v > top) {
             SelectObject(dc, clipPen);
             MoveToEx(dc, p.x, r.top, nullptr);
             LineTo(dc, p.x, r.top + std::max(3, px(5)));
@@ -2755,7 +2766,6 @@ struct OsdDraw {
     COLORREF fill = CLR_INVALID;
     int alpha = -1;
     int radius = -1;
-    bool tileGraph = false;
 };
 
 struct OsdMetrics {
@@ -3416,7 +3426,7 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
         if (!rows.empty()) y = grid(gm, rows, y);
         if (graph) {
             next();
-            // Legend over the graph: the dashed target line and the amber stutter line,
+            // Legend over the graph: the dashed target line and, when it's on, the amber stutter line,
             // each with its frame time ("TARGET 7.0 ms", "STUTTER 10.4 ms").
             const int top = y;
             y += padY;
@@ -3426,8 +3436,11 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
                 const int swatchGap = gm.em * 3 / 10, between = gm.em;
                 const int thick = std::max(2, gm.em / 10);
                 const int lineW = core::WholeDashesWidth(gm.em * 12 / 10, thick * 2, thick);   // Both swatches.
-                std::wstring targetText = L"TARGET " + GraphLegendMs(target), stutterText = L"STUTTER " + GraphLegendMs(target * core::kGraphStutterRatio);
-                auto fits = [&] { return lineW * 2 + swatchGap * 2 + between + labelW(gm, targetText) + labelW(gm, stutterText) <= right - left; };
+                std::wstring targetText = L"TARGET " + GraphLegendMs(target), stutterText = L"STUTTER " + GraphLegendMs(GraphStutterMs());
+                const bool stutterLine = StutterLineSetting();
+                auto fits = [&] {
+                    return lineW + swatchGap + labelW(gm, targetText) + (stutterLine ? between + lineW + swatchGap + labelW(gm, stutterText) : 0) <= right - left;
+                };
                 // Narrower: values without "ms", then the names alone; the target is always named.
                 auto bare = [](std::wstring t) { if (t.size() > 3 && t.compare(t.size() - 3, 3, L" ms") == 0) t.resize(t.size() - 3); return t; };
                 if (!fits()) { targetText = bare(targetText); stutterText = bare(stutterText); }
@@ -3443,17 +3456,18 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
                     label(gm, left + lineW + swatchGap, y, targetText, m.tileLabel);
                 }
                 // Stutter: an amber swatch and amber text, at the right.
-                const int stutterW = labelW(gm, stutterText);
-                OsdDraw t{OsdDraw::Text, right - stutterW, y + gm.tileLabelAscent, 0, 0, gm.tileLabelFont, kOsdWarning, stutterText};
-                t.title = true;
-                out.push_back(t);
-                OsdDraw swatch{OsdDraw::Card, right - stutterW - swatchGap - lineW, midY, lineW, thick};
-                swatch.fill = kOsdWarning; swatch.alpha = 255; swatch.radius = 0;
-                out.push_back(swatch);
+                if (stutterLine) {
+                    const int stutterW = labelW(gm, stutterText);
+                    OsdDraw t{OsdDraw::Text, right - stutterW, y + gm.tileLabelAscent, 0, 0, gm.tileLabelFont, kOsdWarning, stutterText};
+                    t.title = true;
+                    out.push_back(t);
+                    OsdDraw swatch{OsdDraw::Card, right - stutterW - swatchGap - lineW, midY, lineW, thick};
+                    swatch.fill = kOsdWarning; swatch.alpha = 255; swatch.radius = 0;
+                    out.push_back(swatch);
+                }
             }
             y += gm.tileLabelH + gm.tileLabelGap + gm.em * 15 / 100;
             OsdDraw g{OsdDraw::Graph, x0 + padX, y, fullW - padX * 2, gm.graphH};
-            g.tileGraph = true;
             out.push_back(g);
             y += gm.graphH + padY;
             tile(x0, top, fullW, y - top, m.tileFill);
@@ -3978,8 +3992,8 @@ void RenderOverlayNow() {
                     GraphStyle style;
                     style.floor = 0.75;   // Frame times sit near the target: keep the line low, without empty space under it.
                     style.line = m.graphLine;
-                    if (d.tileGraph) style.stutter = kOsdWarning;
-                    if (mask) { style.line = style.slow = style.clip = style.target = style.text = RGB(255, 255, 255); if (d.tileGraph) style.stutter = RGB(255, 255, 255); }
+                    if (StutterLineSetting()) style.stutter = kOsdWarning;
+                    if (mask) { style.line = style.slow = style.clip = style.target = style.text = RGB(255, 255, 255); if (style.stutter != CLR_INVALID) style.stutter = RGB(255, 255, 255); }
                     else style.target = kOsdGraphTarget;
                     DrawFrameTimeGraph(dc, graph, dpi, g_settings.graphSpan, g_overlaySmallFont, style);
                     SetBkMode(dc, TRANSPARENT);
@@ -4458,7 +4472,7 @@ bool IsPresetId(int id) { return id >= kIdPresetFirst && id < kIdPresetFirst + c
 bool IsGroupAllId(int id) { return id >= kIdGroupAllFirst && id < kIdGroupAllFirst + core::kOsdGroupCount; }
 bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlickerAppFirst + kMaxFlickerApps; }
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
-    id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
+    id == kIdStutterLine || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
     id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdHdrSwitch || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto || id == kIdAmdCap; }
 
@@ -4888,6 +4902,7 @@ bool CheckState(int id) {
     case kIdCompactRows: return g_settings.overlayLayout == 1 ? g_settings.compactTwo : g_settings.compactOne;
     case kIdOledShift: return g_settings.oledShift;
     case kIdLatencyInput: case kIdOverlayLatencyInput: return g_settings.latencyInput;
+    case kIdStutterLine: return StutterLineSetting();
     case kIdCardsOnly: return g_settings.cardsOnly;
     case kIdBrandColors: return g_settings.brandColors;
     case kIdMotionCompare: return g_settings.motionCompare;
@@ -8580,6 +8595,8 @@ int LayoutOverlayPage(int w) {
         const int x = labelW + i * trackW / 3;
         Place(c.spans[static_cast<size_t>(i)], x, y, labelW + (i + 1) * trackW / 3 - x, row);
     }
+    y += row + Ui(4);
+    Place(c.stutterLine, 0, y, w, row);
     y += row + Ui(4);
     // Updates: four buttons over the slider track's width, the hint under them.
     Place(c.rateLabel, 0, y, labelW, row);
@@ -13287,7 +13304,7 @@ void SyncOverlayStyleControls() {
     const bool compactFree = slot != 0 && !tiles;
     if (IsWindowEnabled(c.compactRows) != (compactFree ? TRUE : FALSE)) EnableWindow(c.compactRows, compactFree);
     InvalidateAll(c.layouts); InvalidateAll(c.fpsSizes);
-    InvalidateAll({c.textSlider, c.bgSlider, c.compactRows});
+    InvalidateAll({c.textSlider, c.bgSlider, c.compactRows, c.stutterLine});
 }
 
 // After the items change: keep the old preset's appearance and load the new one's.
@@ -13408,6 +13425,7 @@ void CreateSettingsControls(HWND window) {
             const std::array<const wchar_t*, 3> spans{L"5 s", L"10 s", L"20 s"};
             for (int i = 0; i < 3; ++i) c.spans[static_cast<size_t>(i)] = AddButton(p, kIdSpanFirst + i, spans[static_cast<size_t>(i)]);
         }
+        c.stutterLine = AddButton(p, kIdStutterLine, L"Stutter line in the graph");   // Shows and sets the style in use.
         c.designLabel = AddLabel(p, kIdDesignLabel, L"Style");
         c.designs[0] = AddButton(p, kIdDesignFirst, L"Classic");
         c.designs[1] = AddButton(p, kIdDesignFirst + 1, L"Tiles");
@@ -13900,6 +13918,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.layouts[0], L"One list.");
     AddTooltip(c.layouts[1], L"GPU and CPU side by side.");
     for (HWND span : c.spans) AddTooltip(span, L"Graph history.");
+    AddTooltip(c.stutterLine, L"Yellow line: frames above it take much longer than the ones before them. They turn yellow with the line off, too.");
     AddTooltip(c.analyzerVerify, L"Compare with PresentMon for 60 s.");
     AddTooltip(c.analyzerExport, L"Save every frame to a CSV file.");
     AddTooltip(c.analyzerReset, L"Log this session and start a new one.");
@@ -15836,7 +15855,7 @@ int RunOsdPreview(const std::wstring& folder) {
     // 1.22 extras: Classic colors, cards only, vendor colors, the FRAMES group's size.
     // 2.07: `outsideGame` has Lossless Scaling add the frames, for the TOTAL FPS row.
     // 1.63: `motion` draws the MOTION row: 1 showing, 2 picked but not showing, 3 can't run.
-    struct Shot { const wchar_t* name; int design, theme, layout, opacity; core::OsdMask items; int classicTheme = 0; bool cardsOnly = false; bool brand = false; int framesScale = 100; int hwTitle = 0; int motion = 0; bool outsideGame = false; };
+    struct Shot { const wchar_t* name; int design, theme, layout, opacity; core::OsdMask items; int classicTheme = 0; bool cardsOnly = false; bool brand = false; int framesScale = 100; int hwTitle = 0; int motion = 0; bool outsideGame = false; bool otherStutterLine = false; int cap = 0; };
     const core::OsdMask everything = core::kOsdAllItems & ~(core::OsdBit(OsdItem::GpuPower) | core::OsdBit(OsdItem::GpuVoltage));
     const Shot shots[] = {
         {L"classic-standard", 0, 0, 0, 0, core::kOsdPresetStandard},
@@ -15866,6 +15885,11 @@ int RunOsdPreview(const std::wstring& folder) {
         {L"classic-standard-motion-showing", 0, 0, 0, 70, core::kOsdPresetStandard, 0, false, false, 100, 0, 1},
         {L"classic-detailed-motion-not-showing", 0, 0, 0, 70, core::kOsdPresetDetailed, 0, false, false, 100, 0, 2},
         {L"tiles-standard-motion-cant-run", 1, 0, 0, 70, core::kOsdPresetStandard, 0, false, false, 100, 0, 3},
+        // 2.14: the Stutter line switched the other way, and a game running steadily below its cap (no yellow).
+        {L"tiles-detailed-mono", 1, 4, 0, 100, core::kOsdPresetDetailed},
+        {L"classic-detailed-stutter-line", 0, 0, 0, 70, core::kOsdPresetDetailed, 0, false, false, 100, 0, 0, false, true},
+        {L"tiles-detailed-no-stutter-line", 1, 0, 0, 70, core::kOsdPresetDetailed, 0, false, false, 100, 0, 0, false, true},
+        {L"tiles-detailed-below-cap", 1, 0, 0, 70, core::kOsdPresetDetailed, 0, false, false, 100, 0, 0, false, false, 240},
     };
     for (UINT dpi : {96u, 288u}) {
         g_previewDpi = dpi;
@@ -15875,6 +15899,8 @@ int RunOsdPreview(const std::wstring& folder) {
             g_settings.classicTheme = shot.classicTheme; g_settings.cardsOnly = shot.cardsOnly; g_settings.brandColors = shot.brand; g_settings.hwTitle = shot.hwTitle;
             g_settings.groupScale = {100, 100, 100, 100, 100};
             g_settings.groupScale[static_cast<size_t>(core::OsdGroup::Frames)] = shot.framesScale;
+            g_settings.stutterLineClassic = shot.otherStutterLine; g_settings.stutterLineTiles = !shot.otherStutterLine;
+            g_previewCap = shot.cap;
             const auto gameFrameGen = g_frameGen;
             const auto gameStats = g_fastStats;
             if (shot.outsideGame) {
@@ -15894,6 +15920,7 @@ int RunOsdPreview(const std::wstring& folder) {
         }
     }
     g_previewDpi = 0;
+    g_previewCap = 0;
     g_previewMotionRow = {};
     g_settings.classicTheme = 0; g_settings.cardsOnly = false; g_settings.brandColors = false; g_settings.hwTitle = 0; g_settings.groupScale = {100, 100, 100, 100, 100};
     // The Overlay tab at the default width, tall enough for the appearance controls,
@@ -16610,6 +16637,9 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             ScheduleSave(); RenderOverlay();
         }
         return true;
+    case kIdStutterLine:
+        if (click) { StutterLineSetting() = !StutterLineSetting(); InvalidateRect(control, nullptr, FALSE); ScheduleSave(); RenderOverlay(); }
+        return true;
     case kIdCardsOnly:
         if (click) { g_settings.cardsOnly = !g_settings.cardsOnly; InvalidateRect(control, nullptr, FALSE); ScheduleSave(); RenderOverlay(); }
         return true;
@@ -16639,6 +16669,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             g_settings.compactOne = false; g_settings.compactTwo = true; g_settings.fpsLarge = true; g_settings.fpsOnlyLarge = false;
             {
                 const Settings defaults;
+                g_settings.stutterLineClassic = defaults.stutterLineClassic; g_settings.stutterLineTiles = defaults.stutterLineTiles;
                 g_settings.classicTheme = defaults.classicTheme; g_settings.cardsOnly = defaults.cardsOnly; g_settings.hwTitle = defaults.hwTitle;
                 g_settings.brandColors = defaults.brandColors; g_settings.groupScale = defaults.groupScale; g_settings.latencyShow = defaults.latencyShow;
                 SendMessageW(g_controls.hwTitle, CB_SETCURSEL, static_cast<WPARAM>(g_settings.hwTitle), 0);
@@ -16646,7 +16677,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
                     SendMessageW(g_controls.groupScales[g], TBM_SETPOS, TRUE, g_settings.groupScale[g]);
                     InvalidateRect(g_controls.groupScales[g], nullptr, FALSE);
                 }
-                InvalidateAll({g_controls.cardsOnly, g_controls.brandColors, g_controls.hwTitle});
+                InvalidateAll({g_controls.stutterLine, g_controls.cardsOnly, g_controls.brandColors, g_controls.hwTitle});
                 InvalidateAll(g_controls.latencyShow);
             }
             {

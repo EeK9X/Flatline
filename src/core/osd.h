@@ -123,8 +123,13 @@ struct GraphSample {
 };
 std::vector<double> MaxPerColumn(const std::vector<GraphSample>& samples, double spanSeconds, int columns);
 
-// Vertical range of the overlay graph: 0 to twice the target frame time.
-// The target is the cap's frame time, or the median frame time without a cap.
+// The samples (oldest first) that are stutters: the Analyzer's spike rule, against the frames just before each one.
+// So a game running steadily below its cap has none.
+std::vector<GraphSample> StutterSamples(const std::vector<GraphSample>& samples);
+
+// The graph's target: the cap's frame time, or the median frame time without a cap.
+double GraphTargetMs(int capFps, double medianMs);
+// Top of the graph: twice the target, or twice the median when the game runs below its cap.
 double GraphTopMs(int capFps, double medianMs);
 
 // Short device names for the two-column overlay's titles:
@@ -183,9 +188,5 @@ const wchar_t* OsdRateName(int rateIndex);
 struct PixelOffset { int x = 0, y = 0; };
 constexpr int kOrbitDefaultSeconds = 180, kOrbitDefaultRadius = 6;
 PixelOffset PixelOrbitOffset(int intervalSeconds, int radius, uint64_t timeMs);
-
-// The graph's stutter line: frames above it are drawn as spikes. 1.5x the target,
-// the same rule as the spike color and the Analyzer's spike count.
-constexpr double kGraphStutterRatio = 1.5;
 
 } // namespace spikebuster::core

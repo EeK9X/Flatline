@@ -1,5 +1,7 @@
 #include "osd.h"
 
+#include "frame_analysis.h"
+
 #include <algorithm>
 #include <cmath>
 
@@ -156,10 +158,31 @@ std::vector<double> MaxPerColumn(const std::vector<GraphSample>& samples, double
     return out;
 }
 
-double GraphTopMs(int capFps, double medianMs) {
-    const double target = capFps > 0 ? 1000.0 / capFps : medianMs > 0 ? medianMs : 1000.0 / 60.0;
-    return target * 2.0;
+std::vector<GraphSample> StutterSamples(const std::vector<GraphSample>& samples) {
+    const AnalyzerConfig config;
+    std::vector<GraphSample> out;
+    std::vector<double> sorted;   // The last referenceFrames frame times before the sample, in order of length.
+    size_t first = 0;             // The oldest of them.
+    for (size_t i = 0; i < samples.size(); ++i) {
+        const double ms = samples[i].ms;
+        if (ms >= config.pauseMs) {   // A pause (loading), not a stutter: start over, as the Analyzer does.
+            sorted.clear();
+            first = i + 1;
+            continue;
+        }
+        const size_t n = sorted.size();
+        if (n >= config.minReferenceFrames && IsSpike(ms, n % 2 ? sorted[n / 2] : 0.5 * (sorted[n / 2 - 1] + sorted[n / 2]), config)) out.push_back(samples[i]);
+        if (n == config.referenceFrames) sorted.erase(std::lower_bound(sorted.begin(), sorted.end(), samples[first++].ms));
+        sorted.insert(std::upper_bound(sorted.begin(), sorted.end(), ms), ms);
+    }
+    return out;
 }
+
+double GraphTargetMs(int capFps, double medianMs) {
+    return capFps > 0 ? 1000.0 / capFps : medianMs > 0 ? medianMs : 1000.0 / 60.0;
+}
+
+double GraphTopMs(int capFps, double medianMs) { return std::max(GraphTargetMs(capFps, medianMs), medianMs) * 2.0; }
 
 } // namespace spikebuster::core
 
