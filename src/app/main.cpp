@@ -9829,6 +9829,22 @@ void ShowExperimentalResult(const wchar_t* heading, const std::wstring& summary,
 
 constexpr wchar_t kOverlaysHeading[] = L"Which overlays should stay out of your games?";
 constexpr wchar_t kOverlaysText[] = L"Takes effect when a game next starts. The apps themselves keep working.";
+constexpr wchar_t kStopAppsHeading[] = L"Which background apps should stop?";
+constexpr wchar_t kStopAppsText[] = L"Fans, pumps and lighting they control go back to their defaults. Check your temperatures afterward.";
+
+// A pop-up that lists choices and stays until Close, which sits at the bottom right like in every other pop-up.
+TASKDIALOGCONFIG ChoiceListDialog(const wchar_t* heading, const wchar_t* text, const std::vector<TASKDIALOG_BUTTON>& choices) {
+    TASKDIALOGCONFIG config{sizeof(config)};
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_USE_COMMAND_LINKS;
+    config.pszMainIcon = TD_INFORMATION_ICON;
+    config.pszMainInstruction = heading;
+    config.pszContent = text;
+    config.pButtons = choices.data();
+    config.cButtons = static_cast<UINT>(choices.size());
+    config.dwCommonButtons = TDCBF_CLOSE_BUTTON;
+    config.nDefaultButton = IDCLOSE;
+    return config;
+}
 
 std::wstring OverlayChoiceText(const core::BlockableOverlay& overlay, bool blocked) {
     return (blocked ? L"Allow " : L"Block ") + core::OverlayName(overlay.id) + (blocked ? L" again\nBlocked now." : std::wstring(L"\n") + overlay.stops);
@@ -9853,22 +9869,14 @@ void ChooseOverlays() {
             texts.push_back(OverlayChoiceText(b, on));
             ids.push_back(b.id);
         }
-        constexpr int kFirst = 400, kDone = 399;
+        constexpr int kFirst = 400;
         for (size_t i = 0; i < texts.size(); ++i) buttons.push_back({kFirst + static_cast<int>(i), texts[i].c_str()});
-        buttons.push_back({kDone, L"Done"});
-        TASKDIALOGCONFIG config{sizeof(config)};
-        config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_USE_COMMAND_LINKS;
+        auto config = texts.empty()
+            ? ChoiceListDialog(L"No overlays found on this PC", L"Flatline looked for Steam, Discord, RTSS, OBS, Epic, EA, Ubisoft, GOG and Overwolf.", buttons)
+            : ChoiceListDialog(kOverlaysHeading, kOverlaysText, buttons);
         config.hwndParent = IsWindowVisible(g_settingsWindow) ? g_settingsWindow : nullptr;
         config.pszWindowTitle = L"Keep overlays out of games (experimental)";
-        config.pszMainIcon = TD_INFORMATION_ICON;
-        config.pszMainInstruction = texts.empty() ? L"No overlays found on this PC" : kOverlaysHeading;
-        config.pszContent = texts.empty()
-            ? L"Flatline looked for Steam, Discord, RTSS, OBS, Epic, EA, Ubisoft, GOG and Overwolf."
-            : kOverlaysText;
-        config.pButtons = buttons.data();
-        config.cButtons = static_cast<UINT>(buttons.size());
-        config.nDefaultButton = kDone;
-        int pressed = kDone;
+        int pressed = IDCLOSE;
         if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, nullptr, nullptr)) || pressed < kFirst || pressed >= kFirst + static_cast<int>(ids.size())) break;
         auto next = chosen;
         const auto id = ids[static_cast<size_t>(pressed - kFirst)];
@@ -9922,24 +9930,15 @@ void ChooseBackgroundApps() {
             else if (on) texts.push_back(StopAppText(a.app, parts));
             else { alreadyOff += (alreadyOff.empty() ? L"" : L", ") + a.app; texts.emplace_back(); }
         }
-        constexpr int kFirst = 500, kDone = 499;
+        constexpr int kFirst = 500;
         for (size_t i = 0; i < texts.size(); ++i) if (!texts[i].empty()) buttons.push_back({kFirst + static_cast<int>(i), texts[i].c_str()});
-        buttons.push_back({kDone, L"Done"});
-        TASKDIALOGCONFIG config{sizeof(config)};
-        config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_USE_COMMAND_LINKS;
+        const std::wstring content = (apps.empty()
+            ? L"Flatline looked for iCUE, Armoury Crate, SignalRGB, MSI Center, NZXT CAM, G HUB, Synapse and others like them."
+            : kStopAppsText) + (alreadyOff.empty() ? std::wstring() : L"\n\nAlready off: " + alreadyOff + L".");
+        auto config = ChoiceListDialog(apps.empty() ? L"No RGB or sensor apps found" : kStopAppsHeading, content.c_str(), buttons);
         config.hwndParent = IsWindowVisible(g_settingsWindow) ? g_settingsWindow : nullptr;
         config.pszWindowTitle = L"Stop RGB and sensor apps (experimental)";
-        config.pszMainIcon = TD_INFORMATION_ICON;
-        config.pszMainInstruction = apps.empty() ? L"No RGB or sensor apps found" : L"Which background apps should stop?";
-        config.pszContent = apps.empty()
-            ? L"Flatline looked for iCUE, Armoury Crate, SignalRGB, MSI Center, NZXT CAM, G HUB, Synapse and others like them."
-            : L"Fans, pumps and lighting they control go back to their defaults. Check your temperatures afterward.";
-        const std::wstring content = std::wstring(config.pszContent) + (alreadyOff.empty() ? L"" : L"\n\nAlready off: " + alreadyOff + L".");
-        config.pszContent = content.c_str();
-        config.pButtons = buttons.data();
-        config.cButtons = static_cast<UINT>(buttons.size());
-        config.nDefaultButton = kDone;
-        int pressed = kDone;
+        int pressed = IDCLOSE;
         if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, nullptr, nullptr)) || pressed < kFirst || pressed >= kFirst + static_cast<int>(apps.size())) break;
         const auto& app = apps[static_cast<size_t>(pressed - kFirst)];
         std::wstring summary, error;
@@ -16640,17 +16639,9 @@ int RunOsdPreview(const std::wstring& folder) {
                 if (i < 6) someButtons.push_back(allButtons.back());
             }
             appButtons.push_back({400, listTexts.back().c_str()});
-            for (auto* list : {&someButtons, &allButtons, &appButtons}) list->push_back({399, L"Done"});
-            TASKDIALOGCONFIG someOverlays{sizeof(someOverlays)};
-            someOverlays.dwFlags = TDF_USE_COMMAND_LINKS;
-            someOverlays.pszMainIcon = TD_INFORMATION_ICON;
-            someOverlays.pszMainInstruction = kOverlaysHeading;
-            someOverlays.pszContent = kOverlaysText;
-            TASKDIALOGCONFIG allOverlays = someOverlays, stopApps = someOverlays;
-            someOverlays.pButtons = someButtons.data(); someOverlays.cButtons = static_cast<UINT>(someButtons.size());
-            allOverlays.pButtons = allButtons.data(); allOverlays.cButtons = static_cast<UINT>(allButtons.size());
-            stopApps.pszMainInstruction = L"Which background apps should stop?";
-            stopApps.pButtons = appButtons.data(); stopApps.cButtons = static_cast<UINT>(appButtons.size());
+            const auto someOverlays = ChoiceListDialog(kOverlaysHeading, kOverlaysText, someButtons);
+            const auto allOverlays = ChoiceListDialog(kOverlaysHeading, kOverlaysText, allButtons);
+            const auto stopApps = ChoiceListDialog(kStopAppsHeading, kStopAppsText, appButtons);
             const struct { const TASKDIALOGCONFIG* config; const wchar_t* name; } dialogs[] = {{&update, L"dialog-update"}, {&uninstall, L"dialog-uninstall"}, {&builtIn, L"dialog-built-in-list"}, {&antiCheat, L"dialog-anti-cheat"},
                                                                                               {&check, L"dialog-check-other-apps"}, {&compare, L"dialog-before-after"},
                 {&load[0], L"dialog-load-first"}, {&load[1], L"dialog-load-risk"}, {&load[2], L"dialog-load-refused"},
@@ -16666,6 +16657,8 @@ int RunOsdPreview(const std::wstring& folder) {
                 for (std::wstring word; text >> word;) words += iswalnum(word.front()) || iswalnum(word.back()) ? 1 : 0;
                 const std::wstring name = d.name;
                 if (words > 35 && name != L"dialog-built-in-list" && name != L"dialog-check-other-apps" && name != L"dialog-anti-cheat") { ++misses; checkLog << name << L": " << words << L" words\n"; }
+                // The way out sits at the bottom, never among the choices (2.15).
+                if ((d.config->dwFlags & TDF_USE_COMMAND_LINKS) && !d.config->dwCommonButtons) { ++misses; checkLog << name << L": no button at the bottom\n"; }
             }
             for (const auto& d : dialogs)
                 for (const bool dark : {true, false})
