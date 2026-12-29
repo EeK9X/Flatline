@@ -11,7 +11,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - The HDR and G-SYNC tabs have parts you can close too
 - Settings that do nothing at the moment are hidden, on the Overlay, HDR and Motion tabs
 - Lists, fields and buttons look the same everywhere, line up at both edges and have the same space between them, and buttons in a row are even
-- Settings that turn a whole feature on or off are switches now, such as the overlay and Windows HDR
+- On/off settings are switches now, such as the overlay, Windows HDR and Start with Windows. Lists you pick from keep check boxes
 - Shorter hints and pop-ups. The longer explanations are in the guide
 - Choices in the Uninstall and Start with Windows windows are centered, and pop-ups no longer break lines early
 - Fixed: "Waiting for frames" was drawn over the target line

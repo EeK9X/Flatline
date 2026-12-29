@@ -1882,7 +1882,7 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     // --- Close, drag-size not kept ----------------------------------------------------------------------------
-    // Quit instead of staying in the tray: turn "Keep running in the tray when closed" off first.
+    // Quit instead of staying in the tray: turn "Close to tray" off first.
     Click(main, kIdCloseToTray, 600);
     GetWindowRect(main, &frame);
     SetWindowPos(main, nullptr, 0, 0, (frame.right - frame.left) * 3 / 4, (frame.bottom - frame.top) * 3 / 4, SWP_NOMOVE | SWP_NOZORDER);

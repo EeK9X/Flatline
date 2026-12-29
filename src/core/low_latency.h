@@ -10,7 +10,7 @@
 //      from their start to Present (95th percentile) plus a small margin, so
 //      nearly every frame is ready in time. Idea from ReLimiter (MIT).
 //
-//   2. GPU lag cut ("Cut extra lag when the GPU is maxed out"). When the game
+//   2. GPU lag cut ("Cut GPU lag"). When the game
 //      runs below the cap because the GPU is the bottleneck, finished frames
 //      would pile up waiting for the GPU, and each one adds a frame of input lag.
 //      The DLL marks the end of each frame's GPU work with a fence (Direct3D 11

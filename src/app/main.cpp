@@ -4502,8 +4502,9 @@ bool IsGroupId(int id) { return id >= kIdGroupFirst && id < kIdGroupFirst + core
 bool IsGroupAllId(int id) { return id >= kIdGroupAllFirst && id < kIdGroupAllFirst + core::kOsdGroupCount; }
 bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlickerAppFirst + kMaxFlickerApps; }
 constexpr wchar_t kExpOverlayBlockName[] = L"Keep overlays out of games (experimental)", kExpBgAppsName[] = L"Stop RGB and sensor apps (experimental)";
-// Turns a whole feature on or off: drawn as a switch. Check boxes are for lists and details.
-bool IsSwitchId(int id) { return id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdInGameKeysOn || id == kIdExpOverlayBlock || id == kIdExpBgApps; }
+// An on/off setting of its own: drawn as a switch. Check boxes are for lists and for options of another setting.
+bool IsSettingsSwitchId(int id) { return id == kIdInGameKeysOn || id == kIdCloseToTray || id == kIdStartWithWindows || id == kIdCapNewGames || id == kIdGpuCut || id == kIdAboutAuto; }
+bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps; }
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdStutterLine || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
@@ -5146,12 +5147,19 @@ int HdrColumn() {
                     Ui(24) + MaxTextWidth({L"Game's peak", L"Peak highlights", L"Brightness", L"Highlights"})) + Ui(14);
 }
 
-// A row that turns a whole feature on or off (IsSwitchId): its name, then the switch right after it (EeK), in line
-// with the page's other switches.
+// Where the Settings page's switches, lists and fields start: 14 after its longest name.
+int SettingsColumn() {
+    return MaxTextWidth({L"Theme", L"Overlay", L"Report", L"Not a game", L"Report action", L"VRR minimum", L"Render scale", L"Settings copy",
+                         L"Close to tray", L"Start with Windows", L"In-game shortcuts", L"Cap new games", L"Cut GPU lag", L"Update channel", L"Check at startup"}) + Ui(14);
+}
+
+// An on/off setting of its own that works right away (IsSwitchId): its name, then the switch right after it (EeK), in line
+// with the page's other switches. Lists to pick from and options of another setting keep check boxes.
 void PaintSwitchRow(const DRAWITEMSTRUCT* draw) {
     const int id = static_cast<int>(draw->CtlID);
     int left = UiTextWidth(ControlText(draw->hwndItem).c_str()) + Ui(14);
     if (id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn) left = HdrColumn();
+    if (IsSettingsSwitchId(id)) left = SettingsColumn();
     if (id == kIdExpOverlayBlock || id == kIdExpBgApps) left = MaxTextWidth({kExpOverlayBlockName, kExpBgAppsName}) + Ui(14);
     Fill(draw->hDC, draw->rcItem, PageBg());
     RECT name = draw->rcItem;
@@ -6714,7 +6722,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                 if (g_settings.gpuCut && CurrentReflex() == core::ReflexSupport::Yes)
                     tip += L"\nThis game has NVIDIA Reflex: turn it on in the game for the lowest lag.";
                 else if (!g_settings.gpuCut)
-                    tip += L"\nCut extra lag when the GPU is maxed out is off (Settings > Limiter).";
+                    tip += L"\nCut GPU lag is off (Settings > Limiter).";
                 else if (live.gpuCutState == core::GpuCutState::NoFence)
                     tip += L"\nCutting extra lag when the GPU is maxed out needs DirectX 11 or 12.";
             }
@@ -10061,7 +10069,7 @@ int LayoutSettingsPage(int w) {
     auto& c = g_controls;
     const int row = RowH(), line = UiTextHeight();
     int y = -g_scroll[kSettingsTab];
-    const int labelW = MaxTextWidth({L"Theme", L"Overlay", L"Report", L"Not a game", L"Report action", L"VRR minimum", L"Render scale", L"Settings copy"}) + Ui(12);
+    const int labelW = SettingsColumn();
     const int ctrlW = std::max(Ui(140), w - labelW);
     const int fieldW = std::min(ctrlW, Ui(160));
     auto header = [&](int index) {
@@ -10313,7 +10321,6 @@ int LayoutSettingsPage(int w) {
         y = FlowButtons({c.aboutSupport, c.aboutAdmin}, y, w) + Ui(12);
         {
             // 1.48: Update channel.
-            const int labelW = UiTextWidth(L"Update channel") + Ui(12);
             const int comboW = ComboFitWidth(c.aboutChannel);
             if (labelW + comboW <= w) {
                 Place(c.aboutChannelLabel, 0, y, labelW, row);
@@ -13711,7 +13718,7 @@ void CreateSettingsControls(HWND window) {
         c.analyzerOpenLog = AddButton(p, kIdSessionLog, L"Session log");
         c.analyzerReset = AddButton(p, kIdNewSession, L"New session");
         c.latencyHeader = AddButton(p, kIdLatencyHeader, L"Latency");
-        c.latencyInput = AddButton(p, kIdLatencyInput, L"Measure input lag (uses a little CPU)");
+        c.latencyInput = AddButton(p, kIdLatencyInput, L"Measure input lag");
         c.latencyTable = AddControl(L"STATIC", L"", SS_LEFT, 0, 0, 10, 10, p, kIdLatencyTable);
         SetWindowSubclass(c.latencyTable, LatencyTableSubclassProc, 1, 0);
         c.latencyHint = AddText(p, kIdLatencyHint, L"", true);
@@ -13744,7 +13751,7 @@ void CreateSettingsControls(HWND window) {
         c.textSizeSlider = AddSlider(p, kIdTextSizeSlider, 0, static_cast<int>(kTextSizes.size()) - 1, TextSizeStop(g_settings.textSize), 1);
         c.textSizeReadout = AddLabel(p, kIdTextSizeReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.resetWindowSize = AddButton(p, kIdResetWindowSize, L"Reset window size");
-        c.closeToTray = AddButton(p, kIdCloseToTray, L"Keep running in the tray when closed");
+        c.closeToTray = AddButton(p, kIdCloseToTray, L"Close to tray");
         c.startWithWindows = AddButton(p, kIdStartWithWindows, L"Start with Windows");
         c.openProfiles = AddButton(p, kIdOpenProfiles, L"Open profiles");
         c.storageInfo = AddText(p, kIdStorageInfo, StorageText().c_str(), true);
@@ -13765,7 +13772,7 @@ void CreateSettingsControls(HWND window) {
         c.reportAction = AddCombo(p, kIdReportAction);
         for (const auto* item : {L"Copy", L"Save to folder", L"Copy and save"}) SendMessageW(c.reportAction, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.reportAction, CB_SETCURSEL, static_cast<WPARAM>(std::clamp(g_settings.reportGameAction, 0, 2)), 0);
-        c.inGameKeysOn = AddButton(p, kIdInGameKeysOn, L"In-game shortcuts for the cap and pacing");
+        c.inGameKeysOn = AddButton(p, kIdInGameKeysOn, L"In-game shortcuts");
         for (size_t i = 0; i < std::size(kInGameKeys); ++i) {
             c.inGameKeyLabels[i] = AddLabel(p, kIdInGameKeyLabelFirst + static_cast<int>(i), kInGameKeys[i].label);
             c.inGameKeys[i] = AddHotkeyField(p, kIdInGameKeyFirst + static_cast<int>(i), InGameKeyText(i));
@@ -13811,8 +13818,8 @@ void CreateSettingsControls(HWND window) {
         c.reportOpen = AddButton(p, kIdReportOpen, L"Open folder");
         c.reportDelete = AddButton(p, kIdReportDelete, L"Delete all reports");
         section(5);
-        c.capNewGames = AddButton(p, kIdCapNewGames, L"Cap new games at the recommended rate");
-        c.gpuCut = AddButton(p, kIdGpuCut, L"Cut extra lag when the GPU is maxed out");
+        c.capNewGames = AddButton(p, kIdCapNewGames, L"Cap new games");
+        c.gpuCut = AddButton(p, kIdGpuCut, L"Cut GPU lag");
         c.antiCheatLabel = AddLabel(p, kIdAntiCheatLabel, L"Anti-cheat");
         c.antiCheatEngine = AddCombo(p, kIdAntiCheatEngine);
         for (const auto* item : {L"Driver cap", L"Game's own limiter"}) SendMessageW(c.antiCheatEngine, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
@@ -14109,7 +14116,7 @@ void CreateSettingsControls(HWND window) {
         AddTooltip(c.expMotion, L"Off until you pick a mode for a game. There, G-SYNC goes off, and comes back after.");
     }
     AddTooltip(c.pacings[2], L"The NVIDIA driver paces the game, with the least input lag. For 64-bit DirectX 11 and 12 games without Reflex.");
-    AddTooltip(c.gpuCut, L"Less waiting in line for the GPU, for Low latency pacing. Costs a few % fps and can rarely stutter.");
+    AddTooltip(c.gpuCut, L"Less lag when the GPU is maxed out, for Low latency pacing. Costs a few % fps and can rarely stutter.");
     AddTooltip(c.powerYellow, L"The overlay's POWER value turns yellow from here. No alert.");
     AddTooltip(c.powerRed, L"The overlay's POWER value turns red from here. No alert.");
     AddTooltip(c.powerAlertDelay, L"How long power must stay that high first.");
@@ -14121,6 +14128,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.powerSound, L"Plays the Windows warning sound once when the alert starts.");
     AddTooltip(c.powerCapGuard, L"Caps the game until it exits. Needs the frame limiter on for this game.");
     AddTooltip(c.powerClose, L"Asks the game to close. Unsaved progress may be lost.");
+    AddTooltip(c.closeToTray, L"Closing the window keeps Flatline running next to the clock.");
     AddTooltip(c.startWithWindows, L"Opens Flatline in the tray when you sign in to Windows.");
     AddTooltip(c.aboutAuto, L"Asks GitHub for a newer version once a day. Never installs by itself.");
     AddTooltip(c.textSizeSlider, L"Sets the size of Flatline's text and window.");

@@ -28,7 +28,7 @@ even if it moves to Stable or Flatline ever has a single build, so people know i
 
 | Feature | Version | Where |
 | --- | --- | --- |
-| In-game shortcuts for the cap and pacing | 1.88 (EeK, 2026-12-23) | Settings > Shortcuts |
+| In-game shortcuts | 1.88 (EeK, 2026-12-23) | Settings > Shortcuts |
 | NVIDIA driver low latency | 1.88 (EeK, 2026-12-23) | Overview, a choice under Pacing for each game (since 2.11) |
 | Prefer layered on DXGI swapchain | 1.88 (EeK, 2026-12-23) | G-SYNC tab |
 
