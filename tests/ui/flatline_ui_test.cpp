@@ -1376,6 +1376,8 @@ int wmain(int argc, wchar_t** argv) {
         Check(!on(kIdLayoutFirst), L"Overlay: Tiles hides what only Classic uses");
         Click(main, kIdDesignFirst, 500);
         Check(on(kIdLayoutFirst), L"Overlay: More options has Classic's layout");
+        constexpr int kSwitches[]{1700, 1703, 1611};   // Cards only, Vendor colors, OLED care.
+        Check(std::all_of(std::begin(kSwitches), std::end(kSwitches), [&](int id) { return on(id) && SendMessageW(Control(main, id), kUnboxedMessage, 0, 0) == 3; }), L"Overlay: More options' on/off settings are switches");
         // 2.15: Latency shows, two even columns of three.
         bool even = true;
         for (int i = 0; i < 3; ++i)

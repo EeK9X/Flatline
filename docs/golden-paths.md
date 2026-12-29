@@ -120,7 +120,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 70. The overlay's switch is the first setting on the Overlay tab, Export report is in Settings > Reports, and the Overview ends in two
     equal buttons (2.13). UI: Overview and Overlay rows.
 72. On every tab and in every Settings section, buttons, lists and fields are 32 px tall and at least 8 px apart, rows start at the same left
-    edges, columns of check boxes are even, and no text is over 15 words. A pop-up has at most 35 words before its choices, and
+    edges, columns of check boxes are even, and no text is over 15 words. A pop-up has at most 35 words before its choices and its way out at the bottom, and
     no button has an ellipsis, and a row of buttons fills the page (2.15, bugs EeK found on the Overlay tab). UI: Every tab (layout), Experimental section (Motion).
     `--osd-preview` dialog-check.txt. Lint: no ellipsis on buttons and menu items.
     The arrow after the game's name is never cut off, and every slider sits level with its label (2.15). `--osd-preview`
@@ -129,7 +129,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     restart. The items are in groups that open with a click, a setting shows only while the item or style it belongs to is on,
     and the rest is under More options (2.15). UI: Overview and Overlay rows.
 74. On/off settings of their own are switches: the overlay, Windows HDR, the two HDR features of a game, motion clarity, the
-    in-game shortcuts, the two features that stop other apps, input lag, and the ones in General, Limiter and About (2.15). UI: each one's own clicks.
+    in-game shortcuts, the two features that stop other apps, input lag, and the ones in More options, General, Limiter and About (2.15). UI: each one's own clicks.
 75. The HDR and G-SYNC tabs' groups close with their title too, a list or field starts right after its column's longest name,
     and Choose overlays shows only while its feature is on (2.15). UI: Every tab (layout), Experimental section.
 71. The overlay's graph marks a frame yellow, or red past its top, by the Analyzer's spike rule, against the frames before it: a

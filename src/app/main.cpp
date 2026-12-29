@@ -4505,7 +4505,8 @@ bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlicker
 constexpr wchar_t kExpOverlayBlockName[] = L"Keep overlays out of games (experimental)", kExpBgAppsName[] = L"Stop RGB and sensor apps (experimental)";
 // An on/off setting of its own: drawn as a switch. Check boxes are for lists and for options of another setting.
 bool IsSettingsSwitchId(int id) { return id == kIdInGameKeysOn || id == kIdCloseToTray || id == kIdStartWithWindows || id == kIdCapNewGames || id == kIdGpuCut || id == kIdAboutAuto; }
-bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps; }
+bool IsOverlaySwitchId(int id) { return id == kIdCompactRows || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOledShift; }
+bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || IsOverlaySwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps; }
 bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdStutterLine || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
@@ -5156,12 +5157,19 @@ int SettingsColumn(int section) {
     return MaxTextWidth({L"VRR minimum", L"Render scale", L"Yellow from"}) + Ui(14);
 }
 
+// The Overlay tab's label column, wide enough for the rows indented under a group's check box too.
+int OverlayColumn() {
+    return std::max({MaxTextWidth({L"Position", L"Preset", L"Layout", L"Margin", L"Text size", L"Background", L"FPS number", L"Style", L"Colors", L"Updates", L"Titles", L"Compact rows", L"Vendor colors"}),
+                     Ui(24) + MaxTextWidth({L"Size", L"Graph span"}), UiTextWidth(ControlText(g_controls.showOverlayLabel).c_str())}) + Ui(12);
+}
+
 // An on/off setting of its own that works right away (IsSwitchId): its name, then the switch right after it (EeK), in line
 // with the page's other switches. Lists to pick from and options of another setting keep check boxes.
 void PaintSwitchRow(const DRAWITEMSTRUCT* draw) {
     const int id = static_cast<int>(draw->CtlID);
     int left = UiTextWidth(ControlText(draw->hwndItem).c_str()) + Ui(14);
     if (id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn) left = HdrColumn();
+    if (IsOverlaySwitchId(id)) left = OverlayColumn();
     if (IsSettingsSwitchId(id)) left = SettingsColumn(id == kIdAboutAuto ? kAboutSection : id == kIdInGameKeysOn ? 1 : id == kIdCapNewGames || id == kIdGpuCut ? 5 : 0);
     if (id == kIdExpOverlayBlock || id == kIdExpBgApps) left = MaxTextWidth({kExpOverlayBlockName, kExpBgAppsName}) + Ui(14);
     Fill(draw->hDC, draw->rcItem, PageBg());
@@ -8765,9 +8773,7 @@ int LayoutOverlayPage(int w) {
     const int row = RowH();
     int y = -g_scroll[kOverlayTab];
     const int indent = Ui(24);   // Under a group's check box text.
-    // One label column for the page, wide enough for the indented rows too.
-    const int labelW = std::max(MaxTextWidth({L"Position", L"Preset", L"Layout", L"Margin", L"Text size", L"Background", L"FPS number", L"Style", L"Colors", L"Updates", L"Titles"}),
-                                std::max(indent + MaxTextWidth({L"Size", L"Graph span"}), UiTextWidth(ControlText(c.showOverlayLabel).c_str()))) + Ui(12);
+    const int labelW = OverlayColumn();
     const int ctrlW = std::max(Ui(140), w - labelW);
     const int readW = SliderReadoutWidth();
     const int trackW = ctrlW - readW - RowGap();
@@ -13705,9 +13711,9 @@ void CreateSettingsControls(HWND window) {
         c.rateLabel = AddLabel(p, kIdRateLabel, L"Updates");
         for (int i = 0; i < core::kOsdRateCount; ++i) c.rates[static_cast<size_t>(i)] = AddButton(p, kIdRateFirst + i, core::OsdRateName(i));
         c.compactRows = AddButton(p, kIdCompactRows, L"Compact rows");
-        c.cardsOnly = AddButton(p, kIdCardsOnly, L"Cards only, no panel");
-        c.brandColors = AddButton(p, kIdBrandColors, L"Vendor colors in GPU and CPU titles");
-        c.oledShift = AddButton(p, kIdOledShift, L"OLED care: shift 1 px every 3 min");
+        c.cardsOnly = AddButton(p, kIdCardsOnly, L"Cards only");
+        c.brandColors = AddButton(p, kIdBrandColors, L"Vendor colors");
+        c.oledShift = AddButton(p, kIdOledShift, L"OLED care");
         c.resetItems = AddButton(p, kIdResetItems, L"Reset to defaults");
     }
     // Analyzer.
@@ -14166,6 +14172,9 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.renderScale, L"Used for the render size when the game doesn't report it.");
     AddTooltip(c.fpsSizes[1], L"Larger FPS number in one column.");
     AddTooltip(c.compactRows, L"Pairs share a line when they fit.");
+    AddTooltip(c.cardsOnly, L"Hides the panel behind the cards.");
+    AddTooltip(c.brandColors, L"GPU and CPU titles in the maker's color.");
+    AddTooltip(c.oledShift, L"Moves the overlay by 1 pixel every 3 minutes, so it doesn't stay on the same pixels.");
     for (HWND grip : c.groupGrips) AddTooltip(grip, L"Drag to move, or Alt+Up and Alt+Down.");
     AddTooltip(c.removeCaps, L"Restore every NVIDIA profile Flatline changed.");
     for (size_t i = 0; i < c.gsyncCombos.size(); ++i) {
