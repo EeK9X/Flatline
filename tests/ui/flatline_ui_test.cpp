@@ -12,6 +12,7 @@
 // (BMP) of every step go to the output folder. Exit code: the number of failed checks (0 = all passed).
 //
 // Flatline requires administrator rights, so this test must run elevated too (GitHub's Windows runners are).
+#define NOMINMAX
 #include <windows.h>
 #include <dwmapi.h>
 #include <shellapi.h>
