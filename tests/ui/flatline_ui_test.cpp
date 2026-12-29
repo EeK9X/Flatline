@@ -45,7 +45,9 @@ constexpr int kIdExclusions = 1415, kIdAllow = 1673;   // Never and Always treat
 constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
-constexpr int kIdAboutText = 1650, kIdUpdateLink = 1651, kIdUpdateLine = 1653, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
+constexpr int kIdAboutText = 1650, kIdUpdate = 1651, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
+constexpr int kIdGameName = 1100, kIdShowOverlay = 1105, kIdExport = 1106, kIdLimiterStatus = 1111, kIdNotGame = 1128, kIdFindConflicts = 1190, kIdCornerLabel = 1200;   // Overview and Overlay
+constexpr int kReportsSection = 4;
 constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
@@ -828,6 +830,28 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && on(kIdHdrFixOn), L"Load question: once for each game");
         Click(main, kIdHdrFixOn, 800);
         Check(!on(kIdHdrFixOn), L"Load question: turning a feature off never asks");
+        // 2.13: Not a game is a check box beside the name, and the app stays there so another click undoes it.
+        const fs::path settings = folder / L"Profiles" / L"Flatline.ini";
+        const auto named = [&] { return Contains(Text(Control(main, kIdGameName)), L"standingame"); };
+        const auto excluded = [&] {   // As saved: Windows gives no window text for another process's edit field.
+            const std::wstring saved = ReadFileText(settings);
+            const size_t from = saved.find(L"\nexclusions=");
+            return from != std::wstring::npos && Contains(saved.substr(from, saved.find(L'\n', from + 1) - from), L"standingame.exe");
+        };
+        Click(main, kIdTabFirst, 1000);
+        Check(named() && shown(Control(main, kIdNotGame)) && !on(kIdNotGame), L"Not a game: a check box beside the game's name, off");
+        RECT name{}, box{};
+        GetWindowRect(Control(main, kIdGameName), &name);
+        GetWindowRect(Control(main, kIdNotGame), &box);
+        Check(box.left >= name.right && box.left - name.right < 100 && box.top == name.top, L"Not a game: right after the name, on the same line");
+        Click(main, kIdNotGame, 2500);
+        Check(on(kIdNotGame) && waitFor(excluded, 5000), L"Not a game: a click marks the app and saves it");
+        Check(named() && shown(Control(main, kIdNotGame)), L"Not a game: the marked app stays on the Overview");
+        Shot(main, L"not-a-game");
+        Click(main, kIdNotGame, 1000);
+        Check(!on(kIdNotGame) && waitFor([&] { return !excluded(); }, 5000) && named(), L"Not a game: another click undoes it in the same place");
+        ToFront(game.window);
+        Check(waitFor([&] { return IsWindowEnabled(Control(main, kIdSdrHdrOn)) != 0; }, 15000), L"Not a game: undone, the app is a game again");
         Click(main, kIdTabFirst + kGsyncTab, 1000);
     }
     if (!experimental) {
@@ -1112,6 +1136,29 @@ int wmain(int argc, wchar_t** argv) {
         Check(darkTitle != FALSE, L"dark title bar by default");
     else
         Log(L"  (this Windows does not report the title bar theme)");
+
+    // --- Overview and Overlay rows (2.13) ------------------------------------------------------------------------
+    {
+        const auto on = [&](int id) { HWND control = Control(main, id); return control && IsWindowVisible(control); };
+        const auto top = [&](int id) { RECT r{}; GetWindowRect(Control(main, id), &r); return r; };
+        Click(main, kIdTabFirst, 800);
+        Check(Text(Control(main, kIdFindConflicts)) == L"Find conflicts" && Text(Control(main, kIdUpdate)) == L"Check for updates", L"Overview: Find conflicts and Check for updates");
+        const RECT left = top(kIdFindConflicts), right = top(kIdUpdate);
+        Check(left.top == right.top && left.right < right.left && left.right - left.left == right.right - right.left, L"Overview: the two buttons share the bottom row, equally wide");
+        Check(!on(kIdShowOverlay) && !on(kIdExport) && !on(kIdNotGame), L"Overview: no Show overlay or Export report, and no Not a game without an app");
+        Click(main, kIdTabFirst + kOverlayTab, 800);
+        Check(on(kIdShowOverlay) && top(kIdShowOverlay).bottom <= top(kIdCornerLabel).top && top(kIdShowOverlay).left == top(kIdCornerLabel).left, L"Overlay: Show overlay is the first setting");
+        const bool before = SendMessageW(Control(main, kIdShowOverlay), BM_GETCHECK, 0, 0) == BST_CHECKED;
+        Click(main, kIdShowOverlay, 800);
+        Check((SendMessageW(Control(main, kIdShowOverlay), BM_GETCHECK, 0, 0) == BST_CHECKED) != before, L"Overlay: Show overlay turns the overlay on and off");
+        Click(main, kIdShowOverlay, 800);
+        Click(main, kIdTabFirst + kSettingsTab, 800);
+        Check(!on(kIdExport), L"Settings: Export report is inside Reports");
+        Click(main, kIdSectionFirst + kReportsSection, 800);
+        Check(on(kIdExport), L"Settings: Reports has Export report");
+        Click(main, kIdSectionFirst + kReportsSection, 800);
+        Click(main, kIdTabFirst, 800);
+    }
 
     // --- Every tab ---------------------------------------------------------------------------------------------
     int darkBrightness = -1;
@@ -1672,7 +1719,7 @@ int wmain(int argc, wchar_t** argv) {
                     << (exp ? "-experimental" : "") << "-portable.zip\",\"sha256\":\"" << sha << "\"}";
             }
         };
-        // Starts Flatline at that time and returns the update link's text on the Overview once the check had time to run (it waits 10 s).
+        // Starts Flatline at that time and returns the update button's text on the Overview once the check had time to run (it waits 10 s).
         const auto statusAt = [&](long long now, const std::wstring& expect) {
             SetEnvironmentVariableW(L"FLATLINE_TEST_NOW", std::to_wstring(now).c_str());
             HANDLE proc = Start(exe, L"");
@@ -1684,7 +1731,7 @@ int wmain(int argc, wchar_t** argv) {
                 Check(aboutBox && IsWindowVisible(aboutBox), L"FLATLINE_TEST_OPEN=settings/about opens About");
                 for (int waited = 0; waited < 16000 && !Contains(line, expect); waited += 500) {
                     Pause(500);
-                    line = Text(Control(win, kIdUpdateLink));
+                    line = Text(Control(win, kIdUpdate));
                 }
                 PostMessageW(win, WM_CLOSE, 0, 0);
                 if (HWND asked = WaitWindow(Pid(proc), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
@@ -1692,7 +1739,7 @@ int wmain(int argc, wchar_t** argv) {
             Check(win && WaitExit(proc, 20000), L"Flatline starts and quits on the test clock");
             Kill(proc);
             CloseHandle(proc);
-            Log(L"  update link: " + line);
+            Log(L"  update button: " + line);
             return line;
         };
         SetEnvironmentVariableW(L"FLATLINE_TEST_NO_AUTO_CHECK", nullptr);
@@ -1718,14 +1765,14 @@ int wmain(int argc, wchar_t** argv) {
             HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
             if (win) {
                 Pause(1500);
-                ClickLater(win, kIdUpdateLink);
+                ClickLater(win, kIdUpdate);
                 HWND offer = WaitWindow(Pid(proc), L"Flatline.Dialog", 10000);
                 Check(offer && Contains(DialogText(offer), L"99.0.2"), offered);
                 if (offer) {
                     Press(offer, 100);   // Install update
                     HWND failed = nullptr;
                     for (int waited = 0; waited < 10000 && (!failed || failed == offer); waited += 250) { Pause(250); failed = WaitWindow(Pid(proc), L"Flatline.Dialog", 250); }
-                    const std::wstring why = failed ? DialogText(failed) : std::wstring(), line = Text(Control(win, kIdUpdateLine));
+                    const std::wstring why = failed ? DialogText(failed) : std::wstring(), line = Text(Control(win, kIdLimiterStatus));
                     Log(L"  not installed: " + why + L" | " + line);
                     Check(Contains(why, expect) && line == L"Update not installed", refused);
                     if (failed) { Press(failed, IDCANCEL); Press(failed, IDOK); }
@@ -1802,7 +1849,7 @@ int wmain(int argc, wchar_t** argv) {
             Check(guide && IsWindowVisible(guide) && Text(guide) == L"Guide", L"HDR: the tab has a Guide link");
             for (int i = 0; i < 5; ++i) Click(win, kIdGuideFirst + i, 300);
             // Links work with the keyboard: Tab reaches them, Enter opens them.
-            HWND code = Control(win, kIdAboutSource), update = Control(win, kIdUpdateLink);
+            HWND code = Control(win, kIdAboutSource), update = Control(win, kIdUpdate);
             Check(code && update && (GetWindowLongPtrW(code, GWL_STYLE) & WS_TABSTOP) && (GetWindowLongPtrW(update, GWL_STYLE) & WS_TABSTOP), L"Links: Tab reaches them");
             PostMessageW(code, WM_KEYDOWN, VK_RETURN, 1);
             Pause(300);

@@ -103,14 +103,14 @@ constexpr wchar_t kAppName[] = L"Flatline";
 // is true; their undo code is in both builds, so Stable can always turn them back.
 constexpr bool kExperimentalBuild = FLATLINE_EXPERIMENTAL_BUILD != 0;
 constexpr UINT_PTR kSampleTimer = 1;
-constexpr int kIdCheckOverlays = 1190;   // Overview: Check overlays button.
+constexpr int kIdCheckOverlays = 1190;   // Overview: Find conflicts button.
 constexpr UINT_PTR kAnalyzerTimer = 2;
 constexpr UINT_PTR kReportMessageTimer = 3;
 constexpr UINT_PTR kCapCommitTimer = 4;    // Manual cap slider: write to the driver once the value settles.
 constexpr UINT_PTR kSaveTimer = 5;         // settings.ini: one write after a burst of slider changes.
 constexpr UINT_PTR kToastTimer = 6;        // 1.21: the overlay's short message ends.
 constexpr UINT_PTR kAutoCheckTimer = 8;    // 1.79: one shot after start: the once-a-day update check (7 is kOverlayBlockTimer).
-constexpr UINT_PTR kUpdateLineTimer = 10;  // 2.11: the update line on the Overview shows the version again.
+constexpr UINT_PTR kUpdateMessageTimer = 10;  // 2.11: what an update check said leaves the Overview.
 constexpr UINT_PTR kFreeSyncTimer = 9;     // 1.93: one shot after an app that flickers comes to the front or leaves it (AMD).
 constexpr UINT kAnalyzerTickMs = 100;     // Frames arrive every tick (the ETW buffers are flushed each time).
 constexpr int kTicksPerValueUpdate = 2;    // FPS and frame time: 5 updates a second, over the last 0.5 s.
@@ -144,7 +144,7 @@ enum : int {
     kIdModeFirst = 1120,                 // Off, NVIDIA, Manual
     kIdEngineLabel = 1124,
     kIdEngineFirst = 1125,               // Flatline (live), Driver, Game (1125-1127)
-    kIdNotGame = 1128,                   // 1.21: "Not a game" beside the game name.
+    kIdNotGame = 1128,                   // 1.21: "Not a game" beside the game name (a check box since 2.13).
     // Overlay
     kIdCornerLabel = 1200, kIdMarginLabel, kIdMarginSlider, kIdMarginReadout, kIdTextLabel, kIdTextSlider, kIdTextReadout,
     kIdBgLabel, kIdBgSlider, kIdBgReadout, kIdSpanLabel, kIdItemsHeader, kIdResetItems,
@@ -186,8 +186,8 @@ enum : int {
     kIdGsyncHint = 1620, kIdGsyncStatus, kIdGsyncRestart, kIdGsyncApplyAgain, kIdGsyncDefaults,
     kIdGsyncLabelFirst = 1630,           // One label and one list per core::GsyncTweaks entry.
     kIdGsyncComboFirst = 1640,
-    // Settings > About. The update link and its line are at the bottom of the Overview since 2.11.
-    kIdAboutText = 1650, kIdUpdateLink, kIdAboutLicense, kIdUpdateLine, kIdAboutRetired1, kIdAboutRetired2,
+    // Settings > About. The update button is at the bottom of the Overview since 2.11.
+    kIdAboutText = 1650, kIdUpdate, kIdAboutLicense, kIdAboutRetired0, kIdAboutRetired1, kIdAboutRetired2,
     kIdAboutRetired3, kIdAboutRetired4, kIdAboutRetired5, kIdAboutCredits,   // Retired: kept so later ids don't move.
     kIdAboutSupport,                     // 1.45: Ko-fi link under the license line.
     kIdAboutChannelLabel, kIdAboutChannel,   // 1.48: update channel, Stable or Experimental.
@@ -196,6 +196,7 @@ enum : int {
     kIdAboutFeedback,                    // 1.86: Send feedback (a GitHub issue filled in with the versions).
     // Settings > Detection (1.20)
     kIdExclusionsHint = 1670, kIdShowBuiltIn, kIdAllowLabel, kIdAllow, kIdBrowseAllow, kIdAllowHint,
+    kIdReportMessage = 1678,             // 2.13: what Export report did, beside its button (Settings > Reports).
     // 1.21: "Not a game" shortcut; what anti-cheat games use.
     kIdNotGameHotkeyLabel = 1680, kIdNotGameHotkey, kIdAntiCheatLabel, kIdAntiCheatEngine,
     // 1.22 Overlay: cards only, GPU and CPU titles, vendor colors, latency source, input lag.
@@ -438,8 +439,9 @@ struct Controls {
     HWND engineLabel{};
     std::array<HWND, 3> engines{};       // Flatline (live), Driver, Game
     HWND loadCap{}, loadCapLow{};        // 1.90, Experimental build only.
-    HWND notGame{};                      // "Not a game" link beside the game name (1.21).
-    HWND updateLine{}, updateLink{};     // The version, or what an update check said; Check for updates (2.11).
+    HWND notGame{};                      // "Not a game" check box beside the game name (1.21).
+    HWND update{};                       // Check for updates (2.11).
+    HWND reportMessage{};                // What Export report did (2.13).
     // Overlay.
     HWND cornerLabel{}, marginLabel{}, marginSlider{}, marginReadout{}, textLabel{}, textSlider{}, textReadout{};
     HWND bgLabel{}, bgSlider{}, bgReadout{}, spanLabel{}, itemsHeader{}, resetItems{};
@@ -581,7 +583,8 @@ bool g_latencyOpen = true;                         // Analyzer > Latency (1.19),
 UINT g_forcedUiDpi = 0;                            // --osd-preview: draw the app at this DPI (300% shots).
 std::array<int, kTabCount> g_scroll{};             // Scroll position of each page, in pixels.
 std::array<int, kTabCount> g_contentHeight{};
-std::wstring g_reportMessage;  // Short export result shown in the Overview status line.
+std::wstring g_updateMessage;  // What an update check said, on the Overview status line for ten seconds (2.11).
+std::wstring g_reportMessage;  // Short export result, on the Overview status line and beside Export report.
 ULONGLONG g_reportMessageUntil{};
 HWND g_hoverButton{};          // Owner-drawn control under the mouse.
 core::FrameStats g_sessionStats;
@@ -1821,7 +1824,7 @@ void UpdateOverlayWatch(HWND window, DWORD pid, const std::wstring& exe, const s
     if (changed) { RecomputeOverlays(newGame); SyncFrameGenChoice(); }
 }
 
-// The "Check other apps" button and the status line: look at everything again now.
+// The "Find conflicts" button and the status line: look at everything again now.
 void RefreshOverlaysNow() {
     if (!g_overlays.pid) return;
     ScanOverlayProcesses();
@@ -4209,6 +4212,17 @@ void AddTooltip(HWND control, const wchar_t* text) {
     SendMessageW(g_tooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&info));
 }
 
+constexpr const wchar_t* kGameNameTip = L"Choose the app the limiter controls.";
+
+void SetTooltipText(HWND control, const std::wstring& text) {
+    if (!g_tooltip || !control) return;
+    TOOLINFOW info{sizeof(info)};
+    info.hwnd = GetParent(control);
+    info.uId = reinterpret_cast<UINT_PTR>(control);
+    info.lpszText = const_cast<wchar_t*>(text.c_str());   // The tooltip keeps its own copy.
+    SendMessageW(g_tooltip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
+}
+
 // ---------------------------------------------------------------------------
 // App window: sizes, colors and the owner-drawn controls.
 // ---------------------------------------------------------------------------
@@ -4437,7 +4451,7 @@ bool IsSectionId(int id) { return id >= kIdSectionFirst && id < kIdSectionFirst 
 bool IsPresetId(int id) { return id >= kIdPresetFirst && id < kIdPresetFirst + core::kOsdPresetCount; }
 bool IsGroupAllId(int id) { return id >= kIdGroupAllFirst && id < kIdGroupAllFirst + core::kOsdGroupCount; }
 bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlickerAppFirst + kMaxFlickerApps; }
-bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
+bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
     id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdHdrSwitch || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto || id == kIdAmdCap; }
@@ -4458,7 +4472,7 @@ bool WindowsHdrOn();   // The HDR tab's switch.
 // in 1.63 the window got narrow enough to stack them at some sizes, which looked broken).
 int MinimumClientWidth() {
     const int limiterRow = std::max({UiTextWidth(L"Limiter"), UiTextWidth(L"Method"), UiTextWidth(L"Cap"), UiTextWidth(L"Pacing")}) + Ui(12) + 3 * std::max({Ui(56), UiTextWidth(L"NVIDIA") + Ui(20), TextWidth(L"Low latency", g_boldFont) + Ui(12), TextWidth(L"Recommended", g_boldFont) + Ui(12)});
-    const int bottomRow = Ui(26) + UiTextWidth((L"Show overlay (" + g_settings.hotkey + L")").c_str()) + Ui(4) + Ui(8) + ButtonW(L"Check other apps") + Ui(8) + ButtonW(L"Export report");
+    const int bottomRow = 2 * std::max(ButtonW(L"Find conflicts"), TextWidth(L"Update to 99.99.9999", g_boldFont) + Ui(24)) + Ui(8);   // Two equal buttons.
     // 1.41: every tab label (bold, as when selected) with a little room around it.
     int tabRow = 0;
     if (g_settingsWindow && g_boldFont)   // Measured once the window has its fonts.
@@ -4498,7 +4512,7 @@ bool WindowsAppsUseDark() {
     return light == 0;
 }
 
-void SyncUpdateLine();
+void SyncUpdateButton();
 
 bool ThemeIsDark() { return g_settings.themeMode == 2 ? WindowsAppsUseDark() : g_settings.themeMode == 0; }
 
@@ -4510,7 +4524,7 @@ void RecreateUiFont() {
     g_boldFont = MakeFont(kUiFontTenths, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace());
     g_tileFont = MakeFont(135, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace());
     g_captionFont = MakeFont(90, g_uiDpi, FW_NORMAL, DEFAULT_QUALITY, UiFace());
-    // Links (Not a game): underlined, so they read as something to click.
+    // Links: underlined, so they read as something to click.
     g_linkFont = CreateFontW(-MulDiv(kUiFontTenths, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_NORMAL, FALSE, TRUE, FALSE, DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM font) -> BOOL {
@@ -4521,7 +4535,7 @@ void RecreateUiFont() {
         if (field) SendMessageW(field, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(Ui(8), Ui(8)));
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
     for (HWND link : g_links) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), FALSE);
-    SyncUpdateLine();   // Its link is bold while it names a newer version.
+    SyncUpdateButton();   // Bold while it names a newer version.
     for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.amdCapHeader, g_controls.itemsHeader, g_controls.styleHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
                       g_controls.motionGame, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
         if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
@@ -4689,6 +4703,8 @@ void PaintTab(const DRAWITEMSTRUCT* draw, int index) {
     if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) FocusRing(draw->hDC, draw->rcItem);
 }
 
+bool UpdateOffered();
+
 void PaintButton(const DRAWITEMSTRUCT* draw) {
     const bool pressed = (draw->itemState & ODS_SELECTED) != 0;
     const bool disabled = (draw->itemState & ODS_DISABLED) != 0;
@@ -4696,13 +4712,15 @@ void PaintButton(const DRAWITEMSTRUCT* draw) {
     Fill(draw->hDC, draw->rcItem, PageBg());
     COLORREF fill = hovered ? HoverBg() : SurfaceBg();
     if (pressed) fill = g_settings.darkMode ? RGB(34, 38, 45) : RGB(214, 219, 226);
-    RoundFill(draw->hDC, draw->rcItem, fill, disabled ? SurfaceBg() : BorderColor(), Ui(6));
+    const bool accent = draw->CtlID == kIdUpdate && UpdateOffered();   // Solid blue while there is a newer version.
+    if (accent) fill = AccentFill();
+    RoundFill(draw->hDC, draw->rcItem, fill, disabled ? SurfaceBg() : accent && !hovered ? AccentFill() : BorderColor(), Ui(6));
     std::array<wchar_t, 96> text{}; GetWindowTextW(draw->hwndItem, text.data(), static_cast<int>(text.size()));
     SetBkMode(draw->hDC, TRANSPARENT);
-    SetTextColor(draw->hDC, disabled ? DisabledColor() : TextColor());
+    SetTextColor(draw->hDC, disabled ? DisabledColor() : accent ? RGB(255, 255, 255) : TextColor());
     RECT label = draw->rcItem; InflateRect(&label, -Ui(8), 0);
     DrawTextW(draw->hDC, text.data(), -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-    if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) FocusRing(draw->hDC, draw->rcItem);
+    if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) FocusRing(draw->hDC, draw->rcItem, accent ? RGB(255, 255, 255) : CLR_INVALID);
 }
 
 // One button of a segmented control: [Off | NVIDIA | Manual]. The group's outer
@@ -4842,6 +4860,8 @@ const wchar_t* ShortcutTakenBy(HWND field, const std::wstring& text) {
     return nullptr;
 }
 
+bool MarkedNotAGame();
+
 bool CheckState(int id) {
     if (IsFlickerAppId(id)) return FlickerChecked(FlickerExeAt(id - kIdFlickerAppFirst));
     if (IsItemId(id)) return core::OsdShows(g_settings.overlayItems, static_cast<OsdItem>(id - kIdItemFirst));
@@ -4849,6 +4869,7 @@ bool CheckState(int id) {
     if (IsLatencyShowId(id)) { const int i = id - kIdLatencyShowFirst; return i == 0 ? g_settings.latencyShow == 0 : (g_settings.latencyShow & (1 << (i - 1))) != 0; }
     switch (id) {
     case kIdShowOverlay: return g_settings.overlayShown;
+    case kIdNotGame: return MarkedNotAGame();
     case kIdCloseToTray: return g_settings.closeToTray;
     case kIdStartWithWindows: return g_startWithWindows;
     case kIdAboutAuto: return g_settings.autoUpdateCheck;
@@ -4894,7 +4915,8 @@ void PaintCheck(const DRAWITEMSTRUCT* draw) {
     Fill(draw->hDC, draw->rcItem, PageBg());
     const int box = Ui(16);
     const int top = (draw->rcItem.top + draw->rcItem.bottom - box) / 2;
-    RECT square{draw->rcItem.left + Ui(5), top, draw->rcItem.left + Ui(5) + box, top + box};
+    // 2.13: at the row's left edge, in line with the labels above and below it.
+    RECT square{draw->rcItem.left, top, draw->rcItem.left + box, top + box};
     // 1.58: a disabled box (ODS_DISABLED too, not only soft-disabled) is never filled.
     const auto look = core::CheckBoxLook(checked, partial, unavailable);
     const bool filled = look.filled;
@@ -4918,11 +4940,14 @@ void PaintCheck(const DRAWITEMSTRUCT* draw) {
     HGDIOBJ oldFont = IsGroupAllId(id) ? SelectObject(draw->hDC, g_boldFont) : nullptr;   // Group headers in semibold.
     RECT label = draw->rcItem; label.left = square.right + Ui(8);
     DrawTextW(draw->hDC, text.data(), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-    if (oldFont) SelectObject(draw->hDC, oldFont);
     if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) {
-        RECT ring = square; InflateRect(&ring, Ui(3), Ui(3));
+        // Around the text: the box itself has no room to its left.
+        RECT ring = label;
+        DrawTextW(draw->hDC, text.data(), -1, &ring, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+        ring = {label.left - Ui(4), top - Ui(3), std::min(draw->rcItem.right, static_cast<LONG>(ring.right + Ui(4))), top + box + Ui(3)};
         Frame(draw->hDC, ring, AccentColor(), std::max(1, Ui(2)));
     }
+    if (oldFont) SelectObject(draw->hDC, oldFont);
 }
 
 // Settings section header: chevron and title; the whole row toggles the section.
@@ -6172,6 +6197,12 @@ bool g_motionDriverCapped = false;           // That run started with a driver c
 
 enum class LimiterTone { Neutral, Good, Busy, Bad };
 
+// What an update check or a report just said: it takes the Overview's status line for a few seconds.
+std::wstring StatusMessage() {
+    if (!g_updateMessage.empty()) return g_updateMessage;
+    return GetTickCount64() < g_reportMessageUntil ? g_reportMessage : std::wstring();
+}
+
 LimiterTone CurrentLimiterTone() {
     const auto mode = CurrentLimiterMode();
     if (mode == core::LimiterMode::Off) return LimiterTone::Neutral;
@@ -6246,7 +6277,7 @@ void CloseConflictingTools() {
     UpdateLimiterUi();
 }
 
-// "Check other apps": looks at everything again, then lists what it found with
+// "Find conflicts": looks at everything again, then lists what it found with
 // plain fixes. Only conflicts get a Close button, and only when closing works.
 void ChooseOverlaysFromCheck();   // 1.48 Experimental.
 
@@ -6460,7 +6491,6 @@ void GameLimiterStatusText(std::wstring& line, std::wstring& tip) {
 }
 
 void LimiterStatusText(std::wstring& line, std::wstring& tip) {
-    if (!g_reportMessage.empty() && GetTickCount64() < g_reportMessageUntil) { line = g_reportMessage; tip = line; return; }
     if (!LimiterHasGame()) {
         line = L"Start a game to set its frame cap";
         tip = L"Remembered per game";
@@ -7318,6 +7348,9 @@ void ForgetApp(const std::wstring& name) {
     }
 }
 
+// 2.13: the app marked or unmarked last stays on the Overview until a game is measured, so one more click undoes it.
+struct ToggledApp { std::wstring path, title; } g_toggledApp;
+
 // Adds the app to "Never treat as games", or takes it off again: the shortcut is a
 // toggle, so pressing it twice undoes it. `path` is the full path when known.
 void ToggleNotAGame(const std::wstring& path, HMONITOR monitor) {
@@ -7327,7 +7360,10 @@ void ToggleNotAGame(const std::wstring& path, HMONITOR monitor) {
     const auto keys = Trim(g_settings.notGameHotkey);
     const std::wstring undo = keys.empty() ? std::wstring() : L" · " + keys + L" undoes";
     std::wstring message;
-    if (verdict == core::AppVerdict::BuiltIn || verdict == core::AppVerdict::WindowsFolder) {
+    const bool fixed = verdict == core::AppVerdict::BuiltIn || verdict == core::AppVerdict::WindowsFolder;
+    if (!fixed && g_snapshot.valid && core::LowerName(g_snapshot.processName) == core::LowerName(name)) g_toggledApp = {path, g_snapshot.title.empty() ? name : g_snapshot.title};
+    else if (!fixed && g_toggledApp.path != path) g_toggledApp = {path, name};
+    if (fixed) {
         message = name + L" is never treated as a game";
     } else if (verdict == core::AppVerdict::UserBlocked) {
         core::ToggleListItem(g_settings.exclusions, name);
@@ -7359,13 +7395,18 @@ void ToggleNotAGameInFront() {
     ToggleNotAGame(path, MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST));
 }
 
-// The Overview link and the tray item: the game Flatline shows now, or the last one.
+// The Overview check box and the tray item: the game Flatline shows now, or the last one.
 std::wstring NotAGameTarget() {
     if (g_snapshot.valid) {
         const auto path = ProcessPath(g_snapshot.processId);
         return path.empty() ? g_snapshot.processName : path;
     }
-    return LimiterHasGame() ? g_limiterExe : std::wstring();
+    return !g_toggledApp.path.empty() ? g_toggledApp.path : LimiterHasGame() ? g_limiterExe : std::wstring();
+}
+
+bool MarkedNotAGame() {
+    const auto target = NotAGameTarget();
+    return !target.empty() && AppVerdictFor(target) == core::AppVerdict::UserBlocked;
 }
 
 void NotAGameFromApp() {
@@ -8099,31 +8140,16 @@ LRESULT CALLBACK CustomPaintSubclassProc(HWND window, UINT message, WPARAM wPara
     return DefSubclassProc(window, message, wParam, lParam);
 }
 
+void PlaceHeader();
+
 void UpdateHeader() {
     if (!g_controls.gameName) return;
-    std::wstring name;
-    if (g_pinnedPid) name = g_pinnedExe + L" · picked";
-    else if (g_snapshot.valid) name = g_snapshot.title.empty() ? g_snapshot.processName : g_snapshot.title;
-    else if (LimiterHasGame()) name = g_limiterExe + (LimiterGameRunning() ? L"" : L" · closed");
-    else name = L"No game yet";
-    // Click to pick another running app. Shorten the name, never the ▾.
-    {
-        RECT r{}; GetClientRect(g_controls.gameName, &r);
-        const int room = r.right - TextWidth(L"  ▾", g_uiFont);
-        if (r.right > 0 && TextWidth(name.c_str(), g_uiFont) > room) {
-            while (name.size() > 1 && TextWidth((name + L"…").c_str(), g_uiFont) > room) name.pop_back();
-            name += L"…";
-        }
-    }
-    name += L"  ▾";
-    SetTextIfChanged(g_controls.gameName, name);
-    if (g_controls.notGame) {
-        const bool can = !NotAGameTarget().empty() && !g_pinnedPid;
-        EnableControl(g_controls.notGame, can);
-    }
+    if (g_pinnedPid || g_snapshot.valid) g_toggledApp = {};
+    PlaceHeader();
     SetTextIfChanged(g_controls.pause, g_monitoring ? L"Pause" : L"Resume");
     InvalidateRect(g_controls.pause, nullptr, FALSE);
     InvalidateRect(g_controls.liveBadge, nullptr, FALSE);
+    InvalidateRect(g_controls.notGame, nullptr, FALSE);
     const std::wstring overlay = Trim(g_settings.hotkey).empty() ? std::wstring(L"Show overlay") : L"Show overlay (" + g_settings.hotkey + L")";
     SetTextIfChanged(g_controls.showOverlay, overlay);
     InvalidateRect(g_controls.showOverlay, nullptr, FALSE);
@@ -8236,9 +8262,10 @@ void UpdateLimiterUi() {
     if ((IsWindowEnabled(g_controls.capSlider) != FALSE) != haveGame) EnableWindow(g_controls.capSlider, haveGame);
     SetTextIfChanged(g_controls.capReadout, shown > 0 ? std::to_wstring(shown) + L" fps" : off ? L"Off" : L"—");
     InvalidateRect(g_controls.capReadout, nullptr, TRUE);
-    std::wstring line, tip;
-    LimiterStatusText(line, tip);
-    if (shown > 0 && !g_conflictCount) {
+    const std::wstring message = StatusMessage();
+    std::wstring line = message, tip = message;
+    if (message.empty()) LimiterStatusText(line, tip);
+    if (message.empty() && shown > 0 && !g_conflictCount) {
         // A cap where the NVIDIA driver doubles frames (or can flip between 1x and 2x).
         const auto advice = GsyncCapAdvice(shown);
         if (!advice.empty()) { line += L" · frame doubling"; tip = advice; }
@@ -8372,12 +8399,9 @@ int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font = nullp
     return widest;
 }
 
-// 2.11: the version and Check for updates, under the bottom row.
-int UpdateLineH() { return UiTextHeight(); }
-
-// Header, tiles, sparkline (68 DIP at least), limiter, cap slider, method, pacing, status, the bottom row and the update line, with 8/16 gaps.
+// Header, tiles, sparkline (68 DIP at least), limiter, cap slider, method, pacing, status and the bottom row, with 8/16 gaps.
 // 1.90: and the load-based cap's row in the Experimental build.
-int OverviewMinHeight() { return Ui(224) + RowH() * 5 + UiTextHeight() + Ui(2) + UpdateLineH() + (kExperimentalBuild ? RowH() + Ui(8) : 0); }
+int OverviewMinHeight() { return Ui(216) + RowH() * 5 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? RowH() + Ui(8) : 0); }
 
 void LayoutOverviewRows(int w, int h);
 
@@ -8409,24 +8433,47 @@ void LayoutOverview(int w, int h) {
     g_placeDy = 0;
 }
 
-// The link is as wide as its text, the version has the rest.
-void PlaceUpdateLine(int w, int y) {
+int g_overviewWidth = 0;   // Of its rows, from the last layout.
+
+// The top line: the game's name, "Not a game" right after it, the status and Pause. A long name is cut, never its ▾.
+void PlaceHeader() {
     auto& c = g_controls;
-    const int linkW = TextWidth(ControlText(c.updateLink), g_boldFont) + Ui(4);
-    Place(c.updateLink, w - linkW, y, linkW, UpdateLineH());
-    Place(c.updateLine, 0, y, std::max(0, w - linkW - Ui(8)), UpdateLineH());
+    if (g_overviewWidth <= 0) return;
+    std::wstring name;
+    if (g_pinnedPid) name = g_pinnedExe + L" · picked";
+    else if (g_snapshot.valid) name = g_snapshot.title.empty() ? g_snapshot.processName : g_snapshot.title;
+    else if (!g_toggledApp.path.empty()) name = g_toggledApp.title;
+    else if (LimiterHasGame()) name = g_limiterExe + (LimiterGameRunning() ? L"" : L" · closed");
+    else name = L"No game yet";
+    const int row = RowH();
+    const int pauseW = ButtonW(L"Resume");
+    const int badgeW = Ui(16) + (g_monitoring ? MaxTextWidth({L"Live", L"Idle"}) : UiTextWidth(L"Paused")) + Ui(4);
+    const bool canMark = !g_pinnedPid && !NotAGameTarget().empty();
+    const int boxW = canMark ? Ui(24) + UiTextWidth(L"Not a game") + Ui(4) : 0;
+    const std::wstring arrow = L"  ▾", full = name;
+    const int room = std::max(Ui(40), g_overviewWidth - pauseW - Ui(8) - badgeW - Ui(12) - (canMark ? boxW + Ui(12) : 0));
+    const auto width = [&](const std::wstring& text) { return TextWidth(text + arrow, g_boldFont) + Ui(2); };
+    if (width(name) > room) {
+        while (name.size() > 1 && width(name + L"…") > room) name.pop_back();
+        name += L"…";
+    }
+    const int nameW = std::min(room, width(name));
+    SetTextIfChanged(c.gameName, name + arrow);
+    SetTooltipText(c.gameName, name == full ? std::wstring(kGameNameTip) : full + L"\n" + kGameNameTip);
+    const int keep = std::exchange(g_placeDy, -g_scroll[kOverviewTab]);
+    Place(c.gameName, 0, 0, nameW, row);
+    Place(c.notGame, nameW + Ui(12), 0, boxW, row);
+    Place(c.liveBadge, g_overviewWidth - pauseW - Ui(8) - badgeW, 0, badgeW, row);
+    Place(c.pause, g_overviewWidth - pauseW, 0, pauseW, row);
+    g_placeDy = keep;
+    SetVisible(c.notGame, canMark);
 }
 
 void LayoutOverviewRows(int w, int h) {
     auto& c = g_controls;
     const int row = RowH();
-    const int pauseW = ButtonW(L"Resume");
-    const int badgeW = Ui(16) + UiTextWidth(L"Paused") + Ui(4);
-    Place(c.pause, w - pauseW, 0, pauseW, row);
-    Place(c.liveBadge, w - pauseW - Ui(8) - badgeW, 0, badgeW, row);
-    const int notGameW = UiTextWidth(L"Not a game") + Ui(4);
-    Place(c.notGame, w - pauseW - badgeW - Ui(16) - notGameW, 0, notGameW, row);
-    Place(c.gameName, 0, 0, std::max(Ui(40), w - pauseW - badgeW - notGameW - Ui(24)), row);
+    g_overviewWidth = w;
+    PlaceHeader();
     int y = row + Ui(8);
     Place(c.tiles, 0, y, w, Ui(44));
     y += Ui(44) + Ui(8);
@@ -8458,14 +8505,10 @@ void LayoutOverviewRows(int w, int h) {
         y += row + Ui(8);
     }
     Place(c.limiterStatus, 0, y, w, UiTextHeight() + Ui(2));
-    y = h - UpdateLineH();   // The last two rows stay at the bottom.
-    PlaceUpdateLine(w, y);
-    y -= Ui(8) + row;
-    const int exportW = ButtonW(L"Export report");
-    const int checkW = ButtonW(L"Check other apps");
-    Place(c.showOverlay, 0, y, w - exportW - checkW - Ui(16), row);
-    Place(c.checkOverlays, w - exportW - Ui(8) - checkW, y, checkW, row);
-    Place(c.exportReport, w - exportW, y, exportW, row);
+    y = h - row;   // The last row stays at the bottom.
+    const int half = (w - Ui(8)) / 2;
+    Place(c.checkOverlays, 0, y, half, row);
+    Place(c.update, w - half, y, half, row);
 }
 
 // Slider readouts: wide enough for the longest value at any scaling ("192 px" is 64 DIP at 300%).
@@ -8517,6 +8560,8 @@ int LayoutOverlayPage(int w) {
         Place(readout, labelW + ctrlW - readW, y, readW, row);
         y += row + Ui(4);
     };
+    Place(c.showOverlay, 0, y, w, row);
+    y += row + Ui(8);
     // Shared by every preset: corner, margin and graph span.
     Place(c.cornerLabel, 0, y, labelW, row);
     for (int i = 0; i < 4; ++i)
@@ -9131,38 +9176,33 @@ void RunAutoUpdateCheck() {
 
 void OnAutoUpdateChecked(LPARAM lParam);
 
-// 2.11: the bottom line of the Overview says the version; for ten seconds after something happened, that instead.
-std::wstring g_updateMessage;
+// A newer version is known and nothing is on its way.
+bool UpdateOffered() { return g_updateWork == core::UpdateWork::None && !g_updateNoticeVersion.empty(); }
 
-void SyncUpdateLine() {
+void SyncUpdateButton() {
     auto& c = g_controls;
-    if (!c.updateLink) return;
-    const std::wstring text = core::UpdateLinkText(g_updateWork, g_updateNoticeVersion);
-    const bool offer = g_updateWork == core::UpdateWork::None && !g_updateNoticeVersion.empty();
-    SendMessageW(c.updateLink, WM_SETFONT, reinterpret_cast<WPARAM>(offer ? g_boldFont : g_linkFont), FALSE);
-    EnableControl(c.updateLink, !UpdateBusy());
-    SetTextIfChanged(c.updateLine, g_updateMessage.empty() ? FLATLINE_TITLE_W : g_updateMessage);
-    if (ControlText(c.updateLink) != text) {
-        SetWindowTextW(c.updateLink, text.c_str());
-        if (g_settingsWindow && g_activeTab == kOverviewTab) LayoutSettingsControls(g_settingsWindow);
-    }
-    InvalidateRect(c.updateLink, nullptr, TRUE);
+    if (!c.update) return;
+    SendMessageW(c.update, WM_SETFONT, reinterpret_cast<WPARAM>(UpdateOffered() ? g_boldFont : g_uiFont), FALSE);
+    EnableControl(c.update, !UpdateBusy());
+    SetTextIfChanged(c.update, core::UpdateButtonText(g_updateWork, g_updateNoticeVersion));
+    InvalidateRect(c.update, nullptr, FALSE);
 }
 
 void ShowUpdateMessage(const std::wstring& text) {
-    g_updateMessage = text;
+    g_updateMessage = text;   // On the Overview's status line, right above the button.
     if (g_settingsWindow) {
-        KillTimer(g_settingsWindow, kUpdateLineTimer);
+        KillTimer(g_settingsWindow, kUpdateMessageTimer);
         // Stays while Flatline downloads.
-        if (!text.empty() && !UpdateBusy()) SetTimer(g_settingsWindow, kUpdateLineTimer, 10000, nullptr);
+        if (!text.empty() && !UpdateBusy()) SetTimer(g_settingsWindow, kUpdateMessageTimer, 10000, nullptr);
     }
-    SyncUpdateLine();
+    SyncUpdateButton();
+    UpdateLimiterUi();
 }
 
-// The version an update check found, or empty. It stays in the link until Flatline closes.
+// The version an update check found, or empty. It stays on the button until Flatline closes.
 void NoteNewerVersion(const std::wstring& version) {
     g_updateNoticeVersion = version;
-    SyncUpdateLine();
+    SyncUpdateButton();
     SetTrayTip();
 }
 
@@ -9170,7 +9210,7 @@ void CheckForUpdates() {
     if (UpdateBusy()) return;
     g_updateWork = core::UpdateWork::Checking;
     ShowUpdateMessage(L"");
-    ScrollPage(kOverviewTab, g_contentHeight[kOverviewTab]);   // The answer shows in the last line.
+    ScrollPage(kOverviewTab, g_contentHeight[kOverviewTab]);   // The answer shows at the bottom.
     HWND target = g_settingsWindow;
     const auto channel = ChosenChannel();
     std::thread([target, channel] {
@@ -9216,7 +9256,7 @@ void InstallUpdate(const core::UpdateInfo& info) {
 void OnUpdateChecked(LPARAM lParam) {
     std::unique_ptr<updater::CheckResult> result(reinterpret_cast<updater::CheckResult*>(lParam));
     g_updateWork = core::UpdateWork::None;
-    SyncUpdateLine();
+    SyncUpdateButton();
     TASKDIALOGCONFIG config{sizeof(config)};
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
     config.hwndParent = IsWindowVisible(g_settingsWindow) ? g_settingsWindow : nullptr;
@@ -9224,7 +9264,7 @@ void OnUpdateChecked(LPARAM lParam) {
     if (result->state == updater::CheckResult::State::Error) { ShowUpdateMessage(result->message); return; }
     if (result->state == updater::CheckResult::State::UpToDate) {
         NoteNewerVersion(L"");
-        ShowUpdateMessage(result->noExperimentalFeatures ? L"Up to date. Nothing experimental right now." : L"Up to date");
+        ShowUpdateMessage(result->noExperimentalFeatures ? L"Up to date. Nothing experimental right now." : L"Flatline is up to date");
         return;
     }
     g_updateOffer = result->info;
@@ -9910,8 +9950,12 @@ int LayoutSettingsPage(int w) {
         y -= Ui(4);
     }
     open = header(4);
-    SetVisible({c.reportFolderLabel, c.reportFolder, c.reportBrowse, c.reportOpen, c.reportDelete}, open);
+    SetVisible({c.exportReport, c.reportMessage, c.reportFolderLabel, c.reportFolder, c.reportBrowse, c.reportOpen, c.reportDelete}, open);
     if (open) {
+        const int exportW = ButtonW(L"Export report");
+        Place(c.exportReport, 0, y, exportW, row);
+        Place(c.reportMessage, exportW + Ui(12), y, std::max(0, w - exportW - Ui(12)), row);
+        y += row + Ui(8);
         // The path right after its label, not at the page's shared label column.
         const int folderLabelW = UiTextWidth(L"Folder") + Ui(12);
         Place(c.reportFolderLabel, 0, y, folderLabelW, row);
@@ -13302,7 +13346,8 @@ void CreateSettingsControls(HWND window) {
         HWND p = c.pages[kOverviewTab];
         c.gameName = AddLabel(p, kIdGameName, L"No game yet", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOTIFY);
         SetWindowSubclass(c.gameName, HandCursorSubclassProc, 1, 0);
-        c.notGame = link(p, kIdNotGame, L"Not a game", SS_RIGHT);
+        c.notGame = AddButton(p, kIdNotGame, L"Not a game");
+        ShowWindow(c.notGame, SW_HIDE);   // PlaceHeader shows it beside an app.
         c.liveBadge = AddControl(L"STATIC", L"", SS_LEFT, 0, 0, 10, 10, p, kIdLiveBadge);
         SetWindowSubclass(c.liveBadge, CustomPaintSubclassProc, 1, 0);
         c.pause = AddButton(p, kIdPause, L"Pause");
@@ -13339,17 +13384,14 @@ void CreateSettingsControls(HWND window) {
         SetWindowSubclass(c.capEdit, CapEditSubclassProc, 1, 0);
         CenterEditText(c.capEdit);
         ShowWindow(c.capEdit, SW_HIDE);
-        c.updateLine = AddLabel(p, kIdUpdateLine, FLATLINE_TITLE_W, SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
-        g_mutedText.push_back(c.updateLine);
-        c.updateLink = link(p, kIdUpdateLink, L"Check for updates", SS_RIGHT);
         c.limiterStatus = AddLabel(p, kIdLimiterStatus, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOTIFY);
-        c.showOverlay = AddButton(p, kIdShowOverlay, L"Show overlay");
-        c.checkOverlays = AddButton(p, kIdCheckOverlays, L"Check other apps");
-        c.exportReport = AddButton(p, kIdExport, L"Export report");
+        c.checkOverlays = AddButton(p, kIdCheckOverlays, L"Find conflicts");
+        c.update = AddButton(p, kIdUpdate, L"Check for updates");
     }
     // Overlay.
     {
         HWND p = c.pages[kOverlayTab];
+        c.showOverlay = AddButton(p, kIdShowOverlay, L"Show overlay");
         c.cornerLabel = AddLabel(p, kIdCornerLabel, L"Corner");
         for (int i = 0; i < 4; ++i) c.corners[static_cast<size_t>(i)] = AddButton(p, kIdCornerFirst + i, L"");
         c.marginLabel = AddLabel(p, kIdMarginLabel, L"Margin");
@@ -13519,6 +13561,9 @@ void CreateSettingsControls(HWND window) {
         c.allow = listField(kIdAllow, g_settings.alwaysGames);
         c.browseAllow = AddButton(p, kIdBrowseAllow, L"Add app…");
         section(4);
+        c.exportReport = AddButton(p, kIdExport, L"Export report");
+        c.reportMessage = AddLabel(p, kIdReportMessage, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
+        g_mutedText.push_back(c.reportMessage);
         c.reportFolderLabel = AddLabel(p, kIdReportFolderLabel, L"Folder");
         g_mutedText.push_back(c.reportFolderLabel);
         c.reportFolder = AddLabel(p, kIdReportFolder, L"", SS_LEFT | SS_CENTERIMAGE | SS_PATHELLIPSIS | SS_NOTIFY);
@@ -13761,7 +13806,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.engines[2], L"Flatline sets no cap: set it in the game's own settings, and Flatline checks that it holds.");
     AddTooltip(c.aboutSupport, L"Opens ko-fi.com/eek9x in your browser.");
     AddTooltip(c.aboutFeedback, L"Opens a new GitHub issue with your Flatline and Windows versions filled in. You decide what to send.");
-    AddTooltip(c.notGame, L"No overlay, measuring or cap for this app. Undo in Settings > Detection.");
+    AddTooltip(c.notGame, L"No overlay, measuring or cap for this app.");
     AddTooltip(c.capSlider, L"Drag to set your own cap. Switches Limiter to Manual.");
     AddTooltip(c.capReadout, L"In Manual, click to type a cap.");
     AddTooltip(c.exportReport, L"Copy or save a text report.");
@@ -13782,7 +13827,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.motionTest, L"Moving lines, full screen. 1 to 4: mode. C: split screen. F: frame rate. G: scan. Up, Down: speed. Esc: close.");
     AddTooltip(c.motionCompare, L"The left half shows the game without motion clarity, at the same brightness.");
     AddTooltip(c.motionHotkey, L"Turns motion clarity on and off in the game in front. Backspace clears.");
-    AddTooltip(c.checkOverlays, L"Finds other limiters and overlays in the game, and says how to fix any that get in the way.");
+    AddTooltip(c.checkOverlays, L"Finds other apps that limit or draw over your game, and helps you fix them.");
     AddTooltip(c.resetItems, L"Restores the default items and appearance. The corner stays.");
     for (int i = 0; i < core::kOsdPresetCount; ++i) {
         static constexpr const wchar_t* kPresetTips[] = {L"FPS only.", L"FPS, 1% low, frame time and graph.", L"Standard plus GPU, CPU and time."};
@@ -13819,7 +13864,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.items[static_cast<size_t>(OsdItem::Notices)], L"Shows briefly after a report is saved.");
     if (kOsdMotionOffered) AddTooltip(c.items[static_cast<size_t>(OsdItem::Motion)], L"The motion clarity mode and frame rate, in games that use it.");
     AddTooltip(c.marginSlider, L"Distance from the screen edge.");
-    AddTooltip(c.gameName, L"Choose the app the limiter controls.");
+    AddTooltip(c.gameName, kGameNameTip);
     AddTooltip(c.capNewGames, L"Games without their own setting start at NVIDIA recommended.");
     if (c.expMotion) {
         // 1.84: it does change something outside the game (G-SYNC off in the NVIDIA driver).
@@ -14102,11 +14147,11 @@ void ShowTrayMenu() {
     AppendMenuW(menu, MF_STRING, 2005, g_monitoring ? L"Pause monitoring" : L"Resume monitoring");
     AppendMenuW(menu, MF_STRING, 2004, L"Export report");
     {
-        // 1.21: the game Flatline shows now; picking it again (from Settings) undoes it.
+        // 1.21: the app on the Overview; picking it again undoes it.
         const auto target = NotAGameTarget();
         std::wstring text = target.empty() ? std::wstring(L"Not a game") : L"Not a game: " + std::filesystem::path(target).filename().wstring();
         for (size_t at = text.find(L'&'); at != std::wstring::npos; at = text.find(L'&', at + 2)) text.insert(at, 1, L'&');
-        AppendMenuW(menu, MF_STRING | (target.empty() ? MF_GRAYED : 0), 2007, text.c_str());
+        AppendMenuW(menu, MF_STRING | (target.empty() ? MF_GRAYED : MarkedNotAGame() ? MF_CHECKED : 0), 2007, text.c_str());
     }
     AppendMenuW(menu, MF_STRING | (UpdateBusy() ? MF_GRAYED : 0), 2006, L"Check for updates");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
@@ -14416,6 +14461,7 @@ void UpdateReportControls() {
 void SetReportMessage(const std::wstring& message) {
     g_reportMessage = message;
     g_reportMessageUntil = GetTickCount64() + 8000;
+    SetTextIfChanged(g_controls.reportMessage, message);
     SetTimer(g_settingsWindow, kReportMessageTimer, 8000, nullptr);
     UpdateLimiterUi();
 }
@@ -14492,8 +14538,8 @@ void PromptExportReport() {
     RECT button{};
     UINT flags = TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON;
     if (g_controls.exportReport && IsWindowVisible(g_controls.exportReport) && GetWindowRect(g_controls.exportReport, &button)) {
-        point = {button.right, button.bottom};
-        flags |= TPM_RIGHTALIGN | TPM_TOPALIGN;
+        point = {button.left, button.bottom};
+        flags |= TPM_LEFTALIGN | TPM_TOPALIGN;
     } else {
         GetCursorPos(&point);
     }
@@ -16263,7 +16309,7 @@ int RunOsdPreview(const std::wstring& folder) {
                                    L"- Game's limiter: Flatline sets no cap. You set it in the game's settings, and Flatline checks it holds.\n"
                                    L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned. Motion clarity and the HDR tab's features stay off until you turn them on yourself.";
             antiCheat.pButtons = acButtons; antiCheat.cButtons = 3; antiCheat.nDefaultButton = 300;
-            // Details behind a link (1.56: the link lost its last letter, "mysel"), as Check other apps and
+            // Details behind a link (1.56: the link lost its last letter, "mysel"), as Find conflicts and
             // Before and after show them.
             TASKDIALOG_BUTTON checkButtons[]{{300, L"Quit RivaTuner Statistics Server for me"}, {301, L"Done"}};
             TASKDIALOGCONFIG check{sizeof(check)};
@@ -16517,7 +16563,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         if (code == STN_CLICKED) { if (g_conflictCount && CurrentLimiterMode() != core::LimiterMode::Off) ShowOverlayCheck(); else ShowAntiCheatChoice(); }
         return true;
     case kIdGameName: if (code == STN_CLICKED) ShowAppPicker(); return true;
-    case kIdNotGame: if (code == STN_CLICKED && ControlEnabled(g_controls.notGame)) NotAGameFromApp(); return true;   // Dimmed, not disabled (1.46).
+    case kIdNotGame: if (click) NotAGameFromApp(); return true;
     case kIdOpenProfiles:
         if (click) {
             std::error_code ec;
@@ -16798,7 +16844,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdGsyncRestart: if (click) RestartGraphicsDriver(); return true;
     case kIdGsyncApplyAgain: if (click) ApplyGsyncAgain(); return true;
     case kIdGsyncDefaults: if (click) RestoreGsyncDefaults(); return true;
-    case kIdUpdateLink: if (code == STN_CLICKED && ControlEnabled(g_controls.updateLink)) CheckForUpdates(); return true;
+    case kIdUpdate: if (click) CheckForUpdates(); return true;
     case kIdAboutAuto: if (click) ToggleAutoUpdateCheck(); return true;
     case kIdAboutAdmin: if (click) ShowAdminReasons(); return true;
     case kIdExpOverlayBlock: if (click) ToggleOverlayBlock(); return true;
@@ -16959,7 +17005,7 @@ HBRUSH ColorStatic(HDC dc, HWND control) {
         return lineBrush;
     }
     COLORREF color = TextColor();
-    if (control == c.limiterStatus) color = LimiterStateColor(true);
+    if (control == c.limiterStatus) color = StatusMessage().empty() ? LimiterStateColor(true) : MutedColor();
     else if (control == c.capReadout && ManualModeActive()) color = AccentColor();
     else if (control == c.presentationGrade || control == c.presentationValues[0]) {
         const auto grade = GradePresentation(g_snapshot);
@@ -17186,11 +17232,11 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             return 0;
         }
         if (wParam == kFreeSyncTimer) { SwitchFreeSync(); return 0; }
-        if (wParam == kUpdateLineTimer) { ShowUpdateMessage(L""); return 0; }
+        if (wParam == kUpdateMessageTimer) { ShowUpdateMessage(L""); return 0; }
         if (wParam == kSaveTimer) { KillTimer(window, kSaveTimer); SaveSettings(); return 0; }
         if (wParam == kOverlayBlockTimer) { KillTimer(window, kOverlayBlockTimer); ApplyOverlayBlocks(nullptr, nullptr); return 0; }
         if (wParam == kToastTimer) { KillTimer(window, kToastTimer); g_toast.clear(); RenderOverlay(); return 0; }
-        if (wParam == kReportMessageTimer) { KillTimer(window, kReportMessageTimer); g_reportMessage.clear(); UpdateLimiterUi(); return 0; }
+        if (wParam == kReportMessageTimer) { KillTimer(window, kReportMessageTimer); g_reportMessage.clear(); SetTextIfChanged(g_controls.reportMessage, L""); UpdateLimiterUi(); return 0; }
         break;
     case kForegroundChangedMessage:
         SyncFreeSync();
