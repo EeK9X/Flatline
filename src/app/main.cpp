@@ -5094,9 +5094,12 @@ void FillDisc(HDC dc, double cx, double cy, double radius, COLORREF color) {
     }
 }
 
-// An on / off switch, drawn at `left` in the middle of the row: 40 by 20.
+// An on / off switch, 40 by 20, with its state in words next to it. In the middle of the row, starting at `left`.
 constexpr int kSwitchW = 40;
-void DrawSwitch(HDC dc, const RECT& row, int left, bool on, bool hovered, bool disabled) {
+void DrawSwitch(const DRAWITEMSTRUCT* draw, int left, bool on) {
+    HDC dc = draw->hDC;
+    const RECT& row = draw->rcItem;
+    const bool disabled = (draw->itemState & ODS_DISABLED) != 0, filled = on && !disabled;
     const int h = Ui(20), w = Ui(kSwitchW), top = (row.top + row.bottom - h) / 2;
     const auto pill = [&](int inset, COLORREF color) {
         const double cy = top + h / 2.0, radius = h / 2.0 - inset;
@@ -5104,44 +5107,35 @@ void DrawSwitch(HDC dc, const RECT& row, int left, bool on, bool hovered, bool d
         FillDisc(dc, left + w - h / 2.0, cy, radius, color);
         Fill(dc, RECT{left + h / 2, top + inset, left + w - h / 2, top + h - inset}, color);
     };
-    const bool filled = on && !disabled;
     pill(0, filled ? AccentFill() : disabled ? DisabledColor() : BorderColor());
-    if (!filled) pill(std::max(1, Ui(1)), hovered && !disabled ? HoverBg() : SurfaceBg());
+    if (!filled) pill(std::max(1, Ui(1)), draw->hwndItem == g_hoverButton && !disabled ? HoverBg() : SurfaceBg());
     FillDisc(dc, on ? left + w - h / 2.0 : left + h / 2.0, top + h / 2.0, Ui(6), filled ? RGB(255, 255, 255) : disabled ? DisabledColor() : MutedColor());
-}
-
-// The overlay's switch: at the row's left edge, with its state in words next to it.
-void PaintSwitch(const DRAWITEMSTRUCT* draw, bool on) {
-    RECT row = draw->rcItem;
-    Fill(draw->hDC, row, PageBg());
-    DrawSwitch(draw->hDC, row, row.left, on, draw->hwndItem == g_hoverButton, false);
-    std::array<wchar_t, 16> text{}; GetWindowTextW(draw->hwndItem, text.data(), static_cast<int>(text.size()));
-    SetBkMode(draw->hDC, TRANSPARENT);
-    SetTextColor(draw->hDC, TextColor());
-    RECT label = row; label.left += Ui(kSwitchW) + Ui(12);
-    DrawTextW(draw->hDC, text.data(), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) {
-        label.left -= Ui(6);   // Around the text, like a check box: the switch has no room to its left.
-        FocusRing(draw->hDC, label, CLR_INVALID, 0);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, disabled ? DisabledColor() : TextColor());
+    RECT state = row; state.left = left + w + Ui(12);
+    DrawTextW(dc, on ? L"On" : L"Off", -1, &state, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) {   // Around the word, like a check box.
+        state.right = std::min<LONG>(row.right, state.left + UiTextWidth(L"Off") + Ui(6));
+        state.left -= Ui(6);
+        FocusRing(dc, state, CLR_INVALID, 0);
     }
 }
 
-// A row that turns a whole feature on or off (IsSwitchId): its name on the left, the switch at the right edge.
+// A row that turns a whole feature on or off (IsSwitchId): its name, then the switch right after it (EeK), in line
+// with the page's other switches.
 void PaintSwitchRow(const DRAWITEMSTRUCT* draw) {
-    const RECT& row = draw->rcItem;
-    const bool disabled = (draw->itemState & ODS_DISABLED) != 0;
-    Fill(draw->hDC, row, PageBg());
-    const int left = row.right - Ui(kSwitchW);
-    DrawSwitch(draw->hDC, row, left, CheckState(static_cast<int>(draw->CtlID)), draw->hwndItem == g_hoverButton, disabled);
-    std::array<wchar_t, 96> text{}; GetWindowTextW(draw->hwndItem, text.data(), static_cast<int>(text.size()));
+    const int id = static_cast<int>(draw->CtlID);
+    const std::initializer_list<int> hdr{kIdHdrSwitch, kIdHdrFixOn, kIdSdrHdrOn}, blocks{kIdExpOverlayBlock, kIdExpBgApps}, alone{id};
+    const auto in = [&](std::initializer_list<int> ids) { return std::find(ids.begin(), ids.end(), id) != ids.end(); };
+    int nameW = 0;
+    for (const int other : in(hdr) ? hdr : in(blocks) ? blocks : alone)
+        if (HWND row = GetDlgItem(GetParent(draw->hwndItem), other)) nameW = std::max(nameW, UiTextWidth(ControlText(row).c_str()));
+    Fill(draw->hDC, draw->rcItem, PageBg());
+    RECT name = draw->rcItem; name.right = name.left + nameW + Ui(2);
     SetBkMode(draw->hDC, TRANSPARENT);
-    SetTextColor(draw->hDC, disabled ? DisabledColor() : TextColor());
-    RECT label = row; label.right = left - Ui(12);
-    DrawTextW(draw->hDC, text.data(), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-    if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) {
-        const int mid = (row.top + row.bottom) / 2;   // Around the switch.
-        FocusRing(draw->hDC, RECT{left - Ui(4), mid - Ui(14), row.right, mid + Ui(14)}, CLR_INVALID, 0);
-    }
+    SetTextColor(draw->hDC, (draw->itemState & ODS_DISABLED) ? DisabledColor() : TextColor());
+    DrawTextW(draw->hDC, ControlText(draw->hwndItem).c_str(), -1, &name, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    DrawSwitch(draw, name.right + Ui(12), CheckState(id));
 }
 
 // Sliders: a thin track filled up to the thumb, and a round thumb. Same in both themes.
@@ -17437,7 +17431,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (TabIndexForId(id) >= 0) PaintTab(draw, TabIndexForId(id));
         else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
         else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());
-        else if (id == kIdShowOverlay) PaintSwitch(draw, g_settings.overlayShown);
+        else if (id == kIdShowOverlay) { Fill(draw->hDC, draw->rcItem, PageBg()); DrawSwitch(draw, draw->rcItem.left, g_settings.overlayShown); }
         else if (OverlayTitleBit(id)) PaintSection(draw, (g_settings.overlayClosed & OverlayTitleBit(id)) == 0);
         else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));
         else if (IsLayoutId(id)) PaintSegment(draw, id - kIdLayoutFirst == g_settings.overlayLayout);
