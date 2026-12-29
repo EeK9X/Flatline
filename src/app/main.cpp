@@ -15789,6 +15789,7 @@ template <typename F> std::vector<uint32_t> DrawnPixels(int w, int h, F draw) {
 void SaveWindowPicture(HWND window, const std::filesystem::path& file) {
     RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
     HandleWaitingMessages();
+    DwmFlush();   // PrintWindow copies what the compositor has: without this, a new window can come out blank.
     RECT r{}; GetWindowRect(window, &r);
     const int w = r.right - r.left, h = r.bottom - r.top;
     const auto rgb = DrawnPixels(w, h, [&](HDC dc, HDC) { PrintWindow(window, dc, PW_RENDERFULLCONTENT); });
@@ -17359,6 +17360,33 @@ void EndSessionWithLastFrames() {
     EndSession();
 }
 
+// Every button, tab, switch and check box of the main window, by its id.
+void PaintOwnerDrawn(const DRAWITEMSTRUCT* draw) {
+    const int id = static_cast<int>(draw->CtlID);
+    if (TabIndexForId(id) >= 0) PaintTab(draw, TabIndexForId(id));
+    else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
+    else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());
+    else if (id == kIdShowOverlay) { Fill(draw->hDC, draw->rcItem, PageBg()); DrawSwitch(draw, draw->rcItem.left, g_settings.overlayShown); }
+    else if (GroupTitleBit(id)) PaintSection(draw, GroupOpen(id));
+    else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));
+    else if (IsLayoutId(id)) PaintSegment(draw, id - kIdLayoutFirst == g_settings.overlayLayout);
+    else if (IsDesignId(id)) PaintSegment(draw, id - kIdDesignFirst == g_settings.overlayDesign);
+    else if (IsRateId(id)) PaintSegment(draw, id - kIdRateFirst == g_settings.overlayRate);
+    else if (IsFpsSizeId(id)) PaintSegment(draw, (id - kIdFpsSizeFirst == 1) == FpsLargeSetting());
+    else if (IsSpanId(id)) PaintSegment(draw, std::array<int, 3>{5, 10, 20}[static_cast<size_t>(id - kIdSpanFirst)] == g_settings.graphSpan);
+    else if (IsThemeId(id)) PaintSegment(draw, id - kIdThemeFirst == g_settings.themeMode);
+    else if (IsCornerId(id)) PaintCorner(draw, id - kIdCornerFirst);
+    else if (IsSwitchId(id)) PaintSwitchRow(draw);
+    else if (IsCheckId(id)) PaintCheck(draw);
+    else if (IsSectionId(id)) PaintSection(draw, g_sectionOpen[static_cast<size_t>(id - kIdSectionFirst)]);
+    else if (id == kIdPresentationHeader) PaintSection(draw, g_presentationOpen);
+    else if (id == kIdLatencyHeader) PaintSection(draw, g_latencyOpen);
+    else if (id == kIdOverlayMore) PaintSection(draw, g_overlayMoreOpen);
+    else if (id == kIdHdrMore) PaintSection(draw, g_hdrMoreOpen);
+    else if (IsGroupId(id)) PaintGroupOpener(draw, id - kIdGroupFirst);
+    else PaintButton(draw);
+}
+
 LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     if (kTaskbarCreated && message == kTaskbarCreated && !g_osdPreviewMode) { PutTrayIconBack(); return 0; }
     switch (message) {
@@ -17483,30 +17511,15 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_DRAWITEM: {
         auto* draw = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-        const int id = static_cast<int>(draw->CtlID);
         if (draw->CtlType == ODT_COMBOBOX) { PaintCombo(draw); return TRUE; }
-        if (TabIndexForId(id) >= 0) PaintTab(draw, TabIndexForId(id));
-        else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
-        else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());
-        else if (id == kIdShowOverlay) { Fill(draw->hDC, draw->rcItem, PageBg()); DrawSwitch(draw, draw->rcItem.left, g_settings.overlayShown); }
-        else if (GroupTitleBit(id)) PaintSection(draw, GroupOpen(id));
-        else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));
-        else if (IsLayoutId(id)) PaintSegment(draw, id - kIdLayoutFirst == g_settings.overlayLayout);
-        else if (IsDesignId(id)) PaintSegment(draw, id - kIdDesignFirst == g_settings.overlayDesign);
-        else if (IsRateId(id)) PaintSegment(draw, id - kIdRateFirst == g_settings.overlayRate);
-        else if (IsFpsSizeId(id)) PaintSegment(draw, (id - kIdFpsSizeFirst == 1) == FpsLargeSetting());
-        else if (IsSpanId(id)) PaintSegment(draw, std::array<int, 3>{5, 10, 20}[static_cast<size_t>(id - kIdSpanFirst)] == g_settings.graphSpan);
-        else if (IsThemeId(id)) PaintSegment(draw, id - kIdThemeFirst == g_settings.themeMode);
-        else if (IsCornerId(id)) PaintCorner(draw, id - kIdCornerFirst);
-        else if (IsSwitchId(id)) PaintSwitchRow(draw);
-        else if (IsCheckId(id)) PaintCheck(draw);
-        else if (IsSectionId(id)) PaintSection(draw, g_sectionOpen[static_cast<size_t>(id - kIdSectionFirst)]);
-        else if (id == kIdPresentationHeader) PaintSection(draw, g_presentationOpen);
-        else if (id == kIdLatencyHeader) PaintSection(draw, g_latencyOpen);
-        else if (id == kIdOverlayMore) PaintSection(draw, g_overlayMoreOpen);
-        else if (id == kIdHdrMore) PaintSection(draw, g_hdrMoreOpen);
-        else if (IsGroupId(id)) PaintGroupOpener(draw, id - kIdGroupFirst);
-        else PaintButton(draw);
+        // Drawn off screen first: a switch is made of layers, and a half-drawn one could show.
+        PaintBuffered(draw->hwndItem, draw->hDC, [&](HDC dc, const RECT&) {
+            HGDIOBJ oldFont = SelectObject(dc, GetCurrentObject(draw->hDC, OBJ_FONT));
+            DRAWITEMSTRUCT buffered = *draw;
+            buffered.hDC = dc;
+            PaintOwnerDrawn(&buffered);
+            SelectObject(dc, oldFont);
+        });
         return TRUE;
     }
     case WM_COMMAND:
