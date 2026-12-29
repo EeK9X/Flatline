@@ -658,8 +658,7 @@ std::wstring g_sessionProcess;
 std::string g_sessionStarted;
 int g_analyzerTicks{};
 UINT g_analyzerIntervalMs{};
-bool g_overlayTooTall{};
-// The overlay is taller than its screen (shown on the Overlay tab).
+bool g_overlayTooTall{};   // The overlay is taller than its screen (shown on the Overlay tab).
 // Built-in comparison with PresentMon's console tool.
 HANDLE g_verifyProcess{};
 DWORD g_verifyPid{};
@@ -12284,55 +12283,51 @@ int LayoutHdrPage(int w) {
     text(c.hdrGame, Ui(8));
     text(c.hdrGameNotes, Ui(8));
     y += Ui(12);
+    // The settings under a check box: one indent and one label column for both sections below. Labels go above when it's narrow.
+    const int indent = Ui(24);
+    const int readW = std::max(SliderReadoutWidth(), UiTextWidth(L"10000 nits") + Ui(4));
+    const int labelW = MaxTextWidth({L"Game's peak brightness", L"Brightest highlights", L"Overall brightness"}) + Ui(16);
+    auto check = [&](HWND control, int left) { Place(control, left, y, w - left, row); y += row; };
+    auto label = [&](HWND control, int controlW) {   // Returns where its control starts.
+        const bool stacked = indent + labelW + controlW > w;
+        Place(control, indent, y, stacked ? w - indent : labelW, stacked ? line + Ui(4) : row);
+        if (stacked) y += line + Ui(6);
+        return stacked ? indent : indent + labelW;
+    };
+    auto combo = [&](HWND name, HWND list) {
+        const int x = label(name, ComboFitWidth(list));
+        PlaceCombo(list, x, y, w - x, row);
+        y += row + RowGap();
+    };
+    auto slider = [&](HWND name, HWND control, HWND readout) {
+        const int x = label(name, Ui(120) + readW);
+        PlaceSlider(control, x, y, std::max(Ui(80), w - x - readW - RowGap()), row);
+        Place(readout, w - readW, y, readW, row);
+        y += row + RowGap();
+    };
+    auto note = [&](HWND control) {
+        const int h = UiWrappedTextHeight(ControlText(control), w - indent);
+        Place(control, indent, y, w - indent, h);
+        y += h + Ui(8);
+    };
     // Fixes for HDR games (1.42).
     {
         header(c.hdrFixHeader);
         text(c.hdrFixHint, Ui(8));
-        auto check = [&](HWND control, int indent) { Place(control, indent, y, w - indent, row); y += row; };
         check(c.hdrFixOn, 0);
         // Its settings show while it is on (2.15).
         const bool fixOn = CheckState(kIdHdrFixOn);
         SetVisible({c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixGamePeakLabel, c.hdrFixGamePeak, c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout, c.hdrFixPeakInfo,
                     c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout, c.hdrFixCompare}, fixOn);
         if (fixOn) {
-        const int indent = Ui(24);
-        check(c.hdrFixBlack, indent);
-        check(c.hdrFixTonemap, indent);
-        y += Ui(4);
-        const int readW = std::max(SliderReadoutWidth(), UiTextWidth(L"10000 nits") + Ui(4));
-        // Both sliders share one indent and one label column.
-        const int labelW = MaxTextWidth({L"Game's peak brightness", L"Brightest highlights", L"Overall brightness"}) + Ui(16);
-        // 1.50: the game's own peak, a list in the same label column.
-        {
-            const int left = indent;
-            const int comboW = ComboFitWidth(c.hdrFixGamePeak);
-            const bool stacked = left + labelW + comboW > w;
-            int x = left + labelW;
-            if (stacked) { Place(c.hdrFixGamePeakLabel, left, y, w - left, line + Ui(4)); y += line + Ui(6); x = left; }
-            else Place(c.hdrFixGamePeakLabel, left, y, labelW, row);
-            PlaceCombo(c.hdrFixGamePeak, x, y, w - x, row);
-            y += row + RowGap();
-        }
-        auto slider = [&](HWND label, HWND control, HWND readout, int left) {
-            const bool stacked = left + labelW + Ui(120) + readW > w;
-            int x = left + labelW;
-            if (stacked) { Place(label, left, y, w - left, line + Ui(4)); y += line + Ui(6); x = left; }
-            else Place(label, left, y, labelW, row);
-            const int sliderW = std::max(Ui(80), w - x - readW - RowGap());
-            PlaceSlider(control, x, y, sliderW, row);
-            Place(readout, x + sliderW + RowGap(), y, readW, row);
-            y += row + RowGap();
-        };
-        slider(c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout, indent);
-        {
-            const int x = indent;
-            const auto value = ControlText(c.hdrFixPeakInfo);
-            const int h = UiWrappedTextHeight(value, w - x);
-            Place(c.hdrFixPeakInfo, x, y, w - x, h);
-            y += h + Ui(8);
-        }
-        slider(c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout, indent);
-        check(c.hdrFixCompare, indent);
+            check(c.hdrFixBlack, indent);
+            check(c.hdrFixTonemap, indent);
+            y += Ui(4);
+            combo(c.hdrFixGamePeakLabel, c.hdrFixGamePeak);   // 1.50: the game's own peak.
+            slider(c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout);
+            note(c.hdrFixPeakInfo);
+            slider(c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout);
+            check(c.hdrFixCompare, indent);
         }
         y += Ui(6);
         text(c.hdrFixStatus, Ui(20));
@@ -12349,39 +12344,14 @@ int LayoutHdrPage(int w) {
         SetVisible({c.sdrHdrHighlightsLabel, c.sdrHdrHighlights, c.sdrHdrSrgb}, sdrOn);
         SetVisible({c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrPeakInfo, c.sdrHdrLimit}, brighter);
         if (sdrOn) {
-        const int indent = Ui(24);
-        const int readW = std::max(SliderReadoutWidth(), UiTextWidth(L"10000 nits") + Ui(4));
-        const int labelW = MaxTextWidth({L"Game's peak brightness", L"Brightest highlights", L"Overall brightness"}) + Ui(16);   // The same column as the fixes above.
-        const bool stacked = indent + labelW + Ui(120) + readW > w;
-        int x = indent + labelW;
-        // 1.51: Highlights, a list in the same label column, above the peak.
-        {
-            const int comboW = ComboFitWidth(c.sdrHdrHighlights);
-            const bool comboStacked = indent + labelW + comboW > w;
-            int cx = indent + labelW;
-            if (comboStacked) { Place(c.sdrHdrHighlightsLabel, indent, y, w - indent, line + Ui(4)); y += line + Ui(6); cx = indent; }
-            else Place(c.sdrHdrHighlightsLabel, indent, y, labelW, row);
-            PlaceCombo(c.sdrHdrHighlights, cx, y, w - cx, row);
-            y += row + RowGap();
-        }
-        if (brighter) {
-        if (stacked) { Place(c.sdrHdrPeakLabel, indent, y, w - indent, line + Ui(4)); y += line + Ui(6); x = indent; }
-        else Place(c.sdrHdrPeakLabel, indent, y, labelW, row);
-        const int sliderW = std::max(Ui(80), w - x - readW - RowGap());
-        PlaceSlider(c.sdrHdrPeak, x, y, sliderW, row);
-        Place(c.sdrHdrPeakReadout, x + sliderW + RowGap(), y, readW, row);
-        y += row + RowGap();
-        {
-            const auto value = ControlText(c.sdrHdrPeakInfo);
-            const int h = UiWrappedTextHeight(value, w - indent);
-            Place(c.sdrHdrPeakInfo, indent, y, w - indent, h);
-            y += h + Ui(8);
-        }
-        Place(c.sdrHdrLimit, indent, y, w - indent, row);
-        y += row;
-        }
-        Place(c.sdrHdrSrgb, indent, y, w - indent, row);
-        y += row + RowGap();
+            combo(c.sdrHdrHighlightsLabel, c.sdrHdrHighlights);   // 1.51
+            if (brighter) {
+                slider(c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout);
+                note(c.sdrHdrPeakInfo);
+                check(c.sdrHdrLimit, indent);
+            }
+            check(c.sdrHdrSrgb, indent);
+            y += RowGap();
         }
         text(c.sdrHdrStatus, Ui(20));
     }
