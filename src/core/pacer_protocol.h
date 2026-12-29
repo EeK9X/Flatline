@@ -539,8 +539,8 @@ constexpr int32_t PacerQualityFromSize(uint32_t renderWidth, uint32_t outputWidt
 }
 
 // The mode to show for DLSS. A game's own word counts, as its size may move within a mode (dynamic resolution).
-// Two cases go by the size: a mod that turns FSR into DLSS (OptiScaler) picks the mode once, from the first frame,
-// and keeps it when the game's mode changes; and Ultra Performance has one fixed size, so any other size disproves it.
+// Two cases go by the size: a mod that turns FSR into DLSS makes the mode up (OptiScaler before 0.9.5 can give Ultra
+// Performance for every size); and Ultra Performance has one fixed size, so any other size disproves it.
 constexpr int32_t ShownDlssQuality(int32_t given, bool translated, uint32_t renderWidth, uint32_t outputWidth) {
     const int32_t bySize = PacerQualityFromSize(renderWidth, outputWidth);
     if (bySize == kPacerQualityUnknown) return given;
