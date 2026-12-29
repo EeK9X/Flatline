@@ -4569,20 +4569,18 @@ void RecreateUiFont() {
     for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.amdCapHeader, g_controls.itemsHeader, g_controls.styleHeader, g_controls.positionHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
                       g_controls.motionGame, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.presetHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
         if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
-    // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font.
+    // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font. Sliders (all, 2.15): the circle.
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM) -> BOOL {
         wchar_t cls[32]{};
         GetClassNameW(child, cls, 32);
         if (_wcsicmp(cls, WC_COMBOBOXW) == 0) {
             SendMessageW(child, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), ComboFieldItemHeight());
             SendMessageW(child, CB_SETITEMHEIGHT, 0, ComboListItemHeight());
+        } else if (_wcsicmp(cls, TRACKBAR_CLASSW) == 0) {
+            SendMessageW(child, TBM_SETTHUMBLENGTH, Ui(20), 0);   // PlaceSlider counts on the same size in all of them.
         }
         return TRUE;
     }, 0);
-    std::vector<HWND> sliders{g_controls.textSizeSlider, g_controls.capSlider, g_controls.marginSlider, g_controls.textSlider, g_controls.bgSlider, g_controls.vrrSlider, g_controls.motionGain};
-    sliders.insert(sliders.end(), g_controls.groupScales.begin(), g_controls.groupScales.end());
-    for (HWND slider : sliders)
-        if (slider) SendMessageW(slider, TBM_SETTHUMBLENGTH, Ui(20), 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -11902,7 +11900,7 @@ void SyncHdrFixControls() {
     else
         info = L"Highlights are fitted under " + std::to_wstring(peak) + L" nits, below your display's " + std::to_wstring(maxPeak) + L".";
     if (rule.hdrGamePeakNits == 0 && core::HdrFixNeedsFit(source, peak))
-        info += L" Set Game's peak brightness to match its HDR menu.";
+        info = L"Set Game's peak brightness to match its HDR menu.";
     SetTextIfChanged(c.hdrFixPeakInfo, info);
     const int gain = std::clamp(rule.hdrBrightness, 50, 200);
     if (static_cast<int>(SendMessageW(c.hdrFixGain, TBM_GETPOS, 0, 0)) != gain) SendMessageW(c.hdrFixGain, TBM_SETPOS, TRUE, gain);

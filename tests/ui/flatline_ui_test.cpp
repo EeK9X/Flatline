@@ -14,6 +14,7 @@
 // Flatline requires administrator rights, so this test must run elevated too (GitHub's Windows runners are).
 #define NOMINMAX
 #include <windows.h>
+#include <commctrl.h>
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <shlobj.h>
@@ -24,6 +25,7 @@
 #include <iterator>
 #include <random>
 #include <filesystem>
+#include <functional>
 #include <algorithm>
 #include <array>
 #include <tlhelp32.h>
@@ -460,6 +462,14 @@ int WordCount(const std::wstring& text) {
     int count = 0;
     for (std::wstring word; in >> word;) count += std::any_of(word.begin(), word.end(), [](wchar_t c) { return iswalnum(c) != 0; });
     return count;
+}
+
+// The circle's size of every slider, on screen or not (2.15: the HDR tab's had their own).
+BOOL CALLBACK CollectSliderSizes(HWND hwnd, LPARAM param) {
+    wchar_t cls[32] = {};
+    GetClassNameW(hwnd, cls, 32);
+    if (_wcsicmp(cls, TRACKBAR_CLASSW) == 0) reinterpret_cast<std::vector<LRESULT>*>(param)->push_back(SendMessageW(hwnd, TBM_GETTHUMBLENGTH, 0, 0));
+    return TRUE;
 }
 
 std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<int>& longTexts = {}) {
@@ -1328,6 +1338,10 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     // --- Every tab ---------------------------------------------------------------------------------------------
+    std::vector<LRESULT> sliderSizes;
+    EnumChildWindows(main, CollectSliderSizes, reinterpret_cast<LPARAM>(&sliderSizes));
+    Check(sliderSizes.size() > 5 && std::adjacent_find(sliderSizes.begin(), sliderSizes.end(), std::not_equal_to<>()) == sliderSizes.end(),
+          L"every slider has the same circle (" + std::to_wstring(sliderSizes.size()) + L" sliders)");
     int darkBrightness = -1;
     for (int tab = 0; tab < kTabCount; ++tab) {
         const bool clicked = Click(main, kIdTabFirst + tab, 1200);
