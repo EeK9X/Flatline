@@ -130,6 +130,7 @@ std::vector<GraphSample> StutterSamples(const std::vector<GraphSample>& samples)
 // The graph's target: the cap's frame time, or the median frame time without a cap.
 double GraphTargetMs(int capFps, double medianMs);
 // Top of the graph: twice the target, or twice the median when the game runs below its cap.
+// Over 400 fps, higher: a frame counts as a stutter from 2 ms late, and that has to fit.
 double GraphTopMs(int capFps, double medianMs);
 
 // Short device names for the two-column overlay's titles:

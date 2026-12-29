@@ -182,7 +182,10 @@ double GraphTargetMs(int capFps, double medianMs) {
     return capFps > 0 ? 1000.0 / capFps : medianMs > 0 ? medianMs : 1000.0 / 60.0;
 }
 
-double GraphTopMs(int capFps, double medianMs) { return std::max(GraphTargetMs(capFps, medianMs), medianMs) * 2.0; }
+double GraphTopMs(int capFps, double medianMs) {
+    const double pace = std::max(GraphTargetMs(capFps, medianMs), medianMs);
+    return std::max(pace * 2.0, medianMs > 0 ? SpikeLimitMs(medianMs) * 1.1 : 0.0);
+}
 
 } // namespace spikebuster::core
 

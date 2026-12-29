@@ -2639,7 +2639,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
     if (w <= 2 || h <= 4) return;
     auto px = [&](int dip) { return MulDiv(dip, static_cast<int>(dpi), 96); };
     std::vector<core::FrameRecord> frames;
-    if (g_sessionPid) frames = g_analyzer.RecentFrames(span);
+    if (g_sessionPid) frames = g_analyzer.RecentFrames(span + 1.0);   // A second more, so the oldest frames shown have some before them to be judged by.
     const double target = GraphTargetMs();
     const double top = GraphTopMs(), bottom = target * style.floor;
     auto yOf = [&](double ms) { return r.bottom - 1 - static_cast<int>(std::lround(std::clamp((ms - bottom) / (top - bottom), 0.0, 1.0) * (h - 2))); };

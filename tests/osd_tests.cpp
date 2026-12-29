@@ -106,6 +106,7 @@ TEST(GraphRangeIsTwiceTheTarget) {
 TEST(GraphMakesRoomForAGameBelowItsCap) {
     CHECK(std::abs(GraphTargetMs(138, 11.1) - 1000.0 / 138) < 1e-9);   // The dashed line stays at the cap.
     CHECK(std::abs(GraphTopMs(138, 11.1) - 22.2) < 1e-9);
+    for (const double median : {1.0, 1.6, 2.0, 7.25, 16.7}) CHECK(GraphTopMs(0, median) > SpikeLimitMs(median));   // The Stutter line fits.
 }
 
 namespace {
