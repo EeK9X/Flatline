@@ -1,6 +1,6 @@
 {
-  "version": "2.12.490",
-  "zip": "Flatline-2.12.490-portable.zip",
-  "sha256": "e817b0e8126952570714cfda6fecf4d141dc7f86af9a6196459984380865706c",
-  "notes": "- Fixed: with a mod that turns a game's FSR into DLSS (OptiScaler), the overlay could show Ultra Performance in every mode. It now shows the mode that fits the resolution\n- Fixed: a DLSS preset set in the NVIDIA app or DLSSX could show as Default\n- The report lists the DLSS mode and preset the game and the driver ask for"
+  "version": "2.13.500",
+  "zip": "Flatline-2.13.500-portable.zip",
+  "sha256": "45f9b8c656ba61e88f42505c92ddef3cb48bc513bf65edc17d8fb1ab15b7a7b6",
+  "notes": "- Not a game is now a check box next to the game's name. The app stays on the Overview after you check it, so you can undo it there\n- Check for updates is a normal button that turns blue when there's a newer version\n- Check other apps is now called Find conflicts\n- Show overlay moved to the top of the Overlay tab, and Export report to Settings > Reports\n- Check boxes line up with the text above and below them"
 }
