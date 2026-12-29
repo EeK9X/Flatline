@@ -2681,7 +2681,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
     HPEN slowPen = CreatePen(PS_SOLID, thickness, style.slow);
     HPEN clipPen = CreatePen(PS_SOLID, thickness, style.clip);
     HGDIOBJ previous = SelectObject(dc, linePen);
-    bool havePoint = false;
+    bool havePoint = false, lastStutter = false;
     POINT last{};
     for (int c = 0; c < w; ++c) {
         const double v = columns[static_cast<size_t>(c)];
@@ -2689,7 +2689,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
         const POINT p{r.left + c, yOf(v)};
         const bool stutter = stutters[static_cast<size_t>(c)] >= 0;
         if (havePoint) {
-            SelectObject(dc, stutter ? slowPen : linePen);
+            SelectObject(dc, stutter || lastStutter ? slowPen : linePen);   // Both sides: the way down would cover the way up.
             MoveToEx(dc, last.x, last.y, nullptr);
             LineTo(dc, p.x, p.y);
         }
@@ -2699,6 +2699,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
             LineTo(dc, p.x, r.top + std::max(3, px(5)));
         }
         last = p;
+        lastStutter = stutter;
         havePoint = true;
     }
     SelectObject(dc, previous);

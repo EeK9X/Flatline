@@ -10,6 +10,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - The overlay's graph no longer shows steady low FPS as stutter. A frame turns yellow when it takes much longer than the ones just before it, the same rule the Analyzer uses
 - New: a check box on the Overlay tab for the graph's yellow Stutter line. It works in both styles: on in Tiles, off in Classic until you turn it on
 - Fixed: the graph's Target line was hidden behind the frame times, and the end of its sample in Tiles was cut off
+- Fixed: a stutter's spike in the graph was yellow on one side only, so it was easy to miss
 
 ### Experimental
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
