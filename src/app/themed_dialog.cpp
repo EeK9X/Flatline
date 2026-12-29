@@ -75,8 +75,10 @@ struct State {
     int clientW = 0, clientH = 0;
     int footerTop = 0;
     int clipped = 0;   // Single-line texts drawn narrower than they measure (UI tests).
-    // Balanced line breaks by font, width and text: layout runs on every paint.
-    std::map<std::tuple<HFONT, int, std::wstring>, std::wstring> wrapped;
+    int commandColumns = 1;   // 2 when one column of command links is taller than the screen (FitHeight).
+    int wrappedNotes = 0;     // Command links whose note took more than one line, at the last paint (pictures check).
+    // Line breaks by font, width, balancing and text: layout runs on every paint.
+    std::map<std::tuple<HFONT, int, double, std::wstring>, std::wstring> wrapped;
 };
 
 constexpr wchar_t kClass[] = L"Flatline.Dialog";
@@ -158,11 +160,13 @@ int TextWidth(HDC dc, HFONT font, const std::wstring& text) { return DrawnWidth(
 
 // A paragraph's line breaks for `width`: a plain wrap, evened out when it would end on
 // a short last line (a lone word or two, under 40% of the width), as tooltips do.
-const std::wstring& Wrapped(State& s, HDC dc, HFONT font, const std::wstring& text, int width) {
-    auto key = std::make_tuple(font, width, text);
+// shortLast 0 keeps the plain wrap: inside a command link's frame, evened-out lines
+// stop halfway and look like wrong line breaks (2.15).
+const std::wstring& Wrapped(State& s, HDC dc, HFONT font, const std::wstring& text, int width, double shortLast = 0.4) {
+    auto key = std::make_tuple(font, width, shortLast, text);
     auto found = s.wrapped.find(key);
     if (found != s.wrapped.end()) return found->second;
-    std::wstring out = core::BalanceWrap(text, width, [dc, font](const std::wstring& t) { return TextWidth(dc, font, t); }, 0.4);
+    std::wstring out = core::BalanceWrap(text, width, [dc, font](const std::wstring& t) { return TextWidth(dc, font, t); }, shortLast);
     return s.wrapped.emplace(std::move(key), std::move(out)).first->second;
 }
 
@@ -199,7 +203,7 @@ int Layout(State& s, HDC dc, bool paint) {
     const Palette c = Colors();
     const int pad = Dip(s, 24), w = s.clientW;
     s.hits.clear();
-    if (paint) s.clipped = 0;
+    if (paint) s.clipped = s.wrappedNotes = 0;
     if (paint) Fill(dc, RECT{0, 0, w, s.clientH}, c.bg);
     SetBkMode(dc, TRANSPARENT);
     int y = pad;
@@ -284,27 +288,41 @@ int Layout(State& s, HDC dc, bool paint) {
         y += h + Dip(s, 2);
     }
 
-    // Command links: one wide button per choice, title and a short note.
+    // Command links: one wide button per choice, title and a short note. They span the whole
+    // dialog, mark included, so both margins are the same.
     if (!s.commands.empty()) y += Dip(s, 16);
-    for (const auto& cmd : s.commands) {
-        const int innerPad = Dip(s, 12);
-        const int textW = w - pad - left - innerPad * 2;
-        const std::wstring& title = Wrapped(s, dc, s.boldFont, cmd.title, textW);
-        const std::wstring& note = Wrapped(s, dc, s.noteFont, cmd.note, textW);
-        const int th = TextHeight(dc, s.boldFont, title, textW);
-        const int nh = note.empty() ? 0 : TextHeight(dc, s.noteFont, note, textW);
-        const int h = th + (nh ? nh + Dip(s, 2) : 0) + innerPad * 2 - Dip(s, 4);
-        RECT box{left, y, w - pad, y + h};
-        const int index = static_cast<int>(s.hits.size());
-        s.hits.push_back({Kind::Command, cmd.id, box});
-        if (paint) {
+    const int gap = Dip(s, 8), innerPad = Dip(s, 12);
+    const size_t columns = static_cast<size_t>(s.commandColumns);
+    for (size_t first = 0; first < s.commands.size(); first += columns) {
+        if (first) y += gap;
+        const size_t end = std::min(first + columns, s.commands.size());
+        const int inRow = static_cast<int>(end - first);   // A last one alone takes the whole row.
+        const int boxW = (w - pad * 2 - gap * (inRow - 1)) / inRow, textW = boxW - innerPad * 2;
+        int rowH = 0;
+        for (size_t i = first; i < end; ++i) {
+            const auto& cmd = s.commands[i];
+            const int th = TextHeight(dc, s.boldFont, Wrapped(s, dc, s.boldFont, cmd.title, textW, 0), textW);
+            const int nh = TextHeight(dc, s.noteFont, Wrapped(s, dc, s.noteFont, cmd.note, textW, 0), textW);
+            rowH = std::max(rowH, th + (nh ? nh + Dip(s, 2) : 0) + innerPad * 2 - Dip(s, 4));
+        }
+        for (size_t i = first; i < end; ++i) {
+            const auto& cmd = s.commands[i];
+            const int x = pad + static_cast<int>(i - first) * (boxW + gap);
+            const RECT box{x, y, x + boxW, y + rowH};
+            const int index = static_cast<int>(s.hits.size());
+            s.hits.push_back({Kind::Command, cmd.id, box});
+            if (!paint) continue;
+            const std::wstring& title = Wrapped(s, dc, s.boldFont, cmd.title, textW, 0);
+            const std::wstring& note = Wrapped(s, dc, s.noteFont, cmd.note, textW, 0);
+            const int th = TextHeight(dc, s.boldFont, title, textW);
             const bool hot = s.hover == index;
             RoundRectFill(dc, box, hot ? c.hover : c.bg, hot ? c.accent : c.border, Dip(s, 8));
             PaintText(dc, s.boldFont, c.text, title, RECT{box.left + innerPad, box.top + innerPad - Dip(s, 2), box.right - innerPad, box.top + innerPad + th}, DT_WORDBREAK);
-            if (nh) PaintText(dc, s.noteFont, c.muted, note, RECT{box.left + innerPad, box.top + innerPad + th, box.right - innerPad, box.bottom}, DT_WORDBREAK);
+            if (!note.empty()) PaintText(dc, s.noteFont, c.muted, note, RECT{box.left + innerPad, box.top + innerPad + th, box.right - innerPad, box.bottom}, DT_WORDBREAK);
+            if (note.find(L'\n') != std::wstring::npos) ++s.wrappedNotes;
             if (s.keyboard && s.focus == index) { RECT f = box; InflateRect(&f, Dip(s, 2), Dip(s, 2)); FrameRect(dc, &f, static_cast<HBRUSH>(GetStockObject(g_dark ? WHITE_BRUSH : BLACK_BRUSH))); }
         }
-        y += h + Dip(s, 8);
+        y += rowH;
     }
 
     // Details, behind a link.
@@ -406,11 +424,16 @@ int Layout(State& s, HDC dc, bool paint) {
 }
 
 // A long message taller than the screen (a 4K TV at 300% has 720 DIP): widen the
-// dialog in steps, up to `maxW`, until its client area fits in `maxH`.
+// dialog in steps, up to `maxW`, until its client area fits in `maxH`. A long list of
+// command links gains nothing from width alone: it goes to two columns.
 int FitHeight(State& s, HDC dc, int maxW, int maxH) {
     int height = Layout(s, dc, false);
     while (height > maxH && s.clientW + Dip(s, 40) <= maxW) {
         s.clientW += Dip(s, 40);
+        height = Layout(s, dc, false);
+    }
+    if (height > maxH && s.commands.size() > 2) {
+        s.commandColumns = 2;
         height = Layout(s, dc, false);
     }
     return height;
@@ -589,12 +612,12 @@ LRESULT CALLBACK DialogProc(HWND window, UINT message, WPARAM wParam, LPARAM lPa
     return DefWindowProcW(window, message, wParam, lParam);
 }
 
-// Width from the amount of text: 440 DIP, 520 for long messages, 680 for lists, 480 with command links.
+// Width from the amount of text: 440 DIP, 520 for long messages, 680 for lists, 520 with command links.
 int InitialWidth(const State& s) {
     size_t chars = s.heading.size() + s.details.size();
     for (const auto& b : s.body) chars += b.text.size();
     int width = Dip(s, chars > 1400 ? 680 : chars > 700 ? 520 : 440);
-    if (!s.commands.empty()) width = std::max(width, Dip(s, 480));
+    if (!s.commands.empty()) width = std::max(width, Dip(s, 520));
     return width;
 }
 
@@ -758,7 +781,7 @@ int ThemedMessageBox(HWND owner, const wchar_t* text, const wchar_t* caption, UI
 }
 
 bool RenderPreview(const TASKDIALOGCONFIG* config, UINT dpi, int& width, int& height, std::vector<uint32_t>& pixels,
-                   bool expanded, int* clipped) {
+                   bool expanded, int* clipped, int* wrappedNotes) {
     if (!config) return false;
     State s;
     FromConfig(s, config);
@@ -785,6 +808,7 @@ bool RenderPreview(const TASKDIALOGCONFIG* config, UINT dpi, int& width, int& he
         Layout(s, dc, true);
         GdiFlush();
         if (clipped) *clipped = s.clipped;
+        if (wrappedNotes) *wrappedNotes = s.wrappedNotes;
         width = s.clientW;
         height = s.clientH;
         pixels.assign(static_cast<const uint32_t*>(bits), static_cast<const uint32_t*>(bits) + static_cast<size_t>(width) * static_cast<size_t>(height));

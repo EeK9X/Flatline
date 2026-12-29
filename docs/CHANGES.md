@@ -5,6 +5,15 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.15
+### Stable
+- Choices in the Uninstall and Start with Windows windows are centered
+
+### Experimental
+- Tidier windows for Keep overlays out of games and Stop RGB and sensor apps: even margins, no odd line breaks, and a long list fits a 4K TV at 300%
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.15
+
 ## 2.14
 ### Stable
 - The overlay's graph no longer shows steady low FPS as stutter. A frame turns yellow when it takes much longer than the ones just before it, the same rule the Analyzer uses

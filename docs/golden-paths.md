@@ -15,6 +15,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 2. The title bar and About show the same version as the zip name. UI: First start, About.
 3. Every tab opens, and every control fits inside the window, at the default size and at every text size.
    UI: Every tab, Text size; `--osd-preview` resize-check.txt and dialog-check.txt (100 to 525%).
+   A list of choices (Keep overlays out of games, Stop RGB and sensor apps) shows each choice's note on one line, has even
+   margins and is never taller than a 4K TV at 300% (bug fixed in 2.15). `--osd-preview` dialog-check.txt and
+   dialog-overlays pictures. Unit: DialogWrapEvensOnlyShortLastLines.
 4. Dark theme is the default, and Light switches every page. UI: First start (dark title bar), Settings.
 5. The text size slider has 5 stops with 100% in the middle, and Reset window size goes back to the default
    size. Unit: text_size_tests. UI: Text size.

@@ -9609,6 +9609,17 @@ void ShowExperimentalResult(const wchar_t* heading, const std::wstring& summary,
     spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
 }
 
+constexpr wchar_t kOverlaysHeading[] = L"Which overlays should stay out of your games?";
+constexpr wchar_t kOverlaysText[] = L"A blocked overlay can't load into any game, from the game's next start. Its own app keeps working. ReShade, Special K and your GPU's own tools are never blocked.";
+
+std::wstring OverlayChoiceText(const core::BlockableOverlay& overlay, bool blocked) {
+    return (blocked ? L"Allow " : L"Block ") + core::OverlayName(overlay.id) + (blocked ? L" again\nBlocked now." : std::wstring(L"\n") + overlay.stops);
+}
+
+std::wstring StopAppText(const std::wstring& app, const std::wstring& parts) {
+    return L"Stop " + app + L"\nStops " + parts + L", also after a restart.";
+}
+
 // The overlay list: one command link per overlay found on this PC; each click blocks or unblocks it.
 void ChooseOverlays() {
     for (;;) {
@@ -9621,7 +9632,7 @@ void ChooseOverlays() {
             const auto count = std::count_if(files.begin(), files.end(), [&](const auto& f) { return f.id == b.id; });
             if (!count && !chosen.count(b.id)) continue;
             const bool on = chosen.count(b.id) != 0;
-            texts.push_back((on ? L"Allow " : L"Block ") + core::OverlayName(b.id) + (on ? L" again\nBlocked now." : std::wstring(L"\n") + b.stops));
+            texts.push_back(OverlayChoiceText(b, on));
             ids.push_back(b.id);
         }
         constexpr int kFirst = 400, kDone = 399;
@@ -9632,10 +9643,10 @@ void ChooseOverlays() {
         config.hwndParent = IsWindowVisible(g_settingsWindow) ? g_settingsWindow : nullptr;
         config.pszWindowTitle = L"Keep overlays out of games (experimental)";
         config.pszMainIcon = TD_INFORMATION_ICON;
-        config.pszMainInstruction = texts.empty() ? L"No overlays found on this PC" : L"Which overlays should stay out of your games?";
+        config.pszMainInstruction = texts.empty() ? L"No overlays found on this PC" : kOverlaysHeading;
         config.pszContent = texts.empty()
             ? L"Flatline looked for Steam, Discord, RTSS, OBS, Epic, EA, Ubisoft, GOG and Overwolf."
-            : L"A blocked overlay can't load into any game, from the game's next start. Its own app keeps working. ReShade, Special K and your GPU's own tools are never blocked.";
+            : kOverlaysText;
         config.pButtons = buttons.data();
         config.cButtons = static_cast<UINT>(buttons.size());
         config.nDefaultButton = kDone;
@@ -9690,7 +9701,7 @@ void ChooseBackgroundApps() {
             if (services) parts += std::to_wstring(services) + (services == 1 ? L" service" : L" services");
             if (startup) parts += (parts.empty() ? L"" : L" and ") + std::to_wstring(startup) + (startup == 1 ? L" startup entry" : L" startup entries");
             if (a.stoppedByFlatline) texts.push_back(L"Restore " + a.app + L"\nStopped by Flatline. Restore puts back exactly what was changed.");
-            else if (on) texts.push_back(L"Stop " + a.app + L"\nStops " + parts + L". They stay off when Windows starts, until you restore them.");
+            else if (on) texts.push_back(StopAppText(a.app, parts));
             else { alreadyOff += (alreadyOff.empty() ? L"" : L", ") + a.app; texts.emplace_back(); }
         }
         constexpr int kFirst = 500, kDone = 499;
@@ -16380,11 +16391,35 @@ int RunOsdPreview(const std::wstring& folder) {
                 if (loadAsks[i] == core::LoadAsk::Refuse) load[i].dwCommonButtons = TDCBF_OK_BUTTON;
                 else { load[i].pButtons = loadButtons; load[i].cButtons = 2; load[i].nDefaultButton = IDCANCEL; }
             }
+            // 2.15: the lists of choices, with 6 overlays (one column) and with every one (two columns on a 4K TV at 300%).
+            std::vector<std::wstring> listTexts;
+            for (const auto& b : core::BlockableOverlays()) if (b.id != core::OverlayId::ObsCapture) listTexts.push_back(OverlayChoiceText(b, false));
+            listTexts.push_back(OverlayChoiceText({core::OverlayId::ObsCapture, L""}, true));
+            listTexts.push_back(StopAppText(L"Armoury Crate", L"12 services and 12 startup entries"));
+            std::vector<TASKDIALOG_BUTTON> someButtons, allButtons, appButtons;
+            for (size_t i = 0; i + 1 < listTexts.size(); ++i) {
+                allButtons.push_back({400 + static_cast<int>(i), listTexts[i].c_str()});
+                if (i < 6) someButtons.push_back(allButtons.back());
+            }
+            appButtons.push_back({400, listTexts.back().c_str()});
+            for (auto* list : {&someButtons, &allButtons, &appButtons}) list->push_back({399, L"Done"});
+            TASKDIALOGCONFIG someOverlays{sizeof(someOverlays)};
+            someOverlays.dwFlags = TDF_USE_COMMAND_LINKS;
+            someOverlays.pszMainIcon = TD_INFORMATION_ICON;
+            someOverlays.pszMainInstruction = kOverlaysHeading;
+            someOverlays.pszContent = kOverlaysText;
+            TASKDIALOGCONFIG allOverlays = someOverlays, stopApps = someOverlays;
+            someOverlays.pButtons = someButtons.data(); someOverlays.cButtons = static_cast<UINT>(someButtons.size());
+            allOverlays.pButtons = allButtons.data(); allOverlays.cButtons = static_cast<UINT>(allButtons.size());
+            stopApps.pszMainInstruction = L"Which background apps should stop?";
+            stopApps.pButtons = appButtons.data(); stopApps.cButtons = static_cast<UINT>(appButtons.size());
             const struct { const TASKDIALOGCONFIG* config; const wchar_t* name; } dialogs[] = {{&update, L"dialog-update"}, {&uninstall, L"dialog-uninstall"}, {&builtIn, L"dialog-built-in-list"}, {&antiCheat, L"dialog-anti-cheat"},
                                                                                               {&check, L"dialog-check-other-apps"}, {&compare, L"dialog-before-after"},
-                {&load[0], L"dialog-load-first"}, {&load[1], L"dialog-load-risk"}, {&load[2], L"dialog-load-refused"}};
+                {&load[0], L"dialog-load-first"}, {&load[1], L"dialog-load-risk"}, {&load[2], L"dialog-load-refused"},
+                {&someOverlays, L"dialog-overlays"}, {&allOverlays, L"dialog-overlays-all"}, {&stopApps, L"dialog-stop-apps"}};
             // Every text a dialog draws on one line must fit its place, at every text size the app has and with
-            // the details open and closed (1.56). Results in dialog-check.txt; the CI step fails on a miss.
+            // the details open and closed (1.56). A choice's note must take one line, and the dialog must fit a 4K TV
+            // at 300% (2.15). Results in dialog-check.txt; the CI step fails on a miss.
             std::wofstream checkLog(std::filesystem::path(folder) / L"dialog-check.txt");
             int misses = 0;
             for (const auto& d : dialogs)
@@ -16392,10 +16427,12 @@ int RunOsdPreview(const std::wstring& folder) {
                     for (const UINT dpi : {96u, 120u, 144u, 168u, 288u, 504u})
                         for (const bool expanded : {false, true}) {
                             dlg::SetDark(dark);
-                            int w = 0, h = 0, clipped = 0;
+                            int w = 0, h = 0, clipped = 0, wrapped = 0;
                             std::vector<uint32_t> rgb;
-                            if (!dlg::RenderPreview(d.config, dpi, w, h, rgb, expanded, &clipped)) continue;
+                            if (!dlg::RenderPreview(d.config, dpi, w, h, rgb, expanded, &clipped, &wrapped)) continue;
                             if (clipped) { ++misses; checkLog << d.name << L" at " << dpi * 100 / 96 << L"%" << (expanded ? L", details open" : L"") << L": " << clipped << L" text(s) cut off\n"; }
+                            if (wrapped) { ++misses; checkLog << d.name << L" at " << dpi * 100 / 96 << L"%: " << wrapped << L" note(s) take more than one line\n"; }
+                            if (h > MulDiv(640, static_cast<int>(dpi), 96)) { ++misses; checkLog << d.name << L" at " << dpi * 100 / 96 << L"%: taller than the screen\n"; }
                             if ((dpi == 96 || dpi == 288) && (!expanded || d.config->pszExpandedInformation))
                                 SaveBmp(std::filesystem::path(folder) / (std::wstring(d.name) + (dark ? L"" : L"-light") + (expanded ? L"-open" : L"") + L"-" + std::to_wstring(dpi * 100 / 96) + L"pct.bmp"), w, h, rgb);
                         }

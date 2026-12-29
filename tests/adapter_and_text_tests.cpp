@@ -177,6 +177,8 @@ TEST(DialogWrapEvensOnlyShortLastLines) {
     CHECK_EQ(plain[0], std::wstring(L"Each side uses the newest ten sessions"));
     CHECK(Chars(plain.back()) >= 16);
     for (const auto& line : plain) CHECK(Chars(line) <= 40);
+    // 0 (a choice's note, 2.15): lines are filled even when the last one is short.
+    CHECK_EQ(BalanceWrap(lone, 40, Chars, 0), std::wstring(L"Flatline sets no cap. Set the target in\nthe game's own settings."));
 }
 
 // 1.58: a checked sub-option under an unchecked main box drew filled with the
