@@ -13707,7 +13707,7 @@ void CreateSettingsControls(HWND window) {
         c.powerCountdown = secondsCombo(kIdPowerCountdown, kPowerCountdowns, g_settings.powerCountdown, L"Off");
         c.powerHint = AddText(p, kIdPowerHint, PowerHintText().c_str(), true);
         section(kExperimentalSection);
-        c.expHint = AddText(p, kIdExpHint, L"Still being tested. Turning one off undoes it. Motion clarity is on the Motion tab.", true);
+        c.expHint = AddText(p, kIdExpHint, L"Still being tested. Turning one off undoes its changes. Motion clarity has its own tab.", true);
         SetWindowPos(GuideLink(core::Guide::Experimental), c.expHint, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // Tab reaches it here.
         c.expOverlayBlock = AddButton(p, kIdExpOverlayBlock, L"Keep overlays out of games (experimental)");
         c.expOverlayChoose = AddButton(p, kIdExpOverlayChoose, L"Choose overlays");
