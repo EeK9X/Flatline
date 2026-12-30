@@ -5,22 +5,15 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
-## 2.17
-### Stable
-- Fixed: after you turned Windows HDR off in Flatline, colors could look wrong until you switched "Automatically manage color for apps" off and on in Windows. Flatline now does that for you
-
-### Experimental
-- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
-- Includes everything in Stable 2.17
-
 ## 2.16
 ### Stable
-none
+- Fixed: after you turned Windows HDR off in Flatline, colors could look wrong until you switched "Automatically manage color for apps" off and on in Windows. Flatline now does that for you
+- The report has an HDR part, with what the HDR tab's settings did in the game
 
 ### Experimental
 - Fixed: after a session with motion clarity, the Analyzer and the report could show a wrong display rate and flicker risk for the whole session. They came from the few frames before the motion clarity window opened. The Analyzer now shows a dash there
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
-- Includes everything in Stable 2.15
+- Includes everything in Stable 2.16
 
 ## 2.15
 ### Stable

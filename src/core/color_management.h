@@ -1,4 +1,4 @@
-// "Automatically manage color for apps" (Windows 11 24H2 and later) after Windows HDR goes off (2.17). Windows can then
+// "Automatically manage color for apps" (Windows 11 24H2 and later) after Windows HDR goes off (2.16). Windows can then
 // show it as on without using it, so colors look wrong until it is switched off and on again. This does that.
 #pragma once
 

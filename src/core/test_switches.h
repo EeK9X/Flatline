@@ -9,7 +9,7 @@
 //   FLATLINE_TEST_BUILDS=<folder>          the update check reads latest*.json from this folder and never GitHub
 //                                          (a file named "limited" there: the API's hourly limit is reached)
 //   FLATLINE_TEST_HDR=<file>               a file with "on" or "off" in it stands in for the display's Windows HDR (2.11);
-//                                          <file>.colors beside it: "Automatically manage color for apps" (2.17)
+//                                          <file>.colors beside it: "Automatically manage color for apps" (2.16)
 //   FLATLINE_TEST_LINKS=<file>             web links are added to this file instead of opening the browser
 //   FLATLINE_TEST_NO_AUTO_CHECK=1          no update check at start (1.79)
 //

@@ -1801,6 +1801,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(!expHeader || !IsWindowVisible(expHeader), L"Stable shows no Experimental section");
         const std::wstring report = ReportText(main);
         Check(Contains(report, L"Flatline report") && !Contains(report, L"Motion clarity (experimental)"), L"Stable: the report has no motion clarity line");
+        Check(Contains(report, L"== HDR ==\r\nWindows HDR: ") || Contains(report, L"== HDR ==\nWindows HDR: "), L"the report has its HDR part");
     } else {
         Check(expHeader && IsWindowVisible(expHeader), L"the Experimental build shows the Experimental section");
         Click(main, kIdSectionFirst + kAboutSection, 600);   // Close About, open Experimental.

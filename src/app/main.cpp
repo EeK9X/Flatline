@@ -12169,6 +12169,33 @@ std::wstring SdrHdrStatusText() {
     return text;
 }
 
+// What the limiter did about HDR in the game (core/pacer_protocol.h). Kept for reports made after it closed.
+std::wstring g_hdrLastState;
+
+void NoteHdrState() {
+    const auto live = pc::Status();
+    if (!LimiterGameRunning() || live.processId != g_limiterPid || live.state != pc::HostState::Running) return;
+    const auto rule = RuleFor(g_limiterExe);
+    if (!rule.hdrFix && !rule.sdrHdr) return;
+    std::wostringstream out;
+    out << g_limiterExe << L": SDR to HDR state " << live.sdrHdrState << L", reason " << live.sdrHdrReason << L"; HDR fix state " << live.hdrFixState
+        << L"; game's display in HDR: " << (live.hdrDisplayOn ? L"yes" : L"no");
+    g_hdrLastState = out.str();
+}
+
+// For the report.
+std::wstring HdrReport() {
+    std::wostringstream out;
+    out << L"Windows HDR: " << (!g_hdrDisplay.known ? L"unknown" : g_hdrDisplay.hdrOn ? L"on. " : L"off") << core::HdrDisplaySummary(g_hdrDisplay) << L"\n";
+    if (!LimiterHasGame()) return out.str();
+    const auto rule = RuleFor(g_limiterExe);
+    out << L"Fixes for HDR games: " << (rule.hdrFix ? L"on" : L"off") << L"\n";
+    out << L"Make this game HDR: " << (rule.sdrHdr ? L"on, highlights " + std::to_wstring(rule.sdrHdrHighlights) + L". " : L"off") << SdrHdrStatusText() << L"\n";
+    NoteHdrState();
+    if (!g_hdrLastState.empty()) out << L"Last seen in " << g_hdrLastState << L"\n";
+    return out.str();
+}
+
 void SyncSdrHdrControls() {
     auto& c = g_controls;
     if (!c.sdrHdrOn) return;
@@ -12395,6 +12422,7 @@ void HdrTick() {
     if (g_hdrDisplayStale && (showing || HdrFixWantedNow() || SdrHdrWantedNow())) ReadHdrDisplay();
     ApplyHdrFix();
     ApplySdrHdr();
+    NoteHdrState();
     if (!showing) return;
     auto texts = [] {
         return ControlText(g_controls.hdrSwitchNote) + L"|" + ControlText(g_controls.hdrDisplay) + L"|" + ControlText(g_controls.hdrGame) + L"|" + ControlText(g_controls.hdrGameNotes) + L"|" +
@@ -14599,6 +14627,8 @@ std::wstring DiagnosticsReport() {
 
     out << L"\n== Presentation ==\n" << PresentationHeading(g_snapshot) << L"\n" << PresentationSummary(g_snapshot) << L"\n"
         << PresentationPathText(g_snapshot) << L"\n";
+
+    out << L"\n== HDR ==\n" << HdrReport();
 
     out << L"\n== Frame analysis ==\n";
     out << L"Session: " << (g_sessionPid ? g_sessionProcess + L" (PID " + std::to_wstring(g_sessionPid) + L"), started " + Widen(g_sessionStarted) : L"none") << L"\n";
