@@ -518,6 +518,47 @@ TEST(SteadyFramesAndVrrJitterAreNotUnevenPacing) {
     CHECK_EQ(hitch.Stats().unevenEpisodes, size_t(0));
 }
 
+TEST(AFewFramesAroundTheMotionWindowDontRateTheSession) {
+    // 2.16: a session almost all under the motion clarity window took its display rate and flicker risk
+    // from the few frames shown before the window came up. Both ways of adding up a session are checked.
+    const auto session = [](bool keep, int shown, int covered) {
+        AnalyzerConfig config;
+        config.keepSessionStats = keep;
+        FrameAnalyzer analyzer(config);
+        analyzer.SetQpcFrequency(kFrequency);
+        uint64_t qpc = 1'000'000;
+        for (int i = 0; i < shown + covered; ++i) {
+            qpc += static_cast<uint64_t>(std::llround(16.67 * kFrequency / 1000.0));
+            FrameRecord f;
+            f.presentQpc = qpc;
+            f.swapChain = kChain;
+            f.msBetweenPresents = 16.67f;
+            f.msBetweenDisplayChange = i % 2 ? 6.94f : 26.4f;
+            f.msUntilDisplayed = 5.0f;
+            std::vector<FrameRecord> one{f};
+            if (i >= shown) MarkCoveredFrames(one);
+            analyzer.Add(one[0]);
+        }
+        return analyzer.Stats();
+    };
+    for (const bool keep : {false, true}) {
+        const auto s = session(keep, 200, 5000);
+        CHECK_EQ(s.frames, size_t(5200));
+        CHECK(Near(s.avgFps, 60.0, 0.1));
+        CHECK_EQ(s.displayIntervals, size_t(0));
+        CHECK_EQ(s.swings + s.spikes + s.unevenEpisodes, size_t(0));
+        CHECK(s.flickerRisk == FlickerRisk::Unknown);
+        const auto text = FrameStatsReport(s, L"WHOLE SESSION");
+        CHECK(text.find(L"Flicker risk") == std::wstring::npos);
+        CHECK(text.find(L"not rated while Flatline's motion clarity window covers the game") != std::wstring::npos);
+        CHECK(FrameStatsRows(s).back().value == L"\u2014");   // Analyzer tab: a dash.
+        // Mostly without the window: rated as before.
+        const auto open = session(keep, 5000, 200);
+        CHECK_EQ(open.displayIntervals, size_t(5000));
+        CHECK(open.flickerRisk != FlickerRisk::Unknown);
+    }
+}
+
 TEST(CoveredFramesAreNeitherDroppedNorRatedOnTheDisplay) {
     // 1.72: under Flatline's motion clarity window the game's frames are handed over,
     // not shown: the 1.68 check reported "491 dropped", "Display 11.1 Hz", "In LFC 100%".

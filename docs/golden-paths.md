@@ -103,6 +103,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 
 64. The Analyzer's whole-session numbers stay quick however long the game runs, and match a pass over every frame (2.10).
     Unit: SessionStatsMatchAPassOverEveryFrame, SessionStatsStayQuickInALongSession.
+    A session mostly under the motion clarity window has no display rate or flicker risk (bug fixed in 2.16). Unit:
+    AFewFramesAroundTheMotionWindowDontRateTheSession.
 
 65. Windows HDR on the HDR tab turns HDR on or off for the display, and leaves it that way when Flatline closes. While Phosphor
     shows the game in HDR it is gray and says so (2.11). Unit: hdr_tests. UI: Every tab (HDR switch, on a test display). A

@@ -405,6 +405,9 @@ FrameStats FrameAnalyzer::Summarize(size_t begin, uint64_t beginQpc, uint64_t en
 template <typename PercentileOf> FrameStats FrameAnalyzer::Finish(const Totals& t, PercentileOf percentile) const {
     FrameStats s = t.counts;
     if (s.frames == 0) return s;
+    // 2.16: when Flatline's motion clarity window covered most frames, the few shown around it don't speak for the rest
+    // (a 14-minute session read "171.2 Hz, flicker risk moderate"), so the display isn't rated.
+    if (s.covered > s.displayed) s.displayIntervals = s.rated = s.flat = s.spikes = s.swings = s.lfcCrossings = s.unevenEpisodes = 0;
     if (m_qpcFrequency > 0 && t.lastQpc > t.firstQpc) s.seconds = static_cast<double>(t.lastQpc - t.firstQpc) / static_cast<double>(m_qpcFrequency);
     if (s.presentIntervals > 0) {
         s.avgFrameTimeMs = t.frameTimeSum / static_cast<double>(s.presentIntervals);
