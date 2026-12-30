@@ -894,6 +894,7 @@ void PinModuleOf(void* target) {
 
 bool AddHook(void* target, void* const* detours, void** targets, void** originals, int slots = kSlots) {
     if (!target) return false;
+    PinModuleOf(target);   // Before the lock: it needs the loader lock, and HoldGame takes them the other way round.
     AcquireSRWLockExclusive(&g_hookLock);
     struct Unlock { ~Unlock() { ReleaseSRWLockExclusive(&g_hookLock); } } unlock;
     for (int i = 0; i < slots; ++i) if (targets[i] == target) return true;   // Same function as another API's.
@@ -901,7 +902,6 @@ bool AddHook(void* target, void* const* detours, void** targets, void** original
         if (targets[i]) continue;
         const MH_STATUS status = MH_CreateHook(target, detours[i], &originals[i]);
         if (status != MH_OK) { g_lastError = 0x4D480000 | status; return false; }
-        PinModuleOf(target);
         targets[i] = target;
         return true;
     }
@@ -1180,9 +1180,9 @@ bool HookNow(void* target, void* detour, void** original) {
     if (status == MH_OK) {
         status = MH_EnableHook(target);
         if (status != MH_OK) MH_RemoveHook(target);
-        else PinModuleOf(target);
     }
     ReleaseSRWLockExclusive(&g_hookLock);
+    if (status == MH_OK) PinModuleOf(target);
     return status == MH_OK;
 }
 
@@ -1600,24 +1600,31 @@ HANDLE g_wakeEvent{};          // 1.43: set by the app after it changes a settin
 uint32_t g_apis = 0;          // Hooked so far (watcher thread only, after InstallHooks).
 bool g_hooksReady = false;    // MinHook is set up.
 
+bool IsDll(const LdrString* name, const wchar_t* dll) {
+    const size_t length = wcslen(dll);
+    return name && name->buffer && name->length / sizeof(wchar_t) == length && _wcsnicmp(name->buffer, dll, length) == 0;
+}
+
 bool IsWatchedDll(const LdrString* name) {
-    if (!name || !name->buffer) return false;
-    const size_t length = name->length / sizeof(wchar_t);
-    for (const wchar_t* candidate : {L"_nvngx.dll", L"nvngx.dll", L"libxess.dll", L"vulkan-1.dll", L"d3d9.dll", L"opengl32.dll", L"dxgi.dll", L"d3d12.dll"}) {
-        const size_t n = wcslen(candidate);
-        if (length == n && _wcsnicmp(name->buffer, candidate, n) == 0) return true;
-    }
+    for (const wchar_t* candidate : {L"_nvngx.dll", L"nvngx.dll", L"libxess.dll", L"vulkan-1.dll", L"d3d9.dll", L"opengl32.dll", L"dxgi.dll", L"d3d11.dll", L"d3d12.dll"})
+        if (IsDll(name, candidate)) return true;
     return false;
 }
 
-// Runs under the loader lock: only signal the watcher.
+// Runs under the loader lock, before the game can call the DLL: only signal the watcher and hold the game's first device.
 VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*) {
-    if (reason == 1 && data && IsWatchedDll(data->baseName) && g_loadEvent) SetEvent(g_loadEvent);
+    if (reason != 1 || !data || !IsWatchedDll(data->baseName) || !g_loadEvent) return;
+    const auto module = static_cast<HMODULE>(data->base);
+    if (IsDll(data->baseName, L"d3d11.dll")) flatline::sdrhdr::HoldGame(&HookNow, module, nullptr);
+    if (IsDll(data->baseName, L"d3d12.dll")) flatline::sdrhdr::HoldGame(&HookNow, nullptr, module);
+    SetEvent(g_loadEvent);
 }
 
 // Hooks each graphics API whose DLL is loaded and isn't hooked yet.
 void HookGraphics() {
     if (!g_hooksReady) return;
+    flatline::sdrhdr::HoldGame(&HookNow, GetModuleHandleW(L"d3d11.dll"), GetModuleHandleW(L"d3d12.dll"));   // Loaded before Flatline came.
+    struct Go { ~Go() { flatline::sdrhdr::LetGameGo(); } } go;   // However this ends.
     uint32_t added = 0;
     if (!(g_apis & core::kPacerApiDxgi) && GetModuleHandleW(L"dxgi.dll")) {
         wchar_t wrapper[32]{};
@@ -1721,6 +1728,13 @@ void CreateBlock() {
         ZeroMemory(g_block, sizeof(core::PacerBlock));
         g_block->pacingPoint = static_cast<int32_t>(core::PacingPoint::Smooth);
         g_block->ramp = 1;
+        swprintf(name, std::size(name), L"%ls%lu", core::kPacerHdrPrefix, GetCurrentProcessId());
+        const HANDLE hdr = OpenEventW(SYNCHRONIZE, FALSE, name);
+        if (hdr || GetLastError() == ERROR_ACCESS_DENIED) {   // It is the elevated app's: being there says it.
+            g_block->sdrHdrOn = 1;
+            flatline::sdrhdr::AllowHold();
+        }
+        if (hdr) CloseHandle(hdr);
     }
     g_block->protocol = core::kPacerProtocol;
     g_block->dllVersion = FLATLINE_VERSION_MAJOR * 10000 + FLATLINE_VERSION_MINOR * 100;

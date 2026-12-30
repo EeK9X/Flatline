@@ -39,6 +39,7 @@ void SetSdrHdrLocked(core::PacerBlock* b, DWORD processId) {
     b->sdrHdrFullFrameNits = g_sdrHdr.fullFrameNits;
     b->sdrHdrSrgb = g_sdrHdr.srgb ? 1 : 0;
     if (b->dllVersion >= 15100) b->sdrHdrHighlights = g_sdrHdr.highlights;   // 1.51, was reserved.
+    if (b->dllVersion >= 21600) b->testHdrDisplay = g_sdrHdr.testDisplay ? 1 : 0;
     b->sdrHdrOn = g_sdrHdr.on ? 1 : 0;
     if (g_sdrHdr.on && !wasOn) {
         // The DLL's hook thread puts SDR to HDR's hooks in when woken.
@@ -283,8 +284,15 @@ void Worker(uint64_t generation, DWORD processId, bool allowAntiCheat, bool earl
         const auto dll = DllPath(wow64);
         std::error_code ec;
         if (!std::filesystem::exists(dll, ec)) { Finish(generation, HostState::Failed, dll.filename().wstring() + L" is missing. Keep it next to Flatline.exe.", {}, nullptr, nullptr); return; }
+        HANDLE hdr = nullptr;
+        {
+            std::lock_guard lock(g_mutex);
+            if (generation == g_generation && g_sdrHdr.on && g_sdrHdr.holdGame) hdr = CreateEventW(nullptr, TRUE, FALSE, (std::wstring(core::kPacerHdrPrefix) + std::to_wstring(processId)).c_str());
+        }
         std::wstring error;
-        if (!LoadDll(processId, wow64, dll, error)) { Finish(generation, HostState::Failed, error, {}, nullptr, nullptr); return; }
+        const bool loaded = LoadDll(processId, wow64, dll, error);
+        if (hdr) CloseHandle(hdr);
+        if (!loaded) { Finish(generation, HostState::Failed, error, {}, nullptr, nullptr); return; }
         for (int i = 0; i < 40 && !OpenBlock(processId, mapping, block); ++i) Sleep(50);
         if (!block) { Finish(generation, HostState::Failed, L"The limiter loaded but didn't answer.", {}, nullptr, nullptr); return; }
     }

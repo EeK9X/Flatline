@@ -68,6 +68,7 @@ add_library(spikebuster_core STATIC
     src/core/steady_motion.cpp
     src/core/motion_capture_check.cpp
     src/core/hdr.cpp
+    src/core/color_management.cpp
     src/core/hdr_fix.cpp
     src/core/sdr_hdr.cpp
     src/core/reshade_preset.cpp
@@ -410,6 +411,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/steady_motion_tests.cpp
         tests/reflex_tests.cpp
         tests/hdr_tests.cpp
+        tests/color_management_tests.cpp
         tests/hdr_fix_tests.cpp
         tests/sdr_hdr_tests.cpp
         tests/reshade_preset_tests.cpp

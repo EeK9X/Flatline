@@ -114,7 +114,7 @@ Some monitors and TVs have their own version of this: G-SYNC Pulsar, a flashing 
 
 ## HDR
 
-**Windows HDR** turns HDR on or off for the display Flatline is on, the same as Windows' own switch. It stays the way you leave it. While Phosphor has HDR on for a game, the switch is gray, because Phosphor turns it off again when the game closes.
+**Windows HDR** turns HDR on or off for the display Flatline is on, the same as Windows' own switch. It stays the way you leave it. While Phosphor has HDR on for a game, the switch is gray, because Phosphor turns it off again when the game closes. When you turn HDR off here, Flatline also switches Windows' *Automatically manage color for apps* off and on again if you use it, because Windows can stop applying it after HDR.
 
 **Fixes for HDR games** are for a game that already has HDR, its own or from a mod.
 

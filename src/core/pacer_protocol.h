@@ -325,6 +325,10 @@ struct PacerBlock {
     // leaves aside when it doesn't match the size (ShownDlssQuality), and 1 when a mod turned the game's FSR into DLSS.
     int32_t upscalerGivenQuality;
     uint32_t upscalerTranslated;
+
+    // 2.16 (DLL 2.16 and later), tests only (FLATLINE_TEST_HDR): 1: SDR to HDR takes the game's display for one in HDR.
+    int32_t testHdrDisplay;
+    uint32_t reserved218;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -337,6 +341,10 @@ enum DxgiJoin : int32_t {
 // FlatlinePacer.dll's wake event (1.43): "<prefix><process id>", set by the app
 // after it changes sdrHdrOn, so hooks go in without waiting for a DLL load.
 constexpr const wchar_t* kPacerWakePrefix = L"Local\\FlatlinePacerWake.";
+
+// 2.16: "<prefix><process id>" exists while the app loads the DLL into a game that starts with SDR to HDR on. The DLL
+// then turns sdrHdrOn on by itself, before its first hooks: the app can only write to the block once the DLL has made it.
+constexpr const wchar_t* kPacerHdrPrefix = L"Local\\FlatlinePacerHdr.";
 
 // What FlatlinePacer.dll does with SDR to HDR (PacerBlock::sdrHdrState).
 enum SdrHdrState : int32_t {

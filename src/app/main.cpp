@@ -12079,6 +12079,8 @@ pc::SdrHdrRequest SdrHdrRequestFor(const std::wstring& exe) {
     const auto rule = RuleFor(exe);
     if (!rule.sdrHdr) return r;
     r.on = true;
+    r.holdGame = kExperimentalBuild;
+    r.testDisplay = spikebuster::hdr::TestDisplayOn();
     r.whiteNits = SdrWhiteNits();
     r.srgb = rule.sdrHdrSrgb;
     // 1.51 Highlights Off: the SDR picture at paper white with gamma 2.2 only, no
@@ -12101,7 +12103,13 @@ void ApplySdrHdrFor(const std::wstring& exe) {
     pc::SetSdrHdr(SdrHdrRequestFor(exe));
 }
 
-void ApplySdrHdr() { pc::SetSdrHdr(SdrHdrWantedNow() ? SdrHdrRequestFor(g_limiterExe) : pc::SdrHdrRequest{}); }
+// Only for the game the limiter follows, as ApplyMotion: a game Flatline joined as it started keeps ApplySdrHdrFor's
+// request until then. Before 2.16 this turned it off again before the game had made its swap chain. Experimental only
+// until EeK has seen it work on a real HDR display, as SdrHdrRequest::holdGame.
+void ApplySdrHdr() {
+    if (kExperimentalBuild && pc::AttachedProcess() != g_limiterPid) return;
+    pc::SetSdrHdr(SdrHdrWantedNow() ? SdrHdrRequestFor(g_limiterExe) : pc::SdrHdrRequest{});
+}
 
 void SaveSdrHdrRule(const std::function<void(core::GameRule&)>& change) {
     if (!LimiterHasGame()) return;
@@ -12169,6 +12177,33 @@ std::wstring SdrHdrStatusText() {
     return text;
 }
 
+// What the limiter did about HDR in the game (core/pacer_protocol.h). Kept for reports made after it closed.
+std::wstring g_hdrLastState;
+
+void NoteHdrState() {
+    const auto live = pc::Status();
+    if (!LimiterGameRunning() || live.processId != g_limiterPid || live.state != pc::HostState::Running) return;
+    const auto rule = RuleFor(g_limiterExe);
+    if (!rule.hdrFix && !rule.sdrHdr) return;
+    std::wostringstream out;
+    out << g_limiterExe << L": SDR to HDR state " << live.sdrHdrState << L", reason " << live.sdrHdrReason << L"; HDR fix state " << live.hdrFixState
+        << L"; game's display in HDR: " << (live.hdrDisplayOn ? L"yes" : L"no");
+    g_hdrLastState = out.str();
+}
+
+// For the report.
+std::wstring HdrReport() {
+    std::wostringstream out;
+    out << L"Windows HDR: " << (!g_hdrDisplay.known ? L"unknown" : g_hdrDisplay.hdrOn ? L"on. " : L"off") << core::HdrDisplaySummary(g_hdrDisplay) << L"\n";
+    if (!LimiterHasGame()) return out.str();
+    const auto rule = RuleFor(g_limiterExe);
+    out << L"Fixes for HDR games: " << (rule.hdrFix ? L"on" : L"off") << L"\n";
+    out << L"Make this game HDR: " << (rule.sdrHdr ? L"on, highlights " + std::to_wstring(rule.sdrHdrHighlights) + L". " : L"off") << SdrHdrStatusText() << L"\n";
+    NoteHdrState();
+    if (!g_hdrLastState.empty()) out << L"Last seen in " << g_hdrLastState << L"\n";
+    return out.str();
+}
+
 void SyncSdrHdrControls() {
     auto& c = g_controls;
     if (!c.sdrHdrOn) return;
@@ -12208,6 +12243,7 @@ std::wstring g_hdrSwitchMessage;   // Windows refused; gone at the next click or
 
 // 2.11: Windows HDR on or off, only ever from a click. It stays that way when Flatline closes.
 void ToggleWindowsHdr() {
+    if (spikebuster::hdr::ColorsBusy()) return;   // The last click's change is still under way.
     ReadHdrDisplay();   // It may have changed in Windows since.
     if (core::HdrSwitchFor(g_hdrDisplay, WindowsHdrOn() && PhosphorMakesHdr()).enabled) {
         const bool ok = spikebuster::hdr::SetWindowsHdr(HdrMonitor(), !g_hdrDisplay.hdrOn);
@@ -12394,6 +12430,7 @@ void HdrTick() {
     if (g_hdrDisplayStale && (showing || HdrFixWantedNow() || SdrHdrWantedNow())) ReadHdrDisplay();
     ApplyHdrFix();
     ApplySdrHdr();
+    NoteHdrState();
     if (!showing) return;
     auto texts = [] {
         return ControlText(g_controls.hdrSwitchNote) + L"|" + ControlText(g_controls.hdrDisplay) + L"|" + ControlText(g_controls.hdrGame) + L"|" + ControlText(g_controls.hdrGameNotes) + L"|" +
@@ -14598,6 +14635,8 @@ std::wstring DiagnosticsReport() {
 
     out << L"\n== Presentation ==\n" << PresentationHeading(g_snapshot) << L"\n" << PresentationSummary(g_snapshot) << L"\n"
         << PresentationPathText(g_snapshot) << L"\n";
+
+    out << L"\n== HDR ==\n" << HdrReport();
 
     out << L"\n== Frame analysis ==\n";
     out << L"Session: " << (g_sessionPid ? g_sessionProcess + L" (PID " + std::to_wstring(g_sessionPid) + L"), started " + Widen(g_sessionStarted) : L"none") << L"\n";
@@ -17723,6 +17762,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         spikebuster::overlayblock::StopWatch();   // 1.48: the folder watch ends with Flatline; the blocks stay.
         spikebuster::StopPresentationEtw();
         flatline::gamestart::Stop();
+        spikebuster::hdr::FinishColors();
         // Caps stay in the NVIDIA profiles: the driver applies them at the next game start.
         spikebuster::nvidia::StopDrsWorker();
         if (std::wstring error; g_firstCopy) RestoreAmd(error);   // 1.93: these are for the whole card, so they end with Flatline.
