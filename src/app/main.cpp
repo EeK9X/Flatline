@@ -12208,6 +12208,7 @@ std::wstring g_hdrSwitchMessage;   // Windows refused; gone at the next click or
 
 // 2.11: Windows HDR on or off, only ever from a click. It stays that way when Flatline closes.
 void ToggleWindowsHdr() {
+    if (spikebuster::hdr::ColorsBusy()) return;   // The last click's change is still under way.
     ReadHdrDisplay();   // It may have changed in Windows since.
     if (core::HdrSwitchFor(g_hdrDisplay, WindowsHdrOn() && PhosphorMakesHdr()).enabled) {
         const bool ok = spikebuster::hdr::SetWindowsHdr(HdrMonitor(), !g_hdrDisplay.hdrOn);
@@ -17723,6 +17724,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         spikebuster::overlayblock::StopWatch();   // 1.48: the folder watch ends with Flatline; the blocks stay.
         spikebuster::StopPresentationEtw();
         flatline::gamestart::Stop();
+        spikebuster::hdr::FinishColors();
         // Caps stay in the NVIDIA profiles: the driver applies them at the next game start.
         spikebuster::nvidia::StopDrsWorker();
         if (std::wstring error; g_firstCopy) RestoreAmd(error);   // 1.93: these are for the whole card, so they end with Flatline.

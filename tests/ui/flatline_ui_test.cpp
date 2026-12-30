@@ -2115,8 +2115,9 @@ int wmain(int argc, wchar_t** argv) {
     // --- Windows HDR, and the Guide and Source code links (2.11) ----------------------------------------------------
     // FLATLINE_TEST_HDR: a file stands in for the display.
     {
-        const fs::path links = app / L"test-links.txt", hdr = app / L"test-hdr.txt";
+        const fs::path links = app / L"test-links.txt", hdr = app / L"test-hdr.txt", colors = app / L"test-hdr.txt.colors";
         std::ofstream(hdr, std::ios::trunc) << "off";
+        std::ofstream(colors, std::ios::trunc) << "1";   // "Automatically manage color for apps" is on.
         SetEnvironmentVariableW(L"FLATLINE_TEST_LINKS", links.c_str());
         SetEnvironmentVariableW(L"FLATLINE_TEST_HDR", hdr.c_str());
         SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", L"hdr");
@@ -2129,8 +2130,10 @@ int wmain(int argc, wchar_t** argv) {
                   L"HDR: Windows HDR is off, and can be turned on");
             Click(win, kIdHdrSwitch, 1500);
             Check(Contains(ReadFileText(hdr), L"on") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED, L"HDR: a click turns Windows HDR on");
+            Check(ReadFileText(colors) == L"1", L"HDR: turning it on leaves Windows' color management alone");
             Shot(win, L"09-hdr-switch");
-            Click(win, kIdHdrSwitch, 1500);
+            Click(win, kIdHdrSwitch, 2500);
+            Check(ReadFileText(colors) == L"101", L"HDR: after HDR goes off, Windows' color management is switched off and on again");
             Check(Contains(ReadFileText(hdr), L"off") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"HDR: another click turns it off");
             Click(win, kIdHdrSwitch, 1500);
             HWND guide = Control(win, kIdGuideFirst + 3);
@@ -2155,6 +2158,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(Contains(opened, L"https://github.com/EeK9X/Flatline\n") || Contains(opened, L"https://github.com/EeK9X/Flatline\r"), L"About: Enter on Source code opens the repository");
         fs::remove(links, ec);
         fs::remove(hdr, ec);
+        fs::remove(colors, ec);
         for (const wchar_t* name : {L"FLATLINE_TEST_LINKS", L"FLATLINE_TEST_HDR", L"FLATLINE_TEST_OPEN"}) SetEnvironmentVariableW(name, nullptr);
     }
 

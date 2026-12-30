@@ -23,7 +23,11 @@ namespace spikebuster::hdr {
 core::HdrDisplayFacts ReadDisplay(HMONITOR monitor);
 
 // Turns Windows HDR on or off for that display (2.11), as the switch in Windows Settings does. False: Windows refused.
+// Off also makes Windows use "Automatically manage color for apps" again where that is on (2.17, core/color_management.h),
+// on a thread of its own: ColorsBusy until it is done, a second or two.
 bool SetWindowsHdr(HMONITOR monitor, bool on);
+bool ColorsBusy();
+void FinishColors();   // Waits for it, so the setting isn't left off when Flatline closes.
 
 // Windows Auto HDR on for all games (Settings > System > Display > Graphics).
 bool AutoHdrGlobalOn();

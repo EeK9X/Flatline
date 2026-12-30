@@ -1,5 +1,6 @@
 #include "app/hdr_display.h"
 #include "app/updater.h"
+#include "core/color_management.h"
 
 #include <dxgi1_6.h>
 #include <exdisp.h>
@@ -8,8 +9,10 @@
 #include <shlguid.h>
 #include <shobjidl.h>
 
+#include <atomic>
 #include <cmath>
 #include <fstream>
+#include <thread>
 #include <vector>
 
 namespace spikebuster::hdr {
@@ -105,14 +108,15 @@ std::wstring ReadRegString(HKEY root, const wchar_t* key, const wchar_t* value) 
 // Windows 11 24H2 (build 26100) names, not in every SDK's wingdi.h yet.
 constexpr int kGetAdvancedColorInfo2 = 15;   // DISPLAYCONFIG_DEVICE_INFO_GET_ADVANCED_COLOR_INFO_2
 constexpr int kSetHdrState = 16;             // DISPLAYCONFIG_DEVICE_INFO_SET_HDR_STATE
+constexpr int kSetWcgState = 17;             // DISPLAYCONFIG_DEVICE_INFO_SET_WCG_STATE
 struct AdvancedColorInfo2 {
     DISPLAYCONFIG_DEVICE_INFO_HEADER header;
-    UINT32 value;   // Bit 0 advanced color supported, 1 active, 3 limited by policy, 4 HDR supported, 5 HDR turned on by the user.
-    UINT32 colorEncoding, bitsPerColorChannel, activeColorMode;
+    UINT32 value;   // Bit 0 advanced color supported, 1 active, 3 limited by policy, 4 HDR supported, 5 HDR turned on by the user, 7 "Automatically manage color for apps".
+    UINT32 colorEncoding, bitsPerColorChannel, activeColorMode;   // Mode: 0 SDR, 1 wide color, 2 HDR.
 };
-struct SetHdrStateInfo {
+struct SetStateInfo {   // For kSetHdrState and kSetWcgState.
     DISPLAYCONFIG_DEVICE_INFO_HEADER header;
-    UINT32 value;   // Bit 0: HDR on.
+    UINT32 value;   // Bit 0: on.
 };
 
 DWORD WindowsBuild() {
@@ -139,27 +143,87 @@ bool HdrSupported(const DisplayPath& path) {
 // FLATLINE_TEST_HDR (tests only, core/test_switches.h): a file with "on" or "off" in it stands in for the display.
 std::wstring TestDisplay() { return updater::TestSwitchPath(L"FLATLINE_TEST_HDR"); }
 
+// "Automatically manage color for apps" of one display. In tests a file beside FLATLINE_TEST_HDR's stands in: every
+// change adds a 1 or a 0 to it, and the last one is the setting.
+class WindowsColorDisplay final : public core::ColorDisplay {
+public:
+    explicit WindowsColorDisplay(const DisplayPath& path) : m_path(path) {}
+    core::ColorState Read() override {
+        if (const auto test = TestDisplay(); !test.empty()) {
+            std::string hdr, changes;
+            std::ifstream(std::filesystem::path(test)) >> hdr;
+            std::ifstream(std::filesystem::path(test + L".colors")) >> changes;
+            return {hdr == "on", changes.ends_with('1')};
+        }
+        if (WindowsBuild() < 26100) return {};
+        auto info = DisplayPacket<AdvancedColorInfo2>(m_path, kGetAdvancedColorInfo2);
+        if (DisplayConfigGetDeviceInfo(&info.header) != ERROR_SUCCESS) return {};
+        return {info.activeColorMode == 2, ((info.value >> 7) & 1) != 0};
+    }
+    void SetManaged(bool on) override {
+        if (const auto test = TestDisplay(); !test.empty()) {
+            std::ofstream(std::filesystem::path(test + L".colors"), std::ios::app) << (on ? '1' : '0');
+            return;
+        }
+        auto state = DisplayPacket<SetStateInfo>(m_path, kSetWcgState);
+        state.value = on ? 1u : 0u;
+        DisplayConfigSetDeviceInfo(&state.header);
+    }
+    void Wait(int milliseconds) override { Sleep(static_cast<DWORD>(milliseconds)); }
+
+private:
+    DisplayPath m_path;
+};
+
+std::thread g_colorThread;
+std::atomic<bool> g_colorBusy{false};
+
 HMONITOR OrPrimary(HMONITOR monitor) { return monitor ? monitor : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY); }
 
 } // namespace
 
-bool SetWindowsHdr(HMONITOR monitor, bool on) {
+namespace {
+
+bool AskForHdr(const DisplayPath& path, bool on) {
     if (const auto test = TestDisplay(); !test.empty()) {
         std::ofstream out(std::filesystem::path(test), std::ios::trunc);
         out << (on ? "on" : "off");
         return out.good();
     }
-    const DisplayPath path = PathOf(OrPrimary(monitor));
     if (!path.found) return false;
     if (WindowsBuild() >= 26100) {
         // The older call switches "advanced color", which isn't HDR while automatic color management is on.
-        auto state = DisplayPacket<SetHdrStateInfo>(path, kSetHdrState);
+        auto state = DisplayPacket<SetStateInfo>(path, kSetHdrState);
         state.value = on ? 1u : 0u;
         return DisplayConfigSetDeviceInfo(&state.header) == ERROR_SUCCESS;
     }
     auto state = DisplayPacket<DISPLAYCONFIG_SET_ADVANCED_COLOR_STATE>(path, DISPLAYCONFIG_DEVICE_INFO_SET_ADVANCED_COLOR_STATE);
     state.enableAdvancedColor = on ? 1u : 0u;
     return DisplayConfigSetDeviceInfo(&state.header) == ERROR_SUCCESS;
+}
+
+} // namespace
+
+bool SetWindowsHdr(HMONITOR monitor, bool on) {
+    FinishColors();
+    const DisplayPath path = PathOf(OrPrimary(monitor));
+    const bool managed = !on && WindowsColorDisplay(path).Read().managed;
+    if (!AskForHdr(path, on)) return false;
+    if (managed) {   // On its own thread: a display can take seconds to change.
+        g_colorBusy = true;
+        g_colorThread = std::thread([path] {
+            WindowsColorDisplay display(path);
+            core::ReapplyColorManagement(display);
+            g_colorBusy = false;
+        });
+    }
+    return true;
+}
+
+bool ColorsBusy() { return g_colorBusy; }
+
+void FinishColors() {
+    if (g_colorThread.joinable()) g_colorThread.join();
 }
 
 core::HdrDisplayFacts ReadDisplay(HMONITOR monitor) {
