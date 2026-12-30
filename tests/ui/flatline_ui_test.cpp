@@ -1235,6 +1235,7 @@ void SdrHdrRun(const fs::path& exe) {
     const std::vector<Case> cases{{L"hdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts quickly"},
                             {L"slowhdrgame.exe", "sdr-hdr=1\n", 4000, L"a game that takes 4 seconds"},
                             {L"sdrgame.exe", "sdr-hdr=0\n", 400, L"a game with SDR to HDR off"},
+                            {L"steadysdrgame.exe", "sdr-hdr=0\nmotion=steady-motion\n", 1500, L"a game with Steady motion only"},
                             {L"steadyhdrgame.exe", "sdr-hdr=1\nmotion=steady-motion\n", 1500, L"a game with Steady motion too"}};
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -1248,6 +1249,7 @@ void SdrHdrRun(const fs::path& exe) {
     Check(main != nullptr, L"SDR to HDR: Flatline opens");
     Pause(3000);
     if (HWND note = WaitWindow(Pid(process), L"Flatline.Dialog", 500)) Press(note, IDOK);
+    bool steadyRuns = false;   // Steady motion runs on this machine, without SDR to HDR.
     for (const auto& c : cases) {
         if (!main) break;
         const std::wstring name = L"SDR to HDR, " + std::wstring(c.what) + L": ";
@@ -1278,8 +1280,13 @@ void SdrHdrRun(const fs::path& exe) {
         Check(std::abs(half - wantHalf) <= 6 && std::abs(dark - wantDark) <= 6,
               name + L"the screen shows " + std::to_wstring(half) + L" and " + std::to_wstring(dark) + L", should be " + std::to_wstring(wantHalf) + L" and " + std::to_wstring(wantDark));
         if (Contains(c.game, L"steady")) {
-            const size_t motion = report.find(L"Motion clarity");
-            Log(motion == std::wstring::npos ? L"no motion clarity in the report" : report.substr(motion, 900));
+            const size_t motion = report.find(L"Motion clarity (experimental): ");
+            const std::wstring text = motion == std::wstring::npos ? L"" : report.substr(motion, 1500);
+            Log(text);
+            const std::wstring first = text.substr(0, text.find(L'\n'));
+            const bool runs = !first.empty() && !Contains(first, L"not supported") && !Contains(first, L"failed");
+            if (!on) steadyRuns = runs;
+            else Check(runs || !steadyRuns, name + L"Steady motion runs, as it does without SDR to HDR (" + first + L")");
         }
         DWORD code = 0;
         Check(GetExitCodeProcess(game, &code) && code == STILL_ACTIVE, name + L"the game is still running");
