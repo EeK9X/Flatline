@@ -28,11 +28,20 @@ namespace flatline::sdrhdr {
 // Hooks `target` with `detour` (not enabled yet); false when it can't.
 using AddHookFn = bool (*)(void* target, void* detour, void** original);
 
+// On the hook thread.
 void Init(spikebuster::core::PacerBlock* block);
 // The app asked for SDR to HDR in this game.
 bool Wanted();
 // The hooks are in.
 bool Installed();
+// 2.16: HoldGame may hold this game (the app asked for it as it loaded this DLL).
+void AllowHold();
+// 2.16: makes the game's first Direct3D 11 or 12 device wait for Install's hooks (at most 3 seconds), so a game that sets
+// up its picture quickly isn't missed. Only while SDR to HDR is on; once per DLL, null when it isn't loaded. `hookNow`
+// also enables. Runs under the loader lock, so neither it nor anything that waits for its locks may load a DLL.
+void HoldGame(AddHookFn hookNow, HMODULE d3d11, HMODULE d3d12);
+// Install's hooks are enabled, or can't be, for the DLLs it has seen: the game goes on.
+void LetGameGo();
 // Puts the hooks in (from the hook thread, for each of Direct3D 11 and 12 that is loaded).
 // The caller enables them. False: nothing hooked.
 bool Install(AddHookFn addHook);

@@ -11,6 +11,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - The report has an HDR part, with what the HDR tab's settings did in the game
 
 ### Experimental
+- Fixed: "Make this game HDR" often did nothing. Flatline turned it off again by mistake while the game was starting, and could be too late in games that start quickly. Turn on Windows HDR and this setting, then start the game
 - Fixed: after a session with motion clarity, the Analyzer and the report could show a wrong display rate and flicker risk for the whole session. They came from the few frames before the motion clarity window opened. The Analyzer now shows a dash there
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
 - Includes everything in Stable 2.16

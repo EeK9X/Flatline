@@ -183,6 +183,8 @@ struct HdrFixRequest {
 // 1.43: SDR to HDR (see PacerBlock's sdrHdr fields, core/sdr_hdr.h).
 struct SdrHdrRequest {
     bool on = false;
+    bool holdGame = false;      // 2.16: on from the DLL's first moment in a starting game, whose first device waits for it.
+    bool testDisplay = false;   // Tests only: take the game's display for one in HDR.
     int peakNits = 500;
     int whiteNits = 200;
     int fullFrameNits = 0;     // Bright-scene limit; 0 = off.

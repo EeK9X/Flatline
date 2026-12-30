@@ -12079,6 +12079,8 @@ pc::SdrHdrRequest SdrHdrRequestFor(const std::wstring& exe) {
     const auto rule = RuleFor(exe);
     if (!rule.sdrHdr) return r;
     r.on = true;
+    r.holdGame = kExperimentalBuild;
+    r.testDisplay = spikebuster::hdr::TestDisplayOn();
     r.whiteNits = SdrWhiteNits();
     r.srgb = rule.sdrHdrSrgb;
     // 1.51 Highlights Off: the SDR picture at paper white with gamma 2.2 only, no
@@ -12101,7 +12103,13 @@ void ApplySdrHdrFor(const std::wstring& exe) {
     pc::SetSdrHdr(SdrHdrRequestFor(exe));
 }
 
-void ApplySdrHdr() { pc::SetSdrHdr(SdrHdrWantedNow() ? SdrHdrRequestFor(g_limiterExe) : pc::SdrHdrRequest{}); }
+// Only for the game the limiter follows, as ApplyMotion: a game Flatline joined as it started keeps ApplySdrHdrFor's
+// request until then. Before 2.16 this turned it off again before the game had made its swap chain. Experimental only
+// until EeK has seen it work on a real HDR display, as SdrHdrRequest::holdGame.
+void ApplySdrHdr() {
+    if (kExperimentalBuild && pc::AttachedProcess() != g_limiterPid) return;
+    pc::SetSdrHdr(SdrHdrWantedNow() ? SdrHdrRequestFor(g_limiterExe) : pc::SdrHdrRequest{});
+}
 
 void SaveSdrHdrRule(const std::function<void(core::GameRule&)>& change) {
     if (!LimiterHasGame()) return;

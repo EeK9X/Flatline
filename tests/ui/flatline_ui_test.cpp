@@ -3,6 +3,7 @@
 //
 //   flatline_ui_test.exe <folder with Flatline.exe and FlatlinePacer.dll> <version> <output folder>
 //   flatline_ui_test.exe <folder> <version> <output folder> --random <seed> <seconds>   (random-click run only)
+//   flatline_ui_test.exe <folder> <version> <output folder> --sdr-hdr   (SDR to HDR only, Experimental edition)
 //   flatline_ui_test.exe <folder> <version> <output folder> --other-gpu <fake_gpu_driver.dll>   (AMD and Intel cards only)
 //
 // Checks: the first-start question and its answer on disk, nothing written outside the folder, the version in the
@@ -36,16 +37,19 @@
 #include <tuple>
 #include <vector>
 
+#include "hdr_game.h"
+
 namespace fs = std::filesystem;
 
 namespace {
 
 // From src/app/main.cpp and src/app/themed_dialog.h (kept in step by the test failing when they change).
+constexpr UINT kGameStartMessage = WM_APP + 9;
 constexpr UINT kPressMessage = WM_APP + 0x3A1;
 constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3, kUnboxedMessage = WM_APP + 0x3A4;
 constexpr int kIdTabFirst = 1001, kIdPageFirst = 1011, kTabCount = 7;
 constexpr int kSettingsTab = 6;
-constexpr int kHdrTab = 5, kIdHdrFixOn = 1982, kIdSdrHdrOn = 2102;   // 1.42, 1.43
+constexpr int kHdrTab = 5, kIdHdrFixOn = 1982, kIdSdrHdrOn = 2102, kIdSdrHdrStatus = 2109;   // 1.42, 1.43
 constexpr int kIdExclusions = 1415, kIdAllow = 1673;   // Never and Always treat as games
 constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8, kSectionCount = 9;
@@ -1214,7 +1218,83 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
 
 }  // namespace
 
+// SDR to HDR from start to end (2.16), with a game that starts as real ones do (hdr_game.h) and a stand-in for the
+// display's HDR. The picture is read off the screen, so it shows what the game's 128 and 64 gray became: in scRGB with
+// SDR white at 200 nits they are brighter than in SDR.
+void SdrHdrRun(const fs::path& exe) {
+    const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
+    const fs::path folder = exe.parent_path(), hdr = folder / L"test-hdr.txt";
+    std::error_code ec;
+    std::ofstream(hdr, std::ios::trunc) << "on";
+    SetEnvironmentVariableW(L"FLATLINE_TEST_HDR", hdr.c_str());
+    SetEnvironmentVariableW(L"FLATLINE_TEST_OPEN", L"hdr");
+    fs::create_directories(folder / L"Profiles" / L"Apps", ec);
+    std::ofstream(folder / L"Flatline-portable.ini", std::ios::binary) << "profiles=folder\ncopy=none\n";
+    std::ofstream(folder / L"Profiles" / L"Flatline.ini", std::ios::binary) << "liveConsent=1\nexp.motion.on=1\n";
+    struct Case { const wchar_t* game; const char* rule; int loadMs; const wchar_t* what; };
+    const std::vector<Case> cases{{L"hdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts quickly"},
+                            {L"slowhdrgame.exe", "sdr-hdr=1\n", 4000, L"a game that takes 4 seconds"},
+                            {L"sdrgame.exe", "sdr-hdr=0\n", 400, L"a game with SDR to HDR off"},
+                            {L"steadyhdrgame.exe", "sdr-hdr=1\nmotion=steady-motion\n", 1500, L"a game with Steady motion too"}};
+    wchar_t self[MAX_PATH]{};
+    GetModuleFileNameW(nullptr, self, MAX_PATH);
+    for (const auto& c : cases) {
+        fs::copy_file(self, folder / c.game, fs::copy_options::overwrite_existing, ec);
+        std::ofstream(folder / L"Profiles" / L"Apps" / (std::wstring(c.game) + L".ini"), std::ios::binary)
+            << "exe=" << fs::path(c.game).string() << "\nmode=off\nload-told=1\n" << c.rule;
+    }
+    HANDLE process = Start(exe, L"");
+    HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
+    Check(main != nullptr, L"SDR to HDR: Flatline opens");
+    Pause(3000);
+    if (HWND note = WaitWindow(Pid(process), L"Flatline.Dialog", 500)) Press(note, IDOK);
+    for (const auto& c : cases) {
+        if (!main) break;
+        const std::wstring name = L"SDR to HDR, " + std::wstring(c.what) + L": ";
+        const bool on = std::string(c.rule).starts_with("sdr-hdr=1");
+        HANDLE game = Start(folder / c.game, L"--hdr-game " + std::to_wstring(c.loadMs));
+        if (wine) PostMessageW(main, kGameStartMessage, Pid(game), 0);   // Wine doesn't report program starts.
+        HWND window = WaitWindow(Pid(game), kHdrGameClass, 15000);
+        Check(window != nullptr, name + L"the game runs");
+        std::wstring status;
+        for (int i = 0; window && i < 80 && status != L"On: the game is in HDR."; ++i) {
+            if (i % 10 == 0 && wine) ToFront(window);
+            Pause(250);
+            status = Text(Control(main, kIdSdrHdrStatus));
+            if (!on && i > 20) break;
+        }
+        Pause(2500);
+        const std::wstring report = ReportText(main);
+        const size_t section = report.find(L"== HDR ==");
+        if (section != std::wstring::npos) Log(report.substr(section, report.find(L"\n==", section + 5) - section));
+        Check(!on || status == L"On: the game is in HDR.", name + L"Flatline says it is in HDR (" + status + L")");
+        Check(Contains(report, on ? std::wstring(c.game) + L": SDR to HDR state 1," : L"Make this game HDR: off"), name + L"so does the report");
+        Check(window && Text(window) == L"typed", name + L"the game still sees its own format");
+        HDC screen = GetDC(nullptr);
+        const int half = GetRValue(GetPixel(screen, 140, 140)), dark = GetRValue(GetPixel(screen, 540, 140));
+        ReleaseDC(nullptr, screen);
+        // Wine shows scRGB without Windows' sRGB curve.
+        const int wantHalf = !on ? 128 : wine ? 140 : 195, wantDark = !on ? 64 : wine ? 30 : 97;
+        Check(std::abs(half - wantHalf) <= 6 && std::abs(dark - wantDark) <= 6,
+              name + L"the screen shows " + std::to_wstring(half) + L" and " + std::to_wstring(dark) + L", should be " + std::to_wstring(wantHalf) + L" and " + std::to_wstring(wantDark));
+        if (Contains(c.game, L"steady")) {
+            const size_t motion = report.find(L"Motion clarity");
+            Log(motion == std::wstring::npos ? L"no motion clarity in the report" : report.substr(motion, 900));
+        }
+        DWORD code = 0;
+        Check(GetExitCodeProcess(game, &code) && code == STILL_ACTIVE, name + L"the game is still running");
+        Kill(game);
+        CloseHandle(game);
+        Pause(3000);
+    }
+    if (main) PostMessageW(main, WM_CLOSE, 0, 0);
+    if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
+    if (!WaitExit(process, 5000)) Kill(process);
+    CloseHandle(process);
+}
+
 int wmain(int argc, wchar_t** argv) {
+    if (argc == 3 && std::wstring(argv[1]) == L"--hdr-game") return RunHdrGame(_wtoi(argv[2]));
     if (argc == 2 && std::wstring(argv[1]) == L"--stand-in") return RunStandIn();
     if (argc < 4) {
         std::fwprintf(stderr, L"usage: flatline_ui_test <folder with Flatline.exe> <version> <output folder>\n");
@@ -1246,6 +1326,13 @@ int wmain(int argc, wchar_t** argv) {
     // flatline_ui_test <folder> <version> <output> --random <seed> <seconds>: only the random-click run.
     if (argc >= 7 && std::wstring(argv[4]) == L"--random") {
         RandomClickRun(exe, static_cast<unsigned>(std::wcstoul(argv[5], nullptr, 10)), (std::max)(1, _wtoi(argv[6])));
+        Log(std::to_wstring(g_passed) + L" passed, " + std::to_wstring(g_failed) + L" failed");
+        return g_failed;
+    }
+
+    // flatline_ui_test <folder> <version> <output> --sdr-hdr: only SDR to HDR, in small games of its own.
+    if (argc >= 5 && std::wstring(argv[4]) == L"--sdr-hdr") {
+        SdrHdrRun(exe);
         Log(std::to_wstring(g_passed) + L" passed, " + std::to_wstring(g_failed) + L" failed");
         return g_failed;
     }

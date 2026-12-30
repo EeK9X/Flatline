@@ -22,6 +22,9 @@ namespace spikebuster::hdr {
 // The display `monitor` is on (the primary display when null).
 core::HdrDisplayFacts ReadDisplay(HMONITOR monitor);
 
+// FLATLINE_TEST_HDR's display is there, and in HDR (tests only).
+bool TestDisplayOn();
+
 // Turns Windows HDR on or off for that display (2.11), as the switch in Windows Settings does. False: Windows refused.
 // Off also makes Windows use "Automatically manage color for apps" again where that is on (2.16, core/color_management.h),
 // on a thread of its own: ColorsBusy until it is done, a second or two.

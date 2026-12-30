@@ -412,6 +412,11 @@ jobs:
           $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$bin`"", "`"$env:SPIKEBUSTER_VERSION Experimental`"", "`"$out`"") -PassThru -NoNewWindow
           if (-not $proc.WaitForExit(600000)) { $proc.Kill(); Write-Error "UI tests timed out"; exit 1 }
           if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) UI check(s) failed in the Experimental edition"; exit 1 }
+          # SDR to HDR (2.16): small DirectX 11 games, joined as they start, their picture read off the screen.
+          $out = Join-Path $PWD "ui-test-experimental-sdr-hdr"
+          $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$bin`"", "`"$env:SPIKEBUSTER_VERSION Experimental`"", "`"$out`"", "--sdr-hdr") -PassThru -NoNewWindow
+          if (-not $proc.WaitForExit(240000)) { $proc.Kill(); Write-Error "SDR to HDR tests timed out"; exit 1 }
+          if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) SDR to HDR check(s) failed in the Experimental edition"; exit 1 }
           # The AMD switches (1.93), against the stand-in driver.
           $out = Join-Path $PWD "ui-test-experimental-other-gpu"
           $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$bin`"", "`"$env:SPIKEBUSTER_VERSION Experimental`"", "`"$out`"", "--other-gpu", "`"$PWD\build\Release\fake_gpu_driver.dll`"") -PassThru -NoNewWindow
@@ -426,6 +431,7 @@ jobs:
           name: Flatline-${{ env.SPIKEBUSTER_VERSION }}-experimental-ui-test
           path: |
             ui-test-experimental/
+            ui-test-experimental-sdr-hdr/results.txt
             ui-test-experimental-other-gpu/
           if-no-files-found: warn
           retention-days: 7

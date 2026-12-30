@@ -220,6 +220,12 @@ bool SetWindowsHdr(HMONITOR monitor, bool on) {
     return true;
 }
 
+bool TestDisplayOn() {
+    std::string state;
+    if (const auto test = TestDisplay(); !test.empty()) std::ifstream(std::filesystem::path(test)) >> state;
+    return state == "on";
+}
+
 bool ColorsBusy() { return g_colorBusy; }
 
 void FinishColors() {
