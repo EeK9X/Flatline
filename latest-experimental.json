@@ -1,7 +1,7 @@
 {
-  "version": "2.15.551",
-  "zip": "Flatline-2.15.551-experimental-portable.zip",
-  "sha256": "a965323f14d88dee17888ccdbcac26dcf6198066c8ebd3e937a2aeb4fa0daffd",
+  "version": "2.16.566",
+  "zip": "Flatline-2.16.566-experimental-portable.zip",
+  "sha256": "a974156954d9f7ed6f164501a8458d7740db9895ee2434af93207b6c943f24e9",
   "channel": "experimental",
-  "notes": "- Tidier windows for Keep overlays out of games and Stop RGB and sensor apps: Close at the bottom like everywhere else, even margins, no odd line breaks, and a long list fits a 4K TV at 300%\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.15"
+  "notes": "- Fixed: \"Make this game HDR\" often did nothing. Flatline turned it off again by mistake while the game was starting, and could be too late in games that start quickly. Turn on Windows HDR and this setting, then start the game\n- Fixed: after a session with motion clarity, the Analyzer and the report could show a wrong display rate and flicker risk for the whole session. They came from the few frames before the motion clarity window opened. The Analyzer now shows a dash there\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.16"
 }

@@ -1,6 +1,6 @@
 {
-  "version": "2.15.551",
-  "zip": "Flatline-2.15.551-linux-preview.tar.gz",
-  "sha256": "08b361e86c2e7c298882c87bf6f2da4138600d8593175caae82ece7b3e915fc7",
-  "notes": "- The Overlay tab is much shorter. It has three parts you can close: On-Screen Display, Look and Items. The items open by group, and rarely used settings are under More options\n- The HDR and G-SYNC tabs have parts you can close too\n- Settings that do nothing at the moment are hidden, on the Overlay, HDR and Motion tabs\n- Lists, fields and buttons look the same everywhere, line up at both edges and have the same space between them, and buttons in a row are even\n- On/off settings are switches now, such as the overlay, OLED care, Windows HDR and Start with Windows. Lists you pick from keep check boxes\n- Shorter hints and pop-ups. The longer explanations are in the guide\n- Choices in the Uninstall and Start with Windows windows are centered, and pop-ups no longer break lines early\n- Fixed: \"Waiting for frames\" was drawn over the target line\n- Fixed: the arrow after the game's name was cut off, and the HDR tab's sliders sat too high"
+  "version": "2.16.566",
+  "zip": "Flatline-2.16.566-linux-preview.tar.gz",
+  "sha256": "3020dcd3385aff6a7d3dff028a179e1dcf39eb3acee4f3e4aed7a94c3f35f763",
+  "notes": "- Fixed: after you turned Windows HDR off in Flatline, colors could look wrong until you switched \"Automatically manage color for apps\" off and on in Windows. Flatline now does that for you\n- The report has an HDR part, with what the HDR tab's settings did in the game"
 }
