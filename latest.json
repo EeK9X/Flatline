@@ -1,6 +1,6 @@
 {
-  "version": "2.14.505",
-  "zip": "Flatline-2.14.505-portable.zip",
-  "sha256": "e28e6f115236b7a495edd1891898bcb7bd32c05b9def5b18b3920771947add7a",
-  "notes": "- The overlay's graph no longer shows steady low FPS as stutter. A frame turns yellow when it takes much longer than the ones just before it, the same rule the Analyzer uses\n- New: a check box on the Overlay tab for the graph's yellow Stutter line. It works in both styles: on in Tiles, off in Classic until you turn it on\n- Fixed: the graph's Target line was hidden behind the frame times, and the end of its sample in Tiles was cut off\n- Fixed: a stutter's spike in the graph was yellow on one side only, so it was easy to miss"
+  "version": "2.15.551",
+  "zip": "Flatline-2.15.551-portable.zip",
+  "sha256": "9ce7ba8d3f9bb3452311e2f34e46c07f129537532df8d2a0870f530eda5b2b6f",
+  "notes": "- The Overlay tab is much shorter. It has three parts you can close: On-Screen Display, Look and Items. The items open by group, and rarely used settings are under More options\n- The HDR and G-SYNC tabs have parts you can close too\n- Settings that do nothing at the moment are hidden, on the Overlay, HDR and Motion tabs\n- Lists, fields and buttons look the same everywhere, line up at both edges and have the same space between them, and buttons in a row are even\n- On/off settings are switches now, such as the overlay, OLED care, Windows HDR and Start with Windows. Lists you pick from keep check boxes\n- Shorter hints and pop-ups. The longer explanations are in the guide\n- Choices in the Uninstall and Start with Windows windows are centered, and pop-ups no longer break lines early\n- Fixed: \"Waiting for frames\" was drawn over the target line\n- Fixed: the arrow after the game's name was cut off, and the HDR tab's sliders sat too high"
 }

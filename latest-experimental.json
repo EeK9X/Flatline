@@ -1,7 +1,7 @@
 {
-  "version": "2.14.505",
-  "zip": "Flatline-2.14.505-experimental-portable.zip",
-  "sha256": "876ff08c067f8506c18e85ec8673ed28d330493f2041bd73dc3234d6c55527c3",
+  "version": "2.15.551",
+  "zip": "Flatline-2.15.551-experimental-portable.zip",
+  "sha256": "a965323f14d88dee17888ccdbcac26dcf6198066c8ebd3e937a2aeb4fa0daffd",
   "channel": "experimental",
-  "notes": "- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.14"
+  "notes": "- Tidier windows for Keep overlays out of games and Stop RGB and sensor apps: Close at the bottom like everywhere else, even margins, no odd line breaks, and a long list fits a 4K TV at 300%\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.15"
 }
