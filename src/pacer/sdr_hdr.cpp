@@ -1398,12 +1398,12 @@ bool InstallD3D12(AddHookFn addHook, CreateFactoryFn createFactory, HWND window)
             SUCCEEDED(factory->CreateSwapChainForHwnd(queue, window, &desc, nullptr, nullptr, &swapChain)) && swapChain) {
             void** d = VTable(device);
             D3D12_HEAP_PROPERTIES heap{D3D12_HEAP_TYPE_DEFAULT, D3D12_CPU_PAGE_PROPERTY_UNKNOWN, D3D12_MEMORY_POOL_UNKNOWN, 0, 0};
-            D3D12_RESOURCE_DESC small{};
-            small.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
-            small.Width = 256; small.Height = 1; small.DepthOrArraySize = 1; small.MipLevels = 1;
-            small.SampleDesc.Count = 1; small.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
+            D3D12_RESOURCE_DESC tiny{};
+            tiny.Dimension = D3D12_RESOURCE_DIMENSION_BUFFER;
+            tiny.Width = 256; tiny.Height = 1; tiny.DepthOrArraySize = 1; tiny.MipLevels = 1;
+            tiny.SampleDesc.Count = 1; tiny.Layout = D3D12_TEXTURE_LAYOUT_ROW_MAJOR;
             ID3D12Resource* resource{};
-            ok = SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &small, D3D12_RESOURCE_STATE_COMMON, nullptr,
+            ok = SUCCEEDED(device->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &tiny, D3D12_RESOURCE_STATE_COMMON, nullptr,
                                                            __uuidof(ID3D12Resource), reinterpret_cast<void**>(&resource))) && resource &&
                  HookDescriptions(addHook, resource, kD3D12GetDesc, reinterpret_cast<void*>(&HookD3D12GetDesc), reinterpret_cast<void**>(&g_d3d12GetDesc),
                                   kIidD3D12Resource2, kD3D12GetDesc1, reinterpret_cast<void*>(&HookD3D12GetDesc1), reinterpret_cast<void**>(&g_d3d12GetDesc1)) &&
@@ -1438,11 +1438,11 @@ bool InstallD3D11(AddHookFn addHook, CreateFactoryFn createFactory, HWND window)
         if (SUCCEEDED(createFactory(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory))) && factory &&
             SUCCEEDED(factory->CreateSwapChainForHwnd(device, window, &desc, nullptr, nullptr, &swapChain)) && swapChain) {
             void** d = VTable(device);
-            D3D11_TEXTURE2D_DESC small{};
-            small.Width = 4; small.Height = 4; small.MipLevels = 1; small.ArraySize = 1;
-            small.Format = DXGI_FORMAT_R8G8B8A8_UNORM; small.SampleDesc.Count = 1; small.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            D3D11_TEXTURE2D_DESC tiny{};
+            tiny.Width = 4; tiny.Height = 4; tiny.MipLevels = 1; tiny.ArraySize = 1;
+            tiny.Format = DXGI_FORMAT_R8G8B8A8_UNORM; tiny.SampleDesc.Count = 1; tiny.BindFlags = D3D11_BIND_SHADER_RESOURCE;
             ID3D11Texture2D* texture{};
-            ok = SUCCEEDED(device->CreateTexture2D(&small, nullptr, &texture)) && texture &&
+            ok = SUCCEEDED(device->CreateTexture2D(&tiny, nullptr, &texture)) && texture &&
                  HookDescriptions(addHook, texture, kD3D11GetDesc, reinterpret_cast<void*>(&HookD3D11GetDesc), reinterpret_cast<void**>(&g_d3d11GetDesc),
                                   kIidTexture2D1, kD3D11GetDesc1, reinterpret_cast<void*>(&HookD3D11GetDesc1), reinterpret_cast<void**>(&g_d3d11GetDesc1)) &&
                  HookSwapChain(addHook, swapChain) &&
