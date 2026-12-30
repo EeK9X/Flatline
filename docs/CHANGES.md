@@ -5,6 +5,23 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.15
+### Stable
+- The Overlay tab is much shorter. It has three parts you can close: On-Screen Display, Look and Items. The items open by group, and rarely used settings are under More options
+- The HDR and G-SYNC tabs have parts you can close too
+- Settings that do nothing at the moment are hidden, on the Overlay, HDR and Motion tabs
+- Lists, fields and buttons look the same everywhere, line up at both edges and have the same space between them, and buttons in a row are even
+- On/off settings are switches now, such as the overlay, OLED care, Windows HDR and Start with Windows. Lists you pick from keep check boxes
+- Shorter hints and pop-ups. The longer explanations are in the guide
+- Choices in the Uninstall and Start with Windows windows are centered, and pop-ups no longer break lines early
+- Fixed: "Waiting for frames" was drawn over the target line
+- Fixed: the arrow after the game's name was cut off, and the HDR tab's sliders sat too high
+
+### Experimental
+- Tidier windows for Keep overlays out of games and Stop RGB and sensor apps: Close at the bottom like everywhere else, even margins, no odd line breaks, and a long list fits a 4K TV at 300%
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.15
+
 ## 2.14
 ### Stable
 - The overlay's graph no longer shows steady low FPS as stutter. A frame turns yellow when it takes much longer than the ones just before it, the same rule the Analyzer uses

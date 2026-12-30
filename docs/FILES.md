@@ -24,4 +24,4 @@ Flatline deletes only the files in this table, by name (`src/core/own_files.h`; 
 
 Nothing else is written: no registry keys (only the setup's own uninstall entry and the G-SYNC driver values you choose), no services, no drivers. Flatline's own limiter (Method: Flatline) runs inside the game while Flatline runs and leaves no files.
 
-Deleting the portable folder by hand removes everything in it (the opt-in settings copy stays, by design). The Start with Windows task, driver caps and G-SYNC driver values live outside the folder, so use Settings > General > Uninstall Flatline when any of them is on (or G-SYNC tab > Restore NVIDIA defaults first).
+Deleting the portable folder by hand removes everything in it (the opt-in settings copy stays, by design). The Start with Windows task, driver caps and G-SYNC driver values live outside the folder, so use Settings > General > Uninstall when any of them is on (or G-SYNC tab > Restore NVIDIA defaults first).

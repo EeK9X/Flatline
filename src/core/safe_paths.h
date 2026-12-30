@@ -15,7 +15,7 @@ bool PathInside(const std::wstring& folder, const std::wstring& path);
 // computer (\\server\share), and Windows signs in to that computer when the path is opened.
 bool IsLocalPath(const std::wstring& path);
 
-// Settings > General > Restore from a folder: the text of the Flatline.ini to use. The file may come from someone
+// Settings > General > Restore: the text of the Flatline.ini to use. The file may come from someone
 // else, so a folder that isn't on this PC is left out, except the reports folder in use now.
 std::string RestoredSettings(const std::string& ini, const std::wstring& currentReportFolder);
 

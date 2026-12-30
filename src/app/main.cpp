@@ -26,6 +26,7 @@
 #include <map>
 #include <ctime>
 #include <memory>
+#include <numeric>
 #include <set>
 #include <sstream>
 #include <string>
@@ -157,8 +158,9 @@ enum : int {
     kIdDesignLabel = 1600, kIdDesignFirst = 1601,   // Classic, Tiles
     kIdTileThemeLabel = 1603, kIdTileTheme = 1604,
     kIdRateLabel = 1605, kIdRateFirst = 1606,       // 10/s, 5/s, 2/s, 1/s
-    kIdRateHint = 1610, kIdOledShift = 1611,
+    kIdScreenHeader = 1610, kIdOledShift = 1611,
     kIdStorageInfo = 1612, kIdRestoreSettings = 1613, kIdUninstall = 1614, kIdSettingsCopyLabel = 1615, kIdSettingsCopy = 1616,
+    kIdOpenProfilesLabel = 1617, kIdRestoreLabel = 1618, kIdUninstallLabel = 1619,
     kIdItemFirst = 1240,                 // One per OsdItem (up to 40: 1240-1279)
     kIdGroupFirst = 1280,                // Frames, GPU, CPU, Game and display, Notices and time
     kIdPresetFirst = 1285,               // FPS only, Standard, Detailed
@@ -202,9 +204,11 @@ enum : int {
     // 1.22 Overlay: cards only, GPU and CPU titles, vendor colors, latency source, input lag.
     kIdCardsOnly = 1700, kIdHwTitleLabel, kIdHwTitle, kIdBrandColors, kIdLatencySourceLabel, kIdLatencySourceUnused, kIdOverlayLatencyInput,
     kIdStutterLine,                      // 2.14
+    kIdOverlayPresetLabel, kIdOverlayMore,   // 2.15: the preset row's label, and More options.
     kIdGroupScaleLabelFirst = 1710,      // Text size per group (core::OsdGroup order): label, slider, readout.
     kIdGroupScaleFirst = 1715,
     kIdGroupScaleReadoutFirst = 1720,
+    kIdShowOverlayLabel = 1725,
     // Motion tab (1.24).
     kIdMotionHint = 1730, kIdMotionWarning, kIdMotionGame, kIdMotionModeLabel, kIdMotionMode, kIdMotionModeInfo,
     kIdMotionRateLabel, kIdMotionRate, kIdMotionGainLabel, kIdMotionGain, kIdMotionGainReadout, kIdMotionGammaLabel, kIdMotionGamma,
@@ -236,6 +240,7 @@ enum : int {
     kIdSdrHdrLimit, kIdSdrHdrSrgb, kIdSdrHdrStatus, kIdSdrHdrHighlightsLabel, kIdSdrHdrHighlights,   // 1.51
     // HDR tab: ReShade preset import (1.44).
     kIdPresetHeader = 2120, kIdPresetHint, kIdPresetImport, kIdPresetStatus,
+    kIdHdrMore = 2125,                   // 2.15: Presets and mods.
     // Settings > Experimental (1.48, Experimental build only).
     kIdExpHint = 2140, kIdExpOverlayBlock, kIdExpOverlayChoose, kIdExpBgApps, kIdExpBgChoose, kIdExpCompare,
     // G-SYNC tab: Vulkan/OpenGL present method (1.53).
@@ -291,6 +296,7 @@ struct Settings {
     int graphSpan = kDefaultGraphSpan;                  // Seconds: 5, 10 or 20.
     bool overlayShown = true;
     // 1.15 (ideas from CapFrameX 1.9.2). Classic is the 1.14 overlay, kept as it was.
+    int closedGroups = 0;         // Groups closed with their title (2.15), GroupTitleBit's bits.
     int overlayDesign = 0;        // core::OsdDesign: 0 Classic, 1 Tiles.
     int overlayTheme = 0;         // core::OsdTheme for Tiles.
     // 1.22: Classic's colors: 0 Original (the 1.14 grays), otherwise core::OsdTheme + 1.
@@ -435,7 +441,7 @@ struct Controls {
     std::array<HWND, kTabCount> tabs{};
     std::array<HWND, kTabCount> pages{};
     // Overview.
-    HWND gameName{}, liveBadge{}, pause{}, tiles{}, sparkline{}, showOverlay{}, exportReport{}, checkOverlays{};
+    HWND gameName{}, liveBadge{}, pause{}, tiles{}, sparkline{}, exportReport{}, checkOverlays{};
     HWND limiterLabel{}, capLabel{}, capSlider{}, capReadout{}, limiterStatus{}, capEdit{};
     std::array<HWND, 3> modes{};
     HWND engineLabel{};
@@ -445,14 +451,15 @@ struct Controls {
     HWND update{};                       // Check for updates (2.11).
     HWND reportMessage{};                // What Export report did (2.13).
     // Overlay.
+    HWND screenHeader{}, showOverlayLabel{}, showOverlay{};
     HWND cornerLabel{}, marginLabel{}, marginSlider{}, marginReadout{}, textLabel{}, textSlider{}, textReadout{};
     HWND bgLabel{}, bgSlider{}, bgReadout{}, spanLabel{}, itemsHeader{}, resetItems{};
     std::array<HWND, 4> corners{};
-    HWND layoutLabel{}, styleHeader{}, fpsSizeLabel{}, compactRows{}, tooTall{};
+    HWND layoutLabel{}, presetLabel{}, overlayMore{}, styleHeader{}, fpsSizeLabel{}, compactRows{}, tooTall{};
     std::array<HWND, 2> fpsSizes{};
     std::array<HWND, 2> layouts{};
     std::array<HWND, 3> spans{};
-    HWND designLabel{}, tileThemeLabel{}, tileTheme{}, rateLabel{}, rateHint{}, oledShift{};
+    HWND designLabel{}, tileThemeLabel{}, tileTheme{}, rateLabel{}, oledShift{};
     std::array<HWND, core::kOsdDesignCount> designs{};
     std::array<HWND, core::kOsdRateCount> rates{};
     std::array<HWND, core::kOsdItemCount> items{};
@@ -485,8 +492,8 @@ struct Controls {
     HWND inGameKeyLabels[4]{}, inGameKeys[4]{};
     HWND expMotion{};         // 1.60, Experimental build only.
     HWND notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
-    HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{};
-    HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseAfter{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
+    HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{}, openProfilesLabel{}, restoreLabel{}, uninstallLabel{};
+    HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
     HWND pacingLabel{};
     std::array<HWND, 3> pacings{};       // Smooth, Low latency, NVIDIA
     HWND gsyncHint{}, gsyncStatus{}, gsyncRestart{}, gsyncApplyAgain{}, gsyncDefaults{};
@@ -515,7 +522,7 @@ struct Controls {
     HWND hdrFixHeader{}, hdrFixHint{}, hdrFixOn{}, hdrFixBlack{}, hdrFixTonemap{}, hdrFixPeakLabel{}, hdrFixPeak{}, hdrFixPeakReadout{}, hdrFixPeakInfo{};
     HWND hdrFixGainLabel{}, hdrFixGain{}, hdrFixGainReadout{}, hdrFixCompare{}, hdrFixStatus{};
     HWND hdrFixGamePeakLabel{}, hdrFixGamePeak{};   // 1.50
-    HWND sdrHdrHeader{}, sdrHdrHint{}, sdrHdrOn{}, sdrHdrPeakLabel{}, sdrHdrPeak{}, sdrHdrPeakReadout{}, sdrHdrPeakInfo{}, sdrHdrLimit{}, sdrHdrSrgb{}, sdrHdrStatus{};
+    HWND hdrMore{}, sdrHdrHeader{}, sdrHdrHint{}, sdrHdrOn{}, sdrHdrPeakLabel{}, sdrHdrPeak{}, sdrHdrPeakReadout{}, sdrHdrPeakInfo{}, sdrHdrLimit{}, sdrHdrSrgb{}, sdrHdrStatus{};
     HWND sdrHdrHighlightsLabel{}, sdrHdrHighlights{};   // 1.51
     HWND presetHeader{}, presetHint{}, presetImport{}, presetStatus{};   // 1.44
 };
@@ -573,7 +580,7 @@ int g_uiZoom = 100;                               // 1.36: size of everything in
 bool g_zoomFollowsWidth = true;                   // --osd-preview turns it off for pictures at fixed sizes.
 int g_sizingStartZoom = 100, g_sizingStartH = 0;  // Window drag: zoom and client height when it began.
 constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;   // Dragging the window stays within these; the text size slider may go down to 70% (MinUiZoom).
-constexpr int kBaseClientW = 434, kBaseClientH = 500;   // Default client size at 100%, in DIPs (1.41: 372 x 428 for 12 px text; scaled by 14/12 for 14 px text).
+constexpr int kBaseClientW = 434, kBaseClientH = 530;   // Default client size at 100%, in DIPs (2.15: 30 taller for rows of 32).
 constexpr const auto& kTextSizes = spikebuster::core::kTextSizeStops;   // 1.76: the slider's 5 stops, 100% is the default (the middle).
 constexpr int kDefaultTextSizeStop = spikebuster::core::kDefaultTextSizeStop;
 int TextSizeStop(int percent) { return spikebuster::core::TextSizeStopFor(percent); }
@@ -581,6 +588,9 @@ HWND g_tooltip{};
 int g_activeTab = 0;
 std::array<bool, kSectionCount> g_sectionOpen{};   // Settings sections, all collapsed at start.
 bool g_presentationOpen{};                         // Analyzer > Presentation.
+bool g_overlayMoreOpen{};                          // Overlay > More options (2.15).
+std::array<bool, core::kOsdGroupCount> g_groupOpen{};   // Overlay: the groups whose items show (2.15).
+bool g_hdrMoreOpen{};                              // HDR > Presets and mods (2.15).
 bool g_latencyOpen = true;                         // Analyzer > Latency (1.19), open by default.
 UINT g_forcedUiDpi = 0;                            // --osd-preview: draw the app at this DPI (300% shots).
 std::array<int, kTabCount> g_scroll{};             // Scroll position of each page, in pixels.
@@ -653,8 +663,7 @@ std::wstring g_sessionProcess;
 std::string g_sessionStarted;
 int g_analyzerTicks{};
 UINT g_analyzerIntervalMs{};
-bool g_overlayTooTall{};
-std::array<int, 5> g_groupHeaderY{};   // Overlay tab: each group header's top in page content coordinates.   // The overlay is taller than its screen (shown on the Overlay tab).
+bool g_overlayTooTall{};   // The overlay is taller than its screen (shown on the Overlay tab).
 // Built-in comparison with PresentMon's console tool.
 HANDLE g_verifyProcess{};
 DWORD g_verifyPid{};
@@ -878,7 +887,7 @@ constexpr SavedFlag kSavedFlags[]{
     {L"gpuCut", &Settings::gpuCut},
 };
 constexpr SavedNumber kSavedNumbers[]{
-    {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
+    {L"closedGroups", &Settings::closedGroups, 0, 511}, {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
     {L"overlayTheme", &Settings::overlayTheme, 0, core::kOsdThemeCount - 1}, {L"classicTheme", &Settings::classicTheme, 0, core::kOsdThemeCount},
     {L"hwTitle", &Settings::hwTitle, 0, core::kOsdHwTitleCount - 1}, {L"overlayRate", &Settings::overlayRate, 0, core::kOsdRateCount - 1},
     {L"powerYellowW", &Settings::powerYellowW, 0, 1000}, {L"powerRedW", &Settings::powerRedW, 0, 1000}, {L"powerAlertW", &Settings::powerAlertW, 0, 1000},
@@ -1012,7 +1021,7 @@ void LoadSettings() {
         g_settings.overlayOpacityPct = std::clamp(static_cast<int>(std::lround(legacyOpacity * 100.0 / 255.0 / 5.0)) * 5, 0, 100);
 }
 
-// The settings files on disk belong to the Flatline started next (Restore from a folder, the move to Program Files).
+// The settings files on disk belong to the Flatline started next (Restore, the move to Program Files).
 bool g_settingsFrozen = false;
 
 bool SaveSettings() {
@@ -2660,6 +2669,7 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
         if (labelFont) {
             SetTextColor(dc, style.text);
             RECT label = r;
+            if (yOf(target) - r.top > h / 3) label.bottom = yOf(target);   // Above the target line, not on it.
             DrawTextW(dc, L"Waiting for frames", -1, &label, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
         }
         if (oldFont) SelectObject(dc, oldFont);
@@ -4442,8 +4452,11 @@ int UiWrappedTextHeight(const std::wstring& text, int width, HFONT font = nullpt
     return rect.bottom - rect.top;
 }
 
-// One grid for the whole app (DIP): 12 padding, 28 rows, gaps of 4, 8 and 16.
-int RowH() { return std::max(Ui(28), UiTextHeight() + Ui(10)); }
+// One grid for the whole app (DIP): 12 padding, 32 rows, gaps of 4, 8 and 16.
+// The gap between two rows of controls, and between two buttons side by side, on every page (2.15).
+// The UI test (Layout) measures it.
+int RowGap() { return Ui(8); }
+int RowH() { return std::max(Ui(32), UiTextHeight() + Ui(12)); }
 int ButtonW(const wchar_t* text) { return std::max(Ui(72), UiTextWidth(text) + Ui(24)); }
 
 // Analyzer statistics table: a header row and one row per metric.
@@ -4465,14 +4478,36 @@ bool IsFpsSizeId(int id) { return id >= kIdFpsSizeFirst && id < kIdFpsSizeFirst 
 bool IsDesignId(int id) { return id >= kIdDesignFirst && id < kIdDesignFirst + core::kOsdDesignCount; }
 bool IsRateId(int id) { return id >= kIdRateFirst && id < kIdRateFirst + core::kOsdRateCount; }
 bool IsThemeId(int id) { return id >= kIdThemeFirst && id < kIdThemeFirst + 3; }
+// A group's title that closes and opens it: its bit in closedGroups, 0 for anything else. Saved, so never renumbered.
+int GroupTitleBit(int id) {
+    switch (id) {
+    case kIdScreenHeader: return 1;
+    case kIdStyleHeader: return 2;
+    case kIdItemsHeader: return 4;
+    case kIdHdrDisplayHeader: return 8;
+    case kIdHdrFixHeader: return 16;
+    case kIdSdrHdrHeader: return 32;
+    case kIdPresentHeader: return 64;
+    case kIdFlickerHeader: return 128;
+    case kIdAmdCapHeader: return 256;
+    default: return 0;
+    }
+}
+bool GroupOpen(int titleId) { return (g_settings.closedGroups & GroupTitleBit(titleId)) == 0; }
 bool IsCornerId(int id) { return id >= kIdCornerFirst && id < kIdCornerFirst + 4; }
 bool IsItemId(int id) { return id >= kIdItemFirst && id < kIdItemFirst + core::kOsdItemCount; }
 bool IsLatencyShowId(int id) { return id >= kIdLatencyShowFirst && id <= kIdLatencyShowFirst + core::kLatencyMetricCount; }
 bool IsSectionId(int id) { return id >= kIdSectionFirst && id < kIdSectionFirst + kSectionCount; }
 bool IsPresetId(int id) { return id >= kIdPresetFirst && id < kIdPresetFirst + core::kOsdPresetCount; }
+bool IsGroupId(int id) { return id >= kIdGroupFirst && id < kIdGroupFirst + core::kOsdGroupCount; }
 bool IsGroupAllId(int id) { return id >= kIdGroupAllFirst && id < kIdGroupAllFirst + core::kOsdGroupCount; }
 bool IsFlickerAppId(int id) { return id >= kIdFlickerAppFirst && id < kIdFlickerAppFirst + kMaxFlickerApps; }
-bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdShowOverlay || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
+constexpr wchar_t kExpOverlayBlockName[] = L"Keep overlays out of games (experimental)", kExpBgAppsName[] = L"Stop RGB and sensor apps (experimental)";
+// An on/off setting of its own: drawn as a switch. Check boxes are for lists and for options of another setting.
+bool IsSettingsSwitchId(int id) { return id == kIdInGameKeysOn || id == kIdCloseToTray || id == kIdStartWithWindows || id == kIdCapNewGames || id == kIdGpuCut || id == kIdAboutAuto; }
+bool IsOverlaySwitchId(int id) { return id == kIdCompactRows || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOledShift; }
+bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || IsOverlaySwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps; }
+bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdStutterLine || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
     id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdHdrSwitch || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto || id == kIdAmdCap; }
@@ -4557,23 +4592,21 @@ void RecreateUiFont() {
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
     for (HWND link : g_links) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), FALSE);
     SyncUpdateButton();   // Bold while it names a newer version.
-    for (HWND bold : {g_controls.gameName, g_controls.flickerHeader, g_controls.presentHeader, g_controls.amdCapHeader, g_controls.itemsHeader, g_controls.styleHeader, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
-                      g_controls.motionGame, g_controls.hdrDisplayHeader, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.hdrFixHeader, g_controls.sdrHdrHeader})
+    for (HWND bold : {g_controls.gameName, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
+                      g_controls.motionGame, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.presetHeader})
         if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
-    // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font.
+    // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font. Sliders (all, 2.15): the circle.
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM) -> BOOL {
         wchar_t cls[32]{};
         GetClassNameW(child, cls, 32);
         if (_wcsicmp(cls, WC_COMBOBOXW) == 0) {
             SendMessageW(child, CB_SETITEMHEIGHT, static_cast<WPARAM>(-1), ComboFieldItemHeight());
             SendMessageW(child, CB_SETITEMHEIGHT, 0, ComboListItemHeight());
+        } else if (_wcsicmp(cls, TRACKBAR_CLASSW) == 0) {
+            SendMessageW(child, TBM_SETTHUMBLENGTH, Ui(20), 0);   // PlaceSlider counts on the same size in all of them.
         }
         return TRUE;
     }, 0);
-    std::vector<HWND> sliders{g_controls.textSizeSlider, g_controls.capSlider, g_controls.marginSlider, g_controls.textSlider, g_controls.bgSlider, g_controls.vrrSlider, g_controls.motionGain};
-    sliders.insert(sliders.end(), g_controls.groupScales.begin(), g_controls.groupScales.end());
-    for (HWND slider : sliders)
-        if (slider) SendMessageW(slider, TBM_SETTHUMBLENGTH, Ui(20), 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -4889,7 +4922,6 @@ bool CheckState(int id) {
     if (IsGroupAllId(id)) return GroupAllState(id - kIdGroupAllFirst) == 1;
     if (IsLatencyShowId(id)) { const int i = id - kIdLatencyShowFirst; return i == 0 ? g_settings.latencyShow == 0 : (g_settings.latencyShow & (1 << (i - 1))) != 0; }
     switch (id) {
-    case kIdShowOverlay: return g_settings.overlayShown;
     case kIdNotGame: return MarkedNotAGame();
     case kIdCloseToTray: return g_settings.closeToTray;
     case kIdStartWithWindows: return g_startWithWindows;
@@ -4989,12 +5021,29 @@ void PaintSection(const DRAWITEMSTRUCT* draw, bool open) {
     if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) FocusRing(draw->hDC, draw->rcItem);
 }
 
-// One cell of the 2x2 corner picker; the dot shows where the overlay goes.
+// A group on the Overlay tab (2.15): "3 of 11" and a chevron at the right; a click shows or hides its items.
+void PaintGroupOpener(const DRAWITEMSTRUCT* draw, int group) {
+    const bool hovered = draw->hwndItem == g_hoverButton;
+    Fill(draw->hDC, draw->rcItem, PageBg());
+    SetBkMode(draw->hDC, TRANSPARENT);
+    SetTextColor(draw->hDC, hovered ? TextColor() : MutedColor());
+    int on = 0, all = 0;
+    for (const auto item : core::OsdGroupItems(static_cast<core::OsdGroup>(group), kOsdMotionOffered)) { ++all; on += core::OsdShows(g_settings.overlayItems, item) ? 1 : 0; }
+    RECT chevron = draw->rcItem; chevron.right -= Ui(8); chevron.left = chevron.right - Ui(16);
+    DrawTextW(draw->hDC, g_groupOpen[static_cast<size_t>(group)] ? L"▾" : L"▸", -1, &chevron, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    const std::wstring count = std::to_wstring(on) + L" of " + std::to_wstring(all);
+    RECT label = draw->rcItem; label.right = chevron.left - Ui(4);
+    DrawTextW(draw->hDC, count.c_str(), -1, &label, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) FocusRing(draw->hDC, draw->rcItem);
+}
+
+// One button of the corner row (2.15: as the other rows of buttons); the dot shows where the overlay goes.
 void PaintCorner(const DRAWITEMSTRUCT* draw, int index) {
     const bool selected = static_cast<int>(g_settings.corner) == index;
     const bool hovered = draw->hwndItem == g_hoverButton;
     Fill(draw->hDC, draw->rcItem, PageBg());
-    RoundFill(draw->hDC, draw->rcItem, selected ? AccentFill() : hovered ? HoverBg() : SurfaceBg(), selected ? AccentFill() : BorderColor(), Ui(4));
+    Fill(draw->hDC, draw->rcItem, selected ? AccentFill() : hovered ? HoverBg() : SurfaceBg());
+    Frame(draw->hDC, draw->rcItem, selected ? AccentFill() : BorderColor(), std::max(1, Ui(1)));
     const int dot = Ui(6), inset = Ui(4);
     RECT mark{};
     mark.left = (index == 0 || index == 2) ? draw->rcItem.left + inset : draw->rcItem.right - inset - dot;
@@ -5007,11 +5056,31 @@ void PaintCorner(const DRAWITEMSTRUCT* draw, int index) {
 
 // Combo boxes (1.22): the closed field as tall as a button row, list rows with room
 // above and below the text (32 DIP at 9 pt), at every scaling.
-int ComboFieldItemHeight() { return RowH() - Ui(4) - 2 * GetSystemMetricsForDpi(SM_CYFIXEDFRAME, g_windowDpi); }
+int ComboFieldItemHeight() { return RowH() - 2 * GetSystemMetricsForDpi(SM_CYFIXEDFRAME, g_windowDpi); }
 int ComboListItemHeight() { return std::max(Ui(28), UiTextHeight() + Ui(12)); }
 
+// The closed list box (2.15): the same fill, border and chevron as the buttons around it.
+void PaintComboField(HWND window, HDC dc) {
+    RECT area{}; GetClientRect(window, &area);
+    const bool disabled = !IsWindowEnabled(window);
+    Fill(dc, area, window == g_hoverButton && !disabled ? HoverBg() : SurfaceBg());
+    Frame(dc, area, BorderColor(), std::max(1, Ui(1)));
+    std::array<wchar_t, 128> text{}; GetWindowTextW(window, text.data(), static_cast<int>(text.size()));
+    HGDIOBJ old = SelectObject(dc, g_uiFont);
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, disabled ? DisabledColor() : MutedColor());
+    RECT chevron = area; chevron.right -= Ui(8); chevron.left = chevron.right - Ui(16);
+    DrawTextW(dc, L"▾", -1, &chevron, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    SetTextColor(dc, disabled ? DisabledColor() : TextColor());
+    RECT label = area; label.left += Ui(10); label.right = chevron.left - Ui(4);
+    DrawTextW(dc, text.data(), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    if (GetFocus() == window && !(SendMessageW(window, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) FocusRing(dc, area);
+    SelectObject(dc, old);
+}
+
 void PaintCombo(const DRAWITEMSTRUCT* draw) {
-    const bool selected = (draw->itemState & ODS_SELECTED) != 0 && !(draw->itemState & ODS_COMBOBOXEDIT);
+    if (draw->itemState & ODS_COMBOBOXEDIT) { InvalidateRect(draw->hwndItem, nullptr, FALSE); return; }   // PaintComboField draws it.
+    const bool selected = (draw->itemState & ODS_SELECTED) != 0;
     const bool disabled = (draw->itemState & ODS_DISABLED) != 0;
     const COLORREF background = selected ? (g_settings.darkMode ? RGB(52, 58, 68) : GetSysColor(COLOR_HIGHLIGHT)) : (g_settings.darkMode ? RGB(30, 33, 39) : GetSysColor(COLOR_WINDOW));
     const COLORREF foreground = disabled ? DisabledColor() : g_settings.darkMode ? RGB(238, 241, 245) : (selected ? GetSysColor(COLOR_HIGHLIGHTTEXT) : GetSysColor(COLOR_WINDOWTEXT));
@@ -5021,7 +5090,6 @@ void PaintCombo(const DRAWITEMSTRUCT* draw) {
     SetBkMode(draw->hDC, TRANSPARENT); SetTextColor(draw->hDC, foreground);
     RECT content = draw->rcItem; content.left += Ui(10); content.right -= Ui(6);
     DrawTextW(draw->hDC, text.data(), -1, &content, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
-    if ((draw->itemState & ODS_FOCUS) && (draw->itemState & ODS_COMBOBOXEDIT) && !(draw->itemState & ODS_NOFOCUSRECT)) FocusRing(draw->hDC, draw->rcItem, CLR_INVALID, 0);
 }
 
 // An anti-aliased filled disc (1.76): 4 x 4 samples per pixel, blended over what is already drawn.
@@ -5044,6 +5112,72 @@ void FillDisc(HDC dc, double cx, double cy, double radius, COLORREF color) {
             SetPixelV(dc, x, y, RGB(mix(GetRValue(color), GetRValue(back)), mix(GetGValue(color), GetGValue(back)), mix(GetBValue(color), GetBValue(back))));
         }
     }
+}
+
+// An on / off switch, 40 by 20, with its state in words next to it. In the middle of the row, starting at `left`.
+constexpr int kSwitchW = 40;
+void DrawSwitch(const DRAWITEMSTRUCT* draw, int left, bool on) {
+    HDC dc = draw->hDC;
+    const RECT& row = draw->rcItem;
+    const bool disabled = (draw->itemState & ODS_DISABLED) != 0, filled = on && !disabled;
+    const int h = Ui(20), w = Ui(kSwitchW), top = (row.top + row.bottom - h) / 2;
+    const auto pill = [&](int inset, COLORREF color) {
+        const double cy = top + h / 2.0, radius = h / 2.0 - inset;
+        FillDisc(dc, left + h / 2.0, cy, radius, color);
+        FillDisc(dc, left + w - h / 2.0, cy, radius, color);
+        Fill(dc, RECT{left + h / 2, top + inset, left + w - h / 2, top + h - inset}, color);
+    };
+    pill(0, filled ? AccentFill() : disabled ? DisabledColor() : BorderColor());
+    if (!filled) pill(std::max(1, Ui(1)), draw->hwndItem == g_hoverButton && !disabled ? HoverBg() : SurfaceBg());
+    FillDisc(dc, on ? left + w - h / 2.0 : left + h / 2.0, top + h / 2.0, Ui(6), filled ? RGB(255, 255, 255) : disabled ? DisabledColor() : MutedColor());
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, disabled ? DisabledColor() : TextColor());
+    RECT state = row; state.left = left + w + Ui(12);
+    DrawTextW(dc, on ? L"On" : L"Off", -1, &state, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) {   // Around the word, like a check box.
+        state.right = std::min<LONG>(row.right, state.left + UiTextWidth(L"Off") + Ui(6));
+        state.left -= Ui(6);
+        FocusRing(dc, state, CLR_INVALID, 0);
+    }
+}
+
+int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font = nullptr);
+
+// Where the HDR tab's switches, lists and sliders start: 12 after its longest name, the settings under a switch indented 24.
+int HdrColumn() {
+    return std::max(MaxTextWidth({L"Windows HDR", L"Fix this game's HDR", L"Make this game HDR"}),
+                    Ui(24) + MaxTextWidth({L"Game's peak", L"Peak highlights", L"Brightness", L"Highlights"})) + Ui(14);
+}
+
+// Where the switches, lists and fields of a Settings section start: 14 after its longest name. Sections whose names are
+// about as long share one, so that their columns never miss each other by a few pixels.
+int SettingsColumn(int section) {
+    if (section <= 1) return MaxTextWidth({L"Start with Windows", L"Settings copy", L"In-game shortcuts", L"Report action"}) + Ui(14);   // General, Shortcuts.
+    if (section == 5 || section == kAboutSection) return MaxTextWidth({L"Cap new games", L"Update channel", L"Check at startup"}) + Ui(14);
+    return MaxTextWidth({L"VRR minimum", L"Render scale", L"Yellow from"}) + Ui(14);
+}
+
+// The Overlay tab's label column, wide enough for the rows indented under a group's check box too.
+int OverlayColumn() {
+    return std::max({MaxTextWidth({L"Position", L"Preset", L"Layout", L"Margin", L"Text size", L"Background", L"FPS number", L"Style", L"Colors", L"Updates", L"Titles", L"Compact rows", L"Vendor colors"}),
+                     Ui(24) + MaxTextWidth({L"Size", L"Graph span"}), UiTextWidth(ControlText(g_controls.showOverlayLabel).c_str())}) + Ui(12);
+}
+
+// An on/off setting of its own that works right away (IsSwitchId): its name, then the switch right after it (EeK), in line
+// with the page's other switches. Lists to pick from and options of another setting keep check boxes.
+void PaintSwitchRow(const DRAWITEMSTRUCT* draw) {
+    const int id = static_cast<int>(draw->CtlID);
+    int left = UiTextWidth(ControlText(draw->hwndItem).c_str()) + Ui(14);
+    if (id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn) left = HdrColumn();
+    if (IsOverlaySwitchId(id)) left = OverlayColumn();
+    if (IsSettingsSwitchId(id)) left = SettingsColumn(id == kIdAboutAuto ? kAboutSection : id == kIdInGameKeysOn ? 1 : id == kIdCapNewGames || id == kIdGpuCut ? 5 : 0);
+    if (id == kIdExpOverlayBlock || id == kIdExpBgApps) left = MaxTextWidth({kExpOverlayBlockName, kExpBgAppsName}) + Ui(14);
+    Fill(draw->hDC, draw->rcItem, PageBg());
+    RECT name = draw->rcItem;
+    SetBkMode(draw->hDC, TRANSPARENT);
+    SetTextColor(draw->hDC, (draw->itemState & ODS_DISABLED) ? DisabledColor() : TextColor());
+    DrawTextW(draw->hDC, ControlText(draw->hwndItem).c_str(), -1, &name, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    DrawSwitch(draw, draw->rcItem.left + left, CheckState(id));
 }
 
 // Sliders: a thin track filled up to the thumb, and a round thumb. Same in both themes.
@@ -5099,6 +5233,9 @@ LRESULT CALLBACK ButtonSubclassProc(HWND window, UINT message, WPARAM wParam, LP
         // screen readers and the UI test see the same thing as the user.
         const int id = GetDlgCtrlID(window);
         if (IsCheckId(id)) return CheckState(id) ? BST_CHECKED : BST_UNCHECKED;
+        if (id == kIdShowOverlay) return g_settings.overlayShown ? BST_CHECKED : BST_UNCHECKED;
+    } else if (message == spikebuster::dialogs::kUnboxedMessage) {
+        return IsSwitchId(GetDlgCtrlID(window)) ? 3 : IsCheckId(GetDlgCtrlID(window)) ? 1 : IsGroupId(GetDlgCtrlID(window)) ? 2 : 0;
     }
     return DefSubclassProc(window, message, wParam, lParam);
 }
@@ -5141,7 +5278,8 @@ LRESULT CALLBACK CenteredEditSubclassProc(HWND window, UINT message, WPARAM wPar
     case WM_NCCALCSIZE: {
         const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
         RECT& client = wParam ? reinterpret_cast<NCCALCSIZE_PARAMS*>(lParam)->rgrc[0] : *reinterpret_cast<RECT*>(lParam);
-        const int pad = std::max(0, (static_cast<int>(client.bottom - client.top) - textHeight()) / 2);
+        const bool lines = (GetWindowLongPtrW(window, GWL_STYLE) & ES_MULTILINE) != 0;   // Starts at the top; only the border is drawn here.
+        const int pad = lines ? 0 : std::max(0, (static_cast<int>(client.bottom - client.top) - textHeight()) / 2);
         client.top += pad;
         client.bottom -= pad;
         return result;
@@ -5162,7 +5300,18 @@ LRESULT CALLBACK CenteredEditSubclassProc(HWND window, UINT message, WPARAM wPar
         RECT bottom{windowRect.left, client.bottom, windowRect.right, windowRect.bottom};
         FillRect(dc, &top, brush);
         FillRect(dc, &bottom, brush);
+        // 2.15: the same border as buttons and lists, blue while typing.
+        for (int i = 1; i <= edge; ++i) {
+            InflateRect(&windowRect, 1, 1);
+            if (i <= edge - std::max(1, Ui(1))) FrameRect(dc, &windowRect, brush);
+            else Frame(dc, windowRect, GetFocus() == window ? AccentColor() : BorderColor(), 1);
+        }
         ReleaseDC(window, dc);
+        return result;
+    }
+    case WM_SETFOCUS: case WM_KILLFOCUS: {
+        const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+        RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_FRAME);
         return result;
     }
     case WM_SETFONT: {
@@ -5250,7 +5399,17 @@ LRESULT CALLBACK WheelToPageSubclassProc(HWND window, UINT message, WPARAM wPara
         const bool dropped = !slider && SendMessageW(window, CB_GETDROPPEDSTATE, 0, 0);
         if (!dropped) return SendMessageW(GetParent(window), WM_MOUSEWHEEL, wParam, lParam);
     }
-    if (!slider) return DefSubclassProc(window, message, wParam, lParam);
+    if (!slider) {
+        if (message == WM_PAINT) {
+            PAINTSTRUCT paint{};
+            PaintComboField(window, BeginPaint(window, &paint));
+            EndPaint(window, &paint);
+            return 0;
+        }
+        if (message == WM_PRINTCLIENT) { PaintComboField(window, reinterpret_cast<HDC>(wParam)); return 0; }
+        if (message == WM_ERASEBKGND) return 1;
+        return ButtonSubclassProc(window, message, wParam, lParam, 0, 0);   // Hover and focus.
+    }
     if (message == WM_ERASEBKGND) return 1;   // The channel pass paints the whole control.
     if (window == g_controls.capSlider) {
         // Typing a number or pressing Enter (or F2) on the cap slider opens the number box.
@@ -5357,8 +5516,7 @@ void BrowseListedProcess(bool allow) {
 }
 
 std::wstring ExclusionsHintText() {
-    return L"Flatline stays off in these apps, plus " + std::to_wstring(core::BuiltInBlockCount()) +
-           L" common ones and everything in the Windows folder. One per line.";
+    return L"One per line. " + std::to_wstring(core::BuiltInBlockCount()) + L" common apps are already built in.";
 }
 
 TASKDIALOGCONFIG BuiltInListDialog(std::wstring& content) {
@@ -6364,7 +6522,7 @@ void ShowOverlayCheck() {
     if (!closeNames.empty()) buttons.push_back({kCloseButton, closeLabel.c_str()});
     // 1.48 Experimental: an overlay Flatline can keep out of games.
     if (kExperimentalBuild && std::any_of(findings.begin(), findings.end(), [](const core::OverlayFinding& f) { return core::FindBlockable(f.id) != nullptr; }))
-        buttons.push_back({kBlockButton, L"Choose overlays to block…"});
+        buttons.push_back({kBlockButton, L"Choose overlays to block"});
     buttons.push_back({kDoneButton, L"Done"});
 
     TASKDIALOGCONFIG config{sizeof(config)};
@@ -6397,8 +6555,8 @@ std::wstring PowerHintText() {
     std::wstring text;
     if (g_settings.powerYellowW > 0 && g_settings.powerRedW > 0 && g_settings.powerRedW <= g_settings.powerYellowW)
         text += L"Yellow never shows: red is at or below it.\n";
-    if (!Trim(g_settings.hotkey).empty()) text += g_settings.hotkey + L" cancels a lowered cap or a pending close.\n";
-    text += (text.empty() ? L"" : L"\n") + std::wstring(L"For real protection, also set an 80% power limit in MSI Afterburner.");
+    if ((g_settings.powerCapGuard || g_settings.powerCloseGuard) && !Trim(g_settings.hotkey).empty()) text += g_settings.hotkey + L" cancels a lowered cap or close.\n";
+    text += std::wstring(L"For real protection, also set an 80% power limit in MSI Afterburner.");
     return text;
 }
 
@@ -6575,7 +6733,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                 if (g_settings.gpuCut && CurrentReflex() == core::ReflexSupport::Yes)
                     tip += L"\nThis game has NVIDIA Reflex: turn it on in the game for the lowest lag.";
                 else if (!g_settings.gpuCut)
-                    tip += L"\nCut extra lag when the GPU is maxed out is off (Settings > Limiter).";
+                    tip += L"\nCut GPU lag is off (Settings > Limiter).";
                 else if (live.gpuCutState == core::GpuCutState::NoFence)
                     tip += L"\nCutting extra lag when the GPU is maxed out needs DirectX 11 or 12.";
             }
@@ -7218,7 +7376,7 @@ bool ConfirmLiveLimiter() {
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
     config.pszWindowTitle = L"Flatline";
     config.pszMainInstruction = L"Use Flatline's limiter for single-player games only";
-    config.pszContent = L"It loads into the game, so changes apply at once. Some online games kick or ban players for that, so use it offline.\n\nWhere Flatline finds anti-cheat, it uses the driver cap or the game's own limiter instead.";
+    config.pszContent = L"It loads into the game, so changes apply at once. Some online games kick or ban players for that, so use it offline.\n\nWhere Flatline finds anti-cheat, it uses another cap.";
     config.pButtons = buttons; config.cButtons = 2;
     config.nDefaultButton = IDOK;
     int pressed = IDCANCEL;
@@ -7289,6 +7447,10 @@ void ShowAppPicker() {
     RenderOverlay();
 }
 
+std::wstring AntiCheatChoiceText() {
+    return L"- Driver cap: " + DriverCapText() + L"\n- Game's limiter: you set the cap in the game, and Flatline checks it holds.\n- Flatline's limiter: loads into the game. Online, that can get you kicked or banned.";
+}
+
 // Anti-cheat found in the game in front: use the driver cap, the game's own limiter
 // (1.21), or Flatline's own limiter anyway. Stored per game.
 void ShowAntiCheatChoice() {
@@ -7307,7 +7469,7 @@ void ShowAntiCheatChoice() {
     config.pszWindowTitle = L"Flatline";
     config.pszMainIcon = TD_WARNING_ICON;
     config.pszMainInstruction = title.c_str();
-    const std::wstring content = L"- Driver cap: " + DriverCapText() + L"\n- Game's limiter: you set the cap in the game, and Flatline checks it holds.\n- Flatline's limiter: loads into the game. Online, that can get you kicked or banned.";
+    const std::wstring content = AntiCheatChoiceText();
     config.pszContent = content.c_str();
     config.pButtons = buttons;
     config.cButtons = 3;
@@ -7517,7 +7679,7 @@ void RestoreDriverSettings() {
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
     config.pszWindowTitle = L"Flatline";
     config.pszMainInstruction = L"Remove all Flatline caps?";
-    config.pszContent = L"NVIDIA profiles go back to their earlier settings and the limiter turns off for every game. A running game keeps its cap until it restarts.";
+    config.pszContent = L"The limiter turns off for every game. A running game keeps its cap until it restarts.";
     config.pButtons = buttons; config.cButtons = 1;
     config.dwCommonButtons = TDCBF_CANCEL_BUTTON;
     config.nDefaultButton = IDCANCEL;
@@ -7906,7 +8068,7 @@ void PaintLatencyTable(HWND window, HDC target) {
     HGDIOBJ previous = SelectObject(dc, headerFont);
     SetTextColor(dc, muted);
     RECT h0{cell, 0, labelW, headerH - Ui(3)};
-    DrawTextW(dc, autoMode ? L"Phosphor filter, ms" : L"Comparison, ms", -1, &h0, DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
+    DrawTextW(dc, autoMode ? L"Phosphor, ms" : L"Comparison, ms", -1, &h0, DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     const std::array<const wchar_t*, 4> heads{L"Now", autoMode ? L"Off" : L"Before", autoMode ? L"On" : L"After", L"Change"};
     // The side being filled right now is marked in the accent color.
     const int activeSide = autoMode ? (L.phosphorStatus.valid ? (L.phosphorStatus.drawing ? 1 : 0) : -1) : L.recording;
@@ -8006,7 +8168,7 @@ std::wstring LatencyHintText() {
             ? std::wstring(L"Recording ") + Lower(side) + L": " + std::to_wstring(LatencyRecordSecondsLeft()) + L" s left. Keep playing; move the mouse for input lag."
             : std::wstring(side) + L" starts recording when the game is in front. Switch to the game now.";
     } else if (!before.frames && !after.frames) {
-        text = L"Press Record before, turn an overlay or filter on, then press Record after. Each records 10 seconds of play.";
+        text = L"Press Record before, change something, then press Record after. Each takes 10 seconds.";
     } else if (!after.frames) {
         text = L"Before is recorded. Turn the overlay or filter on, then press Record after.";
     } else if (!before.frames) {
@@ -8164,6 +8326,18 @@ LRESULT CALLBACK CustomPaintSubclassProc(HWND window, UINT message, WPARAM wPara
 
 void PlaceHeader();
 
+// "Overlay (Alt+F)" and its switch. A shortcut too long for the names' column stays out of the name.
+void SyncShowOverlay() {
+    if (!g_controls.showOverlay) return;
+    const std::wstring key = Trim(g_settings.hotkey), full = L"Overlay (" + key + L")";
+    const std::wstring name = key.empty() || UiTextWidth(full.c_str()) > Ui(130) ? std::wstring(L"Overlay") : full;
+    const bool renamed = ControlText(g_controls.showOverlayLabel) != name;
+    SetTextIfChanged(g_controls.showOverlayLabel, name);
+    SetTextIfChanged(g_controls.showOverlay, g_settings.overlayShown ? L"On" : L"Off");
+    InvalidateRect(g_controls.showOverlay, nullptr, FALSE);
+    if (renamed && g_activeTab == kOverlayTab) LayoutSettingsControls(g_settingsWindow);   // The names' column follows the longest.
+}
+
 void UpdateHeader() {
     if (!g_controls.gameName) return;
     if (g_pinnedPid || g_snapshot.valid) g_toggledApp = {};
@@ -8172,9 +8346,7 @@ void UpdateHeader() {
     InvalidateRect(g_controls.pause, nullptr, FALSE);
     InvalidateRect(g_controls.liveBadge, nullptr, FALSE);
     InvalidateRect(g_controls.notGame, nullptr, FALSE);
-    const std::wstring overlay = Trim(g_settings.hotkey).empty() ? std::wstring(L"Show overlay") : L"Show overlay (" + g_settings.hotkey + L")";
-    SetTextIfChanged(g_controls.showOverlay, overlay);
-    InvalidateRect(g_controls.showOverlay, nullptr, FALSE);
+    SyncShowOverlay();
 }
 
 const wchar_t* OffTooltip() {
@@ -8345,6 +8517,22 @@ void Place(HWND control, int x, int y, int w, int h) {
     SetWindowPos(control, nullptr, x, y, std::max(0, w), std::max(0, h), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
 }
 
+// A slider whose line starts at x, is w wide and sits in the middle of the row (2.15). Windows keeps
+// some room around the line inside the control, so the control itself is that much larger.
+void PlaceSlider(HWND slider, int x, int y, int w, int row) {
+    static int forHeight = 0, inset = 0, drop = 0;
+    const int h = Ui(24);
+    if (forHeight != h) {
+        Place(slider, x, y, w, h);
+        RECT line{};
+        SendMessageW(slider, TBM_GETCHANNELRECT, 0, reinterpret_cast<LPARAM>(&line));
+        inset = std::clamp(static_cast<int>(line.left), 0, Ui(10));
+        drop = std::clamp(h / 2 - static_cast<int>(line.top + line.bottom) / 2, -Ui(6), Ui(6));
+        forHeight = h;
+    }
+    Place(slider, x - inset, y + (row - h) / 2 + drop, w + 2 * inset, h);
+}
+
 void SetVisible(HWND control, bool visible) {
     if (!control) return;
     const bool now = (GetWindowLongPtrW(control, GWL_STYLE) & WS_VISIBLE) != 0;
@@ -8364,7 +8552,7 @@ int ComboWidthForText(int textW) {
 }
 
 // G-SYNC tab: labels (the smoothing ones indented) and their lists side by side.
-constexpr int kGsyncIndentDip = 26;
+constexpr int kGsyncIndentDip = 24;
 int GsyncLabelColumnWidth() {
     int labelW = 0;
     for (const auto& tweak : core::GsyncTweaks()) {
@@ -8415,7 +8603,7 @@ void PlaceCombo(HWND combo, int x, int y, int w, int row) {
     SendMessageW(combo, CB_SETMINVISIBLE, static_cast<WPARAM>(count), 0);
 }
 
-int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font = nullptr) {
+int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font) {
     int widest = 0;
     for (const auto* text : texts) widest = std::max(widest, TextWidth(text, font ? font : g_uiFont));
     return widest;
@@ -8474,12 +8662,21 @@ void PlaceHeader() {
     const int boxW = canMark ? Ui(24) + UiTextWidth(L"Not a game") + Ui(4) : 0;
     const std::wstring arrow = L"  ▾", full = name;
     const int room = std::max(Ui(40), g_overviewWidth - pauseW - Ui(8) - badgeW - Ui(12) - (canMark ? boxW + Ui(12) : 0));
-    const auto width = [&](const std::wstring& text) { return TextWidth(text + arrow, g_boldFont) + Ui(2); };
+    // DrawTextW, like the label itself: the font has no ▾, and the font Windows takes it from can be wider.
+    HDC dc = GetDC(g_settingsWindow);
+    HGDIOBJ old = SelectObject(dc, g_boldFont);
+    const auto width = [&](const std::wstring& text) {
+        RECT r{};
+        DrawTextW(dc, (text + arrow).c_str(), -1, &r, DT_CALCRECT | DT_SINGLELINE | DT_NOPREFIX);
+        return static_cast<int>(r.right) + Ui(4);
+    };
     if (width(name) > room) {
         while (name.size() > 1 && width(name + L"…") > room) name.pop_back();
         name += L"…";
     }
     const int nameW = std::min(room, width(name));
+    SelectObject(dc, old);
+    ReleaseDC(g_settingsWindow, dc);
     SetTextIfChanged(c.gameName, name + arrow);
     SetTooltipText(c.gameName, name == full ? std::wstring(kGameNameTip) : full + L"\n" + kGameNameTip);
     const int keep = std::exchange(g_placeDy, -g_scroll[kOverviewTab]);
@@ -8509,7 +8706,7 @@ void LayoutOverviewRows(int w, int h) {
     y += row + Ui(8);
     const int readW = Ui(64);
     Place(c.capLabel, 0, y, labelW, Ui(24));
-    Place(c.capSlider, labelW, y, w - labelW - readW - Ui(4), Ui(24));
+    PlaceSlider(c.capSlider, labelW, y, w - labelW - readW - RowGap(), Ui(24));
     Place(c.capReadout, w - readW, y, readW, Ui(24));
     Place(c.capEdit, w - readW, y, readW, Ui(24));
     y += Ui(24) + Ui(8);
@@ -8568,203 +8765,230 @@ int GroupAnimOffset(size_t g) {
     return static_cast<int>(std::lround(g_groupAnimFrom[g] * (1.0 - ease)));
 }
 
+// 2.15: what most people change first (position, look), then the preset and the items by group, closed
+// until opened, then the rest under More options. A setting shows only where it has an effect:
+// Classic's own while Classic is chosen, the graph's and the latency rows' while those items are on.
 int LayoutOverlayPage(int w) {
     auto& c = g_controls;
     const int row = RowH();
     int y = -g_scroll[kOverlayTab];
-    const int labelW = MaxTextWidth({L"Corner", L"Layout", L"Margin", L"Text size", L"Background", L"Graph span", L"FPS number", L"Style", L"Colors", L"Updates", L"Titles"}) + Ui(12);
+    const int indent = Ui(24);   // Under a group's check box text.
+    const int labelW = OverlayColumn();
     const int ctrlW = std::max(Ui(140), w - labelW);
     const int readW = SliderReadoutWidth();
-    const int trackW = ctrlW - readW - Ui(4);
+    const int trackW = ctrlW - readW - RowGap();
     auto slider = [&](HWND label, HWND track, HWND readout) {
         Place(label, 0, y, labelW, row);
-        Place(track, labelW, y + (row - Ui(24)) / 2, trackW, Ui(24));
+        PlaceSlider(track, labelW, y, trackW, row);
         Place(readout, labelW + ctrlW - readW, y, readW, row);
-        y += row + Ui(4);
+        y += row + RowGap();
     };
-    Place(c.showOverlay, 0, y, w, row);
-    y += row + Ui(8);
-    // Shared by every preset: corner, margin and graph span.
-    Place(c.cornerLabel, 0, y, labelW, row);
-    for (int i = 0; i < 4; ++i)
-        Place(c.corners[static_cast<size_t>(i)], labelW + Ui(2) + (i % 2) * Ui(32), y + Ui(4) + (i / 2) * Ui(24), Ui(28), Ui(20));
-    y += Ui(52);
-    slider(c.marginLabel, c.marginSlider, c.marginReadout);
-    // The span buttons fill exactly the width of the slider tracks.
-    Place(c.spanLabel, 0, y, labelW, row);
-    for (int i = 0; i < 3; ++i) {
-        const int x = labelW + i * trackW / 3;
-        Place(c.spans[static_cast<size_t>(i)], x, y, labelW + (i + 1) * trackW / 3 - x, row);
+    // Buttons side by side, as wide as every list and slider, so all rows share both edges.
+    auto segments = [&](HWND label, auto& buttons) {
+        Place(label, 0, y, labelW, row);
+        const int count = static_cast<int>(buttons.size());
+        for (int i = 0; i < count; ++i) {
+            const int x = labelW + i * ctrlW / count;
+            Place(buttons[static_cast<size_t>(i)], x, y, labelW + (i + 1) * ctrlW / count - x, row);
+        }
+        y += row + RowGap();
+    };
+    auto combo = [&](HWND label, HWND list) {
+        Place(label, 0, y, labelW, row);
+        PlaceCombo(list, labelW, y, ctrlW, row);
+        y += row + RowGap();
+    };
+    auto check = [&](HWND box) { Place(box, 0, y, w, row); y += row + RowGap(); };
+    // A group's title: a click closes or opens it. Returns whether it is open.
+    auto title = [&](HWND bar, std::initializer_list<HWND> rows) {
+        const bool open = GroupOpen(GetDlgCtrlID(bar));
+        Place(bar, 0, y, w, row);
+        y += row + RowGap();
+        SetVisible(rows, open);
+        return open;
+    };
+    const bool tiles = g_settings.overlayDesign == static_cast<int>(core::OsdDesign::Tiles);
+    const int slot = core::OsdStyleSlot(g_settings.overlayItems);
+    if (title(c.screenHeader, {c.showOverlayLabel, c.showOverlay, c.cornerLabel, c.corners[0], c.corners[1], c.corners[2], c.corners[3], c.marginLabel, c.marginSlider, c.marginReadout})) {
+        Place(c.showOverlayLabel, 0, y, labelW, row);
+        Place(c.showOverlay, labelW, y, Ui(kSwitchW) + Ui(12) + MaxTextWidth({L"On", L"Off"}) + Ui(8), row);   // The switch and its text.
+        y += row + RowGap();
+        // Four small squares, placed like the screen's corners.
+        const int cornerW = Ui(28), cornerH = Ui(20), cornerGap = Ui(4), cornersH = 2 * cornerH + cornerGap;
+        const int cornersRow = std::max(row, cornersH);
+        Place(c.cornerLabel, 0, y + (cornersRow - row) / 2, labelW, row);
+        for (int i = 0; i < 4; ++i)
+            Place(c.corners[static_cast<size_t>(i)], labelW + i % 2 * (cornerW + cornerGap), y + (cornersRow - cornersH) / 2 + i / 2 * (cornerH + cornerGap), cornerW, cornerH);
+        y += cornersRow + RowGap();
+        slider(c.marginLabel, c.marginSlider, c.marginReadout);
+        y += Ui(8);
     }
-    y += row + Ui(4);
-    Place(c.stutterLine, 0, y, w, row);
-    y += row + Ui(4);
-    // Updates: four buttons over the slider track's width, the hint under them.
-    Place(c.rateLabel, 0, y, labelW, row);
-    for (int i = 0; i < core::kOsdRateCount; ++i) {
-        const int x = labelW + i * trackW / core::kOsdRateCount;
-        Place(c.rates[static_cast<size_t>(i)], x, y, labelW + (i + 1) * trackW / core::kOsdRateCount - x, row);
+    const bool lookOpen = title(c.styleHeader, {c.designLabel, c.designs[0], c.designs[1], c.tileThemeLabel, c.tileTheme, c.textLabel, c.textSlider, c.textReadout, c.bgLabel, c.bgSlider, c.bgReadout});
+    SetVisible(c.tooTall, lookOpen && g_overlayTooTall);
+    if (lookOpen) {
+        segments(c.designLabel, c.designs);
+        combo(c.tileThemeLabel, c.tileTheme);
+        slider(c.textLabel, c.textSlider, c.textReadout);
+        slider(c.bgLabel, c.bgSlider, c.bgReadout);
+        if (g_overlayTooTall) {
+            const int noteH = UiWrappedTextHeight(ControlText(c.tooTall), w);
+            Place(c.tooTall, 0, y, w, noteH);
+            y += noteH + RowGap();
+        }
+        y += Ui(8);
     }
-    y += row + Ui(2);
-    {
-        const int hintH = UiWrappedTextHeight(ControlText(c.rateHint), w);
-        Place(c.rateHint, 0, y, w, hintH);
-        y += hintH + Ui(4);
-    }
-    Place(c.oledShift, 0, y, w, row);
-    y += row + Ui(8);
-    // Style: Classic (the 1.14 overlay) or Tiles, and the tiles' colors.
-    Place(c.designLabel, 0, y, labelW, row);
-    Place(c.designs[0], labelW, y, trackW / 2, row);
-    Place(c.designs[1], labelW + trackW / 2, y, trackW - trackW / 2, row);
-    y += row + Ui(4);
-    // Colors and Titles share one width: the wider of the two lists.
-    const int colorListW = std::min(ctrlW, std::max({ComboFitWidth(c.tileTheme), ComboFitWidth(c.hwTitle), trackW / 2}));
-    Place(c.tileThemeLabel, 0, y, labelW, row);
-    PlaceCombo(c.tileTheme, labelW, y, colorListW, row);
-    y += row + Ui(4);
-    Place(c.cardsOnly, 0, y, w, row);   // Classic only (Tiles never have a panel).
-    y += row + Ui(4);
-    Place(c.hwTitleLabel, 0, y, labelW, row);
-    PlaceCombo(c.hwTitle, labelW, y, colorListW, row);
-    y += row + Ui(4);
-    Place(c.brandColors, 0, y, w, row);
-    y += row + Ui(16);
-    // Remembered per preset: "Appearance: Standard".
-    Place(c.styleHeader, 0, y, w, row);
-    y += row + Ui(4);
-    Place(c.layoutLabel, 0, y, labelW, row);
-    {
-        const int track = ctrlW, half = track / 2;   // Full width: "Two columns" must fit at the minimum window size.
-        Place(c.layouts[0], labelW, y, half, row);
-        Place(c.layouts[1], labelW + half, y, track - half, row);
-    }
-    y += row + Ui(8);
-    slider(c.textLabel, c.textSlider, c.textReadout);
-    slider(c.bgLabel, c.bgSlider, c.bgReadout);
-    Place(c.fpsSizeLabel, 0, y, labelW, row);
-    Place(c.fpsSizes[0], labelW, y, trackW / 2, row);
-    Place(c.fpsSizes[1], labelW + trackW / 2, y, trackW - trackW / 2, row);
-    y += row + Ui(4);
-    Place(c.compactRows, 0, y, w, row);
-    y += row;
-    if (g_overlayTooTall) {
-        const int noteH = UiWrappedTextHeight(ControlText(c.tooTall), w);
-        Place(c.tooTall, 0, y + Ui(4), w, noteH);
-        y += noteH + Ui(4);
-    } else {
-        Place(c.tooTall, 0, y, 0, 0);
-    }
-    y += Ui(16);
-    Place(c.itemsHeader, 0, y, w, row);
-    y += row + Ui(4);
-    // Presets: one full-width row. A preset shows as selected while the items match it exactly.
-    for (int i = 0; i < core::kOsdPresetCount; ++i) {
-        const int x = i * w / core::kOsdPresetCount;
-        Place(c.presets[static_cast<size_t>(i)], x, y, (i + 1) * w / core::kOsdPresetCount - x, row);
-    }
-    y += row;
+    const bool itemsOpen = title(c.itemsHeader, {c.presetLabel, c.presets[0], c.presets[1], c.presets[2]});
+    if (itemsOpen) segments(c.presetLabel, c.presets);   // Selected while the items match it exactly.
     int widest = 0;
     for (int i = 0; i < core::kOsdItemCount; ++i) widest = std::max(widest, UiTextWidth(core::OsdItemName(static_cast<OsdItem>(i))));
     const int itemW = widest + Ui(30);
     const int columns = Ui(24) + itemW * 2 + Ui(8) <= w ? 2 : 1;
-    const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));
-    const int indent = Ui(24);
+    const int itemH = RowH();
     const int gripW = Ui(28);
-    for (size_t slot = 0; slot < g_settings.overlayOrder.size(); ++slot) {
-        const core::OsdGroup group = g_settings.overlayOrder[slot];
+    for (const core::OsdGroup group : g_settings.overlayOrder) {
         const size_t g = static_cast<size_t>(group);
-        // A 1 DIP divider 12 DIP below the group before, then the group's own check box
-        // (on, off or a dash for some), its items indented under it. While a group
-        // slides (reordering), its controls are drawn `slide` away from their place.
+        SetVisible({c.groupLines[g], c.groupAll[g], c.groups[g], c.groupGrips[g]}, itemsOpen);
+        // A 1 DIP divider, then one row: the group's own check box (on, off or a dash for some),
+        // how many of its items show, and the handle. Opened, its items are indented under it.
+        // While a group slides (reordering), its controls are drawn `slide` away from their place.
         const int slide = GroupAnimOffset(g);
         const bool lifted = g_groupDrag.active && g_groupDrag.group == group;   // Dragged: a gap stands in.
+        const bool open = itemsOpen && g_groupOpen[g];
         const int groupTop = y;
-        y += Ui(12);
+        y += Ui(4);
         Place(c.groupLines[g], 0, y + slide, w, std::max(1, Ui(1)));
         y += std::max(1, Ui(1)) + Ui(4);
-        Place(c.groups[g], 0, y, 0, 0);
-        {
-            const auto name = ControlText(c.groupAll[g]);
-            SIZE size{}; HDC dc = GetDC(c.groupAll[g]); HGDIOBJ old = SelectObject(dc, g_boldFont);
-            GetTextExtentPoint32W(dc, name.c_str(), static_cast<int>(name.size()), &size);
-            SelectObject(dc, old); ReleaseDC(c.groupAll[g], dc);
-            Place(c.groupAll[g], 0, y + slide, std::min(w - gripW, static_cast<int>(size.cx) + Ui(36)), itemH);
-        }
-        Place(c.groupGrips[g], w - gripW, y + slide, gripW, itemH);   // Drag to reorder.
-        g_groupHeaderY[g] = y + g_scroll[kOverlayTab];
-        y += itemH;
-        {
-            // The group's own text size (1.22), under its check box.
-            // Track and readout line up with Text size and Background above.
-            const int rowH = RowH(), sizeLabelW = UiTextWidth(L"Size") + Ui(12);
-            const int trackX = std::max(indent + sizeLabelW, labelW);
-            Place(c.groupScaleLabels[g], indent, y + slide, trackX - indent, rowH);
-            Place(c.groupScales[g], trackX, y + slide + (rowH - Ui(24)) / 2, std::max(Ui(60), labelW + trackW - trackX), Ui(24));
-            Place(c.groupScaleReadouts[g], labelW + ctrlW - readW, y + slide, readW, rowH);
-            y += rowH + Ui(2);
-        }
+        SIZE size{}; HDC dc = GetDC(c.groupAll[g]); HGDIOBJ old = SelectObject(dc, g_boldFont);
+        const auto name = ControlText(c.groupAll[g]);
+        GetTextExtentPoint32W(dc, name.c_str(), static_cast<int>(name.size()), &size);
+        SelectObject(dc, old); ReleaseDC(c.groupAll[g], dc);
+        const int nameW = std::min(w - gripW - Ui(80), static_cast<int>(size.cx) + Ui(36));
+        Place(c.groupAll[g], 0, y + slide, nameW, row);
+        Place(c.groups[g], nameW, y + slide, w - gripW - nameW, row);
+        Place(c.groupGrips[g], w - gripW, y + slide, gripW, row);   // Drag to reorder.
+        y += row;
         const auto items = core::OsdGroupItems(group, kOsdMotionOffered);
-        const int perColumn = (static_cast<int>(items.size()) + columns - 1) / columns;
-        const int itemColW = columns == 2 ? (w - indent - Ui(8)) / 2 : w - indent;
-        for (size_t i = 0; i < items.size(); ++i) {
-            const int col = static_cast<int>(i) / perColumn, r = static_cast<int>(i) % perColumn;
-            Place(c.items[static_cast<size_t>(items[i])], indent + col * (itemColW + Ui(8)), y + r * itemH + slide, itemColW, itemH);
+        for (const auto item : items) SetVisible(c.items[static_cast<size_t>(item)], open);
+        SetVisible({c.groupScaleLabels[g], c.groupScales[g], c.groupScaleReadouts[g]}, open);
+        const bool frames = group == core::OsdGroup::Frames;
+        const bool graphRows = open && core::OsdShows(g_settings.overlayItems, OsdItem::Graph);
+        const bool latencyRows = open && core::OsdShows(g_settings.overlayItems, OsdItem::Latency);
+        if (frames) {
+            SetVisible({c.spanLabel, c.spans[0], c.spans[1], c.spans[2], c.stutterLine}, graphRows);
+            SetVisible({c.latencySourceLabel, c.overlayLatencyInput}, latencyRows);
+            for (HWND box : c.latencyShow) SetVisible(box, latencyRows);
         }
-        y += perColumn * itemH;
-        if (group == core::OsdGroup::Frames) {
-            // Which latencies the LATENCY rows show (any number, 1.30), and input tracking (also on the Analyzer).
+        if (open) {
+            const int itemColW = columns == 2 ? (w - indent - Ui(8)) / 2 : w - indent;
+            // Boxes in even columns, read downwards.
+            auto grid = [&](auto count, auto at) {
+                const int total = static_cast<int>(count), perColumn = (total + columns - 1) / columns;
+                for (int i = 0; i < total; ++i)
+                    Place(at(i), indent + i / perColumn * (itemColW + Ui(8)), y + i % perColumn * itemH + slide, itemColW, itemH);
+                y += perColumn * itemH;
+            };
+            grid(items.size(), [&](int i) { return c.items[static_cast<size_t>(items[static_cast<size_t>(i)])]; });
             y += Ui(4);
-            Place(c.latencySourceLabel, indent, y + slide, w - indent, row);
-            y += row;
-            // Automatic on its own row (the default), then the readings in columns, then the
-            // input measuring they depend on, all at the same indent.
-            const int showX = indent + Ui(8), showW = w - showX;
-            Place(c.latencyShow[0], showX, y + slide, showW, itemH);
-            y += itemH + Ui(4);
-            const int metrics = static_cast<int>(c.latencyShow.size()) - 1;
-            const int showPerColumn = (metrics + columns - 1) / columns;
-            const int showColW = columns == 2 ? (showW - Ui(8)) / 2 : showW;
-            for (int i = 0; i < metrics; ++i) {
-                const int col = i / showPerColumn, r = i % showPerColumn;
-                Place(c.latencyShow[static_cast<size_t>(i + 1)], showX + col * (showColW + Ui(8)), y + r * itemH + slide, showColW, itemH);
+            // The group's own text size (1.22). Its slider lines up with the ones above.
+            Place(c.groupScaleLabels[g], indent, y + slide, labelW - indent, row);
+            PlaceSlider(c.groupScales[g], labelW, y + slide, trackW, row);
+            Place(c.groupScaleReadouts[g], labelW + ctrlW - readW, y + slide, readW, row);
+            y += row + Ui(4);
+            if (frames && graphRows) {
+                Place(c.spanLabel, indent, y + slide, labelW - indent, row);
+                for (int i = 0; i < 3; ++i) Place(c.spans[static_cast<size_t>(i)], labelW + i * ctrlW / 3, y + slide, (i + 1) * ctrlW / 3 - i * ctrlW / 3, row);
+                y += row + RowGap();
+                Place(c.stutterLine, indent, y + slide, w - indent, row);
+                y += row + Ui(4);
             }
-            y += showPerColumn * itemH + Ui(8);
-            Place(c.overlayLatencyInput, showX, y + slide, showW, itemH);
-            y += itemH;
+            if (frames && latencyRows) {
+                // Which latencies the Latency rows show (any number, 1.30), and the input measuring they need.
+                Place(c.latencySourceLabel, indent, y + slide, w - indent, row);
+                y += row;
+                grid(c.latencyShow.size(), [&](int i) { return c.latencyShow[static_cast<size_t>(i)]; });
+                y += Ui(8);
+                Place(c.overlayLatencyInput, indent, y + slide, w - indent, itemH);
+                y += itemH + Ui(4);
+            }
         }
+        if (!itemsOpen) y = groupTop;
         g_groupTop[g] = groupTop + g_scroll[kOverlayTab];
         g_groupBottom[g] = y + g_scroll[kOverlayTab];
         if (lifted) {
             // Out of sight while its copy follows the pointer; the handle keeps the mouse capture.
             Place(c.groupLines[g], 0, 0, 0, 0);
             Place(c.groupAll[g], 0, 0, 0, 0);
+            Place(c.groups[g], 0, 0, 0, 0);
             Place(c.groupGrips[g], -Ui(40), 0, 1, 1);
             for (const auto item : items) Place(c.items[static_cast<size_t>(item)], 0, 0, 0, 0);
             for (HWND control : {c.groupScaleLabels[g], c.groupScales[g], c.groupScaleReadouts[g]}) Place(control, 0, 0, 0, 0);
-            if (group == core::OsdGroup::Frames) { for (HWND control : {c.latencySourceLabel, c.overlayLatencyInput}) Place(control, 0, 0, 0, 0); for (HWND control : c.latencyShow) Place(control, 0, 0, 0, 0); }
+            if (frames) {
+                for (HWND control : {c.latencySourceLabel, c.overlayLatencyInput, c.spanLabel, c.spans[0], c.spans[1], c.spans[2], c.stutterLine}) Place(control, 0, 0, 0, 0);
+                for (HWND control : c.latencyShow) Place(control, 0, 0, 0, 0);
+            }
         }
     }
+    if (itemsOpen) y += Ui(16);
+    Place(c.overlayMore, 0, y, w, row);
+    y += row + RowGap();
+    // Rarely changed. Tiles have their own grid, so Classic's rows show only there; two columns
+    // need the longer lists, and always show a large FPS number.
+    const bool more = g_overlayMoreOpen;
+    const bool layoutRow = more && !tiles && slot >= 2, sizeRow = more && !tiles && g_settings.overlayLayout == 0;
+    const bool compactRow = more && !tiles && slot != 0, cardsRow = more && !tiles;
+    SetVisible({c.layoutLabel, c.layouts[0], c.layouts[1]}, layoutRow);
+    SetVisible({c.fpsSizeLabel, c.fpsSizes[0], c.fpsSizes[1]}, sizeRow);
+    SetVisible({c.hwTitleLabel, c.hwTitle, c.rateLabel, c.brandColors, c.oledShift}, more);
+    for (HWND rate : c.rates) SetVisible(rate, more);
+    SetVisible(c.compactRows, compactRow);
+    SetVisible(c.cardsOnly, cardsRow);
+    if (layoutRow) segments(c.layoutLabel, c.layouts);
+    if (sizeRow) segments(c.fpsSizeLabel, c.fpsSizes);
+    if (more) {
+        combo(c.hwTitleLabel, c.hwTitle);
+        segments(c.rateLabel, c.rates);
+        if (compactRow) check(c.compactRows);
+        if (cardsRow) check(c.cardsOnly);
+        check(c.brandColors);
+        check(c.oledShift);
+    }
     // Reset sits at the end of the page, after everything it resets.
-    y += Ui(16);
+    y += Ui(8);
     const int resetW = ButtonW(L"Reset to defaults");
     Place(c.resetItems, 0, y, resetW, row);
     y += row + Ui(12);
     return y + g_scroll[kOverlayTab];
 }
 
-// Buttons in one row, wrapping when the page is narrow. Returns the y below them.
-int FlowButtons(std::initializer_list<HWND> buttons, int y, int w) {
-    const int row = RowH();
-    int x = 0;
-    for (HWND button : buttons) {
-        const auto text = ControlText(button);
-        const int bw = ButtonW(text.c_str());
-        if (x > 0 && x + bw > w) { x = 0; y += row + Ui(4); }
-        Place(button, x, y, bw, row);
-        x += bw + Ui(4);
+// Two or more buttons fill the row, equally wide (EeK); when the longest name doesn't fit that way, each gets the same
+// extra room, and a page too narrow for them all gets fewer per row. One button is as wide as its name.
+// Returns the y below them.
+int FlowButtons(std::initializer_list<HWND> list, int y, int w) {
+    const std::vector<HWND> buttons(list);
+    const int row = RowH(), gap = RowGap(), count = static_cast<int>(buttons.size());
+    std::vector<int> need;
+    for (HWND button : buttons) need.push_back(ButtonW(ControlText(button).c_str()));
+    if (count == 1) { Place(buttons[0], 0, y, std::min(w, need[0]), row); return y + row; }
+    const auto together = [&](int first, int last) { return std::accumulate(need.begin() + first, need.begin() + last, 0) + gap * (last - first - 1); };
+    int perRow = count;
+    const auto fits = [&] {
+        for (int first = 0; first < count; first += perRow) if (together(first, std::min(count, first + perRow)) > w) return false;
+        return true;
+    };
+    while (perRow > 1 && !fits()) perRow = (perRow + 1) / 2;
+    const int equal = (w - gap * (perRow - 1)) / perRow;
+    const bool even = *std::max_element(need.begin(), need.end()) <= equal;
+    for (int first = 0; first < count; first += perRow) {
+        const int last = std::min(count, first + perRow), extra = (w - together(first, last)) / (last - first);
+        int x = 0;
+        for (int i = first; i < last; ++i) {
+            const int bw = i == last - 1 && last - first == perRow ? w - x : even ? equal : need[static_cast<size_t>(i)] + extra;
+            Place(buttons[static_cast<size_t>(i)], x, y, bw, row);
+            x += bw + gap;
+        }
+        y += row + gap;
     }
-    return y + row;
+    return y - gap;
 }
 
 int LayoutAnalyzerPage(int w) {
@@ -8788,7 +9012,7 @@ int LayoutAnalyzerPage(int w) {
     if (latencyOpen) {
         y += Ui(8);
         Place(c.latencyInput, 0, y, w, row);
-        y += row + Ui(6);
+        y += row + RowGap();
         Place(c.latencyTable, 0, y, w, LatencyTableHeight());
         UpdateLatencyTips();
         y += LatencyTableHeight() + Ui(8);
@@ -8973,11 +9197,10 @@ void SyncPresentControls() {
     const bool read = g_presentMethod >= 0;
     std::wstring status = read ? core::PresentMethodStatus(g_presentMethod)
                                : (nv::Driver().checked && !nv::Driver().available ? core::PresentMethodStatus(-1) : L"Vulkan/OpenGL present method: checking\u2026");
-    if (read && g_presentMethod != static_cast<int>(core::PresentMethod::Layered))
-        status += L" The box below sets it for you.";
     if (nv::PresentMethodChanged() && g_presentMethod == static_cast<int>(core::PresentMethod::Layered))
-        status = L"Vulkan/OpenGL present method: Prefer layered on DXGI swapchain, set by Flatline. Uncheck to undo.";
-    if (!g_presentError.empty()) status += L"\n" + g_presentError;
+        status = L"Vulkan/OpenGL present method: Prefer layered, set by Flatline. Uncheck to undo.";
+    // Without a driver the line already says so.
+    if (!g_presentError.empty() && nv::Driver().available) status += L"\n" + g_presentError;
     SetTextIfChanged(c.presentStatus, status);
     EnableWindow(c.presentLayered, !g_presentBusy && read);
     InvalidateRect(c.presentLayered, nullptr, FALSE);
@@ -9360,7 +9583,7 @@ void ChangeUpdateChannel(int index) {
         config.pszWindowTitle = L"Flatline updates";
         config.pszMainIcon = TD_WARNING_ICON;
         config.pszMainInstruction = L"Switch to Experimental builds?";
-        config.pszContent = L"Experimental builds get new features before they are widely tested. Something may not work. You can go back to Stable at any time.\n\nClick Check for updates on the Overview to get one.";
+        config.pszContent = L"You get new features before they are widely tested, and some may not work. You can go back to Stable at any time.\n\nAfter switching, click Check for updates on the Overview.";
         enum { kUse = 100, kStay = 101 };
         TASKDIALOG_BUTTON buttons[] = {{kUse, L"Use Experimental"}, {kStay, L"Stay on Stable"}};
         config.pButtons = buttons; config.cButtons = 2; config.nDefaultButton = kStay;
@@ -9446,12 +9669,13 @@ void SetChosenOverlayIds(const std::set<core::OverlayId>& ids) {
     SetExpValue(kExpOverlayIds, text);
 }
 
+void RefreshPage(int tab);
+
 void SyncExperimentalControls() {
     auto& c = g_controls;
     if (c.expOverlayBlock) InvalidateRect(c.expOverlayBlock, nullptr, FALSE);
     if (c.expBgApps) InvalidateRect(c.expBgApps, nullptr, FALSE);
-    if (c.expOverlayChoose) EnableWindow(c.expOverlayChoose, ExpOn(kExpOverlayOn));
-    if (c.expBgChoose) EnableWindow(c.expBgChoose, ExpOn(kExpBgAppsOn));
+    if (g_activeTab == kSettingsTab && c.expHint) RefreshPage(kSettingsTab);   // Their Choose buttons show while they are on.
 }
 
 // Blocks the chosen overlays' files and unblocks the rest, then watches their folders while
@@ -9609,6 +9833,33 @@ void ShowExperimentalResult(const wchar_t* heading, const std::wstring& summary,
     spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
 }
 
+constexpr wchar_t kOverlaysHeading[] = L"Which overlays should stay out of your games?";
+constexpr wchar_t kOverlaysText[] = L"Takes effect when a game next starts. The apps themselves keep working.";
+constexpr wchar_t kStopAppsHeading[] = L"Which background apps should stop?";
+constexpr wchar_t kStopAppsText[] = L"Fans, pumps and lighting they control go back to their defaults. Check your temperatures afterward.";
+
+// A pop-up that lists choices and stays until Close, which sits at the bottom right like in every other pop-up.
+TASKDIALOGCONFIG ChoiceListDialog(const wchar_t* heading, const wchar_t* text, const std::vector<TASKDIALOG_BUTTON>& choices) {
+    TASKDIALOGCONFIG config{sizeof(config)};
+    config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_USE_COMMAND_LINKS;
+    config.pszMainIcon = TD_INFORMATION_ICON;
+    config.pszMainInstruction = heading;
+    config.pszContent = text;
+    config.pButtons = choices.data();
+    config.cButtons = static_cast<UINT>(choices.size());
+    config.dwCommonButtons = TDCBF_CLOSE_BUTTON;
+    config.nDefaultButton = IDCLOSE;
+    return config;
+}
+
+std::wstring OverlayChoiceText(const core::BlockableOverlay& overlay, bool blocked) {
+    return (blocked ? L"Allow " : L"Block ") + core::OverlayName(overlay.id) + (blocked ? L" again\nBlocked now." : std::wstring(L"\n") + overlay.stops);
+}
+
+std::wstring StopAppText(const std::wstring& app, const std::wstring& parts) {
+    return L"Stop " + app + L"\nStops " + parts + L", also after a restart.";
+}
+
 // The overlay list: one command link per overlay found on this PC; each click blocks or unblocks it.
 void ChooseOverlays() {
     for (;;) {
@@ -9621,25 +9872,17 @@ void ChooseOverlays() {
             const auto count = std::count_if(files.begin(), files.end(), [&](const auto& f) { return f.id == b.id; });
             if (!count && !chosen.count(b.id)) continue;
             const bool on = chosen.count(b.id) != 0;
-            texts.push_back((on ? L"Allow " : L"Block ") + core::OverlayName(b.id) + (on ? L" again\nBlocked now." : std::wstring(L"\n") + b.stops));
+            texts.push_back(OverlayChoiceText(b, on));
             ids.push_back(b.id);
         }
-        constexpr int kFirst = 400, kDone = 399;
+        constexpr int kFirst = 400;
         for (size_t i = 0; i < texts.size(); ++i) buttons.push_back({kFirst + static_cast<int>(i), texts[i].c_str()});
-        buttons.push_back({kDone, L"Done"});
-        TASKDIALOGCONFIG config{sizeof(config)};
-        config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_USE_COMMAND_LINKS;
+        auto config = texts.empty()
+            ? ChoiceListDialog(L"No overlays found on this PC", L"Flatline looked for Steam, Discord, RTSS, OBS, Epic, EA, Ubisoft, GOG and Overwolf.", buttons)
+            : ChoiceListDialog(kOverlaysHeading, kOverlaysText, buttons);
         config.hwndParent = IsWindowVisible(g_settingsWindow) ? g_settingsWindow : nullptr;
         config.pszWindowTitle = L"Keep overlays out of games (experimental)";
-        config.pszMainIcon = TD_INFORMATION_ICON;
-        config.pszMainInstruction = texts.empty() ? L"No overlays found on this PC" : L"Which overlays should stay out of your games?";
-        config.pszContent = texts.empty()
-            ? L"Flatline looked for Steam, Discord, RTSS, OBS, Epic, EA, Ubisoft, GOG and Overwolf."
-            : L"A blocked overlay can't load into any game, from the game's next start. Its own app keeps working. ReShade, Special K and your GPU's own tools are never blocked.";
-        config.pButtons = buttons.data();
-        config.cButtons = static_cast<UINT>(buttons.size());
-        config.nDefaultButton = kDone;
-        int pressed = kDone;
+        int pressed = IDCLOSE;
         if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, nullptr, nullptr)) || pressed < kFirst || pressed >= kFirst + static_cast<int>(ids.size())) break;
         auto next = chosen;
         const auto id = ids[static_cast<size_t>(pressed - kFirst)];
@@ -9690,27 +9933,18 @@ void ChooseBackgroundApps() {
             if (services) parts += std::to_wstring(services) + (services == 1 ? L" service" : L" services");
             if (startup) parts += (parts.empty() ? L"" : L" and ") + std::to_wstring(startup) + (startup == 1 ? L" startup entry" : L" startup entries");
             if (a.stoppedByFlatline) texts.push_back(L"Restore " + a.app + L"\nStopped by Flatline. Restore puts back exactly what was changed.");
-            else if (on) texts.push_back(L"Stop " + a.app + L"\nStops " + parts + L". They stay off when Windows starts, until you restore them.");
+            else if (on) texts.push_back(StopAppText(a.app, parts));
             else { alreadyOff += (alreadyOff.empty() ? L"" : L", ") + a.app; texts.emplace_back(); }
         }
-        constexpr int kFirst = 500, kDone = 499;
+        constexpr int kFirst = 500;
         for (size_t i = 0; i < texts.size(); ++i) if (!texts[i].empty()) buttons.push_back({kFirst + static_cast<int>(i), texts[i].c_str()});
-        buttons.push_back({kDone, L"Done"});
-        TASKDIALOGCONFIG config{sizeof(config)};
-        config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT | TDF_USE_COMMAND_LINKS;
+        const std::wstring content = (apps.empty()
+            ? L"Flatline looked for iCUE, Armoury Crate, SignalRGB, MSI Center, NZXT CAM, G HUB, Synapse and others like them."
+            : kStopAppsText) + (alreadyOff.empty() ? std::wstring() : L"\n\nAlready off: " + alreadyOff + L".");
+        auto config = ChoiceListDialog(apps.empty() ? L"No RGB or sensor apps found" : kStopAppsHeading, content.c_str(), buttons);
         config.hwndParent = IsWindowVisible(g_settingsWindow) ? g_settingsWindow : nullptr;
         config.pszWindowTitle = L"Stop RGB and sensor apps (experimental)";
-        config.pszMainIcon = TD_INFORMATION_ICON;
-        config.pszMainInstruction = apps.empty() ? L"No RGB or sensor apps found" : L"Which background apps should stop?";
-        config.pszContent = apps.empty()
-            ? L"Flatline looked for iCUE, Armoury Crate, Aura, SignalRGB, OpenRGB, Mystic Light, MSI Center, RGB Fusion, NZXT CAM, G HUB, Synapse and SteelSeries GG."
-            : L"Stopping one turns off its services and startup entries. Restore puts them back.\n\nIf it controls your fans, pump or lighting, they go back to their defaults. Check your temperatures afterward.";
-        const std::wstring content = std::wstring(config.pszContent) + (alreadyOff.empty() ? L"" : L"\n\nAlready off: " + alreadyOff + L".");
-        config.pszContent = content.c_str();
-        config.pButtons = buttons.data();
-        config.cButtons = static_cast<UINT>(buttons.size());
-        config.nDefaultButton = kDone;
-        int pressed = kDone;
+        int pressed = IDCLOSE;
         if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, nullptr, nullptr)) || pressed < kFirst || pressed >= kFirst + static_cast<int>(apps.size())) break;
         const auto& app = apps[static_cast<size_t>(pressed - kFirst)];
         std::wstring summary, error;
@@ -9728,7 +9962,7 @@ void ChooseBackgroundApps() {
             warn.hwndParent = config.hwndParent;
             warn.pszWindowTitle = L"Flatline";
             warn.pszMainIcon = TD_WARNING_ICON;
-            warn.pszContent = L"If it controls your fans, pump or lighting, they go back to their defaults: louder fans or a slower pump on some PCs.\n\nCheck your temperatures afterward. Restore puts everything back.";
+            warn.pszContent = L"Fans, pumps and lighting it controls go back to their defaults: louder fans or a slower pump on some PCs.\n\nCheck your temperatures afterward. Restore undoes this.";
             enum { kStop = 100, kCancel = 101 };
             const std::wstring stopText = L"Stop " + app.app;
             TASKDIALOG_BUTTON warnButtons[] = {{kStop, stopText.c_str()}, {kCancel, L"Cancel"}};
@@ -9774,7 +10008,7 @@ void ShowBeforeAfter() {
     std::wstring text;
     for (const auto& g : games) text += Widen(g.application) + L"\n" + core::ComparisonLine(g) + L"\n\n";
     while (!text.empty() && text.back() == L'\n') text.pop_back();
-    if (since.empty()) text = L"Turn on one of the features above, then play as usual. Flatline compares each game's sessions before and after.";
+    if (since.empty()) text = L"Turn on a feature above, then play. Flatline compares the sessions before and after.";
     else if (games.empty()) text = L"No game was played for a minute or longer since your change on " + since.substr(0, 16) + L". Play as usual, then look again.";
     TASKDIALOGCONFIG config{sizeof(config)};
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_SIZE_TO_CONTENT;
@@ -9785,7 +10019,7 @@ void ShowBeforeAfter() {
     const std::wstring heading = since.empty() ? L"Nothing to compare yet" : L"Since your change on " + since.substr(0, 16);
     config.pszMainInstruction = heading.c_str();
     config.pszContent = text.c_str();
-    config.pszExpandedInformation = L"The newest 3 to 10 sessions of a minute or longer on each side. Changes under 15% count as about the same.";
+    config.pszExpandedInformation = L"3 to 10 sessions of a minute or longer on each side. Under 15% counts as the same.";
     config.pszCollapsedControlText = L"How this is measured";
     config.pszExpandedControlText = L"Hide";
     spikebuster::dialogs::ThemedTaskDialog(&config, nullptr, nullptr, nullptr);
@@ -9809,7 +10043,7 @@ void StartExperimentalFeatures() {
 }
 
 constexpr wchar_t kAdminReasons[] =
-    L"Windows asks for these rights to read frame times, load the limiter into a game, change NVIDIA settings and start with Windows. The Experimental build also uses them for overlays, RGB apps and AMD settings.\n\nFlatline installs no service or driver, and Uninstall puts everything back.";
+    L"To read frame times, load the limiter into a game, change NVIDIA settings and start with Windows. Experimental also uses them for overlays, RGB apps and AMD settings.\n\nFlatline installs no service or driver. Uninstall puts everything back.";
 constexpr wchar_t kAdminWithout[] =
     L"Nothing: Flatline doesn't open without administrator rights, because it couldn't measure a single frame.";
 
@@ -9835,7 +10069,7 @@ HWND GuideLink(core::Guide section) { return g_controls.guides[static_cast<size_
 // The Guide link at the right end of a line; returns the width it takes there.
 int PlaceGuide(core::Guide section, int y, int w, int h) {
     const int linkW = UiTextWidth(L"Guide") + Ui(4);
-    Place(GuideLink(section), w - linkW, y, linkW, h);
+    Place(GuideLink(section), w - linkW + Ui(4), y, linkW, h);   // The text ends at the page's right edge.
     return linkW + Ui(12);
 }
 
@@ -9843,91 +10077,85 @@ int LayoutSettingsPage(int w) {
     auto& c = g_controls;
     const int row = RowH(), line = UiTextHeight();
     int y = -g_scroll[kSettingsTab];
-    const int labelW = MaxTextWidth({L"Theme", L"Overlay", L"Report", L"Not a game", L"Report action", L"VRR minimum", L"Render scale", L"Folder"}) + Ui(12);
-    const int ctrlW = std::max(Ui(140), w - labelW);
-    const int fieldW = std::min(ctrlW, Ui(160));
+    int labelW = 0, ctrlW = 0, fieldW = 0;   // Each section's own.
     auto header = [&](int index) {
-        if (index > 0) y += Ui(4);
+        labelW = SettingsColumn(index);
+        ctrlW = std::max(Ui(140), w - labelW);
+        fieldW = std::min(ctrlW, Ui(160));
+        if (index > 0) y += RowGap();
         Place(c.sections[static_cast<size_t>(index)], 0, y, w, row);
         y += row;
         const bool open = g_sectionOpen[static_cast<size_t>(index)];
         if (open) y += Ui(8);
         return open;
     };
-    auto labelRow = [&](HWND label, HWND control, int controlW, int controlH) {
+    auto labelRow = [&](HWND label, HWND control, int controlW) {
         Place(label, 0, y, labelW, row);
-        Place(control, labelW, y + (row - std::min(controlH, row)) / 2, controlW, controlH);
-        y += row + Ui(4);
+        Place(control, labelW, y, controlW, row);
+        y += row + RowGap();
     };
 
     bool open = header(0);
     SetVisible({c.textSizeLabel, c.textSizeSlider, c.textSizeReadout, c.resetWindowSize}, open);
     SetVisible({c.themeLabel, c.themes[0], c.themes[1], c.themes[2], c.closeToTray, c.startWithWindows, c.openProfiles, c.storageInfo, c.uninstall}, open);
-    SetVisible(c.restoreSettings, open);
+    SetVisible({c.restoreSettings, c.openProfilesLabel, c.restoreLabel, c.uninstallLabel}, open);
     SetVisible({c.settingsCopyLabel, c.settingsCopy}, open && IsPortable());
     if (open) {
-        const int segW = std::max(Ui(64), MaxTextWidth({L"Dark", L"Light"}) + Ui(24));
+        // Dark and Light share a width; Match Windows is wider. Together as wide as the slider's row below,
+        // under the label when the row is too narrow.
         Place(c.themeLabel, 0, y, labelW, row);
-        // Dark and Light share a width; Match Windows is as wide as its text. Under the label when the row is too narrow.
-        const int matchW = std::max(segW, UiTextWidth(L"Match Windows") + Ui(24));
+        const int matchW = TextWidth(L"Match Windows", g_boldFont) + Ui(24);
         int x = labelW;
-        if (labelW + segW * 2 + matchW > w) { y += row; x = 0; }
+        if (ctrlW - matchW < 2 * (TextWidth(L"Light", g_boldFont) + Ui(16))) { y += row; x = 0; }
+        const int segW = (w - x - matchW) / 2;
         Place(c.themes[0], x, y, segW, row);
         Place(c.themes[1], x + segW, y, segW, row);
-        Place(c.themes[2], x + segW * 2, y, matchW, row);
-        y += row + Ui(4);
+        Place(c.themes[2], x + segW * 2, y, w - x - segW * 2, row);
+        y += row + RowGap();
         // Text size (1.73): a slider with 5 stops and the chosen size beside it.
         {
             const int readW = SliderReadoutWidth();
             Place(c.textSizeLabel, 0, y, labelW, row);
-            Place(c.textSizeSlider, labelW, y + (row - Ui(24)) / 2, ctrlW - readW - Ui(4), Ui(24));
+            PlaceSlider(c.textSizeSlider, labelW, y, ctrlW - readW - RowGap(), row);
             Place(c.textSizeReadout, labelW + ctrlW - readW, y, readW, row);
             x = labelW;
-            y += row + Ui(6);
+            y += row + RowGap();
         }
-        // Reset window size (1.37): under the text sizes, lined up with them, as wide as its text.
-        Place(c.resetWindowSize, x, y, std::min(w - x, UiTextWidth(L"Reset window size") + Ui(24)), row);
-        y += row + Ui(8);
+        // Reset window size (1.37): under the text sizes, as wide as they are.
+        Place(c.resetWindowSize, x, y, w - x, row);
+        y += row + RowGap();
         Place(c.closeToTray, 0, y, w, row);
-        y += row + Ui(4);
+        y += row + RowGap();
         Place(c.startWithWindows, 0, y, w, row);
-        y += row + Ui(4);
+        y += row + RowGap();
         y += Ui(4);
         const int storageH = UiWrappedTextHeight(ControlText(c.storageInfo), w);
         Place(c.storageInfo, 0, y, w, storageH);
         y += storageH + Ui(10);
         if (IsPortable()) {
-            const int copyLabelW = UiTextWidth(L"Settings copy") + Ui(12);
-            const int copyW = ComboFitWidth(c.settingsCopy);
-            if (copyLabelW + copyW <= w) {
-                Place(c.settingsCopyLabel, 0, y, copyLabelW, row);
-                PlaceCombo(c.settingsCopy, copyLabelW, y, copyW, row);
-            } else {
-                Place(c.settingsCopyLabel, 0, y, w, row);
-                y += row;
-                PlaceCombo(c.settingsCopy, 0, y, std::min(w, copyW), row);
-            }
-            y += row + Ui(8);
+            Place(c.settingsCopyLabel, 0, y, labelW, row);
+            PlaceCombo(c.settingsCopy, labelW, y, ctrlW, row);
+            y += row + RowGap();
         }
-        y = FlowButtons({c.openProfiles, c.restoreSettings}, y, w) + Ui(12);
-        y = FlowButtons({c.uninstall}, y, w) + Ui(8);   // Its own row, apart from the everyday buttons; it asks before removing anything.
+        // Each button has its name in front, like the lists above (EeK).
+        for (const auto& [label, button] : {std::pair{c.openProfilesLabel, c.openProfiles}, {c.restoreLabel, c.restoreSettings}, {c.uninstallLabel, c.uninstall}})
+            labelRow(label, button, ctrlW);
     }
     open = header(1);
     SetVisible({c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction, c.inGameKeysOn}, open);
     // 1.81: the 4 in-game shortcuts show while their box is checked.
     for (size_t i = 0; i < std::size(kInGameKeys); ++i) SetVisible({c.inGameKeyLabels[i], c.inGameKeys[i]}, open && InGameKeysOn());
     if (open) {
-        const int fieldH = std::min(row, UiTextHeight() + Ui(10));
-        labelRow(c.hotkeyLabel, c.hotkey, fieldW, fieldH);
-        labelRow(c.notGameHotkeyLabel, c.notGameHotkey, fieldW, fieldH);
-        labelRow(c.reportHotkeyLabel, c.reportHotkey, fieldW, fieldH);
+        labelRow(c.hotkeyLabel, c.hotkey, fieldW);
+        labelRow(c.notGameHotkeyLabel, c.notGameHotkey, fieldW);
+        labelRow(c.reportHotkeyLabel, c.reportHotkey, fieldW);
         Place(c.reportActionLabel, 0, y, labelW, row);
         PlaceCombo(c.reportAction, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.reportAction))), row);
-        y += row + Ui(8);
+        y += row + RowGap();
         Place(c.inGameKeysOn, 0, y, w, row);
-        y += row + Ui(4);
+        y += row + RowGap();
         if (InGameKeysOn()) {
-            for (size_t i = 0; i < std::size(kInGameKeys); ++i) labelRow(c.inGameKeyLabels[i], c.inGameKeys[i], fieldW, fieldH);
+            for (size_t i = 0; i < std::size(kInGameKeys); ++i) labelRow(c.inGameKeyLabels[i], c.inGameKeys[i], fieldW);
             y += Ui(4);
         }
     }
@@ -9936,9 +10164,9 @@ int LayoutSettingsPage(int w) {
     if (open) {
         const int readW = SliderReadoutWidth();
         Place(c.vrrLabel, 0, y, labelW, row);
-        Place(c.vrrSlider, labelW, y + (row - Ui(24)) / 2, ctrlW - readW - Ui(4), Ui(24));
+        PlaceSlider(c.vrrSlider, labelW, y, ctrlW - readW - RowGap(), row);
         Place(c.vrrReadout, labelW + ctrlW - readW, y, readW, row);
-        y += row + Ui(2);
+        y += row + Ui(4);
         const int hintH = UiWrappedTextHeight(ControlText(c.vrrHint), w);
         Place(c.vrrHint, 0, y, w, hintH);
         y += hintH + Ui(8);
@@ -9948,7 +10176,7 @@ int LayoutSettingsPage(int w) {
                 c.exclusionsHint, c.showBuiltIn, c.allowLabel, c.allow, c.browseAllow, c.allowHint}, open);
     if (open) {
         Place(c.renderScaleLabel, 0, y, labelW, row);
-        PlaceCombo(c.renderScale, labelW, y, std::min(ctrlW, ComboFitWidth(c.renderScale)), row);
+        PlaceCombo(c.renderScale, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.renderScale))), row);
         y += row + Ui(12);
         // A list: its label, a muted line on what it does, the field, then its buttons.
         auto list = [&](HWND label, HWND hint, HWND field, int lines, HWND left, HWND add) {
@@ -9960,14 +10188,7 @@ int LayoutSettingsPage(int w) {
             const int editH = line * lines + Ui(8);
             Place(field, 0, y, w, editH);
             y += editH + Ui(8);
-            const int addW = ButtonW(L"Add app…");
-            if (left) {
-                const int leftW = ButtonW(ControlText(left).c_str());
-                if (leftW + Ui(8) + addW <= w) Place(left, 0, y, leftW, row);
-                else { Place(left, 0, y, leftW, row); y += row + Ui(4); }
-            }
-            Place(add, w - addW, y, addW, row);
-            y += row + Ui(12);
+            y = (left ? FlowButtons({add, left}, y, w) : FlowButtons({add}, y, w)) + Ui(12);
         };
         list(c.exclusionsLabel, c.exclusionsHint, c.exclusions, 3, c.showBuiltIn, c.browse);
         list(c.allowLabel, c.allowHint, c.allow, 2, nullptr, c.browseAllow);
@@ -9979,28 +10200,27 @@ int LayoutSettingsPage(int w) {
         const int exportW = ButtonW(L"Export report");
         Place(c.exportReport, 0, y, exportW, row);
         Place(c.reportMessage, exportW + Ui(12), y, std::max(0, w - exportW - Ui(12)), row);
-        y += row + Ui(8);
+        y += row + RowGap();
         // The path right after its label, not at the page's shared label column.
         const int folderLabelW = UiTextWidth(L"Folder") + Ui(12);
         Place(c.reportFolderLabel, 0, y, folderLabelW, row);
         Place(c.reportFolder, folderLabelW, y, w - folderLabelW, row);
-        y += row + Ui(4);
+        y += row + RowGap();
         y = FlowButtons({c.reportBrowse, c.reportOpen, c.reportDelete}, y, w) + Ui(8);
     }
     open = header(5);
     SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps, GuideLink(core::Guide::Limiter)}, open);
     if (open) {
-        Place(c.capNewGames, 0, y, w, row);
-        y += row + Ui(4);
+        Place(c.capNewGames, 0, y, w - PlaceGuide(core::Guide::Limiter, y, w, row), row);
+        y += row + RowGap();
         Place(c.gpuCut, 0, y, w, row);
-        y += row + Ui(8);
+        y += row + RowGap();
         Place(c.antiCheatLabel, 0, y, labelW, row);
         PlaceCombo(c.antiCheatEngine, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.antiCheatEngine))), row);
-        y += row + Ui(8);
+        y += row + RowGap();
         const int hintH = UiWrappedTextHeight(ControlText(c.driverHint), w);
         Place(c.driverHint, 0, y, w, hintH);
         y += hintH + Ui(8);
-        PlaceGuide(core::Guide::Limiter, y, w, row);
         y = FlowButtons({c.removeCaps}, y, w) + Ui(8);
     }
     if (c.powerHint) { const auto hint = PowerHintText(); if (ControlText(c.powerHint) != hint) SetWindowTextW(c.powerHint, hint.c_str()); }
@@ -10010,51 +10230,54 @@ int LayoutSettingsPage(int w) {
         auto enable = EnableControl;
         for (HWND control : {c.powerAlertAfter, c.powerAlertDelay, c.powerOverlayAlert, c.powerSound, c.powerCapGuard, c.powerClose}) enable(control, alertOn);
         for (HWND control : {c.powerCapFps, c.powerCapAfter, c.powerCapDelay}) enable(control, alertOn && g_settings.powerCapGuard);
-        for (HWND control : {c.powerCloseAfter, c.powerCloseDelay, c.powerCountdownLabel, c.powerCountdown}) enable(control, alertOn && g_settings.powerCloseGuard);
+        for (HWND control : {c.powerCloseDelay, c.powerCountdownLabel, c.powerCountdown}) enable(control, alertOn && g_settings.powerCloseGuard);
     }
     open = header(6);
     SetVisible({c.powerYellowLabel, c.powerYellow, c.powerRedLabel, c.powerRed, c.powerAlertLabel, c.powerAlert, c.powerSound, c.powerCapGuard, c.powerCapFps, c.powerCapAfter, c.powerClose, c.powerHint,
-                c.powerOverlayAlert, c.powerAlertAfter, c.powerAlertDelay, c.powerCapDelay, c.powerCloseAfter, c.powerCloseDelay, c.powerCountdownLabel, c.powerCountdown}, open);
+                c.powerOverlayAlert, c.powerAlertAfter, c.powerAlertDelay, c.powerCapDelay, c.powerCloseDelay}, open);
+    SetVisible({c.powerCountdownLabel, c.powerCountdown}, open && g_settings.powerCloseGuard);
     if (open) {
         int comboW = 0, timeW = 0;
         for (HWND combo : {c.powerYellow, c.powerRed, c.powerAlert, c.powerCapFps, c.powerCountdown}) comboW = std::max(comboW, ComboFitWidth(combo));
         for (HWND combo : {c.powerAlertDelay, c.powerCapDelay, c.powerCloseDelay}) timeW = std::max(timeW, ComboFitWidth(combo));
         comboW = std::min(ctrlW, comboW);
-        const int checkW = std::max({labelW, MaxTextWidth({L"Lower FPS cap to"}) + Ui(36), MaxTextWidth({L"Close countdown"}) + Ui(26) + Ui(8)});
+        const int checkW = std::max({labelW, MaxTextWidth({L"Lower FPS cap to", L"Close the game after"}) + Ui(36), MaxTextWidth({L"Close countdown"}) + Ui(24) + Ui(8)});
         const int afterW = MaxTextWidth({L"after"}) + Ui(8);
         // "after [10 s]" sits beside the value when it fits, else on its own line under it.
         const bool inlineTimer = checkW + comboW + Ui(8) + afterW + timeW <= w;
-        auto timer = [&](HWND after, HWND delay) {
-            int x = checkW + comboW + Ui(8);
-            if (!inlineTimer) { y += row + Ui(4); x = checkW; }
+        auto timer = [&](HWND after, HWND delay, int column) {
+            int x = column + comboW + Ui(8);
+            if (!inlineTimer) { y += row + RowGap(); x = column; }
             Place(after, x, y, afterW, row);
             PlaceCombo(delay, x + afterW, y, timeW, row);
         };
-        Place(c.powerYellowLabel, 0, y, checkW, row);
-        PlaceCombo(c.powerYellow, checkW, y, comboW, row);
-        y += row + Ui(4);
-        Place(c.powerRedLabel, 0, y, checkW, row);
-        PlaceCombo(c.powerRed, checkW, y, comboW, row);
+        Place(c.powerYellowLabel, 0, y, labelW, row);
+        PlaceCombo(c.powerYellow, labelW, y, comboW, row);
+        y += row + RowGap();
+        Place(c.powerRedLabel, 0, y, labelW, row);
+        PlaceCombo(c.powerRed, labelW, y, comboW, row);
         y += row + Ui(12);   // Colors above, alert and its actions below.
-        Place(c.powerAlertLabel, 0, y, checkW, row);
-        PlaceCombo(c.powerAlert, checkW, y, comboW, row);
-        timer(c.powerAlertAfter, c.powerAlertDelay);
-        y += row + Ui(4);
+        Place(c.powerAlertLabel, 0, y, labelW, row);
+        PlaceCombo(c.powerAlert, labelW, y, comboW, row);
+        timer(c.powerAlertAfter, c.powerAlertDelay, labelW);
+        y += row + RowGap();
         Place(c.powerOverlayAlert, 0, y, w, row);
-        y += row + Ui(4);
+        y += row + RowGap();
         Place(c.powerSound, 0, y, w, row);
-        y += row + Ui(4);
+        y += row + RowGap();
         Place(c.powerCapGuard, 0, y, checkW, row);
         PlaceCombo(c.powerCapFps, checkW, y, comboW, row);
-        timer(c.powerCapAfter, c.powerCapDelay);
-        y += row + Ui(4);
+        timer(c.powerCapAfter, c.powerCapDelay, checkW);
+        y += row + RowGap();
         Place(c.powerClose, 0, y, checkW, row);
-        timer(c.powerCloseAfter, c.powerCloseDelay);   // Same column as the other timers.
-        y += row + Ui(4);
-        const int indent = Ui(26);   // Under the Close check box text.
-        Place(c.powerCountdownLabel, indent, y, checkW - indent, row);
-        PlaceCombo(c.powerCountdown, checkW, y, comboW, row);
-        y += row + Ui(8);
+        PlaceCombo(c.powerCloseDelay, checkW, y, comboW, row);
+        y += row + RowGap();
+        if (g_settings.powerCloseGuard) {
+            const int indent = Ui(24);   // Under the Close check box text.
+            Place(c.powerCountdownLabel, indent, y, checkW - indent, row);
+            PlaceCombo(c.powerCountdown, checkW, y, comboW, row);
+            y += row + RowGap();
+        }
         const int hintH = UiWrappedTextHeight(ControlText(c.powerHint), w);
         Place(c.powerHint, 0, y, w, hintH);
         y += hintH + Ui(8);
@@ -10063,23 +10286,29 @@ int LayoutSettingsPage(int w) {
     open = false;
     if (kExperimentalBuild) open = header(kExperimentalSection);
     else SetVisible(c.sections[kExperimentalSection], false);
-    SetVisible({c.expHint, c.expOverlayBlock, c.expOverlayChoose, c.expBgApps, c.expBgChoose, c.expCompare, GuideLink(core::Guide::Experimental)}, open);
+    SetVisible({c.expHint, c.expOverlayBlock, c.expBgApps, c.expCompare, GuideLink(core::Guide::Experimental)}, open);
+    SetVisible(c.expOverlayChoose, open && ExpOn(kExpOverlayOn));
+    SetVisible(c.expBgChoose, open && ExpOn(kExpBgAppsOn));
     if (open) {
-        const int hintH = UiWrappedTextHeight(ControlText(c.expHint), w);
-        Place(c.expHint, 0, y, w, hintH);
-        y += hintH + Ui(8);
-        const int indent = Ui(26);   // Under the check box text.
+        const int hintW = w - PlaceGuide(core::Guide::Experimental, y, w, line);
+        const int hintH = UiWrappedTextHeight(ControlText(c.expHint), hintW);
+        Place(c.expHint, 0, y, hintW, hintH);
+        y += hintH + Ui(4);
+        const int indent = Ui(24);   // Under the switch it belongs to, while that is on.
         Place(c.expOverlayBlock, 0, y, w, row);
-        y += row + Ui(4);
-        Place(c.expOverlayChoose, indent, y, std::min(w - indent, ButtonW(L"Choose overlays…")), row);
-        y += row + Ui(10);
+        y += row + RowGap();
+        if (ExpOn(kExpOverlayOn)) {
+            Place(c.expOverlayChoose, indent, y, std::min(w - indent, ButtonW(L"Choose overlays")), row);
+            y += row + RowGap();
+        }
         Place(c.expBgApps, 0, y, w, row);
-        y += row + Ui(4);
-        Place(c.expBgChoose, indent, y, std::min(w - indent, ButtonW(L"Choose apps…")), row);
-        y += row + Ui(14);
-        PlaceGuide(core::Guide::Experimental, y, w, row);
-        Place(c.expCompare, 0, y, std::min(w, ButtonW(L"Before and after…")), row);
-        y += row + Ui(8);
+        y += row + RowGap();
+        if (ExpOn(kExpBgAppsOn)) {
+            Place(c.expBgChoose, indent, y, std::min(w - indent, ButtonW(L"Choose apps")), row);
+            y += row + RowGap();
+        }
+        Place(c.expCompare, 0, y, std::min(w, ButtonW(L"Before and after")), row);
+        y += row + RowGap();
     }
     open = header(kAboutSection);
     SetVisible({c.aboutText, c.aboutSource, c.aboutLicense, c.aboutFeedback, c.aboutSupport, c.aboutAdmin, c.aboutChannelLabel, c.aboutChannel, c.aboutAuto, c.aboutCreditsToggle}, open);
@@ -10103,7 +10332,6 @@ int LayoutSettingsPage(int w) {
         y = FlowButtons({c.aboutSupport, c.aboutAdmin}, y, w) + Ui(12);
         {
             // 1.48: Update channel.
-            const int labelW = UiTextWidth(L"Update channel") + Ui(12);
             const int comboW = ComboFitWidth(c.aboutChannel);
             if (labelW + comboW <= w) {
                 Place(c.aboutChannelLabel, 0, y, labelW, row);
@@ -10113,7 +10341,7 @@ int LayoutSettingsPage(int w) {
                 y += row;
                 PlaceCombo(c.aboutChannel, 0, y, std::min(w, comboW), row);
             }
-            y += row + Ui(8);
+            y += row + RowGap();
         }
         if (ChannelNoteShown()) {
             const int noteH = UiWrappedTextHeight(ControlText(c.aboutChannelNote), w);
@@ -10121,7 +10349,7 @@ int LayoutSettingsPage(int w) {
             y += noteH + Ui(8);
         }
         Place(c.aboutAuto, 0, y, w, row);   // 1.79
-        y += row + Ui(8);
+        y += row + RowGap();
         placeLinks({c.aboutCreditsToggle});
         if (g_creditsOpen) {
             const int creditsH = UiWrappedTextHeight(ControlText(c.aboutCredits), w);
@@ -10144,9 +10372,11 @@ int LayoutGsyncPage(int w) {
     // 1.93: an AMD or Intel card shows what its driver says, and only what works there.
     const bool other = OtherCard();
     for (size_t i = 0; i < c.gsyncCombos.size(); ++i) { SetVisible(c.gsyncLabels[i], !other); SetVisible(c.gsyncCombos[i], !other); }
-    for (HWND control : {c.gsyncRestart, c.gsyncDefaults, c.presentHeader, c.presentStatus}) SetVisible(control, !other);
+    for (HWND control : {c.gsyncRestart, c.gsyncDefaults, c.presentHeader}) SetVisible(control, !other);
+    const bool presentOpen = !other && GroupOpen(kIdPresentHeader);
+    SetVisible(c.presentStatus, presentOpen);
+    SetVisible(c.presentLayered, presentOpen && PresentToggleShown());
     if (other) {
-        SetVisible(c.presentLayered, false);
         const int guideW = PlaceGuide(core::Guide::Gsync, y, w, UiTextHeight());
         for (HWND text : {c.gsyncHint, c.gsyncStatus}) {
             const int textW = text == c.gsyncHint ? w - guideW : w;
@@ -10169,7 +10399,7 @@ int LayoutGsyncPage(int w) {
         // The scroll bar and the arrow of a list keep their pixel size when the text size shrinks (the window at
         // 80%, or a saved narrow width), so up to 16 DIP of a list's own padding may go before they stack.
         const bool stacked = gsyncLabelW + shownW - Ui(16) > w;
-        if (!stacked) comboW = std::min(comboW, w - gsyncLabelW);
+        if (!stacked) comboW = w - gsyncLabelW;
         const int indent = Ui(kGsyncIndentDip);   // Smoothing limit and strength belong to Frame smoothing, as Close countdown does under GPU power.
         for (size_t i = 0; i < c.gsyncCombos.size(); ++i) {
             const auto id = core::GsyncTweaks()[i].id;
@@ -10184,46 +10414,49 @@ int LayoutGsyncPage(int w) {
                 Place(c.gsyncLabels[i], x, y, gsyncLabelW - x, row);
                 PlaceCombo(c.gsyncCombos[i], gsyncLabelW, y, comboW, row);
             }
-            y += row + Ui(4);
+            y += row + RowGap();
         }
         y += Ui(4);
         const int statusH = UiWrappedTextHeight(ControlText(c.gsyncStatus), w);
         Place(c.gsyncStatus, 0, y, w, statusH);
         y += statusH + Ui(10);
-        y = (missing ? FlowButtons({c.gsyncApplyAgain, c.gsyncRestart}, y, w) : FlowButtons({c.gsyncRestart}, y, w)) + Ui(20);
-        y = FlowButtons({c.gsyncDefaults}, y, w) + Ui(8);   // Apart from the everyday button.
+        y = (missing ? FlowButtons({c.gsyncApplyAgain, c.gsyncRestart, c.gsyncDefaults}, y, w) : FlowButtons({c.gsyncRestart, c.gsyncDefaults}, y, w)) + Ui(8);
     }
-    // Vulkan/OpenGL present method (1.53): its own group under a rule, like Apps that flicker.
+    // Vulkan/OpenGL present method (1.53): its own group, like Apps that flicker.
     if (c.presentHeader && !other) {
-        y += Ui(12);
+        y += Ui(8);
         Place(c.presentHeader, 0, y, w, row);
-        y += row + Ui(2);
+        y += row + RowGap();
+    }
+    if (c.presentHeader && presentOpen) {
         const int statusH = UiWrappedTextHeight(ControlText(c.presentStatus), w);
         Place(c.presentStatus, 0, y, w, statusH);
         y += statusH + Ui(8);
-        const bool toggle = PresentToggleShown();
-        SetVisible(c.presentLayered, toggle);
-        if (toggle) {
-            const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));
+        if (PresentToggleShown()) {
+            const int itemH = RowH();
             Place(c.presentLayered, 0, y, w, itemH);
             y += itemH + Ui(8);
         }
     }
-    // Apps that flicker (1.38): its own group under a rule.
+    // Apps that flicker (1.38): its own group.
     const bool flicker = !other || AmdSwitchesAvailable();
-    for (HWND control : {c.flickerHeader, c.flickerHint, c.flickerAdd}) SetVisible(control, flicker);
-    if (!flicker) {
-        for (HWND check : c.flickerApps) SetVisible(check, false);
+    const bool flickerOpen = flicker && GroupOpen(kIdFlickerHeader);
+    SetVisible(c.flickerHeader, flicker);
+    SetVisible({c.flickerHint, c.flickerAdd}, flickerOpen);
+    for (HWND check : c.flickerApps) SetVisible(check, flickerOpen);
+    if (flicker) {
+        y += Ui(8);
+        Place(c.flickerHeader, 0, y, w, row);
+        y += row + RowGap();
+    }
+    if (!flickerOpen) {
         SetVisible(c.flickerRemove, false);
         SetVisible(c.flickerStatus, false);
-    } else if (c.flickerHeader) {
-        y += Ui(12);
-        Place(c.flickerHeader, 0, y, w, row);
-        y += row + Ui(2);
+    } else {
         const int hintH = UiWrappedTextHeight(ControlText(c.flickerHint), w);
         Place(c.flickerHint, 0, y, w, hintH);
         y += hintH + Ui(8);
-        const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));   // As the Overlay tab's check boxes.
+        const int itemH = RowH();
         for (HWND check : c.flickerApps) { Place(check, 0, y, w, itemH); y += itemH; }
         SetVisible(c.flickerRemove, FlickerRemovable());
         y = FlickerRemovable() ? FlowButtons({c.flickerAdd, c.flickerRemove}, y + Ui(6), w) : FlowButtons({c.flickerAdd}, y + Ui(6), w);
@@ -10239,15 +10472,19 @@ int LayoutGsyncPage(int w) {
     // Driver cap on an AMD card (1.93).
     if (c.amdCap) {
         const bool shown = AmdSwitchesAvailable();
-        for (HWND control : {c.amdCapHeader, c.amdCap, c.amdCapHint}) SetVisible(control, shown);
+        const bool open = shown && GroupOpen(kIdAmdCapHeader);
+        SetVisible(c.amdCapHeader, shown);
+        SetVisible({c.amdCap, c.amdCapHint}, open);
         if (shown) {
-            y += Ui(12);
+            y += Ui(8);
             Place(c.amdCapHeader, 0, y, w, row);
-            y += row + Ui(2);
+            y += row + RowGap();
+        }
+        if (open) {
             const int hintH = UiWrappedTextHeight(ControlText(c.amdCapHint), w);
             Place(c.amdCapHint, 0, y, w, hintH);
             y += hintH + Ui(8);
-            const int itemH = std::max(Ui(24), UiTextHeight() + Ui(8));
+            const int itemH = RowH();
             Place(c.amdCap, 0, y, w, itemH);
             y += itemH + Ui(8);
         }
@@ -10605,7 +10842,7 @@ void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wst
     } else {
         heading = feature + L" loads into the game";
         content = (running ? L"Flatline found no anti-cheat in " + exe + L", but it can miss one." : exe + L" isn't running, so Flatline couldn't check it for anti-cheat.") +
-                  L"\n\nSome online games kick or ban players for tools that load into them. Only use it offline. Flatline asks this once for each game.";
+                  L"\n\nSome online games kick or ban players for tools that load into them. Only use it offline.";
     }
 }
 
@@ -10740,7 +10977,7 @@ core::MotionMode MotionLastMode() {
 void ToggleMotionInGame() {
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     if (!MotionClarityAvailable()) {   // 1.60: its Experimental switch is off (or this is the Stable build).
-        ShowToast(kExperimentalBuild ? L"Motion clarity is off: check its box in Flatline's Motion tab first" : L"Motion clarity is only in Flatline's Experimental build for now", monitor);
+        ShowToast(kExperimentalBuild ? L"Motion clarity is off: turn it on in Flatline's Motion tab first" : L"Motion clarity is only in Flatline's Experimental build for now", monitor);
         return;
     }
     if (!LimiterHasGame()) { ShowToast(L"Motion clarity: start a game first", monitor); return; }
@@ -10915,10 +11152,10 @@ void MotionNoticeTick(const pc::HostStatus& live) {
 
 std::wstring MotionHintText() {
     if (!kExperimentalBuild)
-        return L"Motion clarity is still being tested, in the Experimental build only. To try it: Settings > About > Update channel. Your choices for each game are kept.";
+        return L"Only in the Experimental build for now: Settings > About > Update channel.";
     if (!MotionClarityAvailable())
-        return L"Motion clarity is off. Check the box above, then pick a mode for each game. Your choices for each game are kept.";
-    return L"For DirectX 11 and 12 games you play offline, in borderless or windowed mode. Not with anti-cheat.";
+        return L"Motion clarity is off: turn it on above, then pick a mode.";
+    return L"For offline DirectX 11 and 12 games, borderless or windowed. Not with anti-cheat.";
 }
 
 std::wstring MotionWarningText() {
@@ -11258,7 +11495,7 @@ void SyncMotionControls() {
         else SendMessageW(c.motionMode, CB_DELETESTRING, 4, 0);
     }
     SetTextIfChanged(c.motionStrobeLine, core::DisplayStrobeLine(StrobeHere()));
-    SetTextIfChanged(c.motionStrobeSetup, StrobeHere().kind == core::DisplayStrobeKind::None ? L"Set up display strobing\u2026" : L"Change display strobing\u2026");
+    SetTextIfChanged(c.motionStrobeSetup, StrobeHere().kind == core::DisplayStrobeKind::None ? L"Set up display strobing" : L"Change display strobing");
     const int modeIndex = static_cast<int>(std::find(kMotionModes.begin(), kMotionModes.end(), mode) - kMotionModes.begin());
     SetComboSelIfChanged(c.motionMode, modeIndex);
     enable(c.motionMode, game);
@@ -11464,7 +11701,7 @@ int LayoutMotionPage(int w) {
     // 1.60: the feature's own switch (Experimental build only), then the note alone while it is off.
     // The Guide link beside it, or beside the note in the Stable build.
     const int beside = w - PlaceGuide(core::Guide::Motion, y, w, c.expMotion ? row : line);
-    if (c.expMotion) { Place(c.expMotion, 0, y, beside, row); y += row + Ui(6); }
+    if (c.expMotion) { Place(c.expMotion, 0, y, beside, row); y += row + RowGap(); }
     if (!MotionClarityAvailable()) {
         EnumChildWindows(c.pages[kMotionTab], [](HWND child, LPARAM) -> BOOL {
             if (child != g_controls.motionHint && child != g_controls.expMotion && child != GuideLink(core::Guide::Motion) && GetParent(child) == g_controls.pages[kMotionTab]) ShowWindow(child, SW_HIDE);
@@ -11476,7 +11713,9 @@ int LayoutMotionPage(int w) {
         return y + h + Ui(8) + g_scroll[kMotionTab];
     }
     SetVisible({c.motionGame, c.motionModeLabel, c.motionMode, c.motionModeInfo, c.motionHotkeyLabel, c.motionHotkey,
-                c.motionStatus, c.motionTest, c.motionStrobeLine, c.motionStrobeSetup, c.motionGames, c.motionGamesOff}, true);
+                c.motionStatus, c.motionTest, c.motionStrobeLine, c.motionStrobeSetup}, true);
+    const bool anyGames = !MotionGamesOn().empty();
+    SetVisible({c.motionGames, c.motionGamesOff}, anyGames);
     SetVisible(c.motionDriver, !ControlText(c.motionDriver).empty());
     SetVisible(c.motionWarning, !ControlText(c.motionWarning).empty());   // 1.85: empty while every mode only measures.
     const auto mode = CurrentMotionMode();
@@ -11503,7 +11742,7 @@ int LayoutMotionPage(int w) {
     int comboW = std::max({ComboFitWidth(c.motionMode), ComboWidthForText(rateTextW), ComboFitWidth(c.motionScan), ComboFitWidth(c.motionGamma), ComboFitWidth(c.motionPanel)});
     const int labelW = MaxTextWidth({L"Mode", L"Frame rate", L"Scan", L"Brightness", L"Display gamma", L"Display type", L"On/off shortcut"}) + Ui(16);
     const bool stacked = labelW + comboW > w;
-    comboW = std::min(comboW, stacked ? w : w - labelW);
+    comboW = stacked ? w : w - labelW;   // To the page's right edge, as on the other tabs.
     const int x = stacked ? 0 : labelW;
     auto pair = [&](HWND label, HWND control, bool combo) {
         if (stacked) {
@@ -11513,27 +11752,27 @@ int LayoutMotionPage(int w) {
             Place(label, 0, y, labelW, row);
         }
         if (combo) PlaceCombo(control, x, y, comboW, row);
-        y += row + Ui(6);
+        y += row + RowGap();
     };
     pair(c.motionModeLabel, c.motionMode, true);
     if (!ControlText(c.motionDriver).empty()) text(c.motionDriver, Ui(10));
-    text(c.motionGames, Ui(6));
-    y = FlowButtons({c.motionGamesOff}, y, w) + Ui(14);
-    text(c.motionHint, Ui(8));
+    text(c.motionModeInfo, Ui(8));
+    text(c.motionHint, Ui(12));
     if (!ControlText(c.motionWarning).empty()) text(c.motionWarning, Ui(12));
-    text(c.motionModeInfo, Ui(14));
+    if (anyGames) {   // 2.15: nothing to list or turn off otherwise.
+        text(c.motionGames, Ui(6));
+        y = FlowButtons({c.motionGamesOff}, y, w) + Ui(14);
+    }
     {
-        const int fieldW = std::min(stacked ? w : w - labelW, std::max(Ui(150), UiTextWidth(L"Ctrl+Shift+F10") + Ui(24)));
-        const int fieldH = std::min(row, UiTextHeight() + Ui(10));
         if (stacked) {
             Place(c.motionHotkeyLabel, 0, y, w, line + Ui(4));
             y += line + Ui(6);
-            Place(c.motionHotkey, 0, y + (row - fieldH) / 2, std::min(w, fieldW), fieldH);
+            Place(c.motionHotkey, 0, y, w, row);
         } else {
             Place(c.motionHotkeyLabel, 0, y, labelW, row);
-            Place(c.motionHotkey, labelW, y + (row - fieldH) / 2, fieldW, fieldH);
+            Place(c.motionHotkey, labelW, y, w - labelW, row);
         }
-        y += row + Ui(8);
+        y += row + RowGap();
     }
     SetVisible({c.motionRateLabel, c.motionRate, c.motionGainLabel, c.motionGain, c.motionGainReadout, c.motionGainInfo, c.motionGammaLabel, c.motionGamma, c.motionPanelLabel, c.motionPanel}, strobes);
     SetVisible(c.motionCompare, on && MotionRuns(g_limiterExe) != core::MotionMode::Off);
@@ -11553,17 +11792,17 @@ int LayoutMotionPage(int w) {
         // Brightness: slider and its readout in the control column.
         const int readW = SliderReadoutWidth();
         const int sliderX = stacked ? 0 : labelW;
-        const int sliderW = std::max(Ui(80), (stacked ? w : w - labelW) - readW - Ui(4));
+        const int sliderW = std::max(Ui(80), (stacked ? w : w - labelW) - readW - RowGap());
         if (stacked) { Place(c.motionGainLabel, 0, y, w, line + Ui(4)); y += line + Ui(6); }
         else Place(c.motionGainLabel, 0, y, labelW, row);
-        Place(c.motionGain, sliderX, y + (row - Ui(24)) / 2, sliderW, Ui(24));
-        Place(c.motionGainReadout, sliderX + sliderW + Ui(4), y, readW, row);
-        y += row + Ui(4);
+        PlaceSlider(c.motionGain, sliderX, y, sliderW, row);
+        Place(c.motionGainReadout, sliderX + sliderW + RowGap(), y, readW, row);
+        y += row + RowGap();
         text(c.motionGainInfo, Ui(14));
         pair(c.motionGammaLabel, c.motionGamma, true);
         pair(c.motionPanelLabel, c.motionPanel, true);
     }
-    if (on && MotionRuns(g_limiterExe) != core::MotionMode::Off) { Place(c.motionCompare, 0, y, w, row); y += row + Ui(8); }
+    if (on && MotionRuns(g_limiterExe) != core::MotionMode::Off) { Place(c.motionCompare, 0, y, w, row); y += row + RowGap(); }
     text(c.motionStrobeLine, Ui(6));
     y = FlowButtons({c.motionStrobeSetup, c.motionTest}, y, w) + Ui(14);
     return y + g_scroll[kMotionTab];
@@ -11678,11 +11917,11 @@ std::wstring HdrModLabel(const core::HdrMod& mod) {
 
 bool HdrFixWantedNow() { return LimiterGameRunning() && RuleFor(g_limiterExe).hdrFix; }
 
-// The display's peak for the Brightest highlights slider (800 nits when unknown).
+// The display's peak for the Peak highlights slider (800 nits when unknown).
 // Unknown: 800 nits, the value FlatlinePacer.dll uses too (motion_loop.cpp).
 int HdrDisplayPeak() { return g_hdrDisplay.known && g_hdrDisplay.hdrOn && g_hdrDisplay.peakNits >= 200 ? g_hdrDisplay.peakNits : 800; }
 
-// 1.50: "Game's peak brightness" choices: not set in the game (10,000), the
+// 1.50: "Game's peak" choices: not set in the game (10,000), the
 // display's own peak, then the values games' HDR menus usually offer.
 constexpr std::array<int, 10> kHdrGamePeaks{400, 500, 600, 700, 800, 1000, 1200, 1500, 2000, 4000};   // 10,000 is the first item.
 
@@ -11706,8 +11945,8 @@ int HdrGamePeakIndex(int nits) {
 void FillHdrGamePeaks() {
     HWND combo = g_controls.hdrFixGamePeak;
     if (!combo) return;
-    const std::wstring display = L"Same as this display (" + NitsText(HdrDisplayPeak()) + L")";
-    std::vector<std::wstring> items{L"No setting in the game (10,000 nits)", display};
+    const std::wstring display = L"This display (" + NitsText(HdrDisplayPeak()) + L")";
+    std::vector<std::wstring> items{L"Not set (10,000 nits)", display};
     for (int nits : kHdrGamePeaks) items.push_back(NitsText(nits));
     // Refilled only when the display's peak changes (the second item).
     wchar_t current[96]{};
@@ -11762,7 +12001,7 @@ void SaveHdrFixRule(const std::function<void(core::GameRule&)>& change) {
 std::wstring HdrFixStatusText() {
     if (!LimiterHasGame()) return L"Start a game to set its HDR fixes.";
     const auto rule = RuleFor(g_limiterExe);
-    if (!rule.hdrFix) return L"Off for " + g_limiterExe + L".";
+    if (!rule.hdrFix) return {};   // The switch says it.
     if (!LimiterGameRunning()) return L"On for " + g_limiterExe + L". They start with the game.";
     const auto live = pc::Status();
     if (live.state == pc::HostState::Blocked) return L"Not available: this game has anti-cheat, so Flatline can't draw in it.";
@@ -11808,13 +12047,13 @@ void SyncHdrFixControls() {
     const double source = core::HdrFixSourceNits(HdrGamePeakNits(rule), std::clamp(rule.hdrBrightness, 50, 200) / 100.0);
     std::wstring info;
     if (!core::HdrFixNeedsFit(source, peak))
-        info = L"The game's highlights already fit under " + std::to_wstring(peak) + L" nits: they are left as they are.";
+        info = L"The game's highlights already fit under " + std::to_wstring(peak) + L" nits.";
     else if (peak >= maxPeak)
-        info = L"Highlights are fitted under your display's peak, so they keep their detail.";
+        info = L"Highlights are fitted under your display's peak.";
     else
         info = L"Highlights are fitted under " + std::to_wstring(peak) + L" nits, below your display's " + std::to_wstring(maxPeak) + L".";
     if (rule.hdrGamePeakNits == 0 && core::HdrFixNeedsFit(source, peak))
-        info += L" Match Game's peak brightness above to the game's HDR menu.";
+        info = L"Set Game's peak to match its HDR menu.";
     SetTextIfChanged(c.hdrFixPeakInfo, info);
     const int gain = std::clamp(rule.hdrBrightness, 50, 200);
     if (static_cast<int>(SendMessageW(c.hdrFixGain, TBM_GETPOS, 0, 0)) != gain) SendMessageW(c.hdrFixGain, TBM_SETPOS, TRUE, gain);
@@ -11888,7 +12127,7 @@ void ToggleHdrRule(bool core::GameRule::*on, const wchar_t* feature, void (*save
 std::wstring SdrHdrStatusText() {
     if (!LimiterHasGame()) return L"Start a game to make it HDR.";
     const auto rule = RuleFor(g_limiterExe);
-    if (!rule.sdrHdr) return L"Off for " + g_limiterExe + L".";
+    if (!rule.sdrHdr) return {};   // The switch says it.
     if (!LimiterGameRunning()) return L"On for " + g_limiterExe + L". It starts with the game.";
     const auto live = pc::Status();
     if (live.state == pc::HostState::Blocked) return L"Not available: this game has anti-cheat, so Flatline can't draw in it.";
@@ -11952,12 +12191,7 @@ void SyncSdrHdrControls() {
     const int peak = core::SdrHdrPeakFor(rule.sdrHdrPeakNits, maxPeak);
     if (static_cast<int>(SendMessageW(c.sdrHdrPeak, TBM_GETPOS, 0, 0)) != peak) SendMessageW(c.sdrHdrPeak, TBM_SETPOS, TRUE, peak);
     SetTextIfChanged(c.sdrHdrPeakReadout, std::to_wstring(peak) + L" nits");
-    const bool highlightsOff = rule.sdrHdrHighlights == static_cast<int>(core::SdrHdrHighlights::Off);
-    SetTextIfChanged(c.sdrHdrPeakInfo, !highlightsOff
-        ? L"Only the brightest parts go up to this. White stays at " + std::to_wstring(SdrWhiteNits()) +
-              L" nits."
-        : L"Highlights are off: the game keeps its SDR brightness (" + std::to_wstring(SdrWhiteNits()) +
-              L" nits).");
+    SetTextIfChanged(c.sdrHdrPeakInfo, L"For the brightest parts. White stays at " + std::to_wstring(SdrWhiteNits()) + L" nits.");
     SetTextIfChanged(c.sdrHdrStatus, SdrHdrStatusText());
 }
 
@@ -11997,6 +12231,7 @@ void SyncHdrControls() {
     SyncSdrHdrControls();
     const auto game = HdrGameNow();
     SetTextIfChanged(c.hdrDisplay, core::HdrDisplaySummary(g_hdrDisplay));
+    SetTextIfChanged(c.hdrGameHeader, L"This game: " + (!game.running ? std::wstring(L"none yet") : game.name.empty() ? g_limiterExe : game.name));
     SetTextIfChanged(c.hdrGame, core::HdrGameSummary(game));
     std::wstring warnings, notes, gameNotes;
     for (const auto& note : core::HdrNotes(g_hdrDisplay, game)) {
@@ -12007,7 +12242,7 @@ void SyncHdrControls() {
     SetTextIfChanged(c.hdrNotes, notes);
     SetTextIfChanged(c.hdrGameNotes, gameNotes);
     const bool hdrOn = g_hdrDisplay.known && g_hdrDisplay.hdrOn;
-    SetTextIfChanged(c.hdrCalibrate, g_hdrDisplay.calibrated == 1 ? L"Calibrate again…" : L"Get Windows HDR Calibration…");
+    SetTextIfChanged(c.hdrCalibrate, g_hdrDisplay.calibrated == 1 ? L"Calibrate again" : L"Get Windows HDR Calibration");
     EnableWindow(c.hdrCalibrate, hdrOn);
     // Results belong to one game: a new game starts with a fresh button.
     if (!g_hdrFoundFor.empty() && g_hdrFoundFor != g_limiterExe) { g_hdrFound.clear(); g_hdrFoundFor.clear(); g_hdrModsMessage.clear(); }
@@ -12196,124 +12431,133 @@ int LayoutHdrPage(int w) {
         Place(control, 0, y, w, line + Ui(4));
         y += line + Ui(6);
     };
+    // The game first, like the Motion tab, then groups that close with their title (2.15).
     text(c.hdrWarnings, Ui(14));
-    const int beside = w - PlaceGuide(core::Guide::Hdr, y, w, line);
-    Place(c.hdrDisplayHeader, 0, y, beside, line + Ui(4));
+    Place(c.hdrGameHeader, 0, y, w - PlaceGuide(core::Guide::Hdr, y, w, line + Ui(4)), line + Ui(4));
     y += line + Ui(6);
-    Place(c.hdrSwitch, 0, y, w, row);
-    y += row + Ui(4);
-    text(c.hdrSwitchNote, Ui(8));
-    text(c.hdrDisplay, Ui(8));
-    text(c.hdrNotes, Ui(10));
-    y = FlowButtons({c.hdrCalibrate, c.hdrWindowsSettings}, y, w) + Ui(20);
-    header(c.hdrGameHeader);
     text(c.hdrGame, Ui(8));
     text(c.hdrGameNotes, Ui(8));
-    y += Ui(12);
+    y += Ui(4);
+    auto title = [&](HWND bar) {
+        Place(bar, 0, y, w, row);
+        y += row + RowGap();
+        return GroupOpen(GetDlgCtrlID(bar));
+    };
+    const bool displayOpen = title(c.hdrDisplayHeader);
+    SetVisible({c.hdrSwitch, c.hdrSwitchNote, c.hdrDisplay, c.hdrNotes, c.hdrCalibrate, c.hdrWindowsSettings}, displayOpen);
+    if (displayOpen) {
+        Place(c.hdrSwitch, 0, y, w, row);
+        y += row + RowGap();
+        text(c.hdrSwitchNote, Ui(8));
+        text(c.hdrDisplay, Ui(8));
+        text(c.hdrNotes, Ui(10));
+        y = FlowButtons({c.hdrCalibrate, c.hdrWindowsSettings}, y, w) + Ui(16);
+    }
+    // The settings under a switch: one indent for both groups below, and one column, right after the longest name, that
+    // the switches line up with too (HdrColumn). Labels go above when it's narrow.
+    const int indent = Ui(24);
+    const int readW = std::max(SliderReadoutWidth(), UiTextWidth(L"10000 nits") + Ui(4));
+    const int labelW = HdrColumn() - indent;
+    auto check = [&](HWND control, int left) { Place(control, left, y, w - left, row); y += row; };
+    auto label = [&](HWND control, int controlW) {   // Returns where its control starts.
+        const bool stacked = indent + labelW + controlW > w;
+        Place(control, indent, y, stacked ? w - indent : labelW, stacked ? line + Ui(4) : row);
+        if (stacked) y += line + Ui(6);
+        return stacked ? indent : indent + labelW;
+    };
+    auto combo = [&](HWND name, HWND list) {
+        const int x = label(name, ComboFitWidth(list));
+        PlaceCombo(list, x, y, w - x, row);
+        y += row + RowGap();
+    };
+    auto slider = [&](HWND name, HWND control, HWND readout) {
+        const int x = label(name, Ui(120) + readW);
+        PlaceSlider(control, x, y, std::max(Ui(80), w - x - readW - RowGap()), row);
+        Place(readout, w - readW, y, readW, row);
+        y += row + RowGap();
+    };
+    auto note = [&](HWND control) {
+        const int h = UiWrappedTextHeight(ControlText(control), w - indent);
+        Place(control, indent, y, w - indent, h);
+        y += h + Ui(8);
+    };
     // Fixes for HDR games (1.42).
     {
-        header(c.hdrFixHeader);
-        text(c.hdrFixHint, Ui(8));
-        auto check = [&](HWND control, int indent) { Place(control, indent, y, w - indent, row); y += row; };
-        check(c.hdrFixOn, 0);
-        const int indent = Ui(26);   // The three settings belong to "Fix this game's HDR".
-        check(c.hdrFixBlack, indent);
-        check(c.hdrFixTonemap, indent);
-        y += Ui(4);
-        const int readW = std::max(SliderReadoutWidth(), UiTextWidth(L"10000 nits") + Ui(4));
-        // Both sliders share one indent and one label column.
-        const int labelW = MaxTextWidth({L"Game's peak brightness", L"Brightest highlights", L"Overall brightness"}) + Ui(16);
-        // 1.50: the game's own peak, a list in the same label column.
-        {
-            const int left = indent;
-            const int comboW = ComboFitWidth(c.hdrFixGamePeak);
-            const bool stacked = left + labelW + comboW > w;
-            int x = left + labelW;
-            if (stacked) { Place(c.hdrFixGamePeakLabel, left, y, w - left, line + Ui(4)); y += line + Ui(6); x = left; }
-            else Place(c.hdrFixGamePeakLabel, left, y, labelW, row);
-            Place(c.hdrFixGamePeak, x, y + (row - Ui(28)) / 2, std::min(comboW, w - x), Ui(300));
-            y += row + Ui(4);
+        const bool open = title(c.hdrFixHeader);
+        SetVisible({c.hdrFixHint, c.hdrFixOn, c.hdrFixStatus}, open);
+        if (open) {
+            text(c.hdrFixHint, Ui(4));
+            check(c.hdrFixOn, 0);
+            y += RowGap();
         }
-        auto slider = [&](HWND label, HWND control, HWND readout, int left) {
-            const bool stacked = left + labelW + Ui(120) + readW > w;
-            int x = left + labelW;
-            if (stacked) { Place(label, left, y, w - left, line + Ui(4)); y += line + Ui(6); x = left; }
-            else Place(label, left, y, labelW, row);
-            const int sliderW = std::max(Ui(80), w - x - readW - Ui(4));
-            Place(control, x, y + (row - Ui(24)) / 2, sliderW, Ui(24));
-            Place(readout, x + sliderW + Ui(4), y, readW, row);
-            y += row + Ui(4);
-        };
-        slider(c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout, indent);
-        {
-            const int x = indent;
-            const auto value = ControlText(c.hdrFixPeakInfo);
-            const int h = UiWrappedTextHeight(value, w - x);
-            Place(c.hdrFixPeakInfo, x, y, w - x, h);
-            y += h + Ui(8);
+        // Its settings show while it is on (2.15).
+        const bool fixOn = open && CheckState(kIdHdrFixOn);
+        SetVisible({c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixGamePeakLabel, c.hdrFixGamePeak, c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout, c.hdrFixPeakInfo,
+                    c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout, c.hdrFixCompare}, fixOn);
+        if (fixOn) {
+            check(c.hdrFixBlack, indent);
+            check(c.hdrFixTonemap, indent);
+            y += RowGap();
+            combo(c.hdrFixGamePeakLabel, c.hdrFixGamePeak);   // 1.50: the game's own peak.
+            slider(c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout);
+            note(c.hdrFixPeakInfo);
+            slider(c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout);
+            check(c.hdrFixCompare, indent);
+            y += RowGap();
         }
-        slider(c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout, indent);
-        check(c.hdrFixCompare, indent);
-        y += Ui(6);
-        text(c.hdrFixStatus, Ui(20));
+        if (open) { text(c.hdrFixStatus, Ui(8)); y += Ui(8); }
     }
     // SDR to HDR (1.43).
     {
-        header(c.sdrHdrHeader);
-        text(c.sdrHdrHint, Ui(8));
-        Place(c.sdrHdrOn, 0, y, w, row);
-        y += row + Ui(4);
-        const int indent = Ui(26);   // The settings belong to "Make this game HDR".
-        const int readW = std::max(SliderReadoutWidth(), UiTextWidth(L"10000 nits") + Ui(4));
-        const int labelW = MaxTextWidth({L"Game's peak brightness", L"Brightest highlights", L"Overall brightness"}) + Ui(16);   // The same column as the fixes above.
-        const bool stacked = indent + labelW + Ui(120) + readW > w;
-        int x = indent + labelW;
-        // 1.51: Highlights, a list in the same label column, above the peak.
-        {
-            const int comboW = ComboFitWidth(c.sdrHdrHighlights);
-            const bool comboStacked = indent + labelW + comboW > w;
-            int cx = indent + labelW;
-            if (comboStacked) { Place(c.sdrHdrHighlightsLabel, indent, y, w - indent, line + Ui(4)); y += line + Ui(6); cx = indent; }
-            else Place(c.sdrHdrHighlightsLabel, indent, y, labelW, row);
-            Place(c.sdrHdrHighlights, cx, y + (row - Ui(28)) / 2, std::min(comboW, w - cx), Ui(300));
-            y += row + Ui(4);
+        const bool open = title(c.sdrHdrHeader);
+        SetVisible({c.sdrHdrHint, c.sdrHdrOn, c.sdrHdrStatus}, open);
+        if (open) {
+            text(c.sdrHdrHint, Ui(4));
+            check(c.sdrHdrOn, 0);
+            y += RowGap();
         }
-        if (stacked) { Place(c.sdrHdrPeakLabel, indent, y, w - indent, line + Ui(4)); y += line + Ui(6); x = indent; }
-        else Place(c.sdrHdrPeakLabel, indent, y, labelW, row);
-        const int sliderW = std::max(Ui(80), w - x - readW - Ui(4));
-        Place(c.sdrHdrPeak, x, y + (row - Ui(24)) / 2, sliderW, Ui(24));
-        Place(c.sdrHdrPeakReadout, x + sliderW + Ui(4), y, readW, row);
-        y += row + Ui(4);
-        {
-            const auto value = ControlText(c.sdrHdrPeakInfo);
-            const int h = UiWrappedTextHeight(value, w - indent);
-            Place(c.sdrHdrPeakInfo, indent, y, w - indent, h);
-            y += h + Ui(8);
+        // Its settings show while it is on (2.15).
+        const bool sdrOn = open && CheckState(kIdSdrHdrOn);
+        const bool brighter = sdrOn && RuleFor(g_limiterExe).sdrHdrHighlights != static_cast<int>(core::SdrHdrHighlights::Off);
+        SetVisible({c.sdrHdrHighlightsLabel, c.sdrHdrHighlights, c.sdrHdrSrgb}, sdrOn);
+        SetVisible({c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrPeakInfo, c.sdrHdrLimit}, brighter);
+        if (sdrOn) {
+            combo(c.sdrHdrHighlightsLabel, c.sdrHdrHighlights);   // 1.51
+            if (brighter) {
+                slider(c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout);
+                note(c.sdrHdrPeakInfo);
+                check(c.sdrHdrLimit, indent);
+            }
+            check(c.sdrHdrSrgb, indent);
+            y += RowGap();
         }
-        Place(c.sdrHdrLimit, indent, y, w - indent, row);
-        y += row;
-        Place(c.sdrHdrSrgb, indent, y, w - indent, row);
-        y += row + Ui(6);
-        text(c.sdrHdrStatus, Ui(20));
+        if (open) { text(c.sdrHdrStatus, Ui(8)); y += Ui(8); }
     }
-    // ReShade preset import (1.44).
-    header(c.presetHeader);
-    text(c.presetHint, Ui(8));
-    y = FlowButtons({c.presetImport}, y, w) + Ui(8);
-    text(c.presetStatus, Ui(20));
-    header(c.hdrModsHeader);
-    text(c.hdrModsHint, Ui(8));
-    y = FlowButtons({c.hdrFind}, y, w) + Ui(8);
-    text(c.hdrModsStatus, Ui(8));
-    for (size_t i = 0; i < c.hdrModLinks.size(); ++i) {
-        const bool shown = i < g_hdrFound.size();
-        SetVisible(c.hdrModLinks[i], shown);
-        if (!shown) continue;
-        // As wide as its text, up to the page: longer names end in "…".
-        Place(c.hdrModLinks[i], 0, y, std::min(w, ButtonW(ControlText(c.hdrModLinks[i]).c_str())), row);
-        y += row + Ui(4);
+    // Files made by others, one step away (2.15): ReShade presets (1.44) and HDR mods (1.41).
+    Place(c.hdrMore, 0, y, w, row);
+    y += row + RowGap();
+    SetVisible({c.presetHeader, c.presetHint, c.presetImport, c.presetStatus, c.hdrModsHeader, c.hdrModsHint, c.hdrFind, c.hdrModsStatus, c.hdrModsWarnings}, g_hdrMoreOpen);
+    if (!g_hdrMoreOpen) for (HWND link : c.hdrModLinks) SetVisible(link, false);
+    if (g_hdrMoreOpen) {
+        header(c.presetHeader);
+        text(c.presetHint, Ui(8));
+        y = FlowButtons({c.presetImport}, y, w) + Ui(8);
+        text(c.presetStatus, Ui(8));
+        y += Ui(12);
+        header(c.hdrModsHeader);
+        text(c.hdrModsHint, Ui(8));
+        y = FlowButtons({c.hdrFind}, y, w) + Ui(8);
+        text(c.hdrModsStatus, Ui(8));
+        for (size_t i = 0; i < c.hdrModLinks.size(); ++i) {
+            const bool shown = i < g_hdrFound.size();
+            SetVisible(c.hdrModLinks[i], shown);
+            if (!shown) continue;
+            // As wide as its text, up to the page: longer names end in "…".
+            Place(c.hdrModLinks[i], 0, y, std::min(w, ButtonW(ControlText(c.hdrModLinks[i]).c_str())), row);
+            y += row + RowGap();
+        }
+        text(c.hdrModsWarnings, Ui(8));
     }
-    text(c.hdrModsWarnings, Ui(8));
     y += Ui(12);
     return y + g_scroll[kHdrTab];
 }
@@ -12543,10 +12787,9 @@ std::wstring FlickerStatusText() {
         if (!g_flickerMessage.empty()) text += L"\n" + g_flickerMessage;
         return text;
     }
-    std::wstring text = on.empty() ? L"No apps are set to fixed refresh." : L"Fixed refresh is on for: " + on + L".";
-    if (!g_flickerPending.empty()) text += L"\nSaving to the NVIDIA driver…";
-    else if (!g_flickerMessage.empty()) text += L"\n" + g_flickerMessage;
-    return text;
+    std::wstring text = on.empty() ? std::wstring() : L"Fixed refresh is on for: " + on + L".";   // None: the check boxes say it.
+    const std::wstring more = !g_flickerPending.empty() ? std::wstring(L"Saving to the NVIDIA driver…") : g_flickerMessage;
+    return text.empty() || more.empty() ? text + more : text + L"\n" + more;
 }
 
 bool FlickerIsCommon(const std::wstring& exe) {
@@ -12737,7 +12980,7 @@ void AddFlickerApp() {
         AppendMenuW(menu, MF_STRING, 100 + i, text.c_str());
     }
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
-    AppendMenuW(menu, MF_STRING, 1, L"Browse for a program…");
+    AppendMenuW(menu, MF_STRING, 1, L"Browse for a program");
     RECT r{}; GetWindowRect(g_controls.flickerAdd, &r);
     const int chosen = static_cast<int>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY, r.left, r.bottom, 0, g_settingsWindow, nullptr));
     DestroyMenu(menu);
@@ -12911,9 +13154,9 @@ LRESULT CALLBACK CapEditSubclassProc(HWND window, UINT message, WPARAM wParam, L
 // group that follows the pointer, leaves a dashed gap where it will land, and
 // slides the other groups out of the way; the overlay follows on drop. Esc or a
 // right click cancels. With the handle focused, Alt+Up and Alt+Down move the group.
-void RefreshOverlayPage() {
-    LayoutScrollPage(kOverlayTab);
-    RedrawWindow(g_controls.pages[kOverlayTab], nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
+void RefreshPage(int tab) {
+    LayoutScrollPage(tab);
+    RedrawWindow(g_controls.pages[static_cast<size_t>(tab)], nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
 }
 
 void MoveOverlayGroup(core::OsdGroup group, int slot, bool live = true) {
@@ -12934,7 +13177,7 @@ void MoveOverlayGroup(core::OsdGroup group, int slot, bool live = true) {
         g_groupAnimStart = GetTickCount64();
         SetTimer(g_controls.pages[kOverlayTab], kGroupAnimTimer, 15, nullptr);
     }
-    RefreshOverlayPage();
+    RefreshPage(kOverlayTab);
     if (live) { RenderOverlay(); ScheduleSave(); }
 }
 
@@ -12944,7 +13187,7 @@ void GroupAnimTick() {
         g_groupAnimStart = 0;
         KillTimer(g_controls.pages[kOverlayTab], kGroupAnimTimer);
     }
-    RefreshOverlayPage();
+    RefreshPage(kOverlayTab);
 }
 
 // Dashed outline of the gap the dragged group will land in (page erase).
@@ -13041,7 +13284,7 @@ void BeginGroupDrag() {
     d.ghostOrigin = {r.left, r.top};
     d.ghost = CreateGroupGhost(r);
     d.active = true;
-    RefreshOverlayPage();   // The group's controls leave; its gap is drawn instead.
+    RefreshPage(kOverlayTab);   // The group's controls leave; its gap is drawn instead.
 }
 
 void EndGroupDrag(bool cancel) {
@@ -13052,7 +13295,7 @@ void EndGroupDrag(bool cancel) {
     if (d.ghost) { DestroyWindow(d.ghost); d.ghost = nullptr; }
     if (!was) return;
     if (cancel) { g_settings.overlayOrder = d.original; g_groupAnimStart = 0; }
-    RefreshOverlayPage();
+    RefreshPage(kOverlayTab);
     if (!cancel || g_settings.overlayOrder != d.original) { RenderOverlay(); ScheduleSave(); }
 }
 
@@ -13287,25 +13530,13 @@ void FillColorList() {
 void SyncOverlayStyleControls() {
     auto& c = g_controls;
     if (!c.styleHeader) return;
-    const int slot = core::OsdStyleSlot(g_settings.overlayItems);
-    const std::wstring name = slot < core::kOsdPresetCount ? core::OsdPresetName(static_cast<core::OsdPreset>(slot)) : L"Custom";
-    SetTextIfChanged(c.styleHeader, L"Appearance: " + name);
     SendMessageW(c.textSlider, TBM_SETPOS, TRUE, g_settings.overlayPt);
     SendMessageW(c.bgSlider, TBM_SETPOS, TRUE, g_settings.overlayOpacityPct);
     SetSliderReadouts();
-    // FPS only and Standard are short lists: one column only. Two columns always show FPS large.
-    // Tiles have their own grid: layout, FPS size and compact rows are Classic's.
-    const bool tiles = g_settings.overlayDesign == static_cast<int>(core::OsdDesign::Tiles);
-    const bool layoutFree = slot >= 2 && !tiles;
-    for (HWND b : c.layouts) if (IsWindowEnabled(b) != (layoutFree ? TRUE : FALSE)) EnableWindow(b, layoutFree);
-    const bool sizeFree = g_settings.overlayLayout == 0 && !tiles;
-    for (HWND b : c.fpsSizes) if (IsWindowEnabled(b) != (sizeFree ? TRUE : FALSE)) EnableWindow(b, sizeFree);
     FillColorList();
-    if (c.cardsOnly && IsWindowEnabled(c.cardsOnly) != (tiles ? FALSE : TRUE)) { EnableWindow(c.cardsOnly, !tiles); InvalidateRect(c.cardsOnly, nullptr, FALSE); }
-    const bool compactFree = slot != 0 && !tiles;
-    if (IsWindowEnabled(c.compactRows) != (compactFree ? TRUE : FALSE)) EnableWindow(c.compactRows, compactFree);
     InvalidateAll(c.layouts); InvalidateAll(c.fpsSizes);
     InvalidateAll({c.textSlider, c.bgSlider, c.compactRows, c.stutterLine});
+    LayoutScrollPage(kOverlayTab);   // Some rows belong to one style or preset.
 }
 
 // After the items change: keep the old preset's appearance and load the new one's.
@@ -13415,74 +13646,75 @@ void CreateSettingsControls(HWND window) {
     // Overlay.
     {
         HWND p = c.pages[kOverlayTab];
-        c.showOverlay = AddButton(p, kIdShowOverlay, L"Show overlay");
-        c.cornerLabel = AddLabel(p, kIdCornerLabel, L"Corner");
+        // Made in the order they are read, which is the Tab key's order too.
+        c.screenHeader = AddButton(p, kIdScreenHeader, L"On-Screen Display");
+        c.showOverlayLabel = AddLabel(p, kIdShowOverlayLabel, L"Overlay");
+        c.showOverlay = AddButton(p, kIdShowOverlay, L"On");
+        c.cornerLabel = AddLabel(p, kIdCornerLabel, L"Position");
         for (int i = 0; i < 4; ++i) c.corners[static_cast<size_t>(i)] = AddButton(p, kIdCornerFirst + i, L"");
         c.marginLabel = AddLabel(p, kIdMarginLabel, L"Margin");
         c.marginSlider = AddSlider(p, kIdMarginSlider, 0, 64, g_settings.overlayMargin, 2);
         c.marginReadout = AddLabel(p, kIdMarginReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
-        c.spanLabel = AddLabel(p, kIdSpanLabel, L"Graph span");
-        {
-            const std::array<const wchar_t*, 3> spans{L"5 s", L"10 s", L"20 s"};
-            for (int i = 0; i < 3; ++i) c.spans[static_cast<size_t>(i)] = AddButton(p, kIdSpanFirst + i, spans[static_cast<size_t>(i)]);
-        }
-        c.stutterLine = AddButton(p, kIdStutterLine, L"Stutter line in the graph");   // Shows and sets the style in use.
+        c.styleHeader = AddButton(p, kIdStyleHeader, L"Look");
         c.designLabel = AddLabel(p, kIdDesignLabel, L"Style");
         c.designs[0] = AddButton(p, kIdDesignFirst, L"Classic");
         c.designs[1] = AddButton(p, kIdDesignFirst + 1, L"Tiles");
         c.tileThemeLabel = AddLabel(p, kIdTileThemeLabel, L"Colors");
         c.tileTheme = AddCombo(p, kIdTileTheme);   // Filled for the style in use (FillColorList).
-        c.cardsOnly = AddButton(p, kIdCardsOnly, L"Cards only, no panel (Classic only)");
-        c.hwTitleLabel = AddLabel(p, kIdHwTitleLabel, L"Titles");
-        c.hwTitle = AddCombo(p, kIdHwTitle);
-        for (int i = 0; i < core::kOsdHwTitleCount; ++i) SendMessageW(c.hwTitle, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(core::OsdHwTitleName(static_cast<core::OsdHwTitle>(i))));
-        SendMessageW(c.hwTitle, CB_SETCURSEL, static_cast<WPARAM>(g_settings.hwTitle), 0);
-        c.brandColors = AddButton(p, kIdBrandColors, L"Vendor colors in GPU and CPU titles");
-        c.rateLabel = AddLabel(p, kIdRateLabel, L"Updates");
-        for (int i = 0; i < core::kOsdRateCount; ++i) c.rates[static_cast<size_t>(i)] = AddButton(p, kIdRateFirst + i, core::OsdRateName(i));
-        c.rateHint = AddText(p, kIdRateHint, L"Fewer updates keep frame times flatter.", true);
-        c.oledShift = AddButton(p, kIdOledShift, L"OLED care: shift 1 px every 3 min");
-        c.styleHeader = AddLabel(p, kIdStyleHeader, L"Appearance");
-        c.layoutLabel = AddLabel(p, kIdLayoutLabel, L"Layout");
-        c.layouts[0] = AddButton(p, kIdLayoutFirst, L"One column");
-        c.layouts[1] = AddButton(p, kIdLayoutFirst + 1, L"Two columns");
         c.textLabel = AddLabel(p, kIdTextLabel, L"Text size");
         c.textSlider = AddSlider(p, kIdTextSlider, 8, 24, g_settings.overlayPt, 1);
         c.textReadout = AddLabel(p, kIdTextReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.bgLabel = AddLabel(p, kIdBgLabel, L"Background");
         c.bgSlider = AddSlider(p, kIdBgSlider, 0, 100, g_settings.overlayOpacityPct, 5);
         c.bgReadout = AddLabel(p, kIdBgReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
+        c.tooTall = AddText(p, kIdTooTall, L"Taller than the screen: use smaller text or fewer items.", true);
+        c.itemsHeader = AddButton(p, kIdItemsHeader, L"Items");
+        c.presetLabel = AddLabel(p, kIdOverlayPresetLabel, L"Preset");
+        for (int i = 0; i < core::kOsdPresetCount; ++i)
+            c.presets[static_cast<size_t>(i)] = AddButton(p, kIdPresetFirst + i, core::OsdPresetName(static_cast<core::OsdPreset>(i)));
+        for (const core::OsdGroup group : g_settings.overlayOrder) {
+            const int id = static_cast<int>(group);
+            const auto g = static_cast<size_t>(group);
+            c.groupLines[g] = AddLabel(p, kIdGroupLineFirst + id, L"");
+            c.groupAll[g] = AddButton(p, kIdGroupAllFirst + id, core::OsdGroupName(group));
+            c.groups[g] = AddButton(p, kIdGroupFirst + id, (std::wstring(core::OsdGroupName(group)) + L" items").c_str());
+            c.groupGrips[g] = AddLabel(p, kIdGroupGripFirst + id, L"", SS_NOTIFY);
+            SetWindowSubclass(c.groupGrips[g], GroupGripSubclassProc, 1, static_cast<DWORD_PTR>(id));
+            SetWindowLongPtrW(c.groupGrips[g], GWL_STYLE, GetWindowLongPtrW(c.groupGrips[g], GWL_STYLE) | WS_TABSTOP);
+            for (const auto item : core::OsdGroupItems(group, kOsdMotionOffered))   // No Motion clarity box in the Stable build.
+                c.items[static_cast<size_t>(item)] = AddButton(p, kIdItemFirst + static_cast<int>(item), core::OsdItemName(item));
+            c.groupScaleLabels[g] = AddLabel(p, kIdGroupScaleLabelFirst + id, L"Size");
+            c.groupScales[g] = AddSlider(p, kIdGroupScaleFirst + id, core::kOsdGroupScaleMin, core::kOsdGroupScaleMax, g_settings.groupScale[g], core::kOsdGroupScaleStep);
+            c.groupScaleReadouts[g] = AddLabel(p, kIdGroupScaleReadoutFirst + id, L"", SS_RIGHT | SS_CENTERIMAGE);
+            if (group != core::OsdGroup::Frames) continue;
+            c.spanLabel = AddLabel(p, kIdSpanLabel, L"Graph span");
+            const std::array<const wchar_t*, 3> spans{L"5 s", L"10 s", L"20 s"};
+            for (int i = 0; i < 3; ++i) c.spans[static_cast<size_t>(i)] = AddButton(p, kIdSpanFirst + i, spans[static_cast<size_t>(i)]);
+            c.stutterLine = AddButton(p, kIdStutterLine, L"Stutter line in the graph");   // Shows and sets the style in use.
+            c.latencySourceLabel = AddLabel(p, kIdLatencySourceLabel, L"Latency shows");
+            c.latencyShow[0] = AddButton(p, kIdLatencyShowFirst, L"Automatic");
+            for (int i = 0; i < core::kLatencyMetricCount; ++i)
+                c.latencyShow[static_cast<size_t>(i + 1)] = AddButton(p, kIdLatencyShowFirst + 1 + i, core::LatencyMetricName(static_cast<core::LatencyMetric>(i)));
+            c.overlayLatencyInput = AddButton(p, kIdOverlayLatencyInput, L"Measure input (for PC latency, input and click lag)");
+        }
+        c.overlayMore = AddButton(p, kIdOverlayMore, L"More options");
+        c.layoutLabel = AddLabel(p, kIdLayoutLabel, L"Layout");
+        c.layouts[0] = AddButton(p, kIdLayoutFirst, L"One column");
+        c.layouts[1] = AddButton(p, kIdLayoutFirst + 1, L"Two columns");
         c.fpsSizeLabel = AddLabel(p, kIdFpsSizeLabel, L"FPS number");
         c.fpsSizes[0] = AddButton(p, kIdFpsSizeFirst, L"Regular");
         c.fpsSizes[1] = AddButton(p, kIdFpsSizeFirst + 1, L"Large");
+        c.hwTitleLabel = AddLabel(p, kIdHwTitleLabel, L"Titles");
+        c.hwTitle = AddCombo(p, kIdHwTitle);
+        for (int i = 0; i < core::kOsdHwTitleCount; ++i) SendMessageW(c.hwTitle, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(core::OsdHwTitleName(static_cast<core::OsdHwTitle>(i))));
+        SendMessageW(c.hwTitle, CB_SETCURSEL, static_cast<WPARAM>(g_settings.hwTitle), 0);
+        c.rateLabel = AddLabel(p, kIdRateLabel, L"Updates");
+        for (int i = 0; i < core::kOsdRateCount; ++i) c.rates[static_cast<size_t>(i)] = AddButton(p, kIdRateFirst + i, core::OsdRateName(i));
         c.compactRows = AddButton(p, kIdCompactRows, L"Compact rows");
-        c.tooTall = AddText(p, kIdTooTall, L"Taller than the screen: turn on Compact rows or hide items.", true);
-        c.itemsHeader = AddLabel(p, kIdItemsHeader, L"Show in overlay");
+        c.cardsOnly = AddButton(p, kIdCardsOnly, L"Cards only");
+        c.brandColors = AddButton(p, kIdBrandColors, L"Vendor colors");
+        c.oledShift = AddButton(p, kIdOledShift, L"OLED care");
         c.resetItems = AddButton(p, kIdResetItems, L"Reset to defaults");
-        for (int i = 0; i < core::kOsdItemCount; ++i) {
-            if (static_cast<OsdItem>(i) == OsdItem::Motion && !kOsdMotionOffered) continue;   // No such box in the Stable build.
-            c.items[static_cast<size_t>(i)] = AddButton(p, kIdItemFirst + i, core::OsdItemName(static_cast<OsdItem>(i)));
-        }
-        for (int g = 0; g < core::kOsdGroupCount; ++g) {
-            c.groups[static_cast<size_t>(g)] = AddLabel(p, kIdGroupFirst + g, core::OsdGroupName(static_cast<core::OsdGroup>(g)), SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
-            g_mutedText.push_back(c.groups[static_cast<size_t>(g)]);
-            c.groupAll[static_cast<size_t>(g)] = AddButton(p, kIdGroupAllFirst + g, core::OsdGroupName(static_cast<core::OsdGroup>(g)));
-            c.groupLines[static_cast<size_t>(g)] = AddLabel(p, kIdGroupLineFirst + g, L"");
-            c.groupGrips[static_cast<size_t>(g)] = AddLabel(p, kIdGroupGripFirst + g, L"", SS_NOTIFY);
-            SetWindowSubclass(c.groupGrips[static_cast<size_t>(g)], GroupGripSubclassProc, 1, static_cast<DWORD_PTR>(g));
-            SetWindowLongPtrW(c.groupGrips[static_cast<size_t>(g)], GWL_STYLE, GetWindowLongPtrW(c.groupGrips[static_cast<size_t>(g)], GWL_STYLE) | WS_TABSTOP);
-            c.groupScaleLabels[static_cast<size_t>(g)] = AddLabel(p, kIdGroupScaleLabelFirst + g, L"Size");
-            c.groupScales[static_cast<size_t>(g)] = AddSlider(p, kIdGroupScaleFirst + g, core::kOsdGroupScaleMin, core::kOsdGroupScaleMax,
-                g_settings.groupScale[static_cast<size_t>(g)], core::kOsdGroupScaleStep);
-            c.groupScaleReadouts[static_cast<size_t>(g)] = AddLabel(p, kIdGroupScaleReadoutFirst + g, L"", SS_RIGHT | SS_CENTERIMAGE);
-        }
-        c.latencySourceLabel = AddLabel(p, kIdLatencySourceLabel, L"Latency shows");
-        c.latencyShow[0] = AddButton(p, kIdLatencyShowFirst, L"Automatic");
-        for (int i = 0; i < core::kLatencyMetricCount; ++i)
-            c.latencyShow[static_cast<size_t>(i + 1)] = AddButton(p, kIdLatencyShowFirst + 1 + i, core::LatencyMetricName(static_cast<core::LatencyMetric>(i)));
-        c.overlayLatencyInput = AddButton(p, kIdOverlayLatencyInput, L"Measure input (for PC latency, input and click lag)");
-        for (int i = 0; i < core::kOsdPresetCount; ++i)
-            c.presets[static_cast<size_t>(i)] = AddButton(p, kIdPresetFirst + i, core::OsdPresetName(static_cast<core::OsdPreset>(i)));
     }
     // Analyzer.
     {
@@ -13497,7 +13729,7 @@ void CreateSettingsControls(HWND window) {
         c.analyzerOpenLog = AddButton(p, kIdSessionLog, L"Session log");
         c.analyzerReset = AddButton(p, kIdNewSession, L"New session");
         c.latencyHeader = AddButton(p, kIdLatencyHeader, L"Latency");
-        c.latencyInput = AddButton(p, kIdLatencyInput, L"Measure input lag (uses a little CPU)");
+        c.latencyInput = AddButton(p, kIdLatencyInput, L"Measure input lag");
         c.latencyTable = AddControl(L"STATIC", L"", SS_LEFT, 0, 0, 10, 10, p, kIdLatencyTable);
         SetWindowSubclass(c.latencyTable, LatencyTableSubclassProc, 1, 0);
         c.latencyHint = AddText(p, kIdLatencyHint, L"", true);
@@ -13530,15 +13762,18 @@ void CreateSettingsControls(HWND window) {
         c.textSizeSlider = AddSlider(p, kIdTextSizeSlider, 0, static_cast<int>(kTextSizes.size()) - 1, TextSizeStop(g_settings.textSize), 1);
         c.textSizeReadout = AddLabel(p, kIdTextSizeReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.resetWindowSize = AddButton(p, kIdResetWindowSize, L"Reset window size");
-        c.closeToTray = AddButton(p, kIdCloseToTray, L"Keep running in the tray when closed");
+        c.closeToTray = AddButton(p, kIdCloseToTray, L"Close to tray");
         c.startWithWindows = AddButton(p, kIdStartWithWindows, L"Start with Windows");
-        c.openProfiles = AddButton(p, kIdOpenProfiles, L"Open profiles folder");
+        c.openProfilesLabel = AddLabel(p, kIdOpenProfilesLabel, L"Profiles");
+        c.restoreLabel = AddLabel(p, kIdRestoreLabel, L"Restore");
+        c.uninstallLabel = AddLabel(p, kIdUninstallLabel, L"Uninstall");
+        c.openProfiles = AddButton(p, kIdOpenProfiles, L"Open folder");
         c.storageInfo = AddText(p, kIdStorageInfo, StorageText().c_str(), true);
         c.settingsCopyLabel = AddLabel(p, kIdSettingsCopyLabel, L"Settings copy");
         c.settingsCopy = AddCombo(p, kIdSettingsCopy);
-        for (const auto* item : {L"None", L"AppData (recommended)", L"A folder I choose…"}) SendMessageW(c.settingsCopy, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
+        for (const auto* item : {L"None", L"AppData (recommended)", L"A folder I choose"}) SendMessageW(c.settingsCopy, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.settingsCopy, CB_SETCURSEL, static_cast<WPARAM>(SettingsCopyChoice()), 0);
-        c.restoreSettings = AddButton(p, kIdRestoreSettings, L"Restore from a folder…");
+        c.restoreSettings = AddButton(p, kIdRestoreSettings, L"Choose a folder");
         c.uninstall = AddButton(p, kIdUninstall, L"Uninstall Flatline");
         section(1);
         c.hotkeyLabel = AddLabel(p, kIdHotkeyLabel, L"Overlay");
@@ -13551,7 +13786,7 @@ void CreateSettingsControls(HWND window) {
         c.reportAction = AddCombo(p, kIdReportAction);
         for (const auto* item : {L"Copy", L"Save to folder", L"Copy and save"}) SendMessageW(c.reportAction, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.reportAction, CB_SETCURSEL, static_cast<WPARAM>(std::clamp(g_settings.reportGameAction, 0, 2)), 0);
-        c.inGameKeysOn = AddButton(p, kIdInGameKeysOn, L"In-game shortcuts for the cap and pacing");
+        c.inGameKeysOn = AddButton(p, kIdInGameKeysOn, L"In-game shortcuts");
         for (size_t i = 0; i < std::size(kInGameKeys); ++i) {
             c.inGameKeyLabels[i] = AddLabel(p, kIdInGameKeyLabelFirst + static_cast<int>(i), kInGameKeys[i].label);
             c.inGameKeys[i] = AddHotkeyField(p, kIdInGameKeyFirst + static_cast<int>(i), InGameKeyText(i));
@@ -13560,7 +13795,7 @@ void CreateSettingsControls(HWND window) {
         c.vrrLabel = AddLabel(p, kIdVrrLabel, L"VRR minimum");
         c.vrrSlider = AddSlider(p, kIdVrrSlider, 30, 90, g_settings.vrrMinHz, 1);
         c.vrrReadout = AddLabel(p, kIdVrrReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
-        c.vrrHint = AddText(p, kIdVrrHint, L"Bottom of your screen's VRR range, 48 Hz on most HDMI TVs. Below it, frames get doubled.", true);
+        c.vrrHint = AddText(p, kIdVrrHint, L"Your display's lowest VRR rate, 48 Hz on most HDMI TVs.", true);
         section(3);
         c.renderScaleLabel = AddLabel(p, kIdRenderScaleLabel, L"Render scale");
         c.renderScale = AddCombo(p, kIdRenderScale);
@@ -13572,6 +13807,7 @@ void CreateSettingsControls(HWND window) {
         auto listField = [&](int id, const std::wstring& text) {
             // No scroll bar (it stays light in Dark): the field scrolls with the wheel and keys.
             HWND field = AddControl(L"EDIT", text.c_str(), ES_MULTILINE | ES_AUTOVSCROLL | WS_TABSTOP, 0, 0, 10, 10, p, id);
+            CenterEditText(field);   // For its border.
             SetWindowLongPtrW(field, GWL_EXSTYLE, GetWindowLongPtrW(field, GWL_EXSTYLE) | WS_EX_CLIENTEDGE);
             SetWindowPos(field, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
             return field;
@@ -13579,12 +13815,12 @@ void CreateSettingsControls(HWND window) {
         c.exclusionsLabel = AddLabel(p, kIdExclusionsLabel, L"Never treat as games");
         c.exclusionsHint = AddText(p, kIdExclusionsHint, ExclusionsHintText().c_str(), true);
         c.exclusions = listField(kIdExclusions, g_settings.exclusions);
-        c.showBuiltIn = AddButton(p, kIdShowBuiltIn, L"See built-in list…");
-        c.browse = AddButton(p, kIdBrowseExe, L"Add app…");
+        c.showBuiltIn = AddButton(p, kIdShowBuiltIn, L"See built-in list");
+        c.browse = AddButton(p, kIdBrowseExe, L"Add app");
         c.allowLabel = AddLabel(p, kIdAllowLabel, L"Always treat as games");
-        c.allowHint = AddText(p, kIdAllowHint, L"Always measured, even if a list above includes them. One per line.", true);
+        c.allowHint = AddText(p, kIdAllowHint, L"One per line. Always measured, even if a list above has them.", true);
         c.allow = listField(kIdAllow, g_settings.alwaysGames);
-        c.browseAllow = AddButton(p, kIdBrowseAllow, L"Add app…");
+        c.browseAllow = AddButton(p, kIdBrowseAllow, L"Add app");
         section(4);
         c.exportReport = AddButton(p, kIdExport, L"Export report");
         c.reportMessage = AddLabel(p, kIdReportMessage, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
@@ -13596,13 +13832,13 @@ void CreateSettingsControls(HWND window) {
         c.reportOpen = AddButton(p, kIdReportOpen, L"Open folder");
         c.reportDelete = AddButton(p, kIdReportDelete, L"Delete all reports");
         section(5);
-        c.capNewGames = AddButton(p, kIdCapNewGames, L"Cap new games at the recommended rate");
-        c.gpuCut = AddButton(p, kIdGpuCut, L"Cut extra lag when the GPU is maxed out");
+        c.capNewGames = AddButton(p, kIdCapNewGames, L"Cap new games");
+        c.gpuCut = AddButton(p, kIdGpuCut, L"Cut GPU lag");
         c.antiCheatLabel = AddLabel(p, kIdAntiCheatLabel, L"Anti-cheat");
         c.antiCheatEngine = AddCombo(p, kIdAntiCheatEngine);
         for (const auto* item : {L"Driver cap", L"Game's own limiter"}) SendMessageW(c.antiCheatEngine, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.antiCheatEngine, CB_SETCURSEL, g_settings.antiCheatEngine == static_cast<int>(core::LimiterEngine::Game) ? 1 : 0, 0);
-        c.driverHint = AddText(p, kIdDriverHint, L"Driver caps stay in each game's NVIDIA profile until you pick Off or remove them here.", true);
+        c.driverHint = AddText(p, kIdDriverHint, L"Caps stay in NVIDIA profiles until you remove them.", true);
         c.removeCaps = AddButton(p, kIdRemoveCaps, L"Remove all Flatline caps");
         SetWindowPos(GuideLink(core::Guide::Limiter), c.removeCaps, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // Tab reaches it here.
         section(6);
@@ -13640,22 +13876,19 @@ void CreateSettingsControls(HWND window) {
         SendMessageW(c.powerCapFps, CB_SETCURSEL, static_cast<WPARAM>(IndexOf(kPowerCapValues, g_settings.powerCapFps)), 0);
         c.powerCapAfter = AddLabel(p, kIdPowerCapAfter, L"after");
         c.powerCapDelay = secondsCombo(kIdPowerCapDelay, kPowerCapDelays, g_settings.powerCapDelay, L"");
-        c.powerClose = AddButton(p, kIdPowerClose, L"Close the game");
-        c.powerCloseAfter = AddLabel(p, kIdPowerCloseAfter, L"after");
+        c.powerClose = AddButton(p, kIdPowerClose, L"Close the game after");
         c.powerCloseDelay = secondsCombo(kIdPowerCloseDelay, kPowerCloseDelays, g_settings.powerCloseDelay, L"");
         c.powerCountdownLabel = AddLabel(p, kIdPowerCountdownLabel, L"Close countdown");
         c.powerCountdown = secondsCombo(kIdPowerCountdown, kPowerCountdowns, g_settings.powerCountdown, L"Off");
         c.powerHint = AddText(p, kIdPowerHint, PowerHintText().c_str(), true);
         section(kExperimentalSection);
-        c.expHint = AddText(p, kIdExpHint, (std::wstring(L"These features are still being tested. Turning one off, going back to Stable or uninstalling undoes its changes.\n\nWhere to turn them on: here (overlays, RGB and sensor apps)") +
-                                            (AmdSwitchesAvailable() ? L", the Motion tab (motion clarity) and the FreeSync tab (AMD switches)." : L" and the Motion tab (motion clarity).")).c_str(), true);
+        c.expHint = AddText(p, kIdExpHint, L"Still being tested. Turning one off undoes its changes.", true);
         SetWindowPos(GuideLink(core::Guide::Experimental), c.expHint, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // Tab reaches it here.
-        c.expOverlayBlock = AddButton(p, kIdExpOverlayBlock, L"Keep overlays out of games (experimental)");
-        c.expOverlayChoose = AddButton(p, kIdExpOverlayChoose, L"Choose overlays…");
-        c.expBgApps = AddButton(p, kIdExpBgApps, L"Stop RGB and sensor apps (experimental)");
-        c.expBgChoose = AddButton(p, kIdExpBgChoose, L"Choose apps…");
-        c.expCompare = AddButton(p, kIdExpCompare, L"Before and after…");
-        SyncExperimentalControls();
+        c.expOverlayBlock = AddButton(p, kIdExpOverlayBlock, kExpOverlayBlockName);
+        c.expOverlayChoose = AddButton(p, kIdExpOverlayChoose, L"Choose overlays");
+        c.expBgApps = AddButton(p, kIdExpBgApps, kExpBgAppsName);
+        c.expBgChoose = AddButton(p, kIdExpBgChoose, L"Choose apps");
+        c.expCompare = AddButton(p, kIdExpCompare, L"Before and after");
         section(kAboutSection);
         c.aboutText = AddText(p, kIdAboutText, FLATLINE_TITLE_W L"\n\u00A9 2026 EeK9X", false);
         c.aboutSource = link(p, kIdAboutSource, L"Source code");
@@ -13685,22 +13918,22 @@ void CreateSettingsControls(HWND window) {
         }
         c.gsyncStatus = AddText(p, kIdGsyncStatus, L"", false);
         c.gsyncApplyAgain = AddButton(p, kIdGsyncApplyAgain, L"Apply again");
-        c.gsyncRestart = AddButton(p, kIdGsyncRestart, L"Restart graphics driver…");
+        c.gsyncRestart = AddButton(p, kIdGsyncRestart, L"Restart graphics driver");
         c.gsyncDefaults = AddButton(p, kIdGsyncDefaults, L"Restore NVIDIA defaults");
         // 1.53: Vulkan/OpenGL present method.
-        c.presentHeader = AddLabel(p, kIdPresentHeader, L"Vulkan and OpenGL games", SS_LEFT | SS_CENTERIMAGE | SS_NOTIFY);
+        c.presentHeader = AddButton(p, kIdPresentHeader, L"Vulkan and OpenGL games");
         c.presentStatus = AddText(p, kIdPresentStatus, L"", true);
         SetWindowLongPtrW(c.presentStatus, GWL_STYLE, GetWindowLongPtrW(c.presentStatus, GWL_STYLE) | SS_NOTIFY);   // Hover shows why.
         c.presentLayered = AddButton(p, kIdPresentLayered, L"Prefer layered on DXGI swapchain");
         // 1.38: apps that flicker.
-        c.flickerHeader = AddLabel(p, kIdFlickerHeader, OtherCard() ? L"Apps that flicker (experimental)" : L"Apps that flicker");
-        c.flickerHint = AddText(p, kIdFlickerHint, OtherCard() ? L"FreeSync turns off while a checked app is in front. Not tried on a real AMD card yet." : L"Checked apps run at a fixed refresh rate, which stops their flicker. Applies when each app next starts.", true);
-        c.flickerAdd = AddButton(p, kIdFlickerAdd, L"Add an app…");
-        c.flickerRemove = AddButton(p, kIdFlickerRemove, L"Remove an app…");
+        c.flickerHeader = AddButton(p, kIdFlickerHeader, OtherCard() ? L"Apps that flicker (experimental)" : L"Apps that flicker");
+        c.flickerHint = AddText(p, kIdFlickerHint, OtherCard() ? L"FreeSync turns off while a checked app is in front. Not tried on a real AMD card yet." : L"Checked apps run at a fixed refresh rate from their next start.", true);
+        c.flickerAdd = AddButton(p, kIdFlickerAdd, L"Add an app");
+        c.flickerRemove = AddButton(p, kIdFlickerRemove, L"Remove an app");
         c.flickerStatus = AddText(p, kIdFlickerStatus, L"", false);
         if (kExperimentalBuild) {   // 1.93: shown on an AMD card.
-            c.amdCapHeader = AddLabel(p, kIdAmdCapHeader, L"Driver frame cap");
-            c.amdCapHint = AddText(p, kIdAmdCapHint, L"Radeon Chill holds the cap for the whole card in anti-cheat games and games set to Driver. Your own Chill setting comes back after. Not tried on a real AMD card yet.", true);
+            c.amdCapHeader = AddButton(p, kIdAmdCapHeader, L"Driver frame cap");
+            c.amdCapHint = AddText(p, kIdAmdCapHint, L"For Driver and anti-cheat games. Affects the whole card. Not tried on a real AMD card yet.", true);
             c.amdCap = AddButton(p, kIdAmdCap, L"Cap with Radeon Chill (experimental)");
         }
         ReadFlickerApps();
@@ -13712,14 +13945,14 @@ void CreateSettingsControls(HWND window) {
     {
         HWND p = c.pages[kMotionTab];
         // 1.84 (EeK): the box only makes motion clarity available; it is turned on per game, right under it.
-        if (kExperimentalBuild) c.expMotion = AddButton(p, kIdExpMotion, L"Allow motion clarity in games (experimental)");
+        if (kExperimentalBuild) c.expMotion = AddButton(p, kIdExpMotion, L"Motion clarity (experimental)");
         c.motionGame = AddLabel(p, kIdMotionGame, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
         c.motionModeLabel = AddLabel(p, kIdMotionModeLabel, L"Mode");
         c.motionMode = AddCombo(p, kIdMotionMode);
         for (auto mode : kMotionModes) if (mode != core::MotionMode::Display) SendMessageW(c.motionMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(MotionModeLabel(mode)));
         c.motionDriver = AddText(p, kIdMotionDriver, L"", false);
         c.motionGames = AddText(p, kIdMotionGames, L"", false);
-        c.motionGamesOff = AddButton(p, kIdMotionGamesOff, L"Turn off in a game\u2026");
+        c.motionGamesOff = AddButton(p, kIdMotionGamesOff, L"Turn off in a game");
         c.motionHint = AddText(p, kIdMotionHint, MotionHintText().c_str(), true);
         c.motionWarning = AddText(p, kIdMotionWarning, MotionWarningText().c_str(), false);
         c.motionModeInfo = AddText(p, kIdMotionModeInfo, L"", true);
@@ -13743,8 +13976,8 @@ void CreateSettingsControls(HWND window) {
         c.motionCompare = AddButton(p, kIdMotionCompare, L"Split screen: left half off, right half on");
         c.motionStatus = AddText(p, kIdMotionStatus, L"", false);
         c.motionStrobeLine = AddText(p, kIdMotionStrobeLine, L"", false);
-        c.motionStrobeSetup = AddButton(p, kIdMotionStrobeSetup, L"Change display strobing\u2026");
-        c.motionTest = AddButton(p, kIdMotionTest, L"Open test pattern…");
+        c.motionStrobeSetup = AddButton(p, kIdMotionStrobeSetup, L"Change display strobing");
+        c.motionTest = AddButton(p, kIdMotionTest, L"Open test pattern");
         c.motionHotkeyLabel = AddLabel(p, kIdMotionHotkeyLabel, L"On/off shortcut");
         c.motionHotkey = AddHotkeyField(p, kIdMotionHotkey, g_settings.motionHotkey);
         SyncMotionControls();
@@ -13753,41 +13986,41 @@ void CreateSettingsControls(HWND window) {
     {
         HWND p = c.pages[kHdrTab];
         c.hdrWarnings = AddText(p, kIdHdrWarnings, L"", false);
-        c.hdrDisplayHeader = AddLabel(p, kIdHdrDisplayHeader, L"Display");
+        c.hdrDisplayHeader = AddButton(p, kIdHdrDisplayHeader, L"Display");
         c.hdrSwitch = AddButton(p, kIdHdrSwitch, L"Windows HDR");
         c.hdrSwitchNote = AddText(p, kIdHdrSwitchNote, L"", true);
         c.hdrDisplay = AddText(p, kIdHdrDisplay, L"", true);
         c.hdrNotes = AddText(p, kIdHdrNotes, L"", true);
-        c.hdrCalibrate = AddButton(p, kIdHdrCalibrate, L"Get Windows HDR Calibration…");
-        c.hdrWindowsSettings = AddButton(p, kIdHdrWindowsSettings, L"Windows HDR settings…");
+        c.hdrCalibrate = AddButton(p, kIdHdrCalibrate, L"Get Windows HDR Calibration");
+        c.hdrWindowsSettings = AddButton(p, kIdHdrWindowsSettings, L"Windows HDR settings");
         c.hdrGameHeader = AddLabel(p, kIdHdrGameHeader, L"Game");
         c.hdrGame = AddText(p, kIdHdrGame, L"", false);
         c.hdrGameNotes = AddText(p, kIdHdrGameNotes, L"", true);
         // 1.42: fixes for HDR games.
-        c.hdrFixHeader = AddLabel(p, kIdHdrFixHeader, L"Fixes for HDR games");
-        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"Fixes gray blacks and blown-out highlights in HDR games. Not with anti-cheat.", true);
+        c.hdrFixHeader = AddButton(p, kIdHdrFixHeader, L"Fixes for HDR games");
+        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For gray blacks and blown-out highlights. Not with anti-cheat.", true);
         c.hdrFixOn = AddButton(p, kIdHdrFixOn, L"Fix this game's HDR");
         c.hdrFixBlack = AddButton(p, kIdHdrFixBlack, L"Deeper blacks (gamma 2.2)");
         c.hdrFixTonemap = AddButton(p, kIdHdrFixTonemap, L"Fit highlights to the display");
-        c.hdrFixGamePeakLabel = AddLabel(p, kIdHdrFixGamePeakLabel, L"Game's peak brightness");
+        c.hdrFixGamePeakLabel = AddLabel(p, kIdHdrFixGamePeakLabel, L"Game's peak");
         c.hdrFixGamePeak = AddCombo(p, kIdHdrFixGamePeak);   // Filled by FillHdrGamePeaks.
-        c.hdrFixPeakLabel = AddLabel(p, kIdHdrFixPeakLabel, L"Brightest highlights");
+        c.hdrFixPeakLabel = AddLabel(p, kIdHdrFixPeakLabel, L"Peak highlights");
         c.hdrFixPeak = AddSlider(p, kIdHdrFixPeak, 200, 1000, 1000, 50);
         c.hdrFixPeakReadout = AddLabel(p, kIdHdrFixPeakReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.hdrFixPeakInfo = AddText(p, kIdHdrFixPeakInfo, L"", true);
-        c.hdrFixGainLabel = AddLabel(p, kIdHdrFixGainLabel, L"Overall brightness");
+        c.hdrFixGainLabel = AddLabel(p, kIdHdrFixGainLabel, L"Brightness");
         c.hdrFixGain = AddSlider(p, kIdHdrFixGain, 50, 200, 100, 5);
         c.hdrFixGainReadout = AddLabel(p, kIdHdrFixGainReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.hdrFixCompare = AddButton(p, kIdHdrFixCompare, L"Split screen: left half without the fixes");
         c.hdrFixStatus = AddText(p, kIdHdrFixStatus, L"", false);
         // 1.43: SDR to HDR.
-        c.sdrHdrHeader = AddLabel(p, kIdSdrHdrHeader, L"SDR games in HDR");
-        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, L"Shows SDR games in HDR. DirectX 11 and 12, not with anti-cheat.", true);
+        c.sdrHdrHeader = AddButton(p, kIdSdrHdrHeader, L"SDR games in HDR");
+        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, L"For DirectX 11 and 12 games. Not with anti-cheat.", true);
         c.sdrHdrOn = AddButton(p, kIdSdrHdrOn, L"Make this game HDR");
         c.sdrHdrHighlightsLabel = AddLabel(p, kIdSdrHdrHighlightsLabel, L"Highlights");
         c.sdrHdrHighlights = AddCombo(p, kIdSdrHdrHighlights);
-        for (const wchar_t* label : {L"Off (SDR brightness)", L"Brighter highlights", L"Brighter highlights and colors"}) SendMessageW(c.sdrHdrHighlights, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-        c.sdrHdrPeakLabel = AddLabel(p, kIdSdrHdrPeakLabel, L"Brightest highlights");
+        for (const wchar_t* label : {L"Off (SDR brightness)", L"Brighter highlights", L"Highlights and colors"}) SendMessageW(c.sdrHdrHighlights, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        c.sdrHdrPeakLabel = AddLabel(p, kIdSdrHdrPeakLabel, L"Peak highlights");
         c.sdrHdrPeak = AddSlider(p, kIdSdrHdrPeak, core::kSdrHdrMinPeakNits, 1000, core::kSdrHdrDefaultPeakNits, 50);
         c.sdrHdrPeakReadout = AddLabel(p, kIdSdrHdrPeakReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.sdrHdrPeakInfo = AddText(p, kIdSdrHdrPeakInfo, L"", true);
@@ -13795,12 +14028,13 @@ void CreateSettingsControls(HWND window) {
         c.sdrHdrSrgb = AddButton(p, kIdSdrHdrSrgb, L"Lighter shadows (sRGB curve)");
         c.sdrHdrStatus = AddText(p, kIdSdrHdrStatus, L"", false);
         // ReShade preset import (1.44).
+        c.hdrMore = AddButton(p, kIdHdrMore, L"Presets and mods");
         c.presetHeader = AddLabel(p, kIdPresetHeader, L"ReShade presets");
-        c.presetHint = AddText(p, kIdPresetHint, L"Copies a ReShade preset's HDR settings into this game's settings above.", true);
-        c.presetImport = AddButton(p, kIdPresetImport, L"Import a ReShade preset…");
+        c.presetHint = AddText(p, kIdPresetHint, L"Copies a preset's HDR settings into this game's.", true);
+        c.presetImport = AddButton(p, kIdPresetImport, L"Import a ReShade preset");
         c.presetStatus = AddText(p, kIdPresetStatus, L"", true);
         c.hdrModsHeader = AddLabel(p, kIdHdrModsHeader, L"HDR mods");
-        c.hdrModsHint = AddText(p, kIdHdrModsHint, L"Looks this game up in the RenoDX and Luma mod lists on GitHub.", true);
+        c.hdrModsHint = AddText(p, kIdHdrModsHint, L"Looks for this game in the RenoDX and Luma lists.", true);
         c.hdrFind = AddButton(p, kIdHdrFind, L"Find HDR mods");
         c.hdrModsStatus = AddText(p, kIdHdrModsStatus, L"", true);
         c.hdrModsWarnings = AddText(p, kIdHdrModsWarnings, L"", true);
@@ -13845,11 +14079,11 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.sdrHdrLimit, L"Keeps mostly bright screens, such as snow or menus, from getting too bright.");
     AddTooltip(c.presetImport, L"Copies AdvancedAutoHDR or RenoFX HDR Toolkit settings from a ReShade preset. The file is only read.");
     AddTooltip(c.sdrHdrSrgb, L"Makes dark areas a little lighter, for games made for the sRGB curve.");
-    AddTooltip(c.sdrHdrHighlights, L"Off: SDR brightness with correct colors. Brighter highlights: up to the value below. And colors: bright reds and blues glow too.");
+    AddTooltip(c.sdrHdrHighlights, L"Off keeps SDR brightness. Brighter highlights go up to the value below. With colors, reds and blues glow too.");
     AddTooltip(c.motionScan, L"How CRT beam draws each frame. Same for all games.");
     AddTooltip(c.motionPanel, L"On an LCD, Flatline shifts which refresh is lit now and then, so no ghost image stays.");
     AddTooltip(c.motionStrobeSetup, L"A test picture shows if this display really flashes. Saved for this display model.");
-    AddTooltip(c.motionTest, L"Moving lines, full screen. 1 to 4: mode. C: split screen. F: frame rate. G: scan. Up, Down: speed. Esc: close.");
+    AddTooltip(c.motionTest, L"Moving lines, full screen. Keys: 1 to 4 mode, C split, F rate, G scan, arrows speed, Esc close.");
     AddTooltip(c.motionCompare, L"The left half shows the game without motion clarity, at the same brightness.");
     AddTooltip(c.motionHotkey, L"Turns motion clarity on and off in the game in front. Backspace clears.");
     AddTooltip(c.checkOverlays, L"Finds other apps that limit or draw over your game, and helps you fix them.");
@@ -13893,10 +14127,10 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.capNewGames, L"Games without their own setting start at NVIDIA recommended.");
     if (c.expMotion) {
         // 1.84: it does change something outside the game (G-SYNC off in the NVIDIA driver).
-        AddTooltip(c.expMotion, L"Off by default for every game. In each game you turn it on for, Flatline turns G-SYNC off, and back on after.");
+        AddTooltip(c.expMotion, L"Off until you pick a mode for a game. There, G-SYNC goes off, and comes back after.");
     }
     AddTooltip(c.pacings[2], L"The NVIDIA driver paces the game, with the least input lag. For 64-bit DirectX 11 and 12 games without Reflex.");
-    AddTooltip(c.gpuCut, L"Less waiting in line for the GPU, for Low latency pacing. Costs a few % fps and can rarely stutter.");
+    AddTooltip(c.gpuCut, L"Less lag when the GPU is maxed out, for Low latency pacing. Costs a few % fps and can rarely stutter.");
     AddTooltip(c.powerYellow, L"The overlay's POWER value turns yellow from here. No alert.");
     AddTooltip(c.powerRed, L"The overlay's POWER value turns red from here. No alert.");
     AddTooltip(c.powerAlertDelay, L"How long power must stay that high first.");
@@ -13908,6 +14142,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.powerSound, L"Plays the Windows warning sound once when the alert starts.");
     AddTooltip(c.powerCapGuard, L"Caps the game until it exits. Needs the frame limiter on for this game.");
     AddTooltip(c.powerClose, L"Asks the game to close. Unsaved progress may be lost.");
+    AddTooltip(c.closeToTray, L"Closing the window keeps Flatline running next to the clock.");
     AddTooltip(c.startWithWindows, L"Opens Flatline in the tray when you sign in to Windows.");
     AddTooltip(c.aboutAuto, L"Asks GitHub for a newer version once a day. Never installs by itself.");
     AddTooltip(c.textSizeSlider, L"Sets the size of Flatline's text and window.");
@@ -13918,14 +14153,14 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.uninstall, L"Removes Flatline and everything it wrote. Asks about your settings, reports and driver caps first.");
     AddTooltip(c.layouts[0], L"One list.");
     AddTooltip(c.layouts[1], L"GPU and CPU side by side.");
-    for (HWND span : c.spans) AddTooltip(span, L"Graph history.");
-    AddTooltip(c.stutterLine, L"Yellow line: frames above it take much longer than the ones before them. They turn yellow with the line off, too.");
+    for (HWND rate : c.rates) AddTooltip(rate, L"Fewer updates keep frame times flatter.");
+    AddTooltip(c.stutterLine, L"Frames above this yellow line take much longer than the ones before. They turn yellow without it, too.");
     AddTooltip(c.analyzerVerify, L"Compare with PresentMon for 60 s.");
     AddTooltip(c.analyzerExport, L"Save every frame to a CSV file.");
     AddTooltip(c.analyzerReset, L"Log this session and start a new one.");
     AddTooltip(c.hotkey, L"Works while a game is in front. Click, then press keys. Backspace clears.");
     AddTooltip(c.reportHotkey, L"Click, then press keys. Backspace clears.");
-    AddTooltip(c.inGameKeysOn, L"Changes this game's cap and pacing without leaving the game. Unchecking frees the keys.");
+    AddTooltip(c.inGameKeysOn, L"Changes this game's cap and pacing without leaving the game. Turning it off frees the keys.");
     const wchar_t* tips[]{L"Raises this game's cap by 1 fps. Hold to keep going.",
                           L"Lowers this game's cap by 1 fps. Hold to keep going.",
                           L"Turns this game's cap off, and back on at the same number.",
@@ -13937,6 +14172,9 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.renderScale, L"Used for the render size when the game doesn't report it.");
     AddTooltip(c.fpsSizes[1], L"Larger FPS number in one column.");
     AddTooltip(c.compactRows, L"Pairs share a line when they fit.");
+    AddTooltip(c.cardsOnly, L"Hides the panel behind the cards.");
+    AddTooltip(c.brandColors, L"GPU and CPU titles in the maker's color.");
+    AddTooltip(c.oledShift, L"Moves the overlay by 1 pixel every 3 minutes, so it doesn't stay on the same pixels.");
     for (HWND grip : c.groupGrips) AddTooltip(grip, L"Drag to move, or Alt+Up and Alt+Down.");
     AddTooltip(c.removeCaps, L"Restore every NVIDIA profile Flatline changed.");
     for (size_t i = 0; i < c.gsyncCombos.size(); ++i) {
@@ -14898,10 +15136,9 @@ bool InstalledFlatlineExists() {
 std::wstring StorageText() {
     if (!IsPortable())
         return L"Installed copy: settings are in your Windows user folder. Uninstall asks whether to keep them.";
-    std::wstring text = L"Portable copy: everything is kept in this folder.";
+    std::wstring text = L"Everything stays in this folder. Remove it with Uninstall.";
     const auto copy = SettingsCopyFolder();
     if (!copy.empty()) text += L"\nA copy of your settings is kept in " + copy.wstring() + L".";
-    text += L"\n\nTo remove Flatline, use Uninstall instead of deleting the folder.";
     return text;
 }
 
@@ -14986,7 +15223,7 @@ void ChoosePortableStorage() {
     dialog.pszWindowTitle = L"Flatline";
     dialog.pszMainIcon = TD_INFORMATION_ICON;
     dialog.pszMainInstruction = L"Keep a copy of your settings outside this folder?";
-    dialog.pszContent = L"A copy of your settings outside Flatline's folder survives deleting it, and the next Flatline offers to restore it.\n\nYou can change this later in Settings > General.";
+    dialog.pszContent = L"A copy survives deleting this folder, and the next Flatline offers to restore it.\n\nYou can change this later in Settings > General.";
     dialog.pButtons = buttons; dialog.cButtons = 1; dialog.nDefaultButton = IDOK;
     dialog.pRadioButtons = radios; dialog.cRadioButtons = 3; dialog.nDefaultRadioButton = kNone;
     int pressed = IDCANCEL, radio = kNone;
@@ -15018,7 +15255,7 @@ void ChangeSettingsCopy(int choice) {
     }
     if (!copy.empty() && copy != SettingsCopyFolder() && HasProfiles(copy) &&
         spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, (L"There is already a copy of Flatline settings in:\n\n" + copy.wstring() + L"\n\nReplace it with the settings you use now?\n\n"
-            L"To use the older ones instead, choose Cancel, then Restore from a folder.").c_str(), kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) { keepChoice(); return; }
+            L"To use the older ones instead, choose Cancel, then Restore in Settings > General.").c_str(), kAppName, MB_OKCANCEL | MB_ICONQUESTION) != IDOK) { keepChoice(); return; }
     SaveSettings();
     SaveGameRules();
     if (!SetSettingsCopy(copy)) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"Flatline couldn't save this choice in its folder.", kAppName, MB_OK | MB_ICONWARNING);
@@ -15052,7 +15289,7 @@ bool RecoverFromCopy(bool& leftOut) {
     return back;
 }
 
-// Settings > General > Restore from a folder: copies Flatline.ini and the per-game
+// Settings > General > Restore: copies Flatline.ini and the per-game
 // profiles from a kept copy, then starts Flatline again so everything is read fresh.
 void RestoreSettingsFromFolder() {
     auto folder = PickFolder(L"Pick the folder with your Flatline settings (Flatline.ini)");
@@ -15215,7 +15452,7 @@ bool MoveToProgramFiles(std::wstring& problem) {
 bool AskStartupPlace(bool alreadyOn) {
     constexpr int kMove = 100, kStay = 101;
     const std::wstring target = ProgramFilesFlatline().wstring();
-    const std::wstring content = L"Flatline starts as administrator without asking, so any program here could replace Flatline.exe and get those rights. Program Files is protected from that.\n\nFlatline would move to " + target + L" and restart. Old shortcuts stop working.";
+    const std::wstring content = L"Flatline starts as administrator without asking, so any program here could replace Flatline.exe and get those rights. Program Files prevents that.\n\nFlatline would move to " + target + L" and restart. Old shortcuts stop working.";
     TASKDIALOG_BUTTON buttons[] = {{kMove, alreadyOn ? L"Move Flatline (recommended)" : L"Move Flatline and turn it on (recommended)"},
                                    {kStay, alreadyOn ? L"Leave it here" : L"Turn it on without moving"}};
     TASKDIALOGCONFIG config{sizeof(config)};
@@ -15325,9 +15562,8 @@ int RunUninstall(bool fromSetup, bool silent) {
             if (capped.size() > 8) names += L" and " + std::to_wstring(capped.size() - 8) + L" more";
             const std::wstring capsText = L"Flatline set a driver frame-rate cap for " + std::to_wstring(capped.size())
                 + (capped.size() == 1 ? L" game: " : L" games: ") + names + L".\n\n"
-                + L"- Remove puts each game back exactly as it was before Flatline.\n"
-                + L"- Keep leaves the caps working; change them later in the NVIDIA app"
-                + (choice == kDelete ? L"." : L" or with the next Flatline.");
+                + L"- Remove puts each game back as it was before Flatline.\n"
+                + L"- Keep leaves the caps on. You can change them in the NVIDIA app.";
             TASKDIALOG_BUTTON capButtons[] = {{kRemoveCaps, L"Remove the caps"}, {kKeepCaps, L"Keep the caps"}};
             TASKDIALOGCONFIG caps{sizeof(caps)};
             caps.dwFlags = TDF_SIZE_TO_CONTENT;
@@ -15595,6 +15831,7 @@ template <typename F> std::vector<uint32_t> DrawnPixels(int w, int h, F draw) {
 void SaveWindowPicture(HWND window, const std::filesystem::path& file) {
     RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_UPDATENOW | RDW_ERASE);
     HandleWaitingMessages();
+    DwmFlush();   // PrintWindow copies what the compositor has: without this, a new window can come out blank.
     RECT r{}; GetWindowRect(window, &r);
     const int w = r.right - r.left, h = r.bottom - r.top;
     const auto rgb = DrawnPixels(w, h, [&](HDC dc, HDC) { PrintWindow(window, dc, PW_RENDERFULLCONTENT); });
@@ -15834,7 +16071,7 @@ void ShowScreenshotDemo(int tab) {
     g_fastStats = g_analyzer.RecentStats(kFastWindowSeconds);   // As AnalyzerTick does with live frames.
     g_liveStats = g_analyzer.RecentStats(kLiveWindowSeconds);
     if (tab == kGsyncTab) SampleGsync();
-    if (tab == kSettingsTab) { g_sectionOpen = {}; g_sectionOpen[2] = true; }   // Display: theme and text size.
+    if (tab == kSettingsTab) { g_sectionOpen = {}; g_sectionOpen[0] = true; }   // General: theme and text size.
     g_activeTab = tab;
     g_scroll = {};
     ShowActiveTab();
@@ -15990,9 +16227,9 @@ int RunOsdPreview(const std::wstring& folder) {
             HWND shot = CreateWindowExW(WS_EX_APPWINDOW, L"Flatline.Settings", FLATLINE_TITLE_W, style, 0, 0,
                 box.right - box.left, box.bottom - box.top, nullptr, nullptr, g_instance, nullptr);
             if (!shot) return;
+            ApplyDarkMode();   // Before it shows: the part beyond a small screen is erased only once.
             ShowWindow(shot, SW_SHOWNORMAL);
             SetWindowPos(shot, nullptr, 0, 0, box.right - box.left, box.bottom - box.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
-            ApplyDarkMode();
             prepare();
             ShowActiveTab();
             UpdateLimiterUi();
@@ -16000,7 +16237,7 @@ int RunOsdPreview(const std::wstring& folder) {
             SaveWindowPicture(shot, std::filesystem::path(folder) / name);
             DestroyWindow(shot);
         };
-        auto capture300 = [&](const wchar_t* name, auto&& prepare, int clientH = 470) { captureSized(name, kBaseClientW, clientH, prepare); };
+        auto capture300 = [&](const wchar_t* name, auto&& prepare, int clientH = kBaseClientH) { captureSized(name, kBaseClientW, clientH, prepare); };
         g_settings.themeMode = 0; g_settings.darkMode = true;
         capture300(L"app-analyzer-latency-300pct.bmp", [&] {
             g_activeTab = kAnalyzerTab;
@@ -16096,6 +16333,8 @@ int RunOsdPreview(const std::wstring& folder) {
         for (const bool dark : {true, false}) {
             g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
             g_settings.latencyShow = 0b01001;   // PC latency (not in this game) and render lag.
+            g_groupOpen[static_cast<size_t>(core::OsdGroup::Frames)] = true;
+            g_settings.overlayItems |= core::OsdBit(OsdItem::Latency);
             capture300(dark ? L"app-overlay-latency-noreflex-300pct.bmp" : L"app-overlay-latency-noreflex-light-300pct.bmp", [&] {
                 g_reflex = {};
                 g_reflex.pid = 4242;
@@ -16160,6 +16399,7 @@ int RunOsdPreview(const std::wstring& folder) {
             capture300(dark ? L"app-hdr-tab-300pct.bmp" : L"app-hdr-tab-light-300pct.bmp", hdrSample(false));
         }
         g_settings.themeMode = 0; g_settings.darkMode = true;
+        g_hdrMoreOpen = true;
         capture300(L"app-hdr-mods-300pct.bmp", [&] { hdrSample(true)(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.hdrModsHeader); });
         capture300(L"app-hdr-fixes-300pct.bmp", [&] { hdrSample(false)(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.hdrFixHeader); });
         capture300(L"app-sdr-hdr-300pct.bmp", [&] { hdrSample(true)(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.sdrHdrHeader); });
@@ -16167,10 +16407,11 @@ int RunOsdPreview(const std::wstring& folder) {
             hdrSample(true)();
             g_presetFor = g_limiterExe;
             g_presetMessage = L"Imported AdvancedAutoHDR from ReShadePreset.ini for " + g_limiterExe +
-                              L":\n• Make this game HDR: on\n• Brightest highlights: 650 nits\n• Lighter shadows (sRGB curve): on"
+                              L":\n• Make this game HDR: on\n• Peak highlights: 650 nits\n• Lighter shadows (sRGB curve): on"
                               L"\nNot imported (Flatline has no match): Output paper white, Highlight saturation.";
             SyncHdrControls(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.presetHeader);
         });
+        g_hdrMoreOpen = false;
         g_presetMessage.clear(); g_presetFor.clear();
         g_overlays.hdrTools.clear(); g_overlays.modules.clear(); g_rtxHdr = -1; g_hdrFound.clear(); g_hdrModsLoaded = false; g_hdrModList.clear();
         g_settings.themeMode = 0; g_settings.darkMode = true;
@@ -16182,8 +16423,11 @@ int RunOsdPreview(const std::wstring& folder) {
             });
         }
         g_settings.themeMode = 0; g_settings.darkMode = true;
+        g_overlayMoreOpen = true;
+        capture300(L"app-overlay-more-300pct.bmp", [&] { g_activeTab = kOverlayTab; ShowActiveTab(); scrollTo(kOverlayTab, g_controls.overlayMore); });
+        g_overlayMoreOpen = false;
         capture300(L"app-overlay-frames-size-300pct.bmp", [&] {
-            g_activeTab = kOverlayTab; ShowActiveTab(); scrollTo(kOverlayTab, g_controls.groupScaleLabels[0]);
+            g_activeTab = kOverlayTab; ShowActiveTab(); scrollTo(kOverlayTab, g_controls.groups[0]);
         });
         // 1.30 at 300%: the latency rows to show, and Settings > Reports and About.
         for (const bool dark : {true, false}) {
@@ -16283,6 +16527,20 @@ int RunOsdPreview(const std::wstring& folder) {
                 };
                 ApplyDefaultWindowSize(sized, false); HandleWaitingMessages(200);
                 report(L"opens at 100%", std::min(100, MaxUiZoom(sized)));
+                // 2.15: the game's name, cut the way its label cuts it, keeps its ▾.
+                {
+                    PlaceHeader();
+                    const std::wstring text = ControlText(g_controls.gameName);
+                    std::vector<wchar_t> drawn(text.begin(), text.end());
+                    drawn.resize(text.size() + 5);   // Room for the dots.
+                    RECT r{}; GetClientRect(g_controls.gameName, &r);
+                    HDC dc = GetDC(g_controls.gameName);
+                    HGDIOBJ old = SelectObject(dc, reinterpret_cast<HFONT>(SendMessageW(g_controls.gameName, WM_GETFONT, 0, 0)));
+                    DrawTextW(dc, drawn.data(), -1, &r, DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS | DT_MODIFYSTRING | DT_CALCRECT);
+                    SelectObject(dc, old);
+                    ReleaseDC(g_controls.gameName, dc);
+                    log << (text == drawn.data() && text.ends_with(L"▾") ? L"PASS" : L"FAIL") << L" the arrow after the game's name shows\n";
+                }
                 RECT c{}; GetClientRect(sized, &c);
                 RECT wr{}; GetWindowRect(sized, &wr);
                 const int extraW = (wr.right - wr.left) - c.right;
@@ -16339,9 +16597,8 @@ int RunOsdPreview(const std::wstring& folder) {
             antiCheat.pszWindowTitle = L"Flatline";
             antiCheat.pszMainIcon = TD_WARNING_ICON;
             antiCheat.pszMainInstruction = L"Easy Anti-Cheat found in Game.exe";
-            antiCheat.pszContent = L"- Driver cap: the NVIDIA driver holds the cap. Safe with anti-cheat.\n"
-                                   L"- Game's limiter: Flatline sets no cap. You set it in the game's settings, and Flatline checks it holds.\n"
-                                   L"- Flatline's limiter: loads into the game. Online, that can get you kicked or banned. Motion clarity and the HDR tab's features stay off until you turn them on yourself.";
+            const std::wstring choiceText = AntiCheatChoiceText();
+            antiCheat.pszContent = choiceText.c_str();
             antiCheat.pButtons = acButtons; antiCheat.cButtons = 3; antiCheat.nDefaultButton = 300;
             // Details behind a link (1.56: the link lost its last letter, "mysel"), as Find conflicts and
             // Before and after show them.
@@ -16361,7 +16618,7 @@ int RunOsdPreview(const std::wstring& folder) {
             compare.pszWindowTitle = L"Before and after (experimental)";
             compare.pszMainIcon = TD_INFORMATION_ICON;
             compare.pszMainInstruction = L"Nothing to compare yet";
-            compare.pszContent = L"Turn on one of the features above, then play as usual. Flatline compares each game's sessions before and after.";
+            compare.pszContent = L"Turn on a feature above, then play. Flatline compares the sessions before and after.";
             compare.pszExpandedInformation = L"The newest 3 to 10 sessions of a minute or longer on each side.";
             compare.pszCollapsedControlText = L"How this is measured";
             compare.pszExpandedControlText = L"Hide";
@@ -16380,22 +16637,49 @@ int RunOsdPreview(const std::wstring& folder) {
                 if (loadAsks[i] == core::LoadAsk::Refuse) load[i].dwCommonButtons = TDCBF_OK_BUTTON;
                 else { load[i].pButtons = loadButtons; load[i].cButtons = 2; load[i].nDefaultButton = IDCANCEL; }
             }
+            // 2.15: the lists of choices, with 6 overlays (one column) and with every one (two columns on a 4K TV at 300%).
+            std::vector<std::wstring> listTexts;
+            for (const auto& b : core::BlockableOverlays()) if (b.id != core::OverlayId::ObsCapture) listTexts.push_back(OverlayChoiceText(b, false));
+            listTexts.push_back(OverlayChoiceText({core::OverlayId::ObsCapture, L""}, true));
+            listTexts.push_back(StopAppText(L"Armoury Crate", L"12 services and 12 startup entries"));
+            std::vector<TASKDIALOG_BUTTON> someButtons, allButtons, appButtons;
+            for (size_t i = 0; i + 1 < listTexts.size(); ++i) {
+                allButtons.push_back({400 + static_cast<int>(i), listTexts[i].c_str()});
+                if (i < 6) someButtons.push_back(allButtons.back());
+            }
+            appButtons.push_back({400, listTexts.back().c_str()});
+            const auto someOverlays = ChoiceListDialog(kOverlaysHeading, kOverlaysText, someButtons);
+            const auto allOverlays = ChoiceListDialog(kOverlaysHeading, kOverlaysText, allButtons);
+            const auto stopApps = ChoiceListDialog(kStopAppsHeading, kStopAppsText, appButtons);
             const struct { const TASKDIALOGCONFIG* config; const wchar_t* name; } dialogs[] = {{&update, L"dialog-update"}, {&uninstall, L"dialog-uninstall"}, {&builtIn, L"dialog-built-in-list"}, {&antiCheat, L"dialog-anti-cheat"},
                                                                                               {&check, L"dialog-check-other-apps"}, {&compare, L"dialog-before-after"},
-                {&load[0], L"dialog-load-first"}, {&load[1], L"dialog-load-risk"}, {&load[2], L"dialog-load-refused"}};
+                {&load[0], L"dialog-load-first"}, {&load[1], L"dialog-load-risk"}, {&load[2], L"dialog-load-refused"},
+                {&someOverlays, L"dialog-overlays"}, {&allOverlays, L"dialog-overlays-all"}, {&stopApps, L"dialog-stop-apps"}};
             // Every text a dialog draws on one line must fit its place, at every text size the app has and with
-            // the details open and closed (1.56). Results in dialog-check.txt; the CI step fails on a miss.
+            // the details open and closed (1.56). A choice's note must take one line, and the dialog must fit a 4K TV
+            // at 300% (2.15). Results in dialog-check.txt; the CI step fails on a miss.
             std::wofstream checkLog(std::filesystem::path(folder) / L"dialog-check.txt");
             int misses = 0;
+            for (const auto& d : dialogs) {   // At most 35 words above the choices; a list of what was found doesn't count (2.15).
+                std::wistringstream text(d.config->pszContent ? d.config->pszContent : L"");
+                int words = 0;
+                for (std::wstring word; text >> word;) words += iswalnum(word.front()) || iswalnum(word.back()) ? 1 : 0;
+                const std::wstring name = d.name;
+                if (words > 35 && name != L"dialog-built-in-list" && name != L"dialog-check-other-apps" && name != L"dialog-anti-cheat") { ++misses; checkLog << name << L": " << words << L" words\n"; }
+                // The way out sits at the bottom, never among the choices (2.15).
+                if ((d.config->dwFlags & TDF_USE_COMMAND_LINKS) && !d.config->dwCommonButtons) { ++misses; checkLog << name << L": no button at the bottom\n"; }
+            }
             for (const auto& d : dialogs)
                 for (const bool dark : {true, false})
                     for (const UINT dpi : {96u, 120u, 144u, 168u, 288u, 504u})
                         for (const bool expanded : {false, true}) {
                             dlg::SetDark(dark);
-                            int w = 0, h = 0, clipped = 0;
+                            int w = 0, h = 0, clipped = 0, wrapped = 0;
                             std::vector<uint32_t> rgb;
-                            if (!dlg::RenderPreview(d.config, dpi, w, h, rgb, expanded, &clipped)) continue;
+                            if (!dlg::RenderPreview(d.config, dpi, w, h, rgb, expanded, &clipped, &wrapped)) continue;
                             if (clipped) { ++misses; checkLog << d.name << L" at " << dpi * 100 / 96 << L"%" << (expanded ? L", details open" : L"") << L": " << clipped << L" text(s) cut off\n"; }
+                            if (wrapped) { ++misses; checkLog << d.name << L" at " << dpi * 100 / 96 << L"%: " << wrapped << L" note(s) take more than one line\n"; }
+                            if (h > MulDiv(640, static_cast<int>(dpi), 96)) { ++misses; checkLog << d.name << L" at " << dpi * 100 / 96 << L"%: taller than the screen\n"; }
                             if ((dpi == 96 || dpi == 288) && (!expanded || d.config->pszExpandedInformation))
                                 SaveBmp(std::filesystem::path(folder) / (std::wstring(d.name) + (dark ? L"" : L"-light") + (expanded ? L"-open" : L"") + L"-" + std::to_wstring(dpi * 100 / 96) + L"pct.bmp"), w, h, rgb);
                         }
@@ -16437,7 +16721,7 @@ RECT InitialWindowRect(DWORD style, DWORD exStyle) {
 void ToggleOverlayShown() {
     g_settings.overlayShown = !g_settings.overlayShown;
     ScheduleSave();
-    InvalidateRect(g_controls.showOverlay, nullptr, FALSE);
+    SyncShowOverlay();
     RenderOverlay();
 }
 
@@ -16541,7 +16825,8 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             const core::OsdMask oldItems = g_settings.overlayItems;
             g_settings.overlayItems |= core::OsdBit(OsdItem::Latency);
             SwitchOverlayStyle(oldItems);
-            InvalidateAll(g_controls.items); InvalidateAll(g_controls.groupAll); InvalidateAll(g_controls.presets);
+            InvalidateAll(g_controls.items); InvalidateAll(g_controls.groupAll); InvalidateAll(g_controls.groups); InvalidateAll(g_controls.presets);
+            LayoutScrollPage(kOverlayTab);
         }
         InvalidateAll(g_controls.latencyShow);
         ScheduleSave(); RenderOverlay();
@@ -16563,8 +16848,15 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         }
         if (!kOsdMotionOffered) g_settings.overlayItems = core::OsdTieMotion(g_settings.overlayItems);
         SwitchOverlayStyle(oldItems);
-        InvalidateAll(g_controls.items); InvalidateAll(g_controls.groupAll); InvalidateAll(g_controls.presets);
+        InvalidateAll(g_controls.items); InvalidateAll(g_controls.groupAll); InvalidateAll(g_controls.groups); InvalidateAll(g_controls.presets);
+            LayoutScrollPage(kOverlayTab);
         ScheduleSave(); RenderOverlay();
+        return true;
+    }
+    if (IsGroupId(id) && click) {
+        auto& open = g_groupOpen[static_cast<size_t>(id - kIdGroupFirst)];
+        open = !open;
+        RefreshPage(kOverlayTab);
         return true;
     }
     if (IsSectionId(id) && click) {
@@ -16617,6 +16909,15 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdExport: if (click) PromptExportReport(); return true;
     case kIdCheckOverlays: if (click) ShowOverlayCheck(); return true;
     case kIdShowOverlay: if (click) ToggleOverlayShown(); return true;
+    case kIdScreenHeader: case kIdStyleHeader: case kIdItemsHeader:
+    case kIdHdrDisplayHeader: case kIdHdrFixHeader: case kIdSdrHdrHeader:
+    case kIdPresentHeader: case kIdFlickerHeader: case kIdAmdCapHeader:
+        if (click) {
+            g_settings.closedGroups ^= GroupTitleBit(id);
+            ScheduleSave();
+            RefreshPage(g_activeTab);
+        }
+        return true;
     case kIdOledShift:
         if (click) { g_settings.oledShift = !g_settings.oledShift; InvalidateRect(control, nullptr, FALSE); ScheduleSave(); RenderOverlay(); }
         return true;
@@ -16692,7 +16993,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             InvalidateAll({g_controls.marginSlider, g_controls.textSlider, g_controls.bgSlider});
             SetSliderReadouts();
             InvalidateAll(g_controls.items); InvalidateAll(g_controls.spans);
-            InvalidateAll(g_controls.groupAll); InvalidateAll(g_controls.presets);
+            InvalidateAll(g_controls.groupAll); InvalidateAll(g_controls.groups); InvalidateAll(g_controls.presets);
             ScheduleSave(); RenderOverlay();
         }
         return true;
@@ -16720,6 +17021,12 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdLatencyBefore: if (click) { StartLatencyRecording(0); UpdateLatencyPage(); } return true;
     case kIdLatencyAfter: if (click) { StartLatencyRecording(1); UpdateLatencyPage(); } return true;
     case kIdLatencyClear: if (click) { ResetLatencyComparison(); UpdateLatencyPage(); } return true;
+    case kIdOverlayMore:
+        if (click) { g_overlayMoreOpen = !g_overlayMoreOpen; RefreshPage(kOverlayTab); }
+        return true;
+    case kIdHdrMore:
+        if (click) { g_hdrMoreOpen = !g_hdrMoreOpen; InvalidateRect(control, nullptr, FALSE); LayoutSettingsControls(window); }
+        return true;
     case kIdPresentationHeader:
         if (click) { g_presentationOpen = !g_presentationOpen; SetWindowTextW(control, L"Presentation"); InvalidateRect(control, nullptr, FALSE); LayoutSettingsControls(window); }
         return true;
@@ -17089,6 +17396,33 @@ void EndSessionWithLastFrames() {
     EndSession();
 }
 
+// Every button, tab, switch and check box of the main window, by its id.
+void PaintOwnerDrawn(const DRAWITEMSTRUCT* draw) {
+    const int id = static_cast<int>(draw->CtlID);
+    if (TabIndexForId(id) >= 0) PaintTab(draw, TabIndexForId(id));
+    else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
+    else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());
+    else if (id == kIdShowOverlay) { Fill(draw->hDC, draw->rcItem, PageBg()); DrawSwitch(draw, draw->rcItem.left, g_settings.overlayShown); }
+    else if (GroupTitleBit(id)) PaintSection(draw, GroupOpen(id));
+    else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));
+    else if (IsLayoutId(id)) PaintSegment(draw, id - kIdLayoutFirst == g_settings.overlayLayout);
+    else if (IsDesignId(id)) PaintSegment(draw, id - kIdDesignFirst == g_settings.overlayDesign);
+    else if (IsRateId(id)) PaintSegment(draw, id - kIdRateFirst == g_settings.overlayRate);
+    else if (IsFpsSizeId(id)) PaintSegment(draw, (id - kIdFpsSizeFirst == 1) == FpsLargeSetting());
+    else if (IsSpanId(id)) PaintSegment(draw, std::array<int, 3>{5, 10, 20}[static_cast<size_t>(id - kIdSpanFirst)] == g_settings.graphSpan);
+    else if (IsThemeId(id)) PaintSegment(draw, id - kIdThemeFirst == g_settings.themeMode);
+    else if (IsCornerId(id)) PaintCorner(draw, id - kIdCornerFirst);
+    else if (IsSwitchId(id)) PaintSwitchRow(draw);
+    else if (IsCheckId(id)) PaintCheck(draw);
+    else if (IsSectionId(id)) PaintSection(draw, g_sectionOpen[static_cast<size_t>(id - kIdSectionFirst)]);
+    else if (id == kIdPresentationHeader) PaintSection(draw, g_presentationOpen);
+    else if (id == kIdLatencyHeader) PaintSection(draw, g_latencyOpen);
+    else if (id == kIdOverlayMore) PaintSection(draw, g_overlayMoreOpen);
+    else if (id == kIdHdrMore) PaintSection(draw, g_hdrMoreOpen);
+    else if (IsGroupId(id)) PaintGroupOpener(draw, id - kIdGroupFirst);
+    else PaintButton(draw);
+}
+
 LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
     if (kTaskbarCreated && message == kTaskbarCreated && !g_osdPreviewMode) { PutTrayIconBack(); return 0; }
     switch (message) {
@@ -17213,24 +17547,15 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     }
     case WM_DRAWITEM: {
         auto* draw = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
-        const int id = static_cast<int>(draw->CtlID);
         if (draw->CtlType == ODT_COMBOBOX) { PaintCombo(draw); return TRUE; }
-        if (TabIndexForId(id) >= 0) PaintTab(draw, TabIndexForId(id));
-        else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
-        else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());
-        else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));
-        else if (IsLayoutId(id)) PaintSegment(draw, id - kIdLayoutFirst == g_settings.overlayLayout);
-        else if (IsDesignId(id)) PaintSegment(draw, id - kIdDesignFirst == g_settings.overlayDesign);
-        else if (IsRateId(id)) PaintSegment(draw, id - kIdRateFirst == g_settings.overlayRate);
-        else if (IsFpsSizeId(id)) PaintSegment(draw, (id - kIdFpsSizeFirst == 1) == FpsLargeSetting());
-        else if (IsSpanId(id)) PaintSegment(draw, std::array<int, 3>{5, 10, 20}[static_cast<size_t>(id - kIdSpanFirst)] == g_settings.graphSpan);
-        else if (IsThemeId(id)) PaintSegment(draw, id - kIdThemeFirst == g_settings.themeMode);
-        else if (IsCornerId(id)) PaintCorner(draw, id - kIdCornerFirst);
-        else if (IsCheckId(id)) PaintCheck(draw);
-        else if (IsSectionId(id)) PaintSection(draw, g_sectionOpen[static_cast<size_t>(id - kIdSectionFirst)]);
-        else if (id == kIdPresentationHeader) PaintSection(draw, g_presentationOpen);
-        else if (id == kIdLatencyHeader) PaintSection(draw, g_latencyOpen);
-        else PaintButton(draw);
+        // Drawn off screen first: a switch is made of layers, and a half-drawn one could show.
+        PaintBuffered(draw->hwndItem, draw->hDC, [&](HDC dc, const RECT&) {
+            HGDIOBJ oldFont = SelectObject(dc, GetCurrentObject(draw->hDC, OBJ_FONT));
+            DRAWITEMSTRUCT buffered = *draw;
+            buffered.hDC = dc;
+            PaintOwnerDrawn(&buffered);
+            SelectObject(dc, oldFont);
+        });
         return TRUE;
     }
     case WM_COMMAND:

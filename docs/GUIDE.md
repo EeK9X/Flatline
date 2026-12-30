@@ -3,6 +3,7 @@
 The longer explanations behind Flatline's tabs. The **Guide** links in the app open the matching section.
 
 - [Limiter](#limiter)
+- [Overlay](#overlay)
 - [G-SYNC and FreeSync](#g-sync-and-freesync)
 - [Motion clarity](#motion-clarity)
 - [HDR](#hdr)
@@ -34,6 +35,14 @@ All three hold the same cap. They wait at different moments.
 - **Low latency** waits before the game starts its next frame, so the frame uses newer input. It helps most when the graphics card is maxed out, and can cost a few percent of your fps there.
 - **NVIDIA** lets the NVIDIA driver do the waiting, with the least input lag. It needs an NVIDIA card and a 64-bit DirectX 11 or 12 game without NVIDIA Reflex. In other games the choice isn't there, and Flatline paces.
 
+## Overlay
+
+Click a title, such as **Look**, to close or open its settings. **Preset** picks a ready set of items. Under **Items** you can change it: check a group to show all of it, click its count to choose single items, and drag the dots to move the group.
+
+Some settings appear only while they do something. **Graph span** and **Stutter line** are inside the Frames group while *Frame time graph* is checked, and **Latency shows** while *Latency* is. **More options** has the layout, titles, update speed, vendor colors and OLED care. The layout and card settings are only there in the Classic style, because Tiles doesn't use them.
+
+Fewer updates a second cost a little less CPU, which can keep frame times flatter on a slow PC. **OLED care** moves the overlay by 1 pixel every 3 minutes, so it doesn't stay on the same pixels.
+
 ## G-SYNC and FreeSync
 
 Many OLED screens change brightness slightly when the refresh rate jumps, and you see that as flicker. A steady cap is the first thing to try. The settings below help with what is left, on NVIDIA cards.
@@ -48,13 +57,13 @@ They apply to every game, after **Restart graphics driver** or a restart of Wind
 
 **Apps that flicker** turns G-SYNC off for the desktop apps you check, such as a browser or the Xbox app. Games keep it. An app picks the change up the next time it starts.
 
-**Vulkan and OpenGL games**: with *Prefer layered on DXGI swapchain*, the driver shows these games the way DirectX games are shown. That means less latency, and G-SYNC in borderless windows.
+**Vulkan and OpenGL games**: with *Prefer layered on DXGI swapchain*, the driver shows these games the way DirectX games are shown. That means less latency, and G-SYNC in borderless windows. By hand, it is in NVIDIA Control Panel > Manage 3D settings.
 
 On AMD and Intel cards this tab is called FreeSync or VRR and shows what the driver reports. AMD has no settings for doubling or smoothing. If one game still flickers, turn FreeSync off for that game in AMD Software, or variable refresh off in Intel Graphics Software.
 
 ## Motion clarity
 
-Motion clarity is experimental. It comes only in the Experimental build and is off until you check **Allow motion clarity in games (experimental)** and pick a mode for a game. It hasn't been tried on many displays yet.
+Motion clarity is experimental. It comes only in the Experimental build and is off until you turn on **Motion clarity (experimental)** and pick a mode for a game. It hasn't been tried on many displays yet.
 
 Pictures on an OLED or LCD stay lit until the next one arrives, and your eyes smear them while they follow something moving. These modes keep each picture up for a shorter time.
 
@@ -110,7 +119,7 @@ Some monitors and TVs have their own version of this: G-SYNC Pulsar, a flashing 
 **Fixes for HDR games** are for a game that already has HDR, its own or from a mod.
 
 - *Deeper blacks* is for dark scenes that look gray on an OLED.
-- *Fit highlights to the display* is for games that send brighter highlights than your display can show. Set **Game's peak brightness** to the number in the game's HDR menu. If it already fits your display, Flatline leaves the highlights alone.
+- *Fit highlights to the display* is for games that send brighter highlights than your display can show. Set **Game's peak** to the number in the game's HDR menu. If it already fits your display, Flatline leaves the highlights alone.
 
 **Make this game HDR** shows an SDR game in HDR. With highlights off, it only fixes the washed-out look Windows gives SDR games in HDR. With *Brighter highlights*, the brightest parts go up to the value you set, and menus that stay on screen get brighter too, so a lower value is easier on an OLED. Turn off RTX HDR and Windows Auto HDR for the same game.
 
@@ -126,10 +135,10 @@ These come only in the Experimental build. Each one is off until you turn it on.
 
 | Feature | Where | Good to know |
 | --- | --- | --- |
-| **Keep overlays out of games** | Settings > Experimental | The overlays you pick can't load into any game. Their own apps keep working. If an Epic, EA or Ubisoft game doesn't start, allow that overlay again. |
+| **Keep overlays out of games** | Settings > Experimental | The overlays you pick can't load into any game. Their own apps keep working. ReShade, Special K and your GPU's own tools are never blocked. If an Epic, EA or Ubisoft game doesn't start, allow that overlay again. |
 | **Stop RGB and sensor apps** | Settings > Experimental | Stops the services and startup entries of the apps you pick. If one controls your fans or pump, they go back to their defaults, so check your temperatures afterward. |
 | **Motion clarity** | Motion tab | See [above](#motion-clarity). |
 | **Lower the cap in heavy scenes** | Overview, under Pacing | Steps the cap down when the game can't hold it, and back up after 15 seconds with room. Not in games with NVIDIA Reflex or frame generation, or with NVIDIA pacing. If the game lowers its own resolution in heavy scenes, use only one of the two. |
-| **AMD switches** | FreeSync tab, on AMD cards | FreeSync off for apps that flicker, and Radeon Chill as the cap in games with anti-cheat. Turn off Radeon Anti-Lag and Radeon Boost first. Not tried on a real AMD card yet. |
+| **AMD switches** | FreeSync tab, on AMD cards | FreeSync off for apps that flicker, and Radeon Chill as the cap in games with anti-cheat. Turn off Radeon Anti-Lag and Radeon Boost first. Your own Chill setting comes back afterward. Not tried on a real AMD card yet. |
 
 **Before and after** compares each game's sessions from before and after your last change: 3 to 10 sessions of a minute or longer on each side. Differences under 15% count as about the same.

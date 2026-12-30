@@ -249,7 +249,7 @@ std::wstring HdrDisplaySummary(const HdrDisplayFacts& d) {
     };
     add(L"Peak", d.peakNits);
     add(L"full screen", d.fullFrameNits);
-    add(L"SDR content", d.sdrWhiteNits);
+    add(L"SDR", d.sdrWhiteNits);
     if (d.calibrated >= 0) s += (s.empty() ? L"" : L", ") + std::wstring(d.calibrated == 1 ? L"calibrated" : L"not calibrated");
     if (!s.empty()) s += L".";
     return s;
@@ -275,8 +275,8 @@ std::wstring HdrFixIdleText(const HdrGameFacts& g) {
 }
 
 std::wstring HdrGameSummary(const HdrGameFacts& g) {
-    if (!g.running) return L"No game running.";
-    std::wstring s = (g.name.empty() ? std::wstring(L"Game") : g.name) + L"\nOutput: ";
+    if (!g.running) return {};
+    std::wstring s = L"Output: ";
     switch (g.signal) {
     case HdrSignal::Sdr: s += L"SDR"; break;
     case HdrSignal::Scrgb:
