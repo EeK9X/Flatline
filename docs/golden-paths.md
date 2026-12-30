@@ -112,7 +112,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     After it goes off, "Automatically manage color for apps" is switched off and on again if it was on, and is never left
     off (bug fixed in 2.16). Unit: color_management_tests. UI: Every tab (HDR switch).
     "Make this game HDR" keeps its request while a game starts, and is in the game before it sets up its picture, however
-    fast it is (bugs fixed in 2.16, Experimental only). The screen shows the HDR picture, also with Steady motion, and the report says so. UI:
+    fast it is (bugs fixed in 2.16, Experimental only). The screen shows the HDR picture and the report says so, and Steady motion runs with it. UI:
     SDR to HDR (small DirectX 11 games, on a test display). DirectX 12 games and a real HDR display: EeK's PC.
 66. Each Guide link opens its own section of docs/GUIDE.md, and the section exists (2.11). UI: Every tab (Guide links). Lint:
     every Guide link has its section.
