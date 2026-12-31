@@ -109,6 +109,7 @@ With **60 fps · display at 120 Hz**, the display switches to 120 Hz while the g
 Some monitors and TVs have their own version of this: G-SYNC Pulsar, a flashing backlight (ULMB, ELMB, DyAc, PureXP, MPRT, Aim Stabilizer) or black frames (LED Clear Motion on Samsung, OLED Motion on LG, ELMB on ASUS). **Set up display strobing** adds a mode that works with it.
 
 - **G-SYNC Pulsar** needs G-SYNC on and an NVIDIA card. It turns itself off below 90 fps, or 75 if you lower that in the monitor's menu. Keep a cap below the refresh rate, and update the monitor's firmware: updates in 2026 removed double images at low frame rates.
+- **60 fps games on a Pulsar monitor:** use ULMB2 60 Hz instead, which needs firmware 1.1.4 or later. Turn G-SYNC off in the NVIDIA app, pick 60 Hz in Windows, turn ULMB2 60 Hz on in the monitor's menu, and turn V-SYNC on in the game. Then set the display up again as a flashing backlight. It flickers more than Pulsar, most of all on still pictures.
 - **The others** need G-SYNC, FreeSync or VRR off, and a refresh rate they work at. A rate below the display's highest often leaves fewer ghost images. A shorter pulse width is sharper and darker.
 - Don't combine them with Black frames or CRT beam. Two kinds of flashing at once double or darken the picture.
 

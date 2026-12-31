@@ -44,6 +44,9 @@ constexpr MotionMode DisplayStrobePresents(DisplayStrobeKind kind) {
 
 // Pulsar turns itself off below this frame rate. The monitor's menu can lower it to 75.
 constexpr int kPulsarLowFps = 90;
+// Up to here a game is taken for one locked to 60 fps, which Pulsar monitors can flash for at a fixed 60 Hz instead
+// (ULMB2 60 Hz, since firmware 1.1.4: NVIDIA support answer 5803).
+constexpr double kUlmb60Fps = 62;
 
 // A display's own black frames leave each picture lit for about half the time (as the reviews measured);
 // without them a picture is lit for one whole refresh, at up to `topHz`. True when Steady motion at `topHz` smears no more than they do at `flashHz`.
