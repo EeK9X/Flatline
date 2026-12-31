@@ -1,7 +1,7 @@
 {
-  "version": "2.16.566",
-  "zip": "Flatline-2.16.566-experimental-portable.zip",
-  "sha256": "a974156954d9f7ed6f164501a8458d7740db9895ee2434af93207b6c943f24e9",
+  "version": "2.17.586",
+  "zip": "Flatline-2.17.586-experimental-portable.zip",
+  "sha256": "ef9267d69af82d0c16d455b7551b8eea2128e6d8a2a2b0d690eeee58a2c1bfc0",
   "channel": "experimental",
-  "notes": "- Fixed: \"Make this game HDR\" often did nothing. Flatline turned it off again by mistake while the game was starting, and could be too late in games that start quickly. Turn on Windows HDR and this setting, then start the game\n- Fixed: after a session with motion clarity, the Analyzer and the report could show a wrong display rate and flicker risk for the whole session. They came from the few frames before the motion clarity window opened. The Analyzer now shows a dash there\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.16"
+  "notes": "- Fixed: Black frames and CRT beam could stay on \"checking\" for good and lower the game's frame rate. The check now takes 15 seconds and leaves the frame rate alone\n- If your display can't pass the check, the mode turns itself off, usually within seconds, and says why and what to use instead\n- The Motion tab and the guide say how to get clear motion in 60 fps games on a G-SYNC Pulsar monitor (ULMB2 60 Hz)\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.16"
 }
