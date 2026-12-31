@@ -12366,6 +12366,13 @@ bool ChangeWindowsHdr(bool on, HMONITOR monitor) {
     return ok;
 }
 
+void DoHdrStep(core::HdrStep step, HMONITOR monitor) {
+    const bool on = step == core::HdrStep::TurnOn;
+    if (on) g_hdrKeepDisplay = MonitorName(monitor);
+    g_hdrKeeper.Done(step, on || step == core::HdrStep::TurnOff ? ChangeWindowsHdr(on, monitor) : true);
+    SaveHdrKeeper();
+}
+
 // A game starts, before the limiter follows it.
 void NoteHdrStart(DWORD pid, const std::wstring& exe) {
     if (RuleFor(exe).sdrHdr) { g_hdrKeepGame = pid; g_hdrKeepExe = exe; }
@@ -12406,11 +12413,7 @@ void KeepWindowsHdr() {
     facts.supported = display.hdrSupported;
     facts.on = display.hdrOn;
     facts.nowMs = static_cast<int64_t>(GetTickCount64());
-    const auto step = g_hdrKeeper.Next(facts);
-    if (step == core::HdrStep::None) { SaveHdrKeeper(); return; }
-    if (step == core::HdrStep::TurnOn) g_hdrKeepDisplay = MonitorName(monitor);
-    g_hdrKeeper.Done(step, step == core::HdrStep::Release || ChangeWindowsHdr(step == core::HdrStep::TurnOn, monitor));
-    SaveHdrKeeper();
+    DoHdrStep(g_hdrKeeper.Next(facts), monitor);
 }
 
 // Flatline starts: HDR left on by one that didn't close properly goes off, or stays while its game still runs.
@@ -12432,9 +12435,7 @@ void EndWindowsHdr() {
     const HMONITOR monitor = g_hdrKeeper.Ours() ? MonitorNamed(g_hdrKeepDisplay) : nullptr;
     if (!monitor) return;   // Not connected: the next start sees to it.
     const auto display = spikebuster::hdr::ReadDisplay(monitor);
-    const auto step = g_hdrKeeper.Closing(display.known, display.hdrOn, static_cast<int64_t>(GetTickCount64()));
-    g_hdrKeeper.Done(step, step == core::HdrStep::Release || ChangeWindowsHdr(false, monitor));
-    SaveHdrKeeper();
+    DoHdrStep(g_hdrKeeper.Closing(display.known, display.hdrOn, static_cast<int64_t>(GetTickCount64())), monitor);
 }
 
 // 2.11: Windows HDR on or off by a click. Turned on while no game runs, it stays that way when Flatline closes.

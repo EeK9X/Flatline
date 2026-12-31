@@ -28,7 +28,7 @@ std::wstring DetectAntiCheat(const std::wstring& exeName,
 // game. All three load FlatlinePacer.dll into it, whatever limiter the game uses.
 enum class LoadAsk {
     None,        // Checked and nothing found (2.19, EeK's choice), or told before in this game.
-    FirstTime,   // The game isn't running, so it couldn't be checked: say once per game that it loads into the game.
+    FirstTime,   // It couldn't be checked, mostly because the game isn't running: say once per game that it loads into the game.
     Risk,        // The user allowed Flatline's limiter in spite of anti-cheat: each feature asks on its own, every time.
     Refuse,      // Anti-cheat found: it can't be used.
 };
