@@ -182,7 +182,7 @@ TEST(GameRulesKeepTheEngine) {
 TEST(FeaturesThatLoadIntoAGameAskFirst) {
     // (found, "Flatline anyway", checked, told before)
     CHECK(LoadAskFor(false, false, false, false) == LoadAsk::FirstTime);   // Closed: it couldn't be checked.
-    CHECK(LoadAskFor(false, false, true, false) == LoadAsk::None);   // 2.18, EeK: no warning where nothing was found.
+    CHECK(LoadAskFor(false, false, true, false) == LoadAsk::None);   // 2.19, EeK: no warning where nothing was found.
     CHECK(LoadAskFor(false, false, false, true) == LoadAsk::None);
     for (const bool checked : {false, true}) {
         CHECK(LoadAskFor(true, false, checked, false) == LoadAsk::Refuse);

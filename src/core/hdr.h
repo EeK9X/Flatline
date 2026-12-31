@@ -120,7 +120,7 @@ std::vector<HdrNote> HdrNotes(const HdrDisplayFacts& display, const HdrGameFacts
 // the game (out of any app's reach), or plain SDR.
 std::wstring HdrFixIdleText(const HdrGameFacts& game);
 
-// 2.18: whether "Fix this game's HDR" can be turned on: for HDR of the game's own or from a mod. Where that isn't known
+// 2.19: whether "Fix this game's HDR" can be turned on: for HDR of the game's own or from a mod. Where that isn't known
 // yet it can, as only Flatline's part in the game can tell. `note`: why not.
 struct HdrFixOffer {
     bool enabled = false;

@@ -1001,7 +1001,7 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         Pause(500);
         Check(!on(kIdSdrHdrOn) && !Contains(ReadFileText(rules), L"sdr-hdr=1"), L"Load question: with anti-cheat, the switch stays off");
         fs::remove_all(antiCheat, ec);
-        // 2.18 (EeK): nothing found in a game that runs, so no pop-up.
+        // 2.19 (EeK): nothing found in a game that runs, so no pop-up.
         ClickLater(main, kIdSdrHdrOn);
         Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && waitFor([&] { return on(kIdSdrHdrOn); }, 3000), L"Load question: without anti-cheat, the switch turns on without a question");
         Check(!IsWindowEnabled(Control(main, kIdHdrFixOn)), L"HDR: Fix this game's HDR is gray while Make this game HDR is on");
@@ -1295,8 +1295,8 @@ void SdrHdrRun(const fs::path& exe, bool onlySwitch) {
     }
     Check(Contains(ReadFileText(hdr), L"on"), L"Windows HDR: on before the games, it stays on after them");
 
-    // 2.18: Windows HDR goes on for a game made HDR, and off with it. Turned on for a game that runs already, the
-    // setting asks for a restart: before 2.18 it called a DirectX 12 game "not DirectX 11 or 12".
+    // 2.19: Windows HDR goes on for a game made HDR, and off with it. Turned on for a game that runs already, the
+    // setting asks for a restart: before 2.19 it called a DirectX 12 game "not DirectX 11 or 12".
     const auto waitFor = [&](auto test, int ms) { for (int waited = 0; waited < ms; waited += 100) { if (test()) return true; Pause(100); } return test(); };
     const auto hdrOn = [&] { return Contains(ReadFileText(hdr), L"on"); };
     const auto status = [&] { return Text(Control(main, kIdSdrHdrStatus)); };

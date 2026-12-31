@@ -27,7 +27,7 @@ std::wstring DetectAntiCheat(const std::wstring& exeName,
 // 2.01: what to ask before motion clarity, the HDR fixes or SDR to HDR is turned on for a
 // game. All three load FlatlinePacer.dll into it, whatever limiter the game uses.
 enum class LoadAsk {
-    None,        // Checked and nothing found (2.18, EeK's choice), or told before in this game.
+    None,        // Checked and nothing found (2.19, EeK's choice), or told before in this game.
     FirstTime,   // The game isn't running, so it couldn't be checked: say once per game that it loads into the game.
     Risk,        // The user allowed Flatline's limiter in spite of anti-cheat: each feature asks on its own, every time.
     Refuse,      // Anti-cheat found: it can't be used.

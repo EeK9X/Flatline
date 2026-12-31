@@ -73,8 +73,8 @@ static void FromBefore201(GameRule& rule) {
     else rule.loadTold = rule.LoadsFeatures();
 }
 
-// A game saved before 2.18. "Off (SDR brightness)" was the default highlights, so where SDR to HDR is off nobody picked it.
-static void FromBefore218(GameRule& rule) {
+// A game saved before 2.19. "Off (SDR brightness)" was the default highlights, so where SDR to HDR is off nobody picked it.
+static void FromBefore219(GameRule& rule) {
     if (!rule.sdrHdr) rule.sdrHdrHighlights = 1;
 }
 
@@ -160,9 +160,9 @@ void GameRules::Read(std::wistream& in) {
         // Field 25: told that the features load into the game (2.01).
         if (f.size() >= 25) rule.loadTold = ToInt(f[24], 0, 0, 1) != 0;
         else FromBefore201(rule);
-        // Field 26: SDR to HDR colors (2.18).
+        // Field 26: SDR to HDR colors (2.19).
         if (f.size() >= 26) rule.sdrHdrColors = ToInt(f[25], kSdrHdrColorsDefault, kSdrHdrColorsDefault, kSdrHdrColorsMax);
-        else FromBefore218(rule);
+        else FromBefore219(rule);
         m_rules[LowerName(f[0])] = rule;
     }
 }
@@ -305,7 +305,7 @@ bool ReadAppProfile(const std::wstring& text, std::wstring& exe, GameRule& rule)
     }
     if (!loadToldSeen) FromBefore201(rule);
     if (!highlightsSeen) rule.sdrHdrHighlights = 1;   // A profile from before 1.51.
-    if (!colorsSeen) FromBefore218(rule);
+    if (!colorsSeen) FromBefore219(rule);
     return !exe.empty();
 }
 

@@ -342,7 +342,7 @@ TEST(SdrGameOnHdrDisplayGetsANote) {
     CHECK(HdrNotes(display, game).empty());
 }
 
-// 2.18: "Fix this game's HDR" is for HDR of the game's own or from a mod.
+// 2.19: "Fix this game's HDR" is for HDR of the game's own or from a mod.
 TEST(HdrFixIsOfferedWhereThereIsHdrToFix) {
     HdrDisplayFacts display;
     display.known = display.hdrSupported = display.hdrOn = true;

@@ -211,7 +211,7 @@ bool SetWindowsHdr(HMONITOR monitor, bool on) {
     return true;
 }
 
-// 2.18: whether the setting is on is only read once HDR is off (core/color_management.h): what Windows says about it
+// 2.19: whether the setting is on is only read once HDR is off (core/color_management.h): what Windows says about it
 // while HDR is on isn't documented.
 void ReapplyColors(HMONITOR monitor) {
     FinishColors();

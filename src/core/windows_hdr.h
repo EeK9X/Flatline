@@ -1,4 +1,4 @@
-// Windows HDR for a game that Flatline makes HDR (2.18): on while such a game runs, off again when it closes. Only HDR
+// Windows HDR for a game that Flatline makes HDR (2.19): on while such a game runs, off again when it closes. Only HDR
 // that Flatline turned on goes off: a display that was in HDR before the game stays in HDR.
 #pragma once
 

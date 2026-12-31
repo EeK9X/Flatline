@@ -132,7 +132,7 @@ TEST(SdrHdrHighlightsAreSavedAndOldRulesKeepTheirLook) {
         back.Read(text);
         CHECK(back.Get(L"game.exe").sdrHdrHighlights == value);
     }
-    // New games start with brighter highlights (2.18); a game that already had SDR to HDR on before 1.51 has them too.
+    // New games start with brighter highlights (2.19); a game that already had SDR to HDR on before 1.51 has them too.
     CHECK(GameRule{}.sdrHdrHighlights == 1);
     GameRule on;
     on.sdrHdr = true;
@@ -146,8 +146,8 @@ TEST(SdrHdrHighlightsAreSavedAndOldRulesKeepTheirLook) {
     CHECK(old.sdrHdr && old.sdrHdrHighlights == 1);
 }
 
-// 2.18: "Off" was the default before, so it stays only where SDR to HDR was on.
-TEST(SdrHdrHighlightsFromBefore218) {
+// 2.19: "Off" was the default before, so it stays only where SDR to HDR was on.
+TEST(SdrHdrHighlightsFromBefore219) {
     const auto old = [](bool on) {
         GameRule rule;
         rule.sdrHdr = on;
@@ -169,7 +169,7 @@ TEST(SdrHdrHighlightsFromBefore218) {
     CHECK(old(true).sdrHdrColors == kSdrHdrColorsDefault);
 }
 
-// 2.18: the Colors slider.
+// 2.19: the Colors slider.
 TEST(SdrHdrColorsMoveAwayFromGrayAndKeepTheRest) {
     const auto luma = [](const double* c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
     const auto spread = [](const double* c) { return std::max({c[0], c[1], c[2]}) - std::min({c[0], c[1], c[2]}); };

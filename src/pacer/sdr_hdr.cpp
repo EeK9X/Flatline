@@ -56,7 +56,7 @@ constexpr UINT kMaxBuffers = 16;
 
 bool g_atStart = false;   // The hooks were in before the game's first swap chain, or its device waited for them (AllowHold).
 
-// 2.18: the game's display is in HDR now, or nobody can tell. ReportHdr (pacer_dll.cpp) follows it once a second, from the game's first frame.
+// 2.19: the game's display is in HDR now, or nobody can tell. ReportHdr (pacer_dll.cpp) follows it once a second, from the game's first frame.
 // Only for a game joined as it started: elsewhere a swap chain is only converted while the display is in HDR.
 bool DisplayInHdr() {
     const core::PacerBlock* b = g_block;
@@ -70,7 +70,7 @@ void WriteState(int32_t state, int32_t reason = core::kSdrHdrReasonNone) {
     if (b->sdrHdrReason != reason) b->sdrHdrReason = reason;
 }
 
-// The 8-bit SDR formats a swap chain is converted from, and their typeless family. The _SRGB ones (2.18) are older
+// The 8-bit SDR formats a swap chain is converted from, and their typeless family. The _SRGB ones (2.19) are older
 // Direct3D 11 games' bitblt swap chains; the flip model doesn't take them, its 16-bit float buffers don't care.
 bool Typeless8Bit(DXGI_FORMAT format, DXGI_FORMAT& typeless) {
     switch (format) {
@@ -150,7 +150,7 @@ cbuffer Params : register(b0) {
     float height;
     float first;    // 1: no amount from an earlier frame yet.
     float colors;   // 1.51: 1 = "Bright colors" (brightness leans toward the brightest channel).
-    float vivid;    // 2.18: the Colors slider, 1 = as the game drew them (core::SdrHdrColors).
+    float vivid;    // 2.19: the Colors slider, 1 = as the game drew them (core::SdrHdrColors).
     float3 unused;
 };
 Texture2D<float4> game : register(t0);
@@ -208,7 +208,7 @@ float Scene(float4 pos : SV_Position) : SV_Target {
     return previous + (target - previous) * rate;
 }
 
-// 2.18: core::SdrHdrColors.
+// 2.19: core::SdrHdrColors.
 float3 Vivid(float3 c) {
     if (vivid <= 1.001) return c;
     static const float3x3 to2020 = {0.627404, 0.329283, 0.043313, 0.069097, 0.919540, 0.011362, 0.016391, 0.088013, 0.895595};
@@ -267,7 +267,7 @@ Constants ConstantsNow(UINT width, UINT height, bool first) {
     const core::PacerBlock* b = g_block;
     const bool hdr = DisplayInHdr();
     const bool on = b && b->sdrHdrOn && hdr;
-    // On an SDR display (2.18) scRGB's 1.0 is white, and Windows puts the sRGB curve back: the game's picture as it was.
+    // On an SDR display (2.19) scRGB's 1.0 is white, and Windows puts the sRGB curve back: the game's picture as it was.
     const double paper = !hdr ? 80.0 : b && b->sdrHdrWhiteNits >= 80 ? b->sdrHdrWhiteNits : 200.0;
     // Turned off in the game: plain SDR at paper white until the swap chain is made again.
     const double peak = on && b->sdrHdrPeakNits > 0 ? b->sdrHdrPeakNits : paper;
@@ -810,7 +810,7 @@ public:
         if (!m_standIn) return false;
         const auto held = [this] { m_standIn->AddRef(); return m_standIn->Release() > 2; };   // Flatline holds it twice: itself and its view.
         if (!held()) return false;
-        m_ctx->Flush();   // 2.18: a view the game let go of just now may still be waiting to be destroyed.
+        m_ctx->Flush();   // 2.19: a view the game let go of just now may still be waiting to be destroyed.
         return held();
     }
 
@@ -1042,7 +1042,7 @@ bool ShouldConvert(IUnknown* device, const Shape& shape, IUnknown* factory, HWND
         return false;
     }
     if (const int32_t reason = BlockedReason(d3d12)) { WriteState(core::kSdrHdrBlocked, reason); return false; }
-    // 2.18: a game joined as it starts is converted whatever the display shows: Windows HDR may still be on its way on.
+    // 2.19: a game joined as it starts is converted whatever the display shows: Windows HDR may still be on its way on.
     if (!g_atStart && !DisplayHdr(factory, window)) { WriteState(core::kSdrHdrDisplaySdr); return false; }
     return true;
 }
@@ -1619,7 +1619,7 @@ void BeforePresent(IDXGISwapChain* swapChain) {
     if (s_checked != swapChain) {
         s_checked = swapChain;
         IUnknown* device = nullptr;
-        // 2.18: a Direct3D 12 swap chain gives out its device, not its queue: DirectX 12 games that ran already were told
+        // 2.19: a Direct3D 12 swap chain gives out its device, not its queue: DirectX 12 games that ran already were told
         // that SDR to HDR doesn't work in them.
         s_supported = (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D12Device), reinterpret_cast<void**>(&device))) && device) ||
                       (device = Direct3D11Device(swapChain)) != nullptr;

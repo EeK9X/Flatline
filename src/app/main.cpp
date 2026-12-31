@@ -239,7 +239,7 @@ enum : int {
     // HDR tab: SDR to HDR (1.43).
     kIdSdrHdrHeader = 2100, kIdSdrHdrHint, kIdSdrHdrOn, kIdSdrHdrPeakLabel, kIdSdrHdrPeak, kIdSdrHdrPeakReadout, kIdSdrHdrPeakInfo,
     kIdSdrHdrLimit, kIdSdrHdrSrgb, kIdSdrHdrStatus, kIdSdrHdrHighlightsLabel, kIdSdrHdrHighlights,   // 1.51
-    kIdSdrHdrColorsLabel, kIdSdrHdrColors, kIdSdrHdrColorsReadout,   // 2.18
+    kIdSdrHdrColorsLabel, kIdSdrHdrColors, kIdSdrHdrColorsReadout,   // 2.19
     // HDR tab: ReShade preset import (1.44).
     kIdPresetHeader = 2120, kIdPresetHint, kIdPresetImport, kIdPresetStatus,
     kIdHdrMore = 2125,                   // 2.15: Presets and mods.
@@ -385,7 +385,7 @@ struct Settings {
     // 1.79: the check at start (Settings > About > Check at startup): on by default, and the Unix time of the last answer (0: never).
     bool autoUpdateCheck = true;
     long long lastUpdateCheck = 0;
-    std::wstring windowsHdrOurs;   // 2.18: the display Flatline turned HDR on for a game on and hasn't turned it off yet (core::HdrKeeper).
+    std::wstring windowsHdrOurs;   // 2.19: the display Flatline turned HDR on for a game on and hasn't turned it off yet (core::HdrKeeper).
     // 1.48: experimental features' settings ("exp." keys, lower case). Kept as text so the Stable
     // build keeps them untouched when it saves, and its undo code can still read them.
     std::map<std::wstring, std::wstring> experimental;
@@ -527,7 +527,7 @@ struct Controls {
     HWND hdrFixGamePeakLabel{}, hdrFixGamePeak{};   // 1.50
     HWND hdrMore{}, sdrHdrHeader{}, sdrHdrHint{}, sdrHdrOn{}, sdrHdrPeakLabel{}, sdrHdrPeak{}, sdrHdrPeakReadout{}, sdrHdrPeakInfo{}, sdrHdrLimit{}, sdrHdrSrgb{}, sdrHdrStatus{};
     HWND sdrHdrHighlightsLabel{}, sdrHdrHighlights{};   // 1.51
-    HWND sdrHdrColorsLabel{}, sdrHdrColors{}, sdrHdrColorsReadout{};   // 2.18
+    HWND sdrHdrColorsLabel{}, sdrHdrColors{}, sdrHdrColorsReadout{};   // 2.19
     HWND presetHeader{}, presetHint{}, presetImport{}, presetStatus{};   // 1.44
 };
 
@@ -10304,7 +10304,7 @@ int LayoutSettingsPage(int w) {
         Place(c.expHint, 0, y, hintW, hintH);
         y += hintH + Ui(4);
         const int indent = Ui(24);   // Under the switch it belongs to, while that is on.
-        // One below the other, so all three are as wide as the longest name needs (2.18).
+        // One below the other, so all three are as wide as the longest name needs (2.19).
         const int chooseW = std::min(w - indent, std::max({ButtonW(L"Choose overlays"), ButtonW(L"Choose apps"), ButtonW(L"Before and after")}));
         Place(c.expOverlayBlock, 0, y, w, row);
         y += row + RowGap();
@@ -11916,7 +11916,7 @@ core::HdrGameFacts HdrGameNow() {
     return g;
 }
 
-core::HdrKeeper g_hdrKeeper;   // 2.18: KeepWindowsHdr.
+core::HdrKeeper g_hdrKeeper;   // 2.19: KeepWindowsHdr.
 bool WindowsHdrOn() { return g_hdrDisplay.known && g_hdrDisplay.hdrOn; }
 
 HMONITOR HdrMonitor() {   // The game's display, or this window's.
@@ -11948,7 +11948,7 @@ core::HdrDisplayFacts HdrFactsOf(HMONITOR monitor) {
     return monitor == g_hdrDisplayMonitor && !g_hdrDisplayStale ? g_hdrDisplay : spikebuster::hdr::ReadDisplay(monitor);
 }
 
-// 2.18: the display a game's HDR features, or Flatline's Windows HDR, last ran on. Its colors can stay wrong when HDR
+// 2.19: the display a game's HDR features, or Flatline's Windows HDR, last ran on. Its colors can stay wrong when HDR
 // goes off there, here or in Windows (its settings, Win+Alt+B): core/color_management.h.
 std::wstring g_hdrUsed;
 bool g_hdrUsedOn = false;   // HDR was seen on there: it can take seconds to come on.
@@ -12269,7 +12269,7 @@ void NoteHdrState() {
 
 // For the report.
 std::wstring HdrReport() {
-    if (g_hdrDisplayStale) ReadHdrDisplay();   // "unknown" said nothing (2.18).
+    if (g_hdrDisplayStale) ReadHdrDisplay();   // "unknown" said nothing (2.19).
     std::wostringstream out;
     out << L"Windows HDR: " << (!g_hdrDisplay.known ? L"unknown" : g_hdrDisplay.hdrOn ? L"on. " : L"off") << core::HdrDisplaySummary(g_hdrDisplay) << (g_hdrKeeper.Ours() ? L" Turned on by Flatline." : L"") << L"\n";
     if (const auto colors = spikebuster::hdr::ColorReport(HdrMonitor()); !colors.empty()) out << L"Windows colors: " << colors << L"\n";
@@ -12322,7 +12322,7 @@ bool PhosphorMakesHdr() {
 
 std::wstring g_hdrSwitchMessage;   // Windows refused; gone at the next click or display change.
 
-// 2.18: Windows HDR on for a game with "Make this game HDR", and off again when it closes, unless it was on before.
+// 2.19: Windows HDR on for a game with "Make this game HDR", and off again when it closes, unless it was on before.
 // Experimental only until EeK has seen it on a real HDR display, as SdrHdrRequest::holdGame.
 DWORD g_hdrKeepGame = 0;          // The game it is kept for.
 std::wstring g_hdrKeepExe;
@@ -12700,7 +12700,7 @@ int LayoutHdrPage(int w) {
         Place(control, indent, y, w - indent, h);
         y += h + Ui(8);
     };
-    // What a switch does in the game now, right under it (2.18).
+    // What a switch does in the game now, right under it (2.19).
     auto status = [&](HWND control) {
         const auto value = ControlText(control);
         SetVisible(control, !value.empty());
@@ -12727,7 +12727,7 @@ int LayoutHdrPage(int w) {
                 slider(c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout);
                 note(c.sdrHdrPeakInfo);
             }
-            slider(c.sdrHdrColorsLabel, c.sdrHdrColors, c.sdrHdrColorsReadout);   // 2.18
+            slider(c.sdrHdrColorsLabel, c.sdrHdrColors, c.sdrHdrColorsReadout);   // 2.19
             if (brighter) check(c.sdrHdrLimit, indent);
             check(c.sdrHdrSrgb, indent);
             y += RowGap();
@@ -12769,7 +12769,7 @@ int LayoutHdrPage(int w) {
     if (g_hdrMoreOpen) {
         header(c.presetHeader);
         text(c.presetHint, Ui(8));
-        const int single = std::min(w, std::max(ButtonW(ControlText(c.presetImport).c_str()), ButtonW(ControlText(c.hdrFind).c_str())));   // Each alone in its row, equally wide (2.18).
+        const int single = std::min(w, std::max(ButtonW(ControlText(c.presetImport).c_str()), ButtonW(ControlText(c.hdrFind).c_str())));   // Each alone in its row, equally wide (2.19).
         Place(c.presetImport, 0, y, single, row);
         y += row + Ui(8);
         text(c.presetStatus, Ui(8));
@@ -12785,7 +12785,7 @@ int LayoutHdrPage(int w) {
             SetVisible(c.hdrModLinks[i], shown);
             if (shown) links.push_back(c.hdrModLinks[i]);
         }
-        if (!links.empty()) y = FlowButtons(links, y, w) + Ui(8);   // Equally wide (2.18); a mod's name that is longer ends in "…".
+        if (!links.empty()) y = FlowButtons(links, y, w) + Ui(8);   // Equally wide (2.19); a mod's name that is longer ends in "…".
         text(c.hdrModsWarnings, Ui(8));
     }
     y += Ui(12);
@@ -15847,7 +15847,7 @@ int RunUninstall(bool fromSetup, bool silent) {
         if (!RevertExperimentalFeatures(experimentalUndone, error)) problems += error + L"\n";
         if (flatline::othergpu::HasBackup()) needed.push_back(AmdBackupPath().filename().wstring());
     }
-    // Windows HDR that Flatline turned on for a game and couldn't turn off (2.18).
+    // Windows HDR that Flatline turned on for a game and couldn't turn off (2.19).
     if (const HMONITOR monitor = MonitorNamed(g_settings.windowsHdrOurs)) {
         if (spikebuster::hdr::SetWindowsHdr(monitor, false)) {
             spikebuster::hdr::FinishColors();
@@ -16309,6 +16309,11 @@ void ShowScreenshotDemo(int tab) {
     pc::HostStatus live;   // Flatline's limiter running in the sample game.
     live.state = pc::HostState::Running; live.processId = g_limiterPid; live.pacerState = core::PacerState::Ready;
     live.lastHook = L"DXGI"; live.presents = live.pacedFrames = 1380;
+    if (tab == kHdrTab) {   // An SDR game that Flatline makes HDR.
+        g_overlays.hdrTools.clear();
+        live.dllVersion = FLATLINE_VERSION_MAJOR * 10000 + FLATLINE_VERSION_MINOR * 100;
+        live.hdrSignal = core::HdrSignal::Scrgb; live.hdrMadeBy = core::HdrMadeBy::Flatline; live.sdrHdrState = core::kSdrHdrRunning;
+    }
     pc::SetSampleStatus(live);
     g_sessionProcess = g_limiterExe;   // Named on the Analyzer.
     g_fastStats = g_analyzer.RecentStats(kFastWindowSeconds);   // As AnalyzerTick does with live frames.
@@ -17570,7 +17575,7 @@ void HandleSlider(HWND slider, int code) {
         SyncSdrHdrControls();
         return;
     }
-    if (slider == c.sdrHdrColors) {   // 2.18, likewise.
+    if (slider == c.sdrHdrColors) {   // 2.19, likewise.
         snap(5);
         if (!LimiterHasGame()) return;
         auto rule = RuleFor(g_limiterExe);
