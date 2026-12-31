@@ -69,6 +69,7 @@
 #include "../core/feedback.h"
 #include "../core/hdr_fix.h"
 #include "../core/sdr_hdr.h"
+#include "../core/windows_hdr.h"
 #include "../core/reshade_preset.h"
 #include "../core/latency.h"
 #include "../core/limiter_store.h"
@@ -238,6 +239,7 @@ enum : int {
     // HDR tab: SDR to HDR (1.43).
     kIdSdrHdrHeader = 2100, kIdSdrHdrHint, kIdSdrHdrOn, kIdSdrHdrPeakLabel, kIdSdrHdrPeak, kIdSdrHdrPeakReadout, kIdSdrHdrPeakInfo,
     kIdSdrHdrLimit, kIdSdrHdrSrgb, kIdSdrHdrStatus, kIdSdrHdrHighlightsLabel, kIdSdrHdrHighlights,   // 1.51
+    kIdSdrHdrColorsLabel, kIdSdrHdrColors, kIdSdrHdrColorsReadout,   // 2.18
     // HDR tab: ReShade preset import (1.44).
     kIdPresetHeader = 2120, kIdPresetHint, kIdPresetImport, kIdPresetStatus,
     kIdHdrMore = 2125,                   // 2.15: Presets and mods.
@@ -383,6 +385,7 @@ struct Settings {
     // 1.79: the check at start (Settings > About > Check at startup): on by default, and the Unix time of the last answer (0: never).
     bool autoUpdateCheck = true;
     long long lastUpdateCheck = 0;
+    bool windowsHdrOurs = false;   // 2.18: Flatline turned Windows HDR on for a game and hasn't turned it off yet (core::HdrKeeper).
     // 1.48: experimental features' settings ("exp." keys, lower case). Kept as text so the Stable
     // build keeps them untouched when it saves, and its undo code can still read them.
     std::map<std::wstring, std::wstring> experimental;
@@ -524,6 +527,7 @@ struct Controls {
     HWND hdrFixGamePeakLabel{}, hdrFixGamePeak{};   // 1.50
     HWND hdrMore{}, sdrHdrHeader{}, sdrHdrHint{}, sdrHdrOn{}, sdrHdrPeakLabel{}, sdrHdrPeak{}, sdrHdrPeakReadout{}, sdrHdrPeakInfo{}, sdrHdrLimit{}, sdrHdrSrgb{}, sdrHdrStatus{};
     HWND sdrHdrHighlightsLabel{}, sdrHdrHighlights{};   // 1.51
+    HWND sdrHdrColorsLabel{}, sdrHdrColors{}, sdrHdrColorsReadout{};   // 2.18
     HWND presetHeader{}, presetHint{}, presetImport{}, presetStatus{};   // 1.44
 };
 
@@ -986,6 +990,7 @@ void LoadSettings() {
             else if (key == L"alwaysgames") g_settings.alwaysGames = value;
             else if (key == L"updatechannel") g_settings.updateChannel = std::clamp(std::stoi(value), -1, 1);
             else if (key == L"autoupdatecheck") g_settings.autoUpdateCheck = std::stoi(value) != 0;
+            else if (key == L"windowshdrours") g_settings.windowsHdrOurs = value == L"1";
             else if (key == L"lastupdatecheck") g_settings.lastUpdateCheck = std::max(0LL, std::stoll(value));
             else if (key.rfind(L"exp.", 0) == 0 || core::IsMovedSetting(key)) g_settings.experimental[key] = value;
         } catch (...) {}
@@ -1065,6 +1070,7 @@ bool SaveSettings() {
     if (g_settings.updateChannel >= 0) file << L"updateChannel=" << g_settings.updateChannel << L"\n";
     if (g_settings.startupMoveAsked) file << L"startupMoveAsked=1\n";
     if (!g_settings.autoUpdateCheck) file << L"autoUpdateCheck=0\n";   // On is the default: no line.
+    if (g_settings.windowsHdrOurs) file << L"windowsHdrOurs=1\n";
     if (g_settings.lastUpdateCheck > 0) file << L"lastUpdateCheck=" << g_settings.lastUpdateCheck << L"\n";
     for (const auto& [key, value] : g_settings.experimental) file << key << L"=" << value << L"\n";
     for (const auto& flag : kSavedFlags) file << flag.key << L"=" << g_settings.*flag.field << L"\n";
@@ -6360,6 +6366,8 @@ bool MotionWantedNow();
 bool HdrFixWantedNow();
 bool SdrHdrWantedNow();
 void ApplySdrHdrFor(const std::wstring& exe);
+void NoteHdrStart(DWORD pid, const std::wstring& exe);
+void RestoreWindowsHdr();
 core::MotionMode MotionModeFor(const std::wstring& exe);
 core::MotionMode MotionRuns(const std::wstring& exe);
 pc::MotionRequest MotionRequestFor(const std::wstring& exe);
@@ -7083,6 +7091,7 @@ void OnGameStart(DWORD pid) {
     if (request.mode != core::MotionMode::Off) SwitchMotionDisplayAtStart(pid, exe);
     pc::Attach(pid, RuleFor(exe).antiCheatOverride, &request);
     ApplySdrHdrFor(exe);   // Written as the DLL answers, before the game makes its swap chain.
+    NoteHdrStart(pid, exe);
 }
 
 // Once a second while monitoring: follow the game in front, keep its driver
@@ -8963,8 +8972,7 @@ int LayoutOverlayPage(int w) {
 // Two or more buttons fill the row, equally wide (EeK); when the longest name doesn't fit that way, each gets the same
 // extra room, and a page too narrow for them all gets fewer per row. One button is as wide as its name.
 // Returns the y below them.
-int FlowButtons(std::initializer_list<HWND> list, int y, int w) {
-    const std::vector<HWND> buttons(list);
+int FlowButtons(const std::vector<HWND>& buttons, int y, int w) {
     const int row = RowH(), gap = RowGap(), count = static_cast<int>(buttons.size());
     std::vector<int> need;
     for (HWND button : buttons) need.push_back(ButtonW(ControlText(button).c_str()));
@@ -10028,6 +10036,7 @@ void ShowBeforeAfter() {
 // At start. Experimental build: blocks again what an overlay update may have replaced.
 // Stable build: a feature left on by the Experimental build is turned off and undone.
 void StartExperimentalFeatures() {
+    RestoreWindowsHdr();
     if (kExperimentalBuild) {
         ApplyOverlayBlocks(nullptr, nullptr);
         SyncFreeSync();
@@ -10295,19 +10304,21 @@ int LayoutSettingsPage(int w) {
         Place(c.expHint, 0, y, hintW, hintH);
         y += hintH + Ui(4);
         const int indent = Ui(24);   // Under the switch it belongs to, while that is on.
+        // One below the other, so all three are as wide as the longest name needs (2.18).
+        const int chooseW = std::min(w - indent, std::max({ButtonW(L"Choose overlays"), ButtonW(L"Choose apps"), ButtonW(L"Before and after")}));
         Place(c.expOverlayBlock, 0, y, w, row);
         y += row + RowGap();
         if (ExpOn(kExpOverlayOn)) {
-            Place(c.expOverlayChoose, indent, y, std::min(w - indent, ButtonW(L"Choose overlays")), row);
+            Place(c.expOverlayChoose, indent, y, chooseW, row);
             y += row + RowGap();
         }
         Place(c.expBgApps, 0, y, w, row);
         y += row + RowGap();
         if (ExpOn(kExpBgAppsOn)) {
-            Place(c.expBgChoose, indent, y, std::min(w - indent, ButtonW(L"Choose apps")), row);
+            Place(c.expBgChoose, indent, y, chooseW, row);
             y += row + RowGap();
         }
-        Place(c.expCompare, 0, y, std::min(w, ButtonW(L"Before and after")), row);
+        Place(c.expCompare, 0, y, chooseW, row);
         y += row + RowGap();
     }
     open = header(kAboutSection);
@@ -10830,11 +10841,11 @@ std::wstring AntiCheatHere() {
 
 core::LoadAsk LoadAskHere(const std::wstring& antiCheat) {
     const auto rule = RuleFor(g_limiterExe);
-    return core::LoadAskFor(!antiCheat.empty(), rule.antiCheatOverride, rule.loadTold);
+    return core::LoadAskFor(!antiCheat.empty(), rule.antiCheatOverride, LimiterGameRunning(), rule.loadTold);
 }
 
 // The texts of the question before `feature` loads into a game (also drawn by --osd-preview).
-void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wstring& exe, const std::wstring& antiCheat, bool running, std::wstring& heading, std::wstring& content) {
+void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wstring& exe, const std::wstring& antiCheat, std::wstring& heading, std::wstring& content) {
     const std::wstring found = antiCheat.empty() ? std::wstring(L"anti-cheat") : antiCheat;
     if (ask == core::LoadAsk::Refuse) {
         heading = feature + L" can't be used in this game";
@@ -10844,7 +10855,7 @@ void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wst
         content = exe + L" uses " + found + L". You allowed Flatline's limiter there, but not this.\n\nIt loads into the game and changes its picture. Online, that can get you kicked or banned. Only use it offline.";
     } else {
         heading = feature + L" loads into the game";
-        content = (running ? L"Flatline found no anti-cheat in " + exe + L", but it can miss one." : exe + L" isn't running, so Flatline couldn't check it for anti-cheat.") +
+        content = exe + L" isn't running, so Flatline couldn't check it for anti-cheat."
                   L"\n\nSome online games kick or ban players for tools that load into them. Only use it offline.";
     }
 }
@@ -10856,7 +10867,7 @@ bool ConfirmLoad(const std::wstring& feature) {
     const auto ask = LoadAskHere(antiCheat);
     if (ask == core::LoadAsk::None) return true;
     std::wstring heading, content;
-    LoadAskTexts(ask, feature, exe, antiCheat, LimiterGameRunning(), heading, content);
+    LoadAskTexts(ask, feature, exe, antiCheat, heading, content);
     const TASKDIALOG_BUTTON buttons[]{{IDOK, L"Turn it on"}, {IDCANCEL, L"Leave it off"}};
     TASKDIALOGCONFIG config{sizeof(config)};
     config.hwndParent = g_settingsWindow;
@@ -11160,7 +11171,7 @@ std::wstring MotionHintText() {
         return L"Only in the Experimental build for now: Settings > About > Update channel.";
     if (!MotionClarityAvailable())
         return L"Motion clarity is off: turn it on above, then pick a mode.";
-    return L"For offline DirectX 11 and 12 games, borderless or windowed. Not with anti-cheat.";
+    return L"For offline DirectX 11 and 12 games, borderless or windowed. Online, it can get you banned.";
 }
 
 std::wstring MotionWarningText() {
@@ -11897,6 +11908,7 @@ core::HdrGameFacts HdrGameNow() {
     return g;
 }
 
+core::HdrKeeper g_hdrKeeper;   // 2.18: KeepWindowsHdr.
 bool WindowsHdrOn() { return g_hdrDisplay.known && g_hdrDisplay.hdrOn; }
 
 HMONITOR HdrMonitor() {   // The game's display, or this window's.
@@ -11905,9 +11917,17 @@ HMONITOR HdrMonitor() {   // The game's display, or this window's.
     return g_settingsWindow ? MonitorFromWindow(g_settingsWindow, MONITOR_DEFAULTTOPRIMARY) : nullptr;
 }
 
+bool g_hdrUsed = false;   // 2.18: a game had one of the HDR features on, or Flatline turned Windows HDR on, since HDR was last off.
+
 void ReadHdrDisplay() {
+    const bool was = WindowsHdrOn();
     g_hdrDisplay = spikebuster::hdr::ReadDisplay(HdrMonitor());
     g_hdrDisplayStale = false;
+    // 2.18: HDR went off, here or in Windows (its settings, Win+Alt+B): colors can stay wrong either way (core/color_management.h).
+    if (was && g_hdrDisplay.known && !g_hdrDisplay.hdrOn && g_hdrUsed) {
+        g_hdrUsed = false;
+        if (!spikebuster::hdr::ColorsBusy()) spikebuster::hdr::ReapplyColors(HdrMonitor());
+    }
 }
 
 std::wstring HdrModLabel(const core::HdrMod& mod) {
@@ -12030,8 +12050,9 @@ void SyncHdrFixControls() {
     const bool game = LimiterHasGame();
     const auto rule = game ? RuleFor(g_limiterExe) : core::GameRule{};
     auto enable = EnableControl;
-    enable(c.hdrFixOn, game);
     const bool on = game && rule.hdrFix;
+    const auto offer = LimiterGameRunning() ? core::HdrFixOfferFor(g_hdrDisplay, HdrGameNow(), rule.sdrHdr) : core::HdrFixOffer{};
+    enable(c.hdrFixOn, on || offer.enabled);   // On already: it can always go off.
     for (HWND control : {c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout}) enable(control, on);
     for (HWND control : {c.hdrFixGamePeakLabel, c.hdrFixGamePeak, c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout, c.hdrFixPeakInfo}) enable(control, on && rule.hdrTonemap);
     // 1.50: the game's own peak (its HDR menu).
@@ -12065,6 +12086,7 @@ void SyncHdrFixControls() {
     if (static_cast<int>(SendMessageW(c.hdrFixGain, TBM_GETPOS, 0, 0)) != gain) SendMessageW(c.hdrFixGain, TBM_SETPOS, TRUE, gain);
     SetTextIfChanged(c.hdrFixGainReadout, std::to_wstring(gain) + L"%");
     std::wstring status = HdrFixStatusText();
+    if (status.empty() && !on) status = LimiterGameRunning() ? offer.note : L"Start the game to see if it has HDR to fix.";
     // A mod that already makes the game's HDR: the fixes would apply on top of it.
     if (on && g_overlays.pid == g_limiterPid && (g_overlays.hdrTools.count(core::HdrTool::RenoDx) || g_overlays.hdrTools.count(core::HdrTool::Luma)))
         status += L" A RenoDX or Luma mod already fixes this game's HDR, so these fixes may be too much.";
@@ -12089,6 +12111,7 @@ pc::SdrHdrRequest SdrHdrRequestFor(const std::wstring& exe) {
     r.testDisplay = spikebuster::hdr::TestDisplayOn();
     r.whiteNits = SdrWhiteNits();
     r.srgb = rule.sdrHdrSrgb;
+    r.colors = rule.sdrHdrColors;
     // 1.51 Highlights Off: the SDR picture at paper white with gamma 2.2 only, no
     // stretch and no bright-scene pass (peak = white works with every DLL since 1.43).
     if (rule.sdrHdrHighlights == static_cast<int>(core::SdrHdrHighlights::Off)) {
@@ -12151,12 +12174,14 @@ std::wstring SdrHdrStatusText() {
     std::wstring text;
     switch (live.sdrHdrState) {
     case core::kSdrHdrRunning: text = L"On: the game is in HDR."; break;
-    case core::kSdrHdrWaiting: text = L"Waiting for the game. If this stays, change its resolution or window mode once."; break;
+    case core::kSdrHdrWaiting:
+        if (live.sdrHdrSeen & 1) return L"It didn't take in this game. Save a report (Settings, Reports).";   // Flatline was there from the start.
+        return L"Restart the game to see it in HDR.";
     case core::kSdrHdrNativeHdr:
         if (live.hdrMadeBy == core::HdrMadeBy::Phosphor) return L"Off: Phosphor's HDR switch already makes this game HDR. Turn one of them off.";   // 1.58
-        return L"The game has its own HDR on. Use Fixes for HDR games above.";
+        return L"Off: the game has its own HDR on. Fix this game's HDR is for that.";
     case core::kSdrHdrUnsupported:
-        if (live.sdrHdrReason == core::kSdrHdrReasonApi) return L"Not available in this game: SDR to HDR works in DirectX 11 and 12 games.";
+        if (live.sdrHdrReason == core::kSdrHdrReasonApi) return L"Not available: this game isn't DirectX 11 or 12.";
         return L"Not available: this game's picture format can't be converted.";
     case core::kSdrHdrBlocked:
         switch (live.sdrHdrReason) {
@@ -12172,8 +12197,8 @@ std::wstring SdrHdrStatusText() {
     case core::kSdrHdrDisplaySdr:
         // 1.58: Windows HDR turned on after the game set up its picture (Phosphor turns it on as a game starts).
         if (live.hdrDisplayOn || (g_hdrDisplay.known && g_hdrDisplay.hdrOn))
-            return L"Windows HDR came on after the game started. Change the game's window mode once, or restart it.";
-        return L"Turn on Windows HDR above, then restart the game.";
+            return L"Restart the game to see it in HDR.";
+        return live.sdrHdrSeen & 1 ? L"Turn on Windows HDR above." : L"Turn on Windows HDR above, then restart the game.";
     case core::kSdrHdrFailed: return L"Flatline couldn't convert this game's picture, so it stays in SDR.";
     default: return L"Starting…";
     }
@@ -12193,18 +12218,21 @@ void NoteHdrState() {
     if (!rule.hdrFix && !rule.sdrHdr) return;
     std::wostringstream out;
     out << g_limiterExe << L": SDR to HDR state " << live.sdrHdrState << L", reason " << live.sdrHdrReason << L"; HDR fix state " << live.hdrFixState
-        << L"; game's display in HDR: " << (live.hdrDisplayOn ? L"yes" : L"no");
+        << L"; game's display in HDR: " << (live.hdrDisplayOn ? L"yes" : L"no")
+        << L"; joined at the start: " << (live.sdrHdrSeen & 1 ? L"yes" : L"no") << L"; format " << (live.sdrHdrSeen >> 8 & 0xFF) << L", swap effect " << (live.sdrHdrSeen >> 16);
     g_hdrLastState = out.str();
 }
 
 // For the report.
 std::wstring HdrReport() {
+    if (g_hdrDisplayStale) ReadHdrDisplay();   // "unknown" said nothing (2.18).
     std::wostringstream out;
-    out << L"Windows HDR: " << (!g_hdrDisplay.known ? L"unknown" : g_hdrDisplay.hdrOn ? L"on. " : L"off") << core::HdrDisplaySummary(g_hdrDisplay) << L"\n";
+    out << L"Windows HDR: " << (!g_hdrDisplay.known ? L"unknown" : g_hdrDisplay.hdrOn ? L"on. " : L"off") << core::HdrDisplaySummary(g_hdrDisplay) << (g_hdrKeeper.Ours() ? L" Turned on by Flatline." : L"") << L"\n";
+    if (const auto colors = spikebuster::hdr::ColorReport(HdrMonitor()); !colors.empty()) out << L"Windows colors: " << colors << L"\n";
     if (!LimiterHasGame()) return out.str();
     const auto rule = RuleFor(g_limiterExe);
     out << L"Fixes for HDR games: " << (rule.hdrFix ? L"on" : L"off") << L"\n";
-    out << L"Make this game HDR: " << (rule.sdrHdr ? L"on, highlights " + std::to_wstring(rule.sdrHdrHighlights) + L". " : L"off") << SdrHdrStatusText() << L"\n";
+    out << L"Make this game HDR: " << (rule.sdrHdr ? L"on, highlights " + std::to_wstring(rule.sdrHdrHighlights) + L", colors " + std::to_wstring(rule.sdrHdrColors) + L"%. " : L"off") << SdrHdrStatusText() << L"\n";
     NoteHdrState();
     if (!g_hdrLastState.empty()) out << L"Last seen in " << g_hdrLastState << L"\n";
     return out.str();
@@ -12231,6 +12259,9 @@ void SyncSdrHdrControls() {
     }
     const int peak = core::SdrHdrPeakFor(rule.sdrHdrPeakNits, maxPeak);
     if (static_cast<int>(SendMessageW(c.sdrHdrPeak, TBM_GETPOS, 0, 0)) != peak) SendMessageW(c.sdrHdrPeak, TBM_SETPOS, TRUE, peak);
+    for (HWND control : {c.sdrHdrColorsLabel, c.sdrHdrColors, c.sdrHdrColorsReadout}) enable(control, on);
+    if (static_cast<int>(SendMessageW(c.sdrHdrColors, TBM_GETPOS, 0, 0)) != rule.sdrHdrColors) SendMessageW(c.sdrHdrColors, TBM_SETPOS, TRUE, rule.sdrHdrColors);
+    SetTextIfChanged(c.sdrHdrColorsReadout, std::to_wstring(rule.sdrHdrColors) + L"%");
     SetTextIfChanged(c.sdrHdrPeakReadout, std::to_wstring(peak) + L" nits");
     SetTextIfChanged(c.sdrHdrPeakInfo, L"For the brightest parts. White stays at " + std::to_wstring(SdrWhiteNits()) + L" nits.");
     SetTextIfChanged(c.sdrHdrStatus, SdrHdrStatusText());
@@ -12247,14 +12278,82 @@ bool PhosphorMakesHdr() {
 
 std::wstring g_hdrSwitchMessage;   // Windows refused; gone at the next click or display change.
 
-// 2.11: Windows HDR on or off, only ever from a click. It stays that way when Flatline closes.
+// 2.18: Windows HDR on for a game with "Make this game HDR", and off again when it closes, unless it was on before.
+// Experimental only until EeK has seen it on a real HDR display, as SdrHdrRequest::holdGame.
+DWORD g_hdrKeepGame = 0;          // The game it is kept for.
+std::wstring g_hdrKeepExe;
+
+void SaveHdrKeeper() {
+    if (g_settings.windowsHdrOurs == g_hdrKeeper.Ours()) return;
+    g_settings.windowsHdrOurs = g_hdrKeeper.Ours();
+    SaveSettings();
+}
+
+bool ChangeWindowsHdr(bool on) {
+    const bool ok = spikebuster::hdr::SetWindowsHdr(HdrMonitor(), on);
+    if (on && ok) g_hdrUsed = true;
+    if (!on && ok) g_hdrUsed = false;   // SetWindowsHdr sees to the colors.
+    ReadHdrDisplay();
+    g_hdrDisplayStale = ok;   // Windows may take a moment: read again at the next tick.
+    return ok;
+}
+
+// A game starts, before the limiter follows it.
+void NoteHdrStart(DWORD pid, const std::wstring& exe) {
+    if (RuleFor(exe).sdrHdr) { g_hdrKeepGame = pid; g_hdrKeepExe = exe; }
+}
+
+void KeepWindowsHdr() {
+    if (!kExperimentalBuild && !g_hdrKeeper.Ours()) return;   // Stable only turns off what Experimental left on.
+    if (SdrHdrWantedNow()) { g_hdrKeepGame = g_limiterPid; g_hdrKeepExe = g_limiterExe; }
+    if (g_hdrKeepGame && (!IsProcessAlive(g_hdrKeepGame) || !RuleFor(g_hdrKeepExe).sdrHdr)) g_hdrKeepGame = 0;
+    if ((!g_hdrKeepGame && !g_hdrKeeper.Ours()) || spikebuster::hdr::ColorsBusy()) return;
+    // Only once the game's picture is ready for it: one that can't be made HDR, or has to be restarted first, leaves the display alone.
+    const auto live = pc::Status();
+    const bool ready = live.processId == g_hdrKeepGame && live.state == pc::HostState::Running && (live.sdrHdrSeen & 1) && live.sdrHdrState == core::kSdrHdrDisplaySdr;
+    if (g_hdrDisplayStale) ReadHdrDisplay();
+    core::HdrKeepFacts facts;
+    facts.game = g_hdrKeepGame;
+    facts.ready = ready;
+    facts.known = g_hdrDisplay.known;
+    facts.supported = g_hdrDisplay.hdrSupported;
+    facts.on = g_hdrDisplay.hdrOn;
+    facts.nowMs = static_cast<int64_t>(GetTickCount64());
+    const auto step = g_hdrKeeper.Next(facts);
+    if (step == core::HdrStep::None) { SaveHdrKeeper(); return; }
+    g_hdrKeeper.Done(step, step == core::HdrStep::Release || ChangeWindowsHdr(step == core::HdrStep::TurnOn));
+    SaveHdrKeeper();
+}
+
+// Flatline starts: HDR left on by one that didn't close properly goes off, or stays while its game still runs.
+void RestoreWindowsHdr() {
+    g_hdrKeeper.Restore(g_settings.windowsHdrOurs);
+    if (!g_hdrKeeper.Ours()) return;
+    g_hdrUsed = true;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Process32FirstW(snapshot, &entry); more && !g_hdrKeepGame; more = Process32NextW(snapshot, &entry)) NoteHdrStart(entry.th32ProcessID, entry.szExeFile);
+    CloseHandle(snapshot);
+}
+
+// Flatline closes: a game that still runs goes back to SDR with the display.
+void EndWindowsHdr() {
+    if (!g_hdrKeeper.Ours()) return;
+    ReadHdrDisplay();
+    const auto step = g_hdrDisplay.hdrOn ? core::HdrStep::TurnOff : core::HdrStep::Release;
+    g_hdrKeeper.Done(step, step == core::HdrStep::Release || ChangeWindowsHdr(false));
+    SaveHdrKeeper();
+}
+
+// 2.11: Windows HDR on or off by a click. Turned on while no game runs, it stays that way when Flatline closes.
 void ToggleWindowsHdr() {
     if (spikebuster::hdr::ColorsBusy()) return;   // The last click's change is still under way.
     ReadHdrDisplay();   // It may have changed in Windows since.
     if (core::HdrSwitchFor(g_hdrDisplay, WindowsHdrOn() && PhosphorMakesHdr()).enabled) {
-        const bool ok = spikebuster::hdr::SetWindowsHdr(HdrMonitor(), !g_hdrDisplay.hdrOn);
-        ReadHdrDisplay();
-        g_hdrDisplayStale = ok;   // Windows may take a moment: read again at the next tick.
+        const bool on = !g_hdrDisplay.hdrOn, ok = ChangeWindowsHdr(on);
+        if (ok) { g_hdrKeeper.Clicked(on, LimiterGameRunning() ? g_limiterPid : 0); SaveHdrKeeper(); }
         g_hdrSwitchMessage = ok ? L"" : L"Windows didn't allow it. Try Windows HDR settings.";
     }
     SyncHdrControls();
@@ -12433,7 +12532,10 @@ void HdrTick() {
     if (g_limiterPid != lastPid) { lastPid = g_limiterPid; g_hdrDisplayStale = true; }   // A game started or closed: it may be on another display.
     const bool showing = g_controls.hdrGame && AppShowing(kHdrTab);
     // 1.42: the fixes need Windows' SDR white for the black floor, read once per game or display change.
-    if (g_hdrDisplayStale && (showing || HdrFixWantedNow() || SdrHdrWantedNow())) ReadHdrDisplay();
+    const bool wanted = HdrFixWantedNow() || SdrHdrWantedNow();
+    if (g_hdrDisplayStale && (showing || wanted || g_hdrUsed)) ReadHdrDisplay();
+    if (wanted && WindowsHdrOn()) g_hdrUsed = true;
+    KeepWindowsHdr();
     ApplyHdrFix();
     ApplySdrHdr();
     NoteHdrState();
@@ -12524,6 +12626,40 @@ int LayoutHdrPage(int w) {
         Place(control, indent, y, w - indent, h);
         y += h + Ui(8);
     };
+    // What a switch does in the game now, right under it (2.18).
+    auto status = [&](HWND control) {
+        const auto value = ControlText(control);
+        SetVisible(control, !value.empty());
+        if (!value.empty()) note(control);
+    };
+    // SDR to HDR (1.43).
+    {
+        const bool open = title(c.sdrHdrHeader);
+        SetVisible({c.sdrHdrHint, c.sdrHdrOn, c.sdrHdrStatus}, open);
+        if (open) {
+            text(c.sdrHdrHint, Ui(4));
+            check(c.sdrHdrOn, 0);
+            y += RowGap();
+            status(c.sdrHdrStatus);
+        }
+        // Its settings show while it is on (2.15).
+        const bool sdrOn = open && CheckState(kIdSdrHdrOn);
+        const bool brighter = sdrOn && RuleFor(g_limiterExe).sdrHdrHighlights != static_cast<int>(core::SdrHdrHighlights::Off);
+        SetVisible({c.sdrHdrHighlightsLabel, c.sdrHdrHighlights, c.sdrHdrSrgb, c.sdrHdrColorsLabel, c.sdrHdrColors, c.sdrHdrColorsReadout}, sdrOn);
+        SetVisible({c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrPeakInfo, c.sdrHdrLimit}, brighter);
+        if (sdrOn) {
+            combo(c.sdrHdrHighlightsLabel, c.sdrHdrHighlights);   // 1.51
+            if (brighter) {
+                slider(c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout);
+                note(c.sdrHdrPeakInfo);
+            }
+            slider(c.sdrHdrColorsLabel, c.sdrHdrColors, c.sdrHdrColorsReadout);   // 2.18
+            if (brighter) check(c.sdrHdrLimit, indent);
+            check(c.sdrHdrSrgb, indent);
+            y += RowGap();
+        }
+        if (open) y += Ui(8);
+    }
     // Fixes for HDR games (1.42).
     {
         const bool open = title(c.hdrFixHeader);
@@ -12532,6 +12668,7 @@ int LayoutHdrPage(int w) {
             text(c.hdrFixHint, Ui(4));
             check(c.hdrFixOn, 0);
             y += RowGap();
+            status(c.hdrFixStatus);
         }
         // Its settings show while it is on (2.15).
         const bool fixOn = open && CheckState(kIdHdrFixOn);
@@ -12548,33 +12685,7 @@ int LayoutHdrPage(int w) {
             check(c.hdrFixCompare, indent);
             y += RowGap();
         }
-        if (open) { text(c.hdrFixStatus, Ui(8)); y += Ui(8); }
-    }
-    // SDR to HDR (1.43).
-    {
-        const bool open = title(c.sdrHdrHeader);
-        SetVisible({c.sdrHdrHint, c.sdrHdrOn, c.sdrHdrStatus}, open);
-        if (open) {
-            text(c.sdrHdrHint, Ui(4));
-            check(c.sdrHdrOn, 0);
-            y += RowGap();
-        }
-        // Its settings show while it is on (2.15).
-        const bool sdrOn = open && CheckState(kIdSdrHdrOn);
-        const bool brighter = sdrOn && RuleFor(g_limiterExe).sdrHdrHighlights != static_cast<int>(core::SdrHdrHighlights::Off);
-        SetVisible({c.sdrHdrHighlightsLabel, c.sdrHdrHighlights, c.sdrHdrSrgb}, sdrOn);
-        SetVisible({c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrPeakInfo, c.sdrHdrLimit}, brighter);
-        if (sdrOn) {
-            combo(c.sdrHdrHighlightsLabel, c.sdrHdrHighlights);   // 1.51
-            if (brighter) {
-                slider(c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout);
-                note(c.sdrHdrPeakInfo);
-                check(c.sdrHdrLimit, indent);
-            }
-            check(c.sdrHdrSrgb, indent);
-            y += RowGap();
-        }
-        if (open) { text(c.sdrHdrStatus, Ui(8)); y += Ui(8); }
+        if (open) y += Ui(8);
     }
     // Files made by others, one step away (2.15): ReShade presets (1.44) and HDR mods (1.41).
     Place(c.hdrMore, 0, y, w, row);
@@ -12584,21 +12695,23 @@ int LayoutHdrPage(int w) {
     if (g_hdrMoreOpen) {
         header(c.presetHeader);
         text(c.presetHint, Ui(8));
-        y = FlowButtons({c.presetImport}, y, w) + Ui(8);
+        const int single = std::min(w, std::max(ButtonW(ControlText(c.presetImport).c_str()), ButtonW(ControlText(c.hdrFind).c_str())));   // Each alone in its row, equally wide (2.18).
+        Place(c.presetImport, 0, y, single, row);
+        y += row + Ui(8);
         text(c.presetStatus, Ui(8));
         y += Ui(12);
         header(c.hdrModsHeader);
         text(c.hdrModsHint, Ui(8));
-        y = FlowButtons({c.hdrFind}, y, w) + Ui(8);
+        Place(c.hdrFind, 0, y, single, row);
+        y += row + Ui(8);
         text(c.hdrModsStatus, Ui(8));
+        std::vector<HWND> links;
         for (size_t i = 0; i < c.hdrModLinks.size(); ++i) {
             const bool shown = i < g_hdrFound.size();
             SetVisible(c.hdrModLinks[i], shown);
-            if (!shown) continue;
-            // As wide as its text, up to the page: longer names end in "…".
-            Place(c.hdrModLinks[i], 0, y, std::min(w, ButtonW(ControlText(c.hdrModLinks[i]).c_str())), row);
-            y += row + RowGap();
+            if (shown) links.push_back(c.hdrModLinks[i]);
         }
+        if (!links.empty()) y = FlowButtons(links, y, w) + Ui(8);   // Equally wide (2.18); a mod's name that is longer ends in "…".
         text(c.hdrModsWarnings, Ui(8));
     }
     y += Ui(12);
@@ -14041,7 +14154,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrGameNotes = AddText(p, kIdHdrGameNotes, L"", true);
         // 1.42: fixes for HDR games.
         c.hdrFixHeader = AddButton(p, kIdHdrFixHeader, L"Fixes for HDR games");
-        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For gray blacks and blown-out highlights. Not with anti-cheat.", true);
+        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For gray blacks and blown-out highlights. Online, it can get you banned.", true);
         c.hdrFixOn = AddButton(p, kIdHdrFixOn, L"Fix this game's HDR");
         c.hdrFixBlack = AddButton(p, kIdHdrFixBlack, L"Deeper blacks (gamma 2.2)");
         c.hdrFixTonemap = AddButton(p, kIdHdrFixTonemap, L"Fit highlights to the display");
@@ -14058,7 +14171,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrFixStatus = AddText(p, kIdHdrFixStatus, L"", false);
         // 1.43: SDR to HDR.
         c.sdrHdrHeader = AddButton(p, kIdSdrHdrHeader, L"SDR games in HDR");
-        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, L"For DirectX 11 and 12 games. Not with anti-cheat.", true);
+        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, L"For DirectX 11 and 12 games. Online, it can get you banned.", true);
         c.sdrHdrOn = AddButton(p, kIdSdrHdrOn, L"Make this game HDR");
         c.sdrHdrHighlightsLabel = AddLabel(p, kIdSdrHdrHighlightsLabel, L"Highlights");
         c.sdrHdrHighlights = AddCombo(p, kIdSdrHdrHighlights);
@@ -14067,6 +14180,9 @@ void CreateSettingsControls(HWND window) {
         c.sdrHdrPeak = AddSlider(p, kIdSdrHdrPeak, core::kSdrHdrMinPeakNits, 1000, core::kSdrHdrDefaultPeakNits, 50);
         c.sdrHdrPeakReadout = AddLabel(p, kIdSdrHdrPeakReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.sdrHdrPeakInfo = AddText(p, kIdSdrHdrPeakInfo, L"", true);
+        c.sdrHdrColorsLabel = AddLabel(p, kIdSdrHdrColorsLabel, L"Colors");
+        c.sdrHdrColors = AddSlider(p, kIdSdrHdrColors, core::kSdrHdrColorsDefault, core::kSdrHdrColorsMax, core::kSdrHdrColorsDefault, 5);
+        c.sdrHdrColorsReadout = AddLabel(p, kIdSdrHdrColorsReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.sdrHdrLimit = AddButton(p, kIdSdrHdrLimit, L"Limit bright scenes");
         c.sdrHdrSrgb = AddButton(p, kIdSdrHdrSrgb, L"Lighter shadows (sRGB curve)");
         c.sdrHdrStatus = AddText(p, kIdSdrHdrStatus, L"", false);
@@ -16673,7 +16789,7 @@ int RunOsdPreview(const std::wstring& folder) {
             const TASKDIALOG_BUTTON loadButtons[]{{IDOK, L"Turn it on"}, {IDCANCEL, L"Leave it off"}};
             constexpr core::LoadAsk loadAsks[]{core::LoadAsk::FirstTime, core::LoadAsk::Risk, core::LoadAsk::Refuse};
             for (size_t i = 0; i < load.size(); ++i) {
-                LoadAskTexts(loadAsks[i], L"Motion clarity", L"Game.exe", i ? L"Anti-Cheat Expert" : L"", true, loadHeadings[i], loadTexts[i]);
+                LoadAskTexts(loadAsks[i], L"Motion clarity", L"Game.exe", i ? L"Anti-Cheat Expert" : L"", loadHeadings[i], loadTexts[i]);
                 load[i].cbSize = sizeof(TASKDIALOGCONFIG);
                 load[i].pszWindowTitle = L"Flatline";
                 load[i].pszMainIcon = TD_WARNING_ICON;
@@ -17372,6 +17488,18 @@ void HandleSlider(HWND slider, int code) {
         SyncSdrHdrControls();
         return;
     }
+    if (slider == c.sdrHdrColors) {   // 2.18, likewise.
+        snap(5);
+        if (!LimiterHasGame()) return;
+        auto rule = RuleFor(g_limiterExe);
+        rule.sdrHdrColors = std::clamp(position, core::kSdrHdrColorsDefault, core::kSdrHdrColorsMax);
+        g_gameRules.Set(g_limiterExe, rule);
+        ApplySdrHdr();
+        if (code == TB_ENDTRACK || code == TB_THUMBPOSITION) SaveGameRules();
+        else ScheduleSave();
+        SyncSdrHdrControls();
+        return;
+    }
     if (slider == c.marginSlider) { snap(2); g_settings.overlayMargin = position; }
     else if (slider == c.textSlider) g_settings.overlayPt = position;
     else if (slider == c.bgSlider) { snap(5); g_settings.overlayOpacityPct = position; }
@@ -17768,6 +17896,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         spikebuster::overlayblock::StopWatch();   // 1.48: the folder watch ends with Flatline; the blocks stay.
         spikebuster::StopPresentationEtw();
         flatline::gamestart::Stop();
+        EndWindowsHdr();
         spikebuster::hdr::FinishColors();
         // Caps stay in the NVIDIA profiles: the driver applies them at the next game start.
         spikebuster::nvidia::StopDrsWorker();

@@ -82,10 +82,10 @@ struct GameRule {
     int sdrHdrPeakNits = 0;      // 0: kSdrHdrDefaultPeakNits (500).
     bool sdrHdrLimit = true;     // Bright-scene limiter.
     bool sdrHdrSrgb = false;     // Decode with the sRGB curve (lighter shadows) instead of gamma 2.2.
-    // 1.51: core::SdrHdrHighlights: 0 Off (colors only, the default for games set
-    // up from 1.51 on), 1 Normal, 2 Bright colors. Games that had SDR to HDR on
-    // before 1.51 keep Normal.
-    int sdrHdrHighlights = 0;
+    // 1.51: core::SdrHdrHighlights: 0 Off (colors only), 1 Normal, 2 Bright colors. Normal by default since 2.18: with
+    // Off, turning SDR to HDR on hardly changed the picture.
+    int sdrHdrHighlights = 1;
+    int sdrHdrColors = 100;      // 2.18: the Colors slider, percent (core::SdrHdrColors).
     // 1.81: another tool in the game (ReShade, Luma) wraps new swap chains, so
     // Flatline's limiter joins this game as it starts (core/game_join.h). Set by
     // Flatline when it finds that, never by the user.

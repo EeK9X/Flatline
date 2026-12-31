@@ -60,6 +60,7 @@ GameRule RandomRule() {
     r.sdrHdrLimit = Pick(0, 1) != 0;
     r.sdrHdrSrgb = Pick(0, 1) != 0;
     r.sdrHdrHighlights = Pick(0, 2);
+    r.sdrHdrColors = Pick(100, 200);
     r.loadCap = Pick(0, 1) != 0;
     r.loadCapLow = Pick(30, 240);
     return r;
@@ -72,7 +73,8 @@ bool SameRule(const GameRule& a, const GameRule& b) {
            a.hdrBlackFloor == b.hdrBlackFloor && a.hdrTonemap == b.hdrTonemap && a.hdrPeakNits == b.hdrPeakNits &&
            a.hdrBrightness == b.hdrBrightness && a.hdrGamePeakNits == b.hdrGamePeakNits && a.sdrHdr == b.sdrHdr &&
            a.sdrHdrPeakNits == b.sdrHdrPeakNits && a.sdrHdrLimit == b.sdrHdrLimit && a.sdrHdrSrgb == b.sdrHdrSrgb &&
-           a.sdrHdrHighlights == b.sdrHdrHighlights && a.loadCap == b.loadCap && a.loadCapLow == b.loadCapLow && a.loadTold == b.loadTold;
+           a.sdrHdrHighlights == b.sdrHdrHighlights && a.loadCap == b.loadCap && a.loadCapLow == b.loadCapLow && a.loadTold == b.loadTold &&
+           a.sdrHdrColors == b.sdrHdrColors;
 }
 
 bool InRange(const GameRule& r) {
@@ -82,7 +84,7 @@ bool InRange(const GameRule& r) {
            (r.motionHz == 0 || r.motionHz == 120) && r.hdrPeakNits >= 0 && r.hdrPeakNits <= 10000 &&
            r.hdrBrightness >= 50 && r.hdrBrightness <= 200 && r.hdrGamePeakNits >= -1 && r.hdrGamePeakNits <= 10000 &&
            r.sdrHdrPeakNits >= 0 && r.sdrHdrPeakNits <= 10000 && r.sdrHdrHighlights >= 0 && r.sdrHdrHighlights <= 2 &&
-           r.loadCapLow >= 30 && r.loadCapLow <= 240;
+           r.loadCapLow >= 30 && r.loadCapLow <= 240 && r.sdrHdrColors >= 100 && r.sdrHdrColors <= 200;
 }
 
 } // namespace

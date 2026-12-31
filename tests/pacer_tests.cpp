@@ -180,12 +180,16 @@ TEST(GameRulesKeepTheEngine) {
 }
 
 TEST(FeaturesThatLoadIntoAGameAskFirst) {
-    CHECK(LoadAskFor(false, false, false) == LoadAsk::FirstTime);
-    CHECK(LoadAskFor(false, false, true) == LoadAsk::None);
-    CHECK(LoadAskFor(true, false, false) == LoadAsk::Refuse);
-    CHECK(LoadAskFor(true, false, true) == LoadAsk::Refuse);    // Told before anti-cheat was found.
-    CHECK(LoadAskFor(true, true, true) == LoadAsk::Risk);       // "Flatline anyway" is for the limiter only.
-    CHECK(LoadAskFor(false, true, true) == LoadAsk::Risk);      // Not found right now (the game is closed), but it was.
+    // (found, "Flatline anyway", checked, told before)
+    CHECK(LoadAskFor(false, false, false, false) == LoadAsk::FirstTime);   // Closed: it couldn't be checked.
+    CHECK(LoadAskFor(false, false, true, false) == LoadAsk::None);   // 2.18, EeK: no warning where nothing was found.
+    CHECK(LoadAskFor(false, false, false, true) == LoadAsk::None);
+    for (const bool checked : {false, true}) {
+        CHECK(LoadAskFor(true, false, checked, false) == LoadAsk::Refuse);
+        CHECK(LoadAskFor(true, false, checked, true) == LoadAsk::Refuse);    // Told before anti-cheat was found.
+        CHECK(LoadAskFor(true, true, checked, true) == LoadAsk::Risk);       // "Flatline anyway" is for the limiter only.
+        CHECK(LoadAskFor(false, true, checked, true) == LoadAsk::Risk);      // Not found right now (the game is closed), but it was.
+    }
 }
 
 TEST(AllowingTheLimiterDespiteAntiCheatTurnsTheOtherFeaturesOff) {

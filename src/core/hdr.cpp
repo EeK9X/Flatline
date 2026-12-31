@@ -274,6 +274,16 @@ std::wstring HdrFixIdleText(const HdrGameFacts& g) {
     return L"Waiting: the game sends SDR. Turn on its HDR setting, or use Make this game HDR.";
 }
 
+HdrFixOffer HdrFixOfferFor(const HdrDisplayFacts& d, const HdrGameFacts& g, bool madeHdr) {
+    if (madeHdr || g.madeBy == HdrMadeBy::Flatline) return {false, L"Not needed: Make this game HDR already does this."};
+    if (g.madeBy == HdrMadeBy::Phosphor) return {false, L"Not needed: Phosphor makes this game's HDR."};
+    const bool mod = g.tools.count(HdrTool::RenoDx) || g.tools.count(HdrTool::Luma) || g.tools.count(HdrTool::AutoHdrAddon) || g.tools.count(HdrTool::SpecialK);
+    if (mod || g.signal == HdrSignal::Hdr10 || g.signal == HdrSignal::Scrgb) return {true, {}};
+    if (g.signal == HdrSignal::Sdr) return {false, L"This game sends SDR. If it has an HDR setting, turn that on first."};
+    if (d.known && !d.hdrOn) return {false, L"Windows HDR is off, so this game has no HDR to fix."};
+    return {true, {}};
+}
+
 std::wstring HdrGameSummary(const HdrGameFacts& g) {
     if (!g.running) return {};
     std::wstring s = L"Output: ";

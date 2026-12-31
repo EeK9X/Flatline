@@ -150,6 +150,7 @@ struct HostStatus {
     bool hdrDisplayOn = false;
     int32_t hdrFixState = 0;         // core::HdrFixState (DLL 1.42 and later).
     int32_t sdrHdrState = 0;         // core::SdrHdrState (DLL 1.43 and later).
+    uint32_t sdrHdrSeen = 0;   // 2.18: PacerBlock::sdrHdrSeen.
     int32_t sdrHdrReason = 0;        // core::SdrHdrReason.
     core::HdrMadeBy hdrMadeBy = core::HdrMadeBy::Game;   // DLL 1.58 and later.
 };
@@ -190,6 +191,7 @@ struct SdrHdrRequest {
     int fullFrameNits = 0;     // Bright-scene limit; 0 = off.
     bool srgb = false;
     int highlights = 1;        // 1.51: core::SdrHdrHighlights (Off is sent as peak = white).
+    int colors = 100;          // 2.18: percent.
     bool operator==(const SdrHdrRequest&) const = default;
 };
 

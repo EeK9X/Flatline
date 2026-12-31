@@ -54,6 +54,15 @@ bool HasPrivateInterface(IDXGISwapChain* swapChain, const GUID& key) {
 constexpr DXGI_FORMAT kHdrFormat = DXGI_FORMAT_R16G16B16A16_FLOAT;
 constexpr UINT kMaxBuffers = 16;
 
+bool g_atStart = false;   // The hooks were in before the game's first swap chain, or its device waited for them (AllowHold).
+
+// 2.18: the game's display is in HDR now. ReportHdr (pacer_dll.cpp) follows it once a second, from the game's first frame.
+// Only for a game joined as it started: elsewhere a swap chain is only converted while the display is in HDR.
+bool DisplayInHdr() {
+    const core::PacerBlock* b = g_block;
+    return !g_atStart || !b || b->testHdrDisplay || b->hdrDisplayOn;
+}
+
 void WriteState(int32_t state, int32_t reason = core::kSdrHdrReasonNone) {
     core::PacerBlock* b = g_block;
     if (!b) return;
@@ -61,13 +70,19 @@ void WriteState(int32_t state, int32_t reason = core::kSdrHdrReasonNone) {
     if (b->sdrHdrReason != reason) b->sdrHdrReason = reason;
 }
 
-// The 8-bit SDR formats a swap chain is converted from, and their typeless family.
+// The 8-bit SDR formats a swap chain is converted from, and their typeless family. The _SRGB ones (2.18) are older
+// Direct3D 11 games' bitblt swap chains; the flip model doesn't take them, its 16-bit float buffers don't care.
 bool Typeless8Bit(DXGI_FORMAT format, DXGI_FORMAT& typeless) {
     switch (format) {
-    case DXGI_FORMAT_R8G8B8A8_UNORM: typeless = DXGI_FORMAT_R8G8B8A8_TYPELESS; return true;
-    case DXGI_FORMAT_B8G8R8A8_UNORM: typeless = DXGI_FORMAT_B8G8R8A8_TYPELESS; return true;
+    case DXGI_FORMAT_R8G8B8A8_UNORM: case DXGI_FORMAT_R8G8B8A8_UNORM_SRGB: typeless = DXGI_FORMAT_R8G8B8A8_TYPELESS; return true;
+    case DXGI_FORMAT_B8G8R8A8_UNORM: case DXGI_FORMAT_B8G8R8A8_UNORM_SRGB: typeless = DXGI_FORMAT_B8G8R8A8_TYPELESS; return true;
     default: return false;
     }
+}
+
+// The same bytes read as they are, without a curve.
+DXGI_FORMAT Plain(DXGI_FORMAT format) {
+    return format == DXGI_FORMAT_R8G8B8A8_UNORM_SRGB ? DXGI_FORMAT_R8G8B8A8_UNORM : format == DXGI_FORMAT_B8G8R8A8_UNORM_SRGB ? DXGI_FORMAT_B8G8R8A8_UNORM : format;
 }
 
 bool IsFlip(DXGI_SWAP_EFFECT effect) { return effect == DXGI_SWAP_EFFECT_FLIP_DISCARD || effect == DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL; }
@@ -135,6 +150,8 @@ cbuffer Params : register(b0) {
     float height;
     float first;    // 1: no amount from an earlier frame yet.
     float colors;   // 1.51: 1 = "Bright colors" (brightness leans toward the brightest channel).
+    float vivid;    // 2.18: the Colors slider, 1 = as the game drew them (core::SdrHdrColors).
+    float3 unused;
 };
 Texture2D<float4> game : register(t0);
 Texture2D<float> amountTex : register(t1);
@@ -191,20 +208,33 @@ float Scene(float4 pos : SV_Position) : SV_Target {
     return previous + (target - previous) * rate;
 }
 
+// 2.18: core::SdrHdrColors.
+float3 Vivid(float3 c) {
+    if (vivid <= 1.001) return c;
+    static const float3x3 to2020 = {0.627404, 0.329283, 0.043313, 0.069097, 0.919540, 0.011362, 0.016391, 0.088013, 0.895595};
+    static const float3x3 from2020 = {1.660491, -0.587641, -0.072850, -0.124550, 1.132900, -0.008349, -0.018151, -0.100579, 1.118730};
+    float y = Luma(c);
+    float top = max(max(peak, paper), max(c.r, max(c.g, c.b)));
+    float3 wide = max(mul(to2020, y + (c - y) * vivid), 0);
+    float most = max(wide.r, max(wide.g, wide.b));
+    if (most > top) wide *= top / most;
+    return mul(from2020, wide);
+}
+
 float4 Expand(float4 pos : SV_Position) : SV_Target {
     float3 c = Decode(game.Load(int3(int2(pos.xy), 0)).rgb);
     float y = Bright(c);
     float amount = amountTex.Load(int3(0, 0, 0));
     float outY = y * paper + amount * Extra(y);
     float3 o = y > 1e-6 ? c * (outY / y) : c * paper;
-    return float4(o, 1);
+    return float4(Vivid(o), 1);
 }
 )";
 
 struct Constants {
-    float paper, peak, budget, srgb, width, height, first, colors;
+    float paper, peak, budget, srgb, width, height, first, colors, vivid, unused[3];
 };
-static_assert(sizeof(Constants) == 32, "8 constants");
+static_assert(sizeof(Constants) == 48, "12 constants");
 
 using CompileFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, LPCSTR, LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**);
 
@@ -235,8 +265,10 @@ const Blobs* Shaders(bool sm5) {
 // What a Draw reads from the app's settings.
 Constants ConstantsNow(UINT width, UINT height, bool first) {
     const core::PacerBlock* b = g_block;
-    const bool on = b && b->sdrHdrOn;
-    const double paper = b && b->sdrHdrWhiteNits >= 80 ? b->sdrHdrWhiteNits : 200.0;
+    const bool hdr = DisplayInHdr();
+    const bool on = b && b->sdrHdrOn && hdr;
+    // On an SDR display (2.18) scRGB's 1.0 is white, and Windows puts the sRGB curve back: the game's picture as it was.
+    const double paper = !hdr ? 80.0 : b && b->sdrHdrWhiteNits >= 80 ? b->sdrHdrWhiteNits : 200.0;
     // Turned off in the game: plain SDR at paper white until the swap chain is made again.
     const double peak = on && b->sdrHdrPeakNits > 0 ? b->sdrHdrPeakNits : paper;
     const double budget = on ? std::max(0, static_cast<int>(b->sdrHdrFullFrameNits)) : 0.0;
@@ -244,11 +276,12 @@ Constants ConstantsNow(UINT width, UINT height, bool first) {
     k.paper = static_cast<float>(paper / 80.0);
     k.peak = static_cast<float>(peak / 80.0);
     k.budget = static_cast<float>(budget / 80.0);
-    k.srgb = b && b->sdrHdrSrgb ? 1.0f : 0.0f;
+    k.srgb = !hdr || (b && b->sdrHdrSrgb) ? 1.0f : 0.0f;
     k.width = static_cast<float>(width);
     k.height = static_cast<float>(height);
     k.first = first ? 1.0f : 0.0f;
     k.colors = on && b->sdrHdrHighlights == static_cast<int32_t>(core::SdrHdrHighlights::BrightColors) ? 1.0f : 0.0f;
+    k.vivid = on && b->sdrHdrColors > core::kSdrHdrColorsDefault ? std::min<int>(b->sdrHdrColors, core::kSdrHdrColorsMax) / 100.0f : 1.0f;
     return k;
 }
 
@@ -489,7 +522,7 @@ public:
         if (!ok) { DropStandIns(); return false; }
         // Two tables per buffer and frame parity: [stand-in, previous amount] for Scene, [stand-in, this amount] for Expand.
         D3D12_SHADER_RESOURCE_VIEW_DESC view{};
-        view.Format = typed;
+        view.Format = Plain(typed);
         view.ViewDimension = D3D12_SRV_DIMENSION_TEXTURE2D;
         view.Shader4ComponentMapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING;
         view.Texture2D.MipLevels = 1;
@@ -747,7 +780,7 @@ public:
         tex.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE | ((m_usage & DXGI_USAGE_UNORDERED_ACCESS) ? D3D11_BIND_UNORDERED_ACCESS : 0u);
         if (FAILED(m_dev->CreateTexture2D(&tex, nullptr, &m_standIn))) { m_standIn = nullptr; return false; }
         D3D11_SHADER_RESOURCE_VIEW_DESC view{};
-        view.Format = typed;
+        view.Format = Plain(typed);
         view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
         view.Texture2D.MipLevels = 1;
         if (FAILED(g_d3d11CreateSrv(m_dev, m_standIn, &view, &m_standInSrv))) { DropStandIns(); return false; }
@@ -775,9 +808,10 @@ public:
 
     bool StandInsInUse() const override {
         if (!m_standIn) return false;
-        m_standIn->AddRef();
-        // Flatline holds it twice: itself and its view.
-        return m_standIn->Release() > 2;
+        const auto held = [this] { m_standIn->AddRef(); return m_standIn->Release() > 2; };   // Flatline holds it twice: itself and its view.
+        if (!held()) return false;
+        m_ctx->Flush();   // 2.18: a view the game let go of just now may still be waiting to be destroyed.
+        return held();
     }
 
     IUnknown* StandIn(UINT index) const override { return index == 0 && m_ready ? m_standIn : nullptr; }
@@ -995,6 +1029,7 @@ bool ShouldConvert(IUnknown* device, const Shape& shape, IUnknown* factory, HWND
             return false;
         }
     }
+    if (g_block) g_block->sdrHdrSeen = (g_atStart ? 1u : 0u) | (static_cast<uint32_t>(shape.format) & 0xFF) << 8 | static_cast<uint32_t>(shape.effect) << 16;
     DXGI_FORMAT typeless{};
     if (shape.samples != 1 || shape.stereo || (shape.flags & DXGI_SWAP_CHAIN_FLAG_GDI_COMPATIBLE)) {
         WriteState(core::kSdrHdrUnsupported, core::kSdrHdrReasonFormat);
@@ -1007,7 +1042,8 @@ bool ShouldConvert(IUnknown* device, const Shape& shape, IUnknown* factory, HWND
         return false;
     }
     if (const int32_t reason = BlockedReason(d3d12)) { WriteState(core::kSdrHdrBlocked, reason); return false; }
-    if (!DisplayHdr(factory, window)) { WriteState(core::kSdrHdrDisplaySdr); return false; }
+    // 2.18: a game joined as it starts is converted whatever the display shows: Windows HDR may still be on its way on.
+    if (!g_atStart && !DisplayHdr(factory, window)) { WriteState(core::kSdrHdrDisplaySdr); return false; }
     return true;
 }
 
@@ -1048,7 +1084,7 @@ bool Convert(IDXGISwapChain* swapChain, Target& target, DXGI_FORMAT gameFormat, 
         DXGI_SWAP_CHAIN_DESC desc{};
         RealDesc(swapChain, &desc);
         ++t_depth;
-        RealResize(swapChain, 0, 0, 0, gameFormat, desc.Flags);
+        RealResize(swapChain, 0, 0, 0, Plain(gameFormat), desc.Flags);
         --t_depth;
         SetSwapChainColorSpace(swapChain, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
         WriteState(core::kSdrHdrFailed);
@@ -1197,7 +1233,7 @@ HRESULT Resize(IDXGISwapChain* swapChain, UINT count, DXGI_FORMAT format, Call c
             c->converted = false;
             c->DropStandIns();
             ++t_depth;
-            hr = call(c->typed, 0);
+            hr = call(Plain(c->typed), 0);
             --t_depth;
             SetSwapChainColorSpace(swapChain, DXGI_COLOR_SPACE_RGB_FULL_G22_NONE_P709);
             WriteState(core::kSdrHdrFailed);
@@ -1510,7 +1546,7 @@ void Init(core::PacerBlock* block) {
     g_hookThread = GetCurrentThreadId();
 }
 
-void AllowHold() { g_mayHold = true; }
+void AllowHold() { g_mayHold = g_atStart = true; }
 
 void HoldGame(AddHookFn hookNow, HMODULE d3d11, HMODULE d3d12) {
     if (!g_mayHold || !Wanted()) return;
@@ -1572,7 +1608,7 @@ void BeforePresent(IDXGISwapChain* swapChain) {
     }
     if (Chain* c = FindConverted(swapChain)) {
         c->Draw();
-        WriteState(Wanted() ? core::kSdrHdrRunning : core::kSdrHdrOff);
+        WriteState(!Wanted() ? core::kSdrHdrOff : DisplayInHdr() ? core::kSdrHdrRunning : core::kSdrHdrDisplaySdr);
         return;
     }
     if (!Wanted()) { WriteState(core::kSdrHdrOff); return; }
@@ -1583,7 +1619,9 @@ void BeforePresent(IDXGISwapChain* swapChain) {
     if (s_checked != swapChain) {
         s_checked = swapChain;
         IUnknown* device = nullptr;
-        s_supported = (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D12CommandQueue), reinterpret_cast<void**>(&device))) && device) ||
+        // 2.18: a Direct3D 12 swap chain gives out its device, not its queue: DirectX 12 games that ran already were told
+        // that SDR to HDR doesn't work in them.
+        s_supported = (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D12Device), reinterpret_cast<void**>(&device))) && device) ||
                       (device = Direct3D11Device(swapChain)) != nullptr;
         SafeRelease(device);
     }
