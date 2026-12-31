@@ -40,6 +40,7 @@ bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR 
 // A queue of a device Flatline saw the game make, for the GPU's markers (gpu_fence.h, 1.95).
 struct QueueInfo {
     VkDevice device = VK_NULL_HANDLE;
+    uint32_t family = 0;
     VkQueueFlags flags = 0;   // What the queue's family can do.
     PFN_vkQueueSubmit queueSubmit = nullptr;
     PFN_vkCreateFence createFence = nullptr;

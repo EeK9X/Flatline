@@ -45,6 +45,7 @@
 #include "pacer/color_space.h"
 #include "pacer/d3d_device.h"
 #include "pacer/sdr_hdr.h"
+#include "pacer/sdr_hdr_vulkan.h"
 #include "pacer/gpu_fence.h"
 #include "pacer/nv_sleep.h"
 #include "pacer/motion_dxgi.h"
@@ -863,8 +864,13 @@ VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* in
     VkResult result = VK_SUCCESS;
     const bool grade = pace && !motion && flatline::motion::HdrFixWanted();   // 1.42: fixes for HDR games.
     if (pace && !motion) flatline::motion::EndMotion();
-    if (!((motion || grade) && flatline::motion::vulkan::Present(queue, info, g_vkPresent[N], result)))
-        result = g_vkPresent[N](queue, info);
+    // 2.21: SDR to HDR. What it makes already maps to the display, so the fixes leave it alone.
+    if (t_depth == 1 && flatline::sdrhdr::vulkan::Present(queue, info, g_vkPresent[N], pace, result)) {
+        if (grade) flatline::motion::WriteHdrFixState(core::kHdrFixMadeHdr);
+    } else {
+        if (!((motion || grade) && flatline::motion::vulkan::Present(queue, info, g_vkPresent[N], result))) result = g_vkPresent[N](queue, info);
+        if (pace) result = flatline::sdrhdr::vulkan::AfterPresent(info, result);
+    }
     if (capWaits) Pace(L"Vulkan QueuePresent", false);
     --t_depth;
     return result;
@@ -1617,6 +1623,7 @@ VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*
     const auto module = static_cast<HMODULE>(data->base);
     if (IsDll(data->baseName, L"d3d11.dll")) flatline::sdrhdr::HoldGame(&HookNow, module, nullptr);
     if (IsDll(data->baseName, L"d3d12.dll")) flatline::sdrhdr::HoldGame(&HookNow, nullptr, module);
+    if (IsDll(data->baseName, L"vulkan-1.dll")) flatline::sdrhdr::vulkan::HoldGame(module, &HookNow);
     SetEvent(g_loadEvent);
 }
 
@@ -1624,7 +1631,9 @@ VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*
 void HookGraphics() {
     if (!g_hooksReady) return;
     flatline::sdrhdr::HoldGame(&HookNow, GetModuleHandleW(L"d3d11.dll"), GetModuleHandleW(L"d3d12.dll"));   // Loaded before Flatline came.
-    struct Go { ~Go() { flatline::sdrhdr::LetGameGo(); } } go;   // However this ends.
+    const HMODULE vulkan = GetModuleHandleW(L"vulkan-1.dll");   // One that loads from here on is for the next round.
+    flatline::sdrhdr::vulkan::HoldGame(vulkan, &HookNow);
+    struct Go { bool vulkan; ~Go() { flatline::sdrhdr::LetGameGo(); if (vulkan) flatline::sdrhdr::vulkan::LetGameGo(); } } go{vulkan != nullptr};   // However this ends.
     uint32_t added = 0;
     if (!(g_apis & core::kPacerApiDxgi) && GetModuleHandleW(L"dxgi.dll")) {
         wchar_t wrapper[32]{};

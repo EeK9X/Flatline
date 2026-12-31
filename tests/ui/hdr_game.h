@@ -11,11 +11,13 @@
 #include <string>
 #include <utility>
 
+#include "hdr_game_vulkan.h"
+
 constexpr wchar_t kHdrGameClass[] = L"FlatlineHdrGame";
 
 // How the game sets up its picture. Fna: as FNA and Unity games do on Direct3D 11 (Marvel Cosmic Invasion is one): a
 // device made only to look at the card first, a hidden window, three buffers, and a resize before the first frame.
-enum class HdrGameKind { Plain, Fna, Dx12 };
+enum class HdrGameKind { Plain, Fna, Dx12, Vulkan };
 
 inline int RunDx12HdrGame(HWND window, IDXGIFactory2* factory) {
     const HMODULE d3d12 = LoadLibraryW(L"d3d12.dll");
@@ -111,6 +113,11 @@ inline int RunHdrGame(int loadMs, HdrGameKind kind = HdrGameKind::Plain) {
     cls.lpszClassName = kHdrGameClass;
     RegisterClassW(&cls);
     Sleep(static_cast<DWORD>(std::max(0, loadMs)));
+    if (kind == HdrGameKind::Vulkan) {
+        HWND own = CreateWindowExW(WS_EX_TOPMOST, kHdrGameClass, L"starting", WS_POPUP | WS_VISIBLE, 40, 40, 640, 360, nullptr, nullptr, nullptr, nullptr);
+        SetForegroundWindow(own);
+        return RunVulkanHdrGame(own);
+    }
     const HMODULE d3d11 = LoadLibraryW(L"d3d11.dll"), dxgi = LoadLibraryW(L"dxgi.dll");
     using CreateFactory = HRESULT(WINAPI*)(REFIID, void**);
     const auto createFactory = dxgi ? reinterpret_cast<CreateFactory>(reinterpret_cast<void*>(GetProcAddress(dxgi, "CreateDXGIFactory1"))) : nullptr;

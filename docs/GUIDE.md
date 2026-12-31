@@ -130,7 +130,7 @@ Turn off RTX HDR and Windows Auto HDR for the same game.
 - *Deeper blacks* is for dark scenes that look gray on an OLED.
 - *Fit highlights to the display* is for games that send brighter highlights than your display can show. Set **Game's peak** to the number in the game's HDR menu. If it already fits your display, Flatline leaves the highlights alone.
 
-Both load into the game, which can get you banned online, so they don't work with anti-cheat. Flatline warns you when it finds anti-cheat, or can't check the game. The fixes work in DirectX 11, 12 and Vulkan games; Make this game HDR works in DirectX 11 and 12.
+Both load into the game, which can get you banned online, so they don't work with anti-cheat. Flatline warns you when it finds anti-cheat, or can't check the game. The fixes work in DirectX 11, 12 and Vulkan games; Make this game HDR works in DirectX 11 and 12, and in the Experimental build in Vulkan too. Start a Vulkan game with Flatline already running.
 
 **Import a ReShade preset** copies the settings of AdvancedAutoHDR or the RenoFX HDR Toolkit into the settings above. ReShade itself isn't needed, and the file is only read.
 

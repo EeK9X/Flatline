@@ -1,4 +1,5 @@
 #include "pacer/sdr_hdr.h"
+#include "pacer/sdr_hdr_shared.h"
 
 #include <d3d11_1.h>
 #include <d3d12.h>
@@ -56,6 +57,8 @@ constexpr UINT kMaxBuffers = 16;
 
 bool g_atStart = false;   // The hooks were in before the game's first swap chain, or its device waited for them (AllowHold).
 
+} // namespace
+
 // 2.19: the game's display is in HDR now, or nobody can tell. ReportHdr (pacer_dll.cpp) follows it once a second, from the game's first frame.
 // Only for a game joined as it started: elsewhere a swap chain is only converted while the display is in HDR.
 bool DisplayInHdr() {
@@ -63,12 +66,16 @@ bool DisplayInHdr() {
     return !g_atStart || !b || b->testHdrDisplay || b->hdrDisplayOn;
 }
 
-void WriteState(int32_t state, int32_t reason = core::kSdrHdrReasonNone) {
+void WriteState(int32_t state, int32_t reason) {
     core::PacerBlock* b = g_block;
     if (!b) return;
     if (b->sdrHdrState != state) b->sdrHdrState = state;
     if (b->sdrHdrReason != reason) b->sdrHdrReason = reason;
 }
+
+bool AtStart() { return g_atStart; }
+
+namespace {
 
 // The 8-bit SDR formats a swap chain is converted from, and their typeless family. The _SRGB ones (2.19) are older
 // Direct3D 11 games' bitblt swap chains; the flip model doesn't take them, its 16-bit float buffers don't care.
@@ -231,11 +238,6 @@ float4 Expand(float4 pos : SV_Position) : SV_Target {
 }
 )";
 
-struct Constants {
-    float paper, peak, budget, srgb, width, height, first, colors, vivid, unused[3];
-};
-static_assert(sizeof(Constants) == 48, "12 constants");
-
 using CompileFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, LPCSTR, LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**);
 
 struct Blobs { ID3DBlob* vs = nullptr; ID3DBlob* scene = nullptr; ID3DBlob* expand = nullptr; bool tried = false; };
@@ -262,6 +264,8 @@ const Blobs* Shaders(bool sm5) {
     return b.vs && b.scene && b.expand ? &b : nullptr;
 }
 
+} // namespace
+
 // What a Draw reads from the app's settings.
 Constants ConstantsNow(UINT width, UINT height, bool first) {
     const core::PacerBlock* b = g_block;
@@ -284,6 +288,8 @@ Constants ConstantsNow(UINT width, UINT height, bool first) {
     k.vivid = on && b->sdrHdrColors > core::kSdrHdrColorsDefault ? std::min<int>(b->sdrHdrColors, core::kSdrHdrColorsMax) / 100.0f : 1.0f;
     return k;
 }
+
+namespace {
 
 // Stand-in buffers report the game's format. They are typeless (so the game can
 // make _SRGB views of them, as it can of real swap chain buffers): the hooks on
@@ -950,6 +956,8 @@ private:
     Chain* m_chain;
 };
 
+} // namespace
+
 // A Direct3D DLL from the game's folder that runs on Vulkan (DXVK, vkd3d-proton).
 // ReShade, Special K and other proxies with the same file name aren't one:
 // they pass the calls on to Windows' own DLL and don't need Vulkan.
@@ -962,8 +970,7 @@ bool OnVulkan(const wchar_t* name) {
     return n && GetModuleFileNameW(module, path, MAX_PATH) && _wcsnicmp(path, system, n) != 0;
 }
 
-// Why SDR to HDR must stay off in this game, or kSdrHdrReasonNone.
-int32_t BlockedReason(bool d3d12) {
+int32_t ToolReason() {
     if (GetModuleHandleW(L"sl.dlss_g.dll") || GetModuleHandleW(L"nvngx_dlssg.dll")) return core::kSdrHdrReasonFrameGeneration;
     HMODULE modules[1024];
     DWORD needed = 0;
@@ -979,6 +986,14 @@ int32_t BlockedReason(bool d3d12) {
             return *tool == core::HdrTool::SpecialK ? core::kSdrHdrReasonSpecialK : core::kSdrHdrReasonHdrMod;
         }
     }
+    return core::kSdrHdrReasonNone;
+}
+
+namespace {
+
+// Why SDR to HDR must stay off in this game, or kSdrHdrReasonNone.
+int32_t BlockedReason(bool d3d12) {
+    if (const int32_t tool = ToolReason()) return tool;
     if (d3d12 && OnVulkan(L"d3d12.dll")) return core::kSdrHdrReasonVkd3d;
     if (!d3d12 && OnVulkan(L"d3d11.dll")) return core::kSdrHdrReasonDxvk;
     return core::kSdrHdrReasonNone;
@@ -1508,13 +1523,19 @@ DWORD g_hookThread = 0;                                 // Flatline's own device
 constexpr ULONGLONG kGateMs = 3000;                     // A game is never held longer than this, all its calls together.
 std::atomic<ULONGLONG> g_gateEnds{0};
 
+} // namespace
+
+bool OnHookThread() { return GetCurrentThreadId() == g_hookThread; }
+
 void WaitForHooks(const std::atomic<bool>& ready) {
-    if (ready || !Wanted() || GetCurrentThreadId() == g_hookThread) return;
+    if (ready || !Wanted() || OnHookThread()) return;
     ULONGLONG ends = 0;
     const ULONGLONG now = GetTickCount64();
     if (g_gateEnds.compare_exchange_strong(ends, now + kGateMs)) ends = now + kGateMs;
     while (!ready && GetTickCount64() < ends) Sleep(2);
 }
+
+namespace {
 
 using D3D12CreateDeviceFn = HRESULT(WINAPI*)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**);
 PFN_D3D11_CREATE_DEVICE g_d3d11CreateDevice{};

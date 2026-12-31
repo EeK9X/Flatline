@@ -24,6 +24,8 @@
 #include "pacer/gpu_fence.h"
 #include "pacer/motion_loop.h"
 #include "pacer/motion_spirv.h"
+#include "pacer/sdr_hdr.h"
+#include "pacer/sdr_hdr_vulkan.h"
 
 #include <vulkan/vulkan_win32.h>   // vkCreateWin32SurfaceKHR (the header only needs windows.h).
 
@@ -945,7 +947,7 @@ void DestroyEngine() {
 
 constexpr int kSlots = 4;
 struct Slots { void* target[kSlots]{}; void* original[kSlots]{}; };
-Slots g_createSwapchainSlots, g_destroySwapchainSlots, g_destroyDeviceSlots;
+Slots g_createSwapchainSlots, g_destroySwapchainSlots, g_destroyDeviceSlots, g_swapchainImagesSlots;
 
 bool HookSlot(Slots& slots, void* target, void* const* detours) {
     if (!target || !g_hook) return false;
@@ -964,6 +966,24 @@ HWND WindowOfSurface(VkSurfaceKHR surface) {
     return nullptr;
 }
 
+// The game's window when the surface was made before Flatline arrived: the
+// process's visible top-level window.
+struct WindowSearch { DWORD pid; HWND found; };
+
+BOOL CALLBACK FindGameWindow(HWND window, LPARAM param) {
+    auto* f = reinterpret_cast<WindowSearch*>(param);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(window, &pid);
+    if (pid == f->pid && IsWindowVisible(window) && !GetWindow(window, GW_OWNER)) { f->found = window; return FALSE; }
+    return TRUE;
+}
+
+HWND GuessWindow() {
+    WindowSearch find{GetCurrentProcessId(), nullptr};
+    EnumWindows(&FindGameWindow, reinterpret_cast<LPARAM>(&find));
+    return find.found;
+}
+
 VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, const VkSwapchainCreateInfoKHR* info,
                            const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain) {
     Device* d = nullptr;
@@ -974,6 +994,14 @@ VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, c
         if (info) window = WindowOfSurface(info->surface);
     }
     if (!d || !info) return original(device, info, allocator, swapchain);
+    // SDR to HDR (2.21) makes its own. The game's swap chain is used up by a try that failed.
+    const sdrhdr::vulkan::DeviceInfo made{device, d->physical, g_getDeviceProcAddr};
+    bool spent = false;
+    if (sdrhdr::vulkan::CreateSwapchain(made, window ? window : GuessWindow(), original, *info, allocator, swapchain, spent)) return VK_SUCCESS;
+    VkSwapchainCreateInfoKHR game = *info;
+    if (spent) game.oldSwapchain = VK_NULL_HANDLE;
+    info = &game;
+    const sdrhdr::OwnCalls own;   // A driver may make a DXGI swap chain in here, which is not the game's.
     // Ask for what the fixes for HDR games need: images that can be copied and
     // drawn on (harmless when they're off). 1.60: motion clarity doesn't run on
     // Vulkan, so the game's own present mode and image count are left alone.
@@ -1001,6 +1029,7 @@ VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, c
         s.usage = wanted.imageUsage;
         if (Swapchain* existing = FindSwapchain(s.handle)) *existing = s;
         else g_swapchains.push_back(s);
+        sdrhdr::vulkan::NoteSwapchain(made, window ? window : GuessWindow(), *swapchain, *info);
     }
     return r;
 }
@@ -1029,11 +1058,19 @@ template <int N>
 void VKAPI_CALL DestroySwapchainDetour(VkDevice device, VkSwapchainKHR swapchain, const VkAllocationCallbacks* allocator) {
     if (swapchain) ForgetSwapchain(swapchain);
     reinterpret_cast<PFN_vkDestroySwapchainKHR>(g_destroySwapchainSlots.original[N])(device, swapchain, allocator);
+    if (swapchain) sdrhdr::vulkan::ForgetSwapchain(swapchain);
+}
+
+template <int N>
+VkResult VKAPI_CALL SwapchainImagesDetour(VkDevice device, VkSwapchainKHR swapchain, uint32_t* count, VkImage* images) {
+    VkResult result = VK_SUCCESS;
+    if (sdrhdr::vulkan::Images(swapchain, count, images, result)) return result;
+    return reinterpret_cast<PFN_vkGetSwapchainImagesKHR>(g_swapchainImagesSlots.original[N])(device, swapchain, count, images);
 }
 
 template <int N>
 void VKAPI_CALL DestroyDeviceDetour(VkDevice device, const VkAllocationCallbacks* allocator) {
-    if (device) ForgetDevice(device);
+    if (device) { ForgetDevice(device); sdrhdr::vulkan::ForgetDevice(device); }
     reinterpret_cast<PFN_vkDestroyDevice>(g_destroyDeviceSlots.original[N])(device, allocator);
 }
 
@@ -1041,6 +1078,7 @@ void VKAPI_CALL DestroyDeviceDetour(VkDevice device, const VkAllocationCallbacks
 void* const kCreateSwapchainDetours[kSlots] FLATLINE_VK_DETOURS(CreateSwapchainDetour);
 void* const kDestroySwapchainDetours[kSlots] FLATLINE_VK_DETOURS(DestroySwapchainDetour);
 void* const kDestroyDeviceDetours[kSlots] FLATLINE_VK_DETOURS(DestroyDeviceDetour);
+void* const kSwapchainImagesDetours[kSlots] FLATLINE_VK_DETOURS(SwapchainImagesDetour);
 #undef FLATLINE_VK_DETOURS
 
 VkResult VKAPI_CALL CreateDeviceDetour(VkPhysicalDevice physical, const VkDeviceCreateInfo* info, const VkAllocationCallbacks* allocator, VkDevice* device) {
@@ -1081,6 +1119,7 @@ VkResult VKAPI_CALL CreateDeviceDetour(VkPhysicalDevice physical, const VkDevice
     HookSlot(g_createSwapchainSlots, reinterpret_cast<void*>(g_getDeviceProcAddr(d->device, "vkCreateSwapchainKHR")), kCreateSwapchainDetours);
     HookSlot(g_destroySwapchainSlots, reinterpret_cast<void*>(g_getDeviceProcAddr(d->device, "vkDestroySwapchainKHR")), kDestroySwapchainDetours);
     HookSlot(g_destroyDeviceSlots, reinterpret_cast<void*>(g_getDeviceProcAddr(d->device, "vkDestroyDevice")), kDestroyDeviceDetours);
+    HookSlot(g_swapchainImagesSlots, reinterpret_cast<void*>(d->vkGetSwapchainImagesKHR), kSwapchainImagesDetours);
     if (g_hookPresent) Step(g_hookPresent(reinterpret_cast<void*>(g_getDeviceProcAddr(d->device, "vkQueuePresentKHR"))) ? kVkStepPresentHooked : kVkStepPresentHookFailed);
     Lock lock;
     g_devices.push_back(std::move(d));
@@ -1103,24 +1142,6 @@ void VKAPI_CALL DestroySurfaceDetour(VkInstance instance, VkSurfaceKHR surface, 
         g_surfaces.erase(std::remove_if(g_surfaces.begin(), g_surfaces.end(), [&](const auto& s) { return s.first == surface; }), g_surfaces.end());
     }
     g_destroySurface(instance, surface, allocator);
-}
-
-// The game's window when the surface was made before Flatline arrived: the
-// process's visible top-level window.
-struct WindowSearch { DWORD pid; HWND found; };
-
-BOOL CALLBACK FindGameWindow(HWND window, LPARAM param) {
-    auto* f = reinterpret_cast<WindowSearch*>(param);
-    DWORD pid = 0;
-    GetWindowThreadProcessId(window, &pid);
-    if (pid == f->pid && IsWindowVisible(window) && !GetWindow(window, GW_OWNER)) { f->found = window; return FALSE; }
-    return TRUE;
-}
-
-HWND GuessWindow() {
-    WindowSearch find{GetCurrentProcessId(), nullptr};
-    EnumWindows(&FindGameWindow, reinterpret_cast<LPARAM>(&find));
-    return find.found;
 }
 
 } // namespace
@@ -1157,6 +1178,7 @@ bool FindQueue(VkQueue queue, QueueInfo& info) {
         for (const auto& [handle, family] : d->queues) {
             if (handle != queue) continue;
             info.device = d->device;
+            info.family = family;
             info.flags = family < d->families.size() ? d->families[family].queueFlags : 0;
             info.queueSubmit = d->vkQueueSubmit;
             info.createFence = d->vkCreateFence;

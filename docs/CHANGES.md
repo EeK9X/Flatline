@@ -5,6 +5,15 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.21
+### Stable
+- Fixed: for Make this game HDR, DirectX 9, OpenGL and Vulkan games said "Starting…" forever. Flatline now says that the game isn't supported
+
+### Experimental
+- Make this game HDR now works in Vulkan games. Start Flatline before the game. Most games need no restart when Windows HDR turns on
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.21
+
 ## 2.19
 ### Stable
 - Fixed: Make this game HDR called DirectX 12 games that were already running "not DirectX 11 or 12". Flatline now says to restart the game, and then it works
