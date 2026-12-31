@@ -16,13 +16,13 @@ DriverPacingRequest DriverPacingFor(int pacing, double capFps, ReflexSupport ref
 }
 
 bool DriverPacingPossible(const DriverPacingSituation& s) {
-    const bool directX = s.presentApi == 0 || s.presentApi == kMotionApiD3D11 || s.presentApi == kMotionApiD3D12;
-    return directX && !s.wow64 && s.reflex != ReflexSupport::Yes;
+    return s.presentApi != kMotionApiVulkan && s.presentApi != kMotionApiOpenGl && s.reflex != ReflexSupport::Yes;
 }
 
 int NextPacing(int pacing, bool nvidiaPossible) {
+    if (pacing == kPacingAuto) return kPacingSmooth;
     if (pacing == kPacingSmooth) return kPacingLowLatency;
-    return pacing == kPacingLowLatency && nvidiaPossible ? kPacingNvidia : kPacingSmooth;
+    return pacing == kPacingLowLatency && nvidiaPossible ? kPacingNvidia : kPacingAuto;
 }
 
 uint32_t DriverIntervalUs(int32_t targetMilliFps) {
@@ -42,13 +42,23 @@ uint32_t DriverIntervalRamp::Step(uint32_t targetUs, bool ramp) {
     return m_current;
 }
 
+bool DriverCapCheck::OnFrame(double frameUs, uint32_t intervalUs) {
+    if (intervalUs == 0 || frameUs <= 0) return true;
+    m_sumUs += frameUs;
+    m_sumWantedUs += intervalUs;
+    if (++m_frames < kFrames) return true;
+    const bool holds = m_sumUs >= m_sumWantedUs * 0.9;
+    Reset();
+    return holds;
+}
+
 const wchar_t* DriverPacingText(DriverPacingState state) {
     switch (state) {
     case DriverPacingState::Active: return L"The NVIDIA driver paces this game.";
     case DriverPacingState::NotNvidia: return L"Needs an NVIDIA graphics card, so Flatline paces.";
-    case DriverPacingState::NotSupported: return L"Needs a 64-bit DirectX 11 or 12 game, so Flatline paces.";
+    case DriverPacingState::NotSupported: return L"Needs a DirectX game, so Flatline paces.";
     case DriverPacingState::GameReflex: return L"This game has NVIDIA Reflex, so Flatline paces.";
-    case DriverPacingState::Failed: return L"The NVIDIA driver refused this game, so Flatline paces.";
+    case DriverPacingState::Failed: return L"The NVIDIA driver can't pace this game, so Flatline does.";
     case DriverPacingState::Off: break;
     }
     return nullptr;

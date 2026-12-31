@@ -14,7 +14,7 @@
 //      runs below the cap because the GPU is the bottleneck, finished frames
 //      would pile up waiting for the GPU, and each one adds a frame of input lag.
 //      The DLL marks the end of each frame's GPU work with a fence (Direct3D 11
-//      and 12). Before letting the game start a new frame it waits until the GPU
+//      and 12) or a marker it keeps asking (the other APIs, pacer/gpu_fence.h). Before letting the game start a new frame it waits until the GPU
 //      has finished the frame before the one it is drawing, then a bit longer:
 //      the GPU's time per frame minus the game's CPU time, so the new frame's
 //      work arrives just as the GPU becomes free (just in time, as NVIDIA Reflex

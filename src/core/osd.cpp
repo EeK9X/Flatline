@@ -45,6 +45,7 @@ const wchar_t* OsdItemName(OsdItem item) {
     case OsdItem::Motion: return L"Motion clarity";
     case OsdItem::GameRam: return L"Game RAM";
     case OsdItem::RealFps: return L"Real and generated FPS";
+    case OsdItem::Pacing: return L"Pacing";
     default: return L"";
     }
 }
@@ -91,8 +92,8 @@ const wchar_t* OsdGroupName(OsdGroup group) {
 std::vector<OsdItem> OsdGroupItems(OsdGroup group, bool motion) {
     switch (group) {
     case OsdGroup::Frames:
-        if (!motion) return {OsdItem::Fps, OsdItem::RealFps, OsdItem::Low1, OsdItem::FrameTime, OsdItem::Latency, OsdItem::Api, OsdItem::Path, OsdItem::Cap, OsdItem::Flatness, OsdItem::Flicker, OsdItem::Graph};
-        return {OsdItem::Fps, OsdItem::RealFps, OsdItem::Low1, OsdItem::FrameTime, OsdItem::Latency, OsdItem::Api, OsdItem::Path, OsdItem::Cap, OsdItem::Motion, OsdItem::Flatness, OsdItem::Flicker, OsdItem::Graph};
+        if (!motion) return {OsdItem::Fps, OsdItem::RealFps, OsdItem::Low1, OsdItem::FrameTime, OsdItem::Latency, OsdItem::Api, OsdItem::Path, OsdItem::Cap, OsdItem::Pacing, OsdItem::Flatness, OsdItem::Flicker, OsdItem::Graph};
+        return {OsdItem::Fps, OsdItem::RealFps, OsdItem::Low1, OsdItem::FrameTime, OsdItem::Latency, OsdItem::Api, OsdItem::Path, OsdItem::Cap, OsdItem::Pacing, OsdItem::Motion, OsdItem::Flatness, OsdItem::Flicker, OsdItem::Graph};
     case OsdGroup::Gpu:
         return {OsdItem::GpuUsage, OsdItem::GpuTemp, OsdItem::GpuClock, OsdItem::GpuFan, OsdItem::Vram, OsdItem::MemClock,
                 OsdItem::GpuPower, OsdItem::GpuVoltage};
@@ -140,6 +141,7 @@ const wchar_t* OsdItemLabel(OsdItem item) {
     case OsdItem::Api: return L"API";
     case OsdItem::Motion: return L"MOTION";
     case OsdItem::RealFps: return L"REAL FPS";   // The second row's label is GENERATED.
+    case OsdItem::Pacing: return L"PACING";
     default: return L"";
     }
 }

@@ -9,6 +9,7 @@
 #include "core/motion.h"
 #include "pacer/gpu_fence.h"
 #include "pacer/motion_loop.h"
+#include "pacer/nv_sleep.h"
 #include "pacer/shader_compiler.h"
 
 namespace flatline::motion::d3d9 {
@@ -420,6 +421,7 @@ HRESULT STDMETHODCALLTYPE CreateDeviceExDetour(IDirect3D9Ex* d3d, UINT adapter, 
 // Before a Reset: let go of Flatline's video memory on this device.
 void BeforeReset(IDirect3DDevice9* device) {
     gpufence::ForgetD3D9(device);
+    nvsleep::ForgetD3D9(device);   // Its mode is sent again after the Reset.
     AcquireSRWLockExclusive(&g_lock);
     if (g_engine && g_engine->Device() == device) { DestroyEngine(); Reset(); }
     if (g_engineDevice == device) g_engineDevice = nullptr;
@@ -453,6 +455,7 @@ HRESULT STDMETHODCALLTYPE ResetExDetour(IDirect3DDevice9Ex* device, D3DPRESENT_P
 template <int N>
 ULONG STDMETHODCALLTYPE ReleaseDetour(IUnknown* object) {
     const ULONG left = reinterpret_cast<ReleaseFn>(g_releaseSlots.original[N])(object);
+    if (left == 0) nvsleep::ForgetD3D9(object);   // A new device may get the same address.
     if (t_releasing || left == 0) return left;
     const ULONG markers = gpufence::D3D9Refs(object);   // 1.95: the load-based cap's.
     if (!g_engine && !markers) return left;

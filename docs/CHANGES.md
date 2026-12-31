@@ -5,6 +5,19 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.20
+### Stable
+none
+
+### Experimental
+- The Overview has a new Auto pacing switch, on by default. It uses Smooth, or Low latency in games that max out your graphics card. If you had picked Low latency or NVIDIA, games Flatline already knows keep your pick
+- Pacing and Method now highlight what's actually in use, for example when anti-cheat moves the cap to the driver
+- New Pacing item for the overlay, found under Frames
+- NVIDIA pacing now works in 32-bit games and in DirectX 9 and 10. If the driver can't hold the cap, Flatline paces the game itself
+- Low latency now reduces lag from a maxed-out graphics card in all graphics APIs except OpenGL older than 3.2
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.19
+
 ## 2.19
 ### Stable
 - Fixed: Make this game HDR called DirectX 12 games that were already running "not DirectX 11 or 12". Flatline now says to restart the game, and then it works

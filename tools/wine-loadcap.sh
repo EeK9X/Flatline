@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The load-based cap's self-test (--loadcap-selftest-run, src/app/motion_test.cpp) under Wine, for the APIs
+# The self-tests of the GPU lag cut and the load-based cap (src/app/motion_test.cpp) under Wine, for the APIs
 # GitHub's Windows runner has no driver for: Vulkan and OpenGL with sync objects, on Mesa's software drivers.
 # Builds the limiter DLL and a small program around the self-test from this checkout with MinGW.
 #
@@ -25,8 +25,10 @@ cat > "$work/no_nvapi.cpp" <<'CPP'
 #include "pacer/nv_sleep.h"
 namespace flatline::nvsleep {
 void NoteSwapChain(IDXGISwapChain*) {}
+void NoteDeviceD3D9(IDirect3DDevice9*) {}
+void ForgetD3D9(IUnknown*) {}
 void Forget() {}
-bool AfterPresent(spikebuster::core::DriverPacingRequest, uint32_t, spikebuster::core::DriverPacingState&) { return false; }
+bool AfterPresent(spikebuster::core::DriverPacingRequest, uint32_t, double, spikebuster::core::DriverPacingState&) { return false; }
 bool Active() { return false; }
 }
 CPP
@@ -42,12 +44,13 @@ cat > "$work/main.cpp" <<'CPP'
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const std::wstring line = GetCommandLineW();
     if (line.find(L"--loadcap-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLoadCapSelfTestChild(instance, line);
+    if (line.find(L"--latency-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLatencySelfTestChild(instance, line);
     return flatline::motiontest::RunLatencySelfTest(line);
 }
 CPP
 x86_64-w64-mingw32-g++ "${flags[@]}" -municode -mwindows -static -o "$work/loadcap_test.exe" \
   "$work/main.cpp" src/app/{motion_test,motion_test_render,themed_dialog}.cpp \
-  src/core/{refresh_pacing,strobe_guard,motion,motion_capture_check,osd,hdr,hdr_fix,load_cap,text}.cpp \
+  src/core/{refresh_pacing,strobe_guard,display_strobe,motion,motion_capture_check,osd,hdr,hdr_fix,load_cap,text}.cpp \
   -luser32 -lgdi32 -lshell32 -lole32 -luuid -lcomctl32 -ldwmapi -luxtheme || exit 100
 
 export DISPLAY=${DISPLAY:-:96}

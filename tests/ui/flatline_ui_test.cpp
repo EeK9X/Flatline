@@ -68,6 +68,7 @@ constexpr int kIdOsdItemRealFps = 1240 + 35;                 // main.cpp kIdItem
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34, kIdOsdItemGraph = 1240 + 3, kIdOsdItemLatency = 1240 + 31;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
+constexpr int kIdEngineFirst = 1125;   // Method: Flatline, Driver, Game.
 constexpr int kIdPacingFirst = 1475;   // Smooth, Low latency, NVIDIA (2.11).
 constexpr int kIdAboutSource = 2220, kIdAboutCreditsToggle = 2221, kIdAboutCredits = 1659, kIdAboutNotices = 2222;   // 2.11
 constexpr int kIdHdrDisplayHeader = 1951;   // 2.15: a title that closes its group
@@ -1974,6 +1975,11 @@ int wmain(int argc, wchar_t** argv) {
         HWND smooth = Control(main, kIdPacingFirst), nvidia = Control(main, kIdPacingFirst + 2);
         Check(smooth && nvidia && GetParent(nvidia) == Control(main, kIdPageFirst) && Text(nvidia) == L"NVIDIA", L"Overview: NVIDIA is the third choice under Pacing");
         Check(nvidia && !(GetWindowLongPtrW(nvidia, GWL_STYLE) & WS_VISIBLE), L"Overview: it stays hidden without an NVIDIA card");
+        HWND autoSwitch = Control(main, kIdPacingFirst + 3);   // The Auto pacing switch, between Method and Pacing.
+        RECT above{}, below{}, method{};
+        if (autoSwitch && smooth) { GetWindowRect(autoSwitch, &above); GetWindowRect(smooth, &below); GetWindowRect(Control(main, kIdEngineFirst), &method); }
+        Check(autoSwitch && Text(autoSwitch) == L"Auto pacing" && method.bottom <= above.top && above.bottom <= below.top && method.left == below.left, L"Overview: the Auto pacing switch is above the Pacing buttons, which line up with Method");
+        Check(autoSwitch && SendMessageW(autoSwitch, BM_GETCHECK, 0, 0) == BST_CHECKED, L"Overview: Auto pacing starts on");
     }
 
     HWND expHeader = Control(main, kIdSectionFirst + kExperimentalSection);
@@ -2348,7 +2354,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(Contains(saved, L"\ningamekeys.pacing=Alt+F") && !Contains(saved, L"driverpacing") && !Contains(saved, L"exp.ingamekeys"),
               L"Moved to Stable: the settings are saved under their new names");
         // 2.11: the NVIDIA driver pacing check box became the third choice under Pacing. Low latency games had used it.
-        Check(Contains(saved, L"pacingPoint=2"), L"Pacing: with NVIDIA driver pacing on, new games start with NVIDIA");
+        Check(Contains(saved, L"pacingPoint=0"), L"Pacing: the app-wide choice is gone, new games start on Auto");
         Check(Contains(ReadFileText(app / L"Profiles" / L"Apps" / L"lowlatency.exe.ini"), L"pacing=nvidia"), L"Pacing: a Low latency game moves to NVIDIA");
         Check(Contains(ReadFileText(app / L"Profiles" / L"Apps" / L"smooth.exe.ini"), L"pacing=smooth"), L"Pacing: a Smooth game stays on Smooth");
     }

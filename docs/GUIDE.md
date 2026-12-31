@@ -23,17 +23,21 @@ The longer explanations behind Flatline's tabs. The **Guide** links in the app o
 | **Driver** | The NVIDIA driver holds the cap. It applies the next time the game starts. | Yes |
 | **Game** | You set the cap in the game's own settings. Flatline shows the number and checks that it holds. | Yes |
 
-When Flatline finds anti-cheat it keeps its own limiter out and uses what you picked under **Settings > Limiter > Anti-cheat**. Detection can miss something, so pick **Driver** or **Game** yourself for any online game.
+The highlighted method is the one in use. When Flatline finds anti-cheat it keeps its own limiter out and uses what you picked under **Settings > Limiter > Anti-cheat**. Detection can miss something, so pick **Driver** or **Game** yourself for any online game.
 
 You can allow Flatline's limiter in one game anyway. Motion clarity and the HDR features then stay off until you turn them on and accept a warning for each. Only do that offline.
 
 ### Pacing
 
-All three hold the same cap. They wait at different moments.
+All choices hold the same cap. The difference is when the waiting happens.
 
-- **Smooth** holds each finished frame until it's due. This evens out movement best, but adds a little input lag. Good for slower games.
-- **Low latency** waits before the game starts its next frame, so the frame uses newer input. It helps most when the graphics card is maxed out, and can cost a few percent of your fps there.
-- **NVIDIA** lets the NVIDIA driver do the waiting, with the least input lag. It needs an NVIDIA card and a 64-bit DirectX 11 or 12 game without NVIDIA Reflex. In other games the choice isn't there, and Flatline paces.
+**Auto pacing** picks for you and highlights the choice in use. To pick one yourself, click it. That turns Auto off for that game.
+
+Auto starts with Smooth. If a game stays below its cap for a while, Auto tries Low latency for 15 seconds. It keeps it if the graphics card was the cause, and Flatline remembers that the next time the game starts. Auto never picks NVIDIA. In games with NVIDIA Reflex or frame generation, it stays on Smooth.
+
+- **Smooth** holds each finished frame until it's due. This gives the most even motion, with a little more input lag. Best for slower games.
+- **Low latency** waits before the game starts its next frame, so that frame uses newer input. It helps most when the graphics card is maxed out, but can cost a few percent of your fps then. Its help with a maxed-out card doesn't work in OpenGL older than 3.2, and a Vulkan game may need a restart for it.
+- **NVIDIA** has the NVIDIA driver do the waiting, which gives the least input lag. You need an NVIDIA card and a DirectX game without NVIDIA Reflex. The choice is gray in OpenGL and Vulkan games. DirectX 9 and 10 support is new and depends on the driver. If the driver can't hold the cap, Flatline paces the game.
 
 ## Overlay
 
