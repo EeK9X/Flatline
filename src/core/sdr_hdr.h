@@ -44,6 +44,12 @@ double SdrDecode(double v, bool srgb);
 // Output luminance in nits for linear SDR luminance `y` (0..1).
 double SdrHdrExpand(double y, double paperNits, double peakNits, double amount);
 
+// 2.19: the Colors slider, in percent. 100 leaves colors as the game drew them; more moves them away from gray and past
+// what SDR can show, up to BT.2020. `rgb` is linear BT.709 (scRGB: a color outside it has a negative channel). Brightness
+// and grays stay, and no channel goes above `limit` that wasn't already.
+constexpr int kSdrHdrColorsDefault = 100, kSdrHdrColorsMax = 200;
+void SdrHdrColors(double rgb[3], int percent, double limit);
+
 // The limiter: how much of the stretch a scene gets (0..1). `meanBase` is the
 // scene's average at paper white, `meanExtra` the average the full stretch
 // adds (both in nits), `budgetNits` the limit (0: no limit).

@@ -5,6 +5,34 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.20
+### Stable
+none
+
+### Experimental
+- New Auto pacing switch on the Overview, on by default. It uses Smooth, and Low latency in games that max out your graphics card. If you had picked Low latency or NVIDIA, the games Flatline knows keep it
+- Pacing and Method highlight what is really in use, for example when anti-cheat moves the cap to the driver
+- New overlay item: Pacing, under Frames
+- NVIDIA pacing now works in 32-bit games and in DirectX 9 and 10. If the driver can't hold the cap there, Flatline paces the game instead
+- Low latency now cuts the lag of a maxed-out graphics card in every graphics API, except OpenGL older than 3.2
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.19
+
+## 2.19
+### Stable
+- Fixed: Make this game HDR called DirectX 12 games that were already running "not DirectX 11 or 12". Flatline now says to restart the game, and then it works
+- Fixed: colors stay right however Windows HDR is turned off: in Windows, by another app or as a game closes
+- New Colors slider for Make this game HDR: stronger colors, past what SDR can show
+- Make this game HDR now starts with Brighter highlights, because games hardly looked different without it. Games already using it keep their setting
+- Fix this game's HDR is gray in games with no HDR to fix
+- The ban warning pops up only when Flatline finds anti-cheat, or can't check because the game is closed. A short note stays on the HDR and Motion tabs
+- Make this game HDR is now first on the HDR tab, with what it's doing in the game right under it. Side-by-side buttons are equally wide
+
+### Experimental
+- Make this game HDR turns Windows HDR on when the game starts and off when it closes. If HDR was already on, it stays on
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.19
+
 ## 2.18
 ### Stable
 - Fixed: before a game showed its first frame, only the last letters of "Waiting for frames" were left on the overlay

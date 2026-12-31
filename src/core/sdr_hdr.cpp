@@ -26,6 +26,24 @@ double SdrHdrBrightness(const double rgb[3], SdrHdrHighlights highlights) {
     return m + (luma - m) * (2.0 / 3.0);
 }
 
+void SdrHdrColors(double rgb[3], int percent, double limit) {
+    if (percent <= kSdrHdrColorsDefault) return;
+    static constexpr double kTo2020[3][3]{{0.627404, 0.329283, 0.043313}, {0.069097, 0.919540, 0.011362}, {0.016391, 0.088013, 0.895595}};
+    static constexpr double kFrom2020[3][3]{{1.660491, -0.587641, -0.072850}, {-0.124550, 1.132900, -0.008349}, {-0.018151, -0.100579, 1.118730}};
+    const auto times = [](const double m[3][3], const double in[3], double out[3]) {
+        for (int i = 0; i < 3; ++i) out[i] = m[i][0] * in[0] + m[i][1] * in[1] + m[i][2] * in[2];
+    };
+    const double luma = 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+    const double top = std::max({limit, rgb[0], rgb[1], rgb[2]}), amount = std::min(percent, kSdrHdrColorsMax) / 100.0;
+    double wide[3], pushed[3];
+    for (int i = 0; i < 3; ++i) pushed[i] = luma + (rgb[i] - luma) * amount;
+    times(kTo2020, pushed, wide);
+    for (double& v : wide) v = std::max(v, 0.0);
+    const double most = std::max({wide[0], wide[1], wide[2]});
+    if (most > top) for (double& v : wide) v *= top / most;
+    times(kFrom2020, wide, rgb);
+}
+
 double SdrHdrSceneAmount(double meanBase, double meanExtra, double budgetNits) {
     if (budgetNits <= 0 || meanExtra <= 0) return 1.0;
     return std::clamp((budgetNits - meanBase) / meanExtra, 0.0, 1.0);

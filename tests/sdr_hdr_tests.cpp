@@ -2,6 +2,8 @@
 
 #include "core/sdr_hdr.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 using namespace spikebuster::core;
@@ -130,8 +132,8 @@ TEST(SdrHdrHighlightsAreSavedAndOldRulesKeepTheirLook) {
         back.Read(text);
         CHECK(back.Get(L"game.exe").sdrHdrHighlights == value);
     }
-    // New games start with Off; a game that already had SDR to HDR on before 1.51 keeps Normal.
-    CHECK(GameRule{}.sdrHdrHighlights == 0);
+    // New games start with brighter highlights (2.19); a game that already had SDR to HDR on before 1.51 has them too.
+    CHECK(GameRule{}.sdrHdrHighlights == 1);
     GameRule on;
     on.sdrHdr = true;
     std::wstring profile = WriteAppProfile(L"game.exe", on);
@@ -142,4 +144,53 @@ TEST(SdrHdrHighlightsAreSavedAndOldRulesKeepTheirLook) {
     GameRule old;
     CHECK(ReadAppProfile(profile, exe, old));
     CHECK(old.sdrHdr && old.sdrHdrHighlights == 1);
+}
+
+// 2.19: "Off" was the default before, so it stays only where SDR to HDR was on.
+TEST(SdrHdrHighlightsFromBefore219) {
+    const auto old = [](bool on) {
+        GameRule rule;
+        rule.sdrHdr = on;
+        rule.sdrHdrHighlights = 0;
+        GameRules rules;
+        rules.Set(L"game.exe", rule);
+        std::wstringstream text;
+        rules.Write(text);
+        std::wstring line = text.str();
+        line = line.substr(line.find(L"game.exe"));
+        line = line.substr(0, line.rfind(L'|'));   // Without field 26, the colors.
+        std::wstringstream cut(line + L"\n");
+        GameRules back;
+        back.Read(cut);
+        return back.Get(L"game.exe");
+    };
+    CHECK(old(true).sdrHdrHighlights == 0);
+    CHECK(old(false).sdrHdrHighlights == 1);
+    CHECK(old(true).sdrHdrColors == kSdrHdrColorsDefault);
+}
+
+// 2.19: the Colors slider.
+TEST(SdrHdrColorsMoveAwayFromGrayAndKeepTheRest) {
+    const auto luma = [](const double* c) { return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]; };
+    const auto spread = [](const double* c) { return std::max({c[0], c[1], c[2]}) - std::min({c[0], c[1], c[2]}); };
+    for (const auto& color : {std::array<double, 3>{0.8, 0.3, 0.2}, {0.1, 0.5, 0.9}, {0.6, 0.6, 0.1}}) {
+        double same[3]{color[0], color[1], color[2]};
+        SdrHdrColors(same, 100, 5.0);
+        for (size_t i = 0; i < 3; ++i) CHECK(same[i] == color[i]);
+        double last = spread(color.data());
+        for (int percent : {120, 150, 200}) {
+            double c[3]{color[0], color[1], color[2]};
+            SdrHdrColors(c, percent, 5.0);
+            CHECK(spread(c) > last);
+            CHECK(Near(luma(c), luma(color.data()), 0.12 * luma(color.data())));   // The edge of BT.2020 may take a little.
+            last = spread(c);
+        }
+    }
+    double gray[3]{0.4, 0.4, 0.4};
+    SdrHdrColors(gray, 200, 5.0);
+    for (double v : gray) CHECK(Near(v, 0.4, 1e-4));
+    double red[3]{1.0, 0.0, 0.0};
+    SdrHdrColors(red, 200, 1.0);
+    CHECK(red[0] > 1.0 && red[1] < 0.0);   // Past BT.709's red, as scRGB writes it.
+    for (double v : red) CHECK(std::isfinite(v));
 }

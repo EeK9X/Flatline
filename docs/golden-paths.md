@@ -52,10 +52,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     are being copied; Flatline only reads it (1.87). Unit: MpoOffSettingFindsBothRegistrySettings,
     SummaryNamesTheMpoSettingOnlyWhenFramesAreCopied.
 
-48. Motion clarity, the HDR fix and SDR to HDR load into the game, so turning one on says so once for each game. With
-    anti-cheat a pop-up says why it can't be used and it stays off, and "Flatline anyway" covers the limiter only: each of them asks
+48. Motion clarity, the HDR fix and SDR to HDR load into the game. Where no anti-cheat was found they turn on without a question; in a game that
+    is closed, and so can't be checked, turning one on says so once (2.19). With anti-cheat a pop-up says why it can't be used and it stays off, and "Flatline anyway" covers the limiter only: each of them asks
     on its own (2.01). Unit: FeaturesThatLoadIntoAGameAskFirst, AllowingTheLimiterDespiteAntiCheatTurnsTheOtherFeaturesOff,
-    RulesFromBeforeTheLoadQuestion. UI: `--other-gpu` run (Load question); `--osd-preview` dialog-load pictures.
+    RulesFromBeforeTheLoadQuestion. UI: `--other-gpu` and `--sdr-hdr` runs (Load question); `--osd-preview` dialog-load pictures.
 49. A page that fits shows no scroll bar, and nothing changes width when one appears (bug fixed in 2.01). UI: Every tab.
 50. The sample line beside "Target" has whole, even dashes at every scale (bug fixed in 2.01).
     The overlay's sample beside TARGET too, and the target line shows over the frame times in every overlay theme.
@@ -113,7 +113,13 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     off (bug fixed in 2.16). Unit: color_management_tests. UI: Every tab (HDR switch).
     "Make this game HDR" keeps its request while a game starts, and is in the game before it sets up its picture, however
     fast it is (bugs fixed in 2.16, Experimental only). The screen shows the HDR picture and the report says so, and Steady motion runs with it. UI:
-    SDR to HDR (small DirectX 11 games, on a test display). DirectX 12 games and a real HDR display: EeK's PC.
+    SDR to HDR (small DirectX 11 and 12 games, on a test display). A real HDR display: EeK's PC.
+    Turned on while a DirectX 11 or 12 game runs, it asks for a restart (bug fixed in 2.19). Windows HDR then goes on with the
+    game and off when it closes, after a crash of Flatline too; HDR that was on before stays on (2.19, Experimental only).
+    Unit: windows_hdr_tests. UI: SDR to HDR (Windows HDR).
+    Its Colors slider keeps brightness and grays (2.19). Unit: SdrHdrColorsMoveAwayFromGrayAndKeepTheRest.
+    Fix this game's HDR is gray where there is no HDR to fix (2.19). Unit: HdrFixIsOfferedWhereThereIsHdrToFix. UI:
+    `--other-gpu` run.
 66. Each Guide link opens its own section of docs/GUIDE.md, and the section exists (2.11). UI: Every tab (Guide links). Lint:
     every Guide link has its section.
 67. The download's THIRD-PARTY-NOTICES.txt has the license of everything Flatline includes, and an update removes the seven
@@ -250,7 +256,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     cap hands it back to Flatline. It never moves another row. The check box from
     before 2.11 carries over (2.11). Unit: driver_pacing_tests, moved_settings_tests. UI: Experimental section (Overview
     checks); Close (saved settings carry over).
-79. Auto pacing is a switch above the Pacing buttons, on by default. It uses Smooth, goes to Low latency when a game
+78. Auto pacing is a switch above the Pacing buttons, on by default. It uses Smooth, goes to Low latency when a game
     stays below its cap because the graphics card is maxed out, remembers that game, and never picks NVIDIA. The button in
     use is highlighted, under Method too when anti-cheat moves the cap away from Flatline. Clicking a button turns Auto off
     for the game; turning Auto off keeps the pacing in use. The overlay's Pacing item names what paces. The app-wide choice

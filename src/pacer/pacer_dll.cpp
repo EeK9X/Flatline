@@ -546,7 +546,7 @@ void ReportHdr(IDXGISwapChain* swapChain) {
     static DXGI_FORMAT seenFormat = DXGI_FORMAT_UNKNOWN;
     static int32_t seenSpace = core::kColorSpaceUnknown;
     static HMONITOR seenMonitor = nullptr;
-    static bool hdrDisplay = false;
+    static bool hdrDisplay = false, displayKnown = false;
     // 1.58: Flatline's own factory, made again when Windows changes the displays
     // (HDR on or off). The game's factory keeps the state it was made in, so
     // Windows HDR turned on after the game started read as off.
@@ -557,7 +557,7 @@ void ReportHdr(IDXGISwapChain* swapChain) {
         if (factory) { factory->Release(); factory = nullptr; }
         factory = flatline::motion::NewDxgiFactory();
         hdrDisplay = false;
-        if (factory && desc.OutputWindow) flatline::motion::PeakNitsForWindow(desc.OutputWindow, &hdrDisplay, nullptr, factory);
+        displayKnown = factory && desc.OutputWindow && flatline::motion::PeakNitsForWindow(desc.OutputWindow, &hdrDisplay, nullptr, factory) > 0;
         seenChain = swapChain;
         seenFormat = desc.BufferDesc.Format;
         seenSpace = colorSpace;
@@ -566,7 +566,7 @@ void ReportHdr(IDXGISwapChain* swapChain) {
     const auto format = static_cast<uint32_t>(desc.BufferDesc.Format);
     block->hdrFormat = format;
     block->hdrColorSpace = colorSpace;
-    block->hdrDisplayOn = hdrDisplay ? 1 : 0;
+    block->hdrDisplayOn = !displayKnown ? -1 : hdrDisplay ? 1 : 0;
     block->hdrGuessed = core::HdrSignalGuessed(format, colorSpace, hdrDisplay) ? 1 : 0;
     // 1.58: who made the HDR. Phosphor shows Flatline the game's 8-bit format;
     // its HDR output is 16-bit float (scRGB).
