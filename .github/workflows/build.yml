@@ -218,6 +218,15 @@ jobs:
           Get-Content $log | Write-Host
           if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Notice shown alone is cut off"; exit 1 }
 
+      # Overlay text check (2.18): overlay text cut off, off the edge or over other text fails the build.
+      - name: Overlay text check
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD "osd-preview/overlay-text-check.txt"
+          if (-not (Test-Path $log)) { Write-Error "The overlay text check did not run"; exit 1 }
+          Get-Content $log | Write-Host
+          if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Overlay text is cut off"; exit 1 }
+
       # Text size check (1.36, fails the build since 2.15): the zoom follows the window, and the game's name keeps its arrow.
       - name: Text size check
         shell: pwsh
