@@ -341,3 +341,34 @@ TEST(SdrGameOnHdrDisplayGetsANote) {
     display.hdrOn = false;
     CHECK(HdrNotes(display, game).empty());
 }
+
+// 2.19: "Fix this game's HDR" is for HDR of the game's own or from a mod.
+TEST(HdrFixIsOfferedWhereThereIsHdrToFix) {
+    HdrDisplayFacts display;
+    display.known = display.hdrSupported = display.hdrOn = true;
+    HdrGameFacts game;
+    CHECK(HdrFixOfferFor(display, game, false).enabled);   // Not running: nobody knows yet.
+    game.running = true;
+    for (const auto signal : {HdrSignal::Hdr10, HdrSignal::Scrgb}) {
+        game.signal = signal;
+        CHECK(HdrFixOfferFor(display, game, false).enabled);
+        CHECK(HdrFixOfferFor(display, game, true).enabled);   // Make this game HDR stays out of a game with its own.
+    }
+    game.madeBy = HdrMadeBy::Flatline;
+    const auto made = HdrFixOfferFor(display, game, true);
+    CHECK(!made.enabled && made.note.find(L"Make this game HDR") != std::wstring::npos);
+    game.madeBy = HdrMadeBy::Phosphor;
+    CHECK(!HdrFixOfferFor(display, game, false).enabled);
+    game.madeBy = HdrMadeBy::Game;
+    game.signal = HdrSignal::Sdr;
+    const auto sdr = HdrFixOfferFor(display, game, false);
+    CHECK(!sdr.enabled && !sdr.note.empty());
+    for (const auto tool : {HdrTool::RenoDx, HdrTool::Luma}) {   // Their HDR can start later than the game.
+        auto modded = game;
+        modded.tools.insert(tool);
+        CHECK(HdrFixOfferFor(display, modded, false).enabled);
+    }
+    game.signal = HdrSignal::Unknown;
+    display.hdrOn = false;
+    CHECK(!HdrFixOfferFor(display, game, false).enabled);
+}

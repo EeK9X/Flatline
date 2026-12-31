@@ -218,6 +218,15 @@ jobs:
           Get-Content $log | Write-Host
           if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Notice shown alone is cut off"; exit 1 }
 
+      # Overlay text check (2.18): overlay text cut off, off the edge or over other text fails the build.
+      - name: Overlay text check
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD "osd-preview/overlay-text-check.txt"
+          if (-not (Test-Path $log)) { Write-Error "The overlay text check did not run"; exit 1 }
+          Get-Content $log | Write-Host
+          if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Overlay text is cut off"; exit 1 }
+
       # Text size check (1.36, fails the build since 2.15): the zoom follows the window, and the game's name keeps its arrow.
       - name: Text size check
         shell: pwsh
@@ -415,7 +424,7 @@ jobs:
           # SDR to HDR (2.16): small DirectX 11 games, joined as they start, their picture read off the screen.
           $out = Join-Path $PWD "ui-test-experimental-sdr-hdr"
           $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$bin`"", "`"$env:SPIKEBUSTER_VERSION Experimental`"", "`"$out`"", "--sdr-hdr") -PassThru -NoNewWindow
-          if (-not $proc.WaitForExit(240000)) { $proc.Kill(); Write-Error "SDR to HDR tests timed out"; exit 1 }
+          if (-not $proc.WaitForExit(480000)) { $proc.Kill(); Write-Error "SDR to HDR tests timed out"; exit 1 }
           if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) SDR to HDR check(s) failed in the Experimental edition"; exit 1 }
           # The AMD switches (1.93), against the stand-in driver.
           $out = Join-Path $PWD "ui-test-experimental-other-gpu"

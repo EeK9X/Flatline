@@ -813,10 +813,23 @@ TEST(MotionSaysHowFarTheCheckIs) {
     CHECK(again.find(L"Your display missed a refresh") != std::wstring::npos);
     CHECK(again.find(L"after 5 minutes") != std::wstring::npos);
     p.last = StrobeFault::NoTiming;
-    CHECK(MotionStageOf(p) == MotionStage::NoTiming);
+    CHECK(MotionStageOf(p) == MotionStage::Checking);   // Every check starts without numbers: "Off" only once it has ended (2.17).
     p.state = StrobeProof::GaveUp;
+    CHECK(MotionStageOf(p) == MotionStage::NoTiming);
+    p.last = StrobeFault::Repeat;
     CHECK(MotionStageOf(p) == MotionStage::GaveUp);
+    CHECK(MotionStageText(MotionStageOf(p), p) == MotionEndedText(kMotionErrorUnsteady));   // The check itself couldn't pass (2.17).
+    p.failures = 3;
     CHECK(MotionStageText(MotionStageOf(p), p).find(L"until the game restarts") != std::wstring::npos);
+    // Each reason names what to use instead, and only the last one can't be tried again.
+    for (int32_t error : {kMotionErrorUnsteady, kMotionErrorNoTiming, kMotionErrorNoStandby, kMotionErrorMisses}) {
+        CHECK(MotionEndedText(error).find(L"Steady motion") != std::wstring::npos);
+        CHECK((MotionEndedStatus(error).find(L"check again") != std::wstring::npos) == (error != kMotionErrorMisses));
+    }
+    CHECK(MotionEndedStatus(kMotionErrorSlow).empty());
+    CHECK(MotionCheckEnded(kMotionErrorNoStandby) && !MotionCheckEnded(kMotionErrorSlow) && !MotionCheckEnded(0));
+    CHECK(MotionWaitLength(15) == L"15 seconds");
+    CHECK(MotionWaitLength(120) == L"2 minutes");
     // Steady motion has nothing to check.
     CHECK_EQ(MotionOsdRowFor(MotionMode::Steady, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Steady motion · on"));
 }

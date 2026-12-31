@@ -69,6 +69,7 @@
 #include "../core/feedback.h"
 #include "../core/hdr_fix.h"
 #include "../core/sdr_hdr.h"
+#include "../core/windows_hdr.h"
 #include "../core/reshade_preset.h"
 #include "../core/latency.h"
 #include "../core/limiter_store.h"
@@ -238,6 +239,7 @@ enum : int {
     // HDR tab: SDR to HDR (1.43).
     kIdSdrHdrHeader = 2100, kIdSdrHdrHint, kIdSdrHdrOn, kIdSdrHdrPeakLabel, kIdSdrHdrPeak, kIdSdrHdrPeakReadout, kIdSdrHdrPeakInfo,
     kIdSdrHdrLimit, kIdSdrHdrSrgb, kIdSdrHdrStatus, kIdSdrHdrHighlightsLabel, kIdSdrHdrHighlights,   // 1.51
+    kIdSdrHdrColorsLabel, kIdSdrHdrColors, kIdSdrHdrColorsReadout,   // 2.19
     // HDR tab: ReShade preset import (1.44).
     kIdPresetHeader = 2120, kIdPresetHint, kIdPresetImport, kIdPresetStatus,
     kIdHdrMore = 2125,                   // 2.15: Presets and mods.
@@ -383,6 +385,7 @@ struct Settings {
     // 1.79: the check at start (Settings > About > Check at startup): on by default, and the Unix time of the last answer (0: never).
     bool autoUpdateCheck = true;
     long long lastUpdateCheck = 0;
+    std::wstring windowsHdrOurs;   // 2.19: the display Flatline turned HDR on for a game on and hasn't turned it off yet (core::HdrKeeper).
     // 1.48: experimental features' settings ("exp." keys, lower case). Kept as text so the Stable
     // build keeps them untouched when it saves, and its undo code can still read them.
     std::map<std::wstring, std::wstring> experimental;
@@ -524,6 +527,7 @@ struct Controls {
     HWND hdrFixGamePeakLabel{}, hdrFixGamePeak{};   // 1.50
     HWND hdrMore{}, sdrHdrHeader{}, sdrHdrHint{}, sdrHdrOn{}, sdrHdrPeakLabel{}, sdrHdrPeak{}, sdrHdrPeakReadout{}, sdrHdrPeakInfo{}, sdrHdrLimit{}, sdrHdrSrgb{}, sdrHdrStatus{};
     HWND sdrHdrHighlightsLabel{}, sdrHdrHighlights{};   // 1.51
+    HWND sdrHdrColorsLabel{}, sdrHdrColors{}, sdrHdrColorsReadout{};   // 2.19
     HWND presetHeader{}, presetHint{}, presetImport{}, presetStatus{};   // 1.44
 };
 
@@ -986,6 +990,7 @@ void LoadSettings() {
             else if (key == L"alwaysgames") g_settings.alwaysGames = value;
             else if (key == L"updatechannel") g_settings.updateChannel = std::clamp(std::stoi(value), -1, 1);
             else if (key == L"autoupdatecheck") g_settings.autoUpdateCheck = std::stoi(value) != 0;
+            else if (key == L"windowshdrours") g_settings.windowsHdrOurs = value;
             else if (key == L"lastupdatecheck") g_settings.lastUpdateCheck = std::max(0LL, std::stoll(value));
             else if (key.rfind(L"exp.", 0) == 0 || core::IsMovedSetting(key)) g_settings.experimental[key] = value;
         } catch (...) {}
@@ -1065,6 +1070,7 @@ bool SaveSettings() {
     if (g_settings.updateChannel >= 0) file << L"updateChannel=" << g_settings.updateChannel << L"\n";
     if (g_settings.startupMoveAsked) file << L"startupMoveAsked=1\n";
     if (!g_settings.autoUpdateCheck) file << L"autoUpdateCheck=0\n";   // On is the default: no line.
+    if (!g_settings.windowsHdrOurs.empty()) file << L"windowsHdrOurs=" << g_settings.windowsHdrOurs << L"\n";
     if (g_settings.lastUpdateCheck > 0) file << L"lastUpdateCheck=" << g_settings.lastUpdateCheck << L"\n";
     for (const auto& [key, value] : g_settings.experimental) file << key << L"=" << value << L"\n";
     for (const auto& flag : kSavedFlags) file << flag.key << L"=" << g_settings.*flag.field << L"\n";
@@ -2098,7 +2104,7 @@ constexpr COLORREF kOsdMonoGraphLine = RGB(132, 138, 147);   // Mono: the frame 
 constexpr COLORREF kOsdDanger = RGB(239, 99, 99);
 
 // One overlay row: LABEL and value, a full-width line (warnings), or the graph.
-constexpr int kNoticeLines = 16;   // A message is never cut: NoticeAloneCheck holds the longest one against it.
+constexpr int kNoticeLines = 24;   // A message is never cut: NoticeAloneCheck and OverlayTextCheck hold the longest one against it.
 
 struct OsdRow {
     std::wstring label;
@@ -2107,7 +2113,7 @@ struct OsdRow {
     COLORREF color2 = CLR_INVALID;   // Compact rows: the second value's color (CLR_INVALID: same as color).
     bool graph = false;
     bool wide = false;       // One line without a label (warnings, notices).
-    int maxLines = 2;        // Value lines before it ends in "…" (the game name gets 3).
+    int maxLines = 4;        // Value lines before it ends in "…". Only a file name (PROCESS, two lines) can need more.
     int item = -1;           // OsdItem, for layouts that place items (two-column FRAMES).
     std::vector<OsdRow> parts;   // Compact rows: the two rows merged here, drawn apart when the pair doesn't fit.
 };
@@ -2258,7 +2264,6 @@ void CompactOsdRows(std::vector<OsdBlockRows>& blocks) {
                 else { row.value = a + L" → " + b; row.label = pair.label; }
                 break;
             }
-            row.maxLines = 2;
             rows.erase(find(pair.b));
         }
     }
@@ -2295,6 +2300,7 @@ std::wstring GameApiLabel(const Snapshot& s) {
 // (Experimental). Without the box, its bit follows the rest of the set (core::OsdTieMotion).
 constexpr bool kOsdMotionOffered = kExperimentalBuild;
 core::MotionOsdRow MotionOverlayRow();
+std::wstring g_previewCapText;           // --osd-preview: the CAP row's text.
 core::MotionOsdRow g_previewMotionRow;   // --osd-preview: the MOTION row to draw (pictures in any build).
 
 // The overlay's blocks with the rows the user shows; empty blocks are left out.
@@ -2315,10 +2321,10 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
         block.rows.push_back(std::move(row));
         return &block.rows.back();
     };
-    auto wide = [](std::wstring text, COLORREF color) { OsdRow row{L"", std::move(text), color}; row.wide = true; return row; };
+    auto wide = [](std::wstring text, COLORREF color) { OsdRow row{L"", std::move(text), color}; row.wide = true; row.maxLines = kNoticeLines; return row; };
 
     OsdBlockRows status{OsdBlock::Status};
-    if (!g_toast.empty() && GetTickCount64() < g_toastUntil) { status.rows.push_back(wide(g_toast, kOsdNotice)); status.rows.back().maxLines = kNoticeLines; }
+    if (!g_toast.empty() && GetTickCount64() < g_toastUntil) { status.rows.push_back(wide(g_toast, kOsdNotice)); }
     if (core::OsdShows(mask, OsdItem::Notices) && !g_overlayNotice.empty() && GetTickCount64() < g_overlayNoticeUntil) {
         std::wstring notice = g_overlayNotice;
         if (notice.rfind(L"REPORT", 0) == 0) notice = L"Report " + Lower(Trim(notice.substr(6)));
@@ -2329,17 +2335,17 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
         const ULONGLONG now = GetTickCount64();
         if (g_power.closeAt && g_power.closePid) {
             const int left = static_cast<int>((g_power.closeAt > now ? g_power.closeAt - now : 0) + 999) / 1000;
-            status.rows.push_back(wide(L"⚠ GPU power " + std::to_wstring(g_power.watts) + L"\u00A0W, closing game in " + std::to_wstring(left) + L"\u00A0s", kOsdDanger));
+            status.rows.push_back(wide(L"⚠\u00A0GPU power " + std::to_wstring(g_power.watts) + L"\u00A0W, closing game in " + std::to_wstring(left) + L"\u00A0s", kOsdDanger));
         }
         if (g_settings.powerOverlayAlert && (g_power.alerting || now < g_power.alertUntil))
-            status.rows.push_back(wide(L"⚠ GPU power high: " + std::to_wstring(std::max(0, g_power.watts)) + L"\u00A0W", kOsdDanger));
+            status.rows.push_back(wide(L"⚠\u00A0GPU power high: " + std::to_wstring(std::max(0, g_power.watts)) + L"\u00A0W", kOsdDanger));
         if (g_power.capPid && g_power.capPid == g_limiterPid)
-            status.rows.push_back(wide(L"⚠ FPS capped to " + std::to_wstring(g_settings.powerCapFps) + L" (GPU power)", kOsdWarning));
+            status.rows.push_back(wide(L"⚠\u00A0FPS capped to " + std::to_wstring(g_settings.powerCapFps) + L" (GPU power)", kOsdWarning));
     }
     if (core::OsdShows(mask, OsdItem::Warnings)) {
-        if (s.lowerDisplayMode) status.rows.push_back(wide(L"⚠ Lower display mode", kOsdWarning));
-        if (!g_antiCheatNotice.empty() && GetTickCount64() < g_antiCheatNoticeUntil) status.rows.push_back(wide(L"⚠ " + g_antiCheatNotice, kOsdWarning));
-        if (!g_conflictNames.empty() && GetTickCount64() < g_conflictNoticeUntil) status.rows.push_back(wide(L"⚠ " + g_conflictShort + L" running", kOsdWarning));
+        if (s.lowerDisplayMode) status.rows.push_back(wide(L"⚠\u00A0Lower display mode", kOsdWarning));
+        if (!g_antiCheatNotice.empty() && GetTickCount64() < g_antiCheatNoticeUntil) status.rows.push_back(wide(L"⚠\u00A0" + g_antiCheatNotice, kOsdWarning));
+        if (!g_conflictNames.empty() && GetTickCount64() < g_conflictNoticeUntil) status.rows.push_back(wide(L"⚠\u00A0" + g_conflictShort + L" running", kOsdWarning));
     }
     push(std::move(status));
 
@@ -2353,7 +2359,8 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
 
     OsdBlockRows game{OsdBlock::Game, L"GAME"};
     // Process and window mode as two short rows.
-    if (add(game, OsdItem::Game, s.valid ? s.processName : none)) {
+    if (auto* row = add(game, OsdItem::Game, s.valid ? s.processName : none)) {
+        row->maxLines = 2;
         game.rows.push_back({L"MODE", s.valid ? std::wstring(ModeName(s.mode)) : none});
         game.rows.back().item = kOsdRowMode;
     }
@@ -2429,7 +2436,7 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
         add(block, OsdItem::Path, s.valid ? SentenceCase(PresentationGradeName(grade)) : none, s.valid ? PresentationGradeColor(grade) : kOsdText);
     }
     {
-        const auto cap = LimiterCapLine();
+        const auto cap = g_previewCapText.empty() ? LimiterCapLine() : g_previewCapText;
         add(block, OsdItem::Cap, cap.empty() ? L"Off" : cap, cap.empty() ? kOsdLabel : LimiterStateColor(false));
     }
     if (core::OsdShows(mask, OsdItem::Motion)) {
@@ -2653,17 +2660,14 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
     const double top = GraphTopMs(), bottom = target * style.floor;
     auto yOf = [&](double ms) { return r.bottom - 1 - static_cast<int>(std::lround(std::clamp((ms - bottom) / (top - bottom), 0.0, 1.0) * (h - 2))); };
 
+    // The overlay draws its rows on the same dc: its text before this can be right-aligned, on a baseline or letter-spaced,
+    // and DrawTextW would keep that (2.18: only "r frames" was left of the text below).
+    SetTextAlign(dc, TA_TOP | TA_LEFT);
+    SetTextCharacterExtra(dc, 0);
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ oldFont = labelFont ? SelectObject(dc, labelFont) : nullptr;
     // Drawn over the frame times: at the cap they lie right on the target and would hide it.
     auto drawTarget = [&] { DashedLine(dc, r.left, r.right, yOf(target), std::max(2, px(4)), std::max(2, px(3)), std::max(1, px(1)), style.target); };
-    if (style.stutter != CLR_INVALID) {
-        HPEN pen = CreatePen(PS_SOLID, std::max(1, px(1)), style.stutter);
-        HGDIOBJ previous = SelectObject(dc, pen);
-        const int y = yOf(GraphStutterMs());
-        MoveToEx(dc, r.left, y, nullptr); LineTo(dc, r.right, y);
-        SelectObject(dc, previous); DeleteObject(pen);
-    }
     if (frames.size() < 2 || !g_analyzer.QpcFrequency()) {
         drawTarget();
         if (labelFont) {
@@ -2674,6 +2678,13 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
         }
         if (oldFont) SelectObject(dc, oldFont);
         return;
+    }
+    if (style.stutter != CLR_INVALID) {
+        HPEN pen = CreatePen(PS_SOLID, std::max(1, px(1)), style.stutter);
+        HGDIOBJ previous = SelectObject(dc, pen);
+        const int y = yOf(GraphStutterMs());
+        MoveToEx(dc, r.left, y, nullptr); LineTo(dc, r.right, y);
+        SelectObject(dc, previous); DeleteObject(pen);
     }
     uint64_t newest = 0;
     for (const auto& f : frames) newest = std::max(newest, f.presentQpc);
@@ -2767,7 +2778,7 @@ std::vector<std::wstring> WrapOsdText(HDC dc, const std::wstring& text, int maxW
 struct OsdDraw {
     enum Kind { Text, Card, Graph } kind = Text;
     int x = 0, y = 0, w = 0, h = 0;   // Text: x (left, or right edge when rightAlign) and the baseline in y. Card/Graph: the rectangle.
-    HFONT font{};
+    HFONT font{};                     // Graph: the font of "Waiting for frames", in its group's size.
     COLORREF color = kOsdText;
     std::wstring text;
     bool rightAlign = false;
@@ -2988,7 +2999,7 @@ int LayoutOsdRows(const OsdMetrics& base, std::vector<OsdDraw>& out, const std::
         for (const auto& row : block->rows) {
             if (row.graph) {
                 if (any) y += m.graphAbove;
-                out.push_back({OsdDraw::Graph, left, y, right - left, m.graphH});
+                out.push_back({OsdDraw::Graph, left, y, right - left, m.graphH, m.smallFont});
                 y += m.graphH;
             } else if (row.wide) {
                 if (any) y += m.rowGap;
@@ -3037,6 +3048,21 @@ int OsdMergedNeed(const OsdMetrics& m, const std::vector<const OsdBlockRows*>& b
                 const int need = gm.Width(gm.labelFont, row.label) + gm.gap + OsdValueWidth(gm, row.value);
                 if (need <= gm.Width(gm.labelFont, row.label) + gm.gap + cap) widest = std::max(widest, need);
             }
+    }
+    return widest;
+}
+
+// Width the notices need: every word whole, and no narrower than about 10 em for a longer text.
+int OsdNoticeWidth(const OsdMetrics& m, const std::vector<const OsdBlockRows*>& blocks) {
+    int widest = 0;
+    for (const auto* block : blocks) {
+        const OsdMetrics& gm = GroupMetrics(m, block);
+        for (const auto& row : block->rows) {
+            if (!row.wide) continue;
+            widest = std::max(widest, std::min(gm.Width(gm.valueFont, row.value), 10 * gm.em));
+            std::wstringstream words(row.value);
+            for (std::wstring word; std::getline(words, word, L' ');) widest = std::max(widest, gm.Width(gm.valueFont, word));
+        }
     }
     return widest;
 }
@@ -3094,7 +3120,7 @@ SIZE LayoutOsd(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::vector
         }
         const wchar_t* reference = sizes ? L"3840×2160" : sensors ? L"14001 MHz" : L"00.0 ms";
         int innerW = std::max({OsdLabelWidth(m, all) + m.gap + std::max(OsdValueColumn(m, all, reference), largeFps ? fm.Width(fm.largeFont, L"000") : 0),
-                               OsdTitleWidth(m, all), OsdMergedNeed(m, all, reference), OsdHasGraph(frames) ? graphMinW : 0});
+                               OsdTitleWidth(m, all), OsdMergedNeed(m, all, reference), OsdNoticeWidth(m, all), OsdHasGraph(frames) ? graphMinW : 0});
         if (m.bareFps) {
             // FPS only: as wide as the number ("000" at least), wider only for a notice.
             HFONT font = m.largeFps ? fm.largeFont : fm.valueFont;
@@ -3143,7 +3169,7 @@ SIZE LayoutOsd(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::vector
     const int heroValueW = fps ? std::max(fm.Width(fm.bigFont, fps->value), fm.Width(fm.bigFont, L"000")) : 0;
     if (fps) leftIn = std::max(leftIn, fm.Width(fm.labelFont, fps->label) + fm.gap + heroValueW);
     if (frames && !frames->title.empty()) leftIn = std::max(leftIn, fm.Width(fm.titleFont, frames->title, true));
-    int fullIn = std::max(minWidth - padX * 2 - inX * 2, top.empty() ? 0 : std::max({OsdLabelWidth(m, top) + m.gap + OsdValueColumn(m, top, L"3840×2160"), OsdTitleWidth(m, top), OsdMergedNeed(m, top, L"3840×2160")}));
+    int fullIn = std::max(minWidth - padX * 2 - inX * 2, top.empty() ? 0 : std::max({OsdLabelWidth(m, top) + m.gap + OsdValueColumn(m, top, L"3840×2160"), OsdTitleWidth(m, top), OsdMergedNeed(m, top, L"3840×2160"), OsdNoticeWidth(m, top)}));
     if (graph) fullIn = std::max(fullIn, graphMinW);
     const int sidesIn = leftIn + rightIn + inX * 2 + m.cardGap;   // Full width inside a card, from the two columns.
     if (fullIn > sidesIn) { const int extra = fullIn - sidesIn; leftIn += extra / 2; rightIn += extra - extra / 2; }
@@ -3191,7 +3217,7 @@ SIZE LayoutOsd(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::vector
         }
         if (graph) {
             if (any) y += fm.graphAbove;
-            out.push_back({OsdDraw::Graph, xL, y, xRR - xL, fm.graphH});
+            out.push_back({OsdDraw::Graph, xL, y, xRR - xL, fm.graphH, fm.smallFont});
             y += fm.graphH;
         }
         y += inY;
@@ -3278,7 +3304,10 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
         }
         if (!block.title.empty() && (block.block == OsdBlock::Gpu || block.block == OsdBlock::Cpu))
             fullIn = std::max(fullIn, gm.Width(gm.titleFont, block.title, true));
-        if (block.block == OsdBlock::Status) continue;   // Notices wrap to whatever width the rest needs.
+        if (block.block == OsdBlock::Status) {   // Notices wrap to whatever width the rest needs, but never inside a word.
+            fullW = std::max(fullW, OsdNoticeWidth(m, {&block}) + gm.tilePadX * 2);
+            continue;
+        }
         colW = std::max(colW, colIn + gm.tilePadX * 2);
         fullW = std::max(fullW, fullIn + gm.tilePadX * 2);
     }
@@ -3297,28 +3326,31 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
         t.title = true;
         out.push_back(t);
     };
-    // A reading tile at (x, y): label, then the value left-aligned under it.
+    // A reading tile at (x, y): label, then the value left-aligned under it. Returns the y below it.
     auto readingTile = [&](const OsdMetrics& gm, const OsdRow& row, int x, int y, int w) {
         const int padX = gm.tilePadX, padY = gm.tilePadY;
-        tile(x, y, w, tileHOf(gm), m.tileFill);
-        label(gm, x + padX, y + padY, row.label, m.tileLabel);
         const int baseline = y + padY + gm.tileLabelH + gm.tileLabelGap + gm.ascent;
         const int room = w - padX * 2;
+        int h = tileHOf(gm);
+        label(gm, x + padX, y + padY, row.label, m.tileLabel);
         if (OsdValueWidth(gm, row.value) <= room) {
             PushOsdValue(gm, out, x + padX + OsdValueWidth(gm, row.value), baseline, row.value, row.color, nullptr, row.color2);
         } else {
             SelectObject(gm.dc, gm.valueFont);
-            const auto lines = WrapOsdText(gm.dc, row.value, room, 1);
-            out.push_back({OsdDraw::Text, x + padX, baseline, 0, 0, gm.valueFont, row.color, lines.front()});
+            const auto lines = WrapOsdText(gm.dc, row.value, room, row.maxLines);
+            for (size_t i = 0; i < lines.size(); ++i) out.push_back({OsdDraw::Text, x + padX, baseline + static_cast<int>(i) * gm.lineH, 0, 0, gm.valueFont, row.color, lines[i]});
+            h += static_cast<int>(lines.size() - 1) * gm.lineH;
         }
+        tile(x, y, w, h, m.tileFill);
+        return y + h;
     };
-    // Tiles two to a row; an odd last tile spans the row.
+    // Tiles two to a row; an odd last tile, or a value too long for half a row, spans the row.
     auto grid = [&](const OsdMetrics& gm, const std::vector<const OsdRow*>& rows, int y) {
-        for (size_t i = 0; i < rows.size(); i += 2) {
+        auto fits = [&](size_t i) { return i < rows.size() && OsdValueWidth(gm, rows[i]->value) <= colW - gm.tilePadX * 2; };
+        for (size_t i = 0; i < rows.size(); ++i) {
             if (i) y += gap;
-            if (i + 1 < rows.size()) { readingTile(gm, *rows[i], x0, y, colW); readingTile(gm, *rows[i + 1], x1, y, colW); }
-            else readingTile(gm, *rows[i], x0, y, fullW);
-            y += tileHOf(gm);
+            if (fits(i) && fits(i + 1)) { readingTile(gm, *rows[i], x0, y, colW); y = readingTile(gm, *rows[++i], x1, y, colW); }
+            else y = readingTile(gm, *rows[i], x0, y, fullW);
         }
         return y;
     };
@@ -3351,11 +3383,7 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
         if (block.block == OsdBlock::Game) {
             // The game's rows on one tile, labels left and values right; empty readings left out.
             std::vector<OsdRow> rows;
-            for (const auto& row : block.rows) if (shownInTiles(block, row)) {
-                rows.push_back(row);
-                // One line each; UPSCALER and PRESET may take two so no part is cut.
-                rows.back().maxLines = row.item == static_cast<int>(OsdItem::Upscaler) || row.item == kOsdRowPreset ? 2 : 1;
-            }
+            for (const auto& row : block.rows) if (shownInTiles(block, row)) rows.push_back(row);
             if (rows.empty()) continue;
             next();
             const int top = y;
@@ -3478,7 +3506,7 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
                 }
             }
             y += gm.tileLabelH + gm.tileLabelGap + gm.em * 15 / 100;
-            OsdDraw g{OsdDraw::Graph, x0 + padX, y, fullW - padX * 2, gm.graphH};
+            OsdDraw g{OsdDraw::Graph, x0 + padX, y, fullW - padX * 2, gm.graphH, gm.smallFont};
             out.push_back(g);
             y += gm.graphH + padY;
             tile(x0, top, fullW, y - top, m.tileFill);
@@ -4006,7 +4034,7 @@ void RenderOverlayNow() {
                     if (StutterLineSetting()) style.stutter = kOsdWarning;
                     if (mask) { style.line = style.slow = style.clip = style.target = style.text = RGB(255, 255, 255); if (style.stutter != CLR_INVALID) style.stutter = RGB(255, 255, 255); }
                     else style.target = kOsdGraphTarget;
-                    DrawFrameTimeGraph(dc, graph, dpi, g_settings.graphSpan, g_overlaySmallFont, style);
+                    DrawFrameTimeGraph(dc, graph, dpi, g_settings.graphSpan, d.font, style);
                     SetBkMode(dc, TRANSPARENT);
                     continue;
                 }
@@ -6360,6 +6388,8 @@ bool MotionWantedNow();
 bool HdrFixWantedNow();
 bool SdrHdrWantedNow();
 void ApplySdrHdrFor(const std::wstring& exe);
+void NoteHdrStart(DWORD pid, const std::wstring& exe);
+void RestoreWindowsHdr();
 core::MotionMode MotionModeFor(const std::wstring& exe);
 core::MotionMode MotionRuns(const std::wstring& exe);
 pc::MotionRequest MotionRequestFor(const std::wstring& exe);
@@ -7083,6 +7113,7 @@ void OnGameStart(DWORD pid) {
     if (request.mode != core::MotionMode::Off) SwitchMotionDisplayAtStart(pid, exe);
     pc::Attach(pid, RuleFor(exe).antiCheatOverride, &request);
     ApplySdrHdrFor(exe);   // Written as the DLL answers, before the game makes its swap chain.
+    NoteHdrStart(pid, exe);
 }
 
 // Once a second while monitoring: follow the game in front, keep its driver
@@ -8963,8 +8994,7 @@ int LayoutOverlayPage(int w) {
 // Two or more buttons fill the row, equally wide (EeK); when the longest name doesn't fit that way, each gets the same
 // extra room, and a page too narrow for them all gets fewer per row. One button is as wide as its name.
 // Returns the y below them.
-int FlowButtons(std::initializer_list<HWND> list, int y, int w) {
-    const std::vector<HWND> buttons(list);
+int FlowButtons(const std::vector<HWND>& buttons, int y, int w) {
     const int row = RowH(), gap = RowGap(), count = static_cast<int>(buttons.size());
     std::vector<int> need;
     for (HWND button : buttons) need.push_back(ButtonW(ControlText(button).c_str()));
@@ -10028,6 +10058,7 @@ void ShowBeforeAfter() {
 // At start. Experimental build: blocks again what an overlay update may have replaced.
 // Stable build: a feature left on by the Experimental build is turned off and undone.
 void StartExperimentalFeatures() {
+    RestoreWindowsHdr();
     if (kExperimentalBuild) {
         ApplyOverlayBlocks(nullptr, nullptr);
         SyncFreeSync();
@@ -10295,19 +10326,21 @@ int LayoutSettingsPage(int w) {
         Place(c.expHint, 0, y, hintW, hintH);
         y += hintH + Ui(4);
         const int indent = Ui(24);   // Under the switch it belongs to, while that is on.
+        // One below the other, so all three are as wide as the longest name needs (2.19).
+        const int chooseW = std::min(w - indent, std::max({ButtonW(L"Choose overlays"), ButtonW(L"Choose apps"), ButtonW(L"Before and after")}));
         Place(c.expOverlayBlock, 0, y, w, row);
         y += row + RowGap();
         if (ExpOn(kExpOverlayOn)) {
-            Place(c.expOverlayChoose, indent, y, std::min(w - indent, ButtonW(L"Choose overlays")), row);
+            Place(c.expOverlayChoose, indent, y, chooseW, row);
             y += row + RowGap();
         }
         Place(c.expBgApps, 0, y, w, row);
         y += row + RowGap();
         if (ExpOn(kExpBgAppsOn)) {
-            Place(c.expBgChoose, indent, y, std::min(w - indent, ButtonW(L"Choose apps")), row);
+            Place(c.expBgChoose, indent, y, chooseW, row);
             y += row + RowGap();
         }
-        Place(c.expCompare, 0, y, std::min(w, ButtonW(L"Before and after")), row);
+        Place(c.expCompare, 0, y, chooseW, row);
         y += row + RowGap();
     }
     open = header(kAboutSection);
@@ -10774,6 +10807,9 @@ void SyncMotionDisplay() {
     SwitchMotionDisplay(pid, exe);
 }
 
+// How long the first check of the display takes at least ("15 seconds").
+std::wstring FirstStrobeCheck() { return core::MotionWaitLength(static_cast<uint32_t>(core::StrobeGuard::kProofSeconds[0])); }
+
 // First time on: what flickers and who shouldn't use it. True when accepted. Nothing strobes without it (core::MotionStrobeAllowed).
 bool ConfirmMotionFlicker(core::MotionMode mode) {
     // 1.34: the display type is asked once too (LCDs get the image-retention guard).
@@ -10788,7 +10824,7 @@ bool ConfirmMotionFlicker(core::MotionMode mode) {
     if (warn) {
         content = L"The screen flashes " + MotionFlashesText(mode) + L" times a second and looks dimmer. "
                   L"Don't use this if you have photosensitive epilepsy, or if flicker makes you unwell.\n\n"
-                  L"It starts by itself after 2 minutes without a missed refresh.";
+                  L"It starts by itself after " + FirstStrobeCheck() + L" without a missed refresh.";
         if (!keys.empty()) content += L" " + keys + L" turns it off.";
         content += L"\n\nWhat kind of display is this?";
     } else {
@@ -10819,19 +10855,23 @@ void SyncMotionControls();
 
 // 2.01: the anti-cheat in the limiter's game, also when nothing of Flatline's was meant to load there yet.
 // A game that isn't running is known by its name only.
-std::wstring AntiCheatHere() {
+// `checked`: false when Windows didn't let Flatline look into the game either.
+std::wstring AntiCheatHere(bool& checked) {
+    checked = false;
     if (!LimiterGameRunning()) return core::DetectAntiCheat(g_limiterExe, {}, {});
     const auto live = pc::Status();
-    return live.processId == g_limiterPid && !live.antiCheat.empty() ? live.antiCheat : pc::FindAntiCheat(g_limiterPid);
+    return live.processId == g_limiterPid && !live.antiCheat.empty() ? live.antiCheat : pc::FindAntiCheat(g_limiterPid, checked);
 }
 
-core::LoadAsk LoadAskHere(const std::wstring& antiCheat) {
+core::LoadAsk LoadAskHere(std::wstring& antiCheat) {
+    bool checked = false;
+    antiCheat = AntiCheatHere(checked);
     const auto rule = RuleFor(g_limiterExe);
-    return core::LoadAskFor(!antiCheat.empty(), rule.antiCheatOverride, rule.loadTold);
+    return core::LoadAskFor(!antiCheat.empty(), rule.antiCheatOverride, checked, rule.loadTold);
 }
 
 // The texts of the question before `feature` loads into a game (also drawn by --osd-preview).
-void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wstring& exe, const std::wstring& antiCheat, bool running, std::wstring& heading, std::wstring& content) {
+void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wstring& exe, const std::wstring& antiCheat, std::wstring& heading, std::wstring& content) {
     const std::wstring found = antiCheat.empty() ? std::wstring(L"anti-cheat") : antiCheat;
     if (ask == core::LoadAsk::Refuse) {
         heading = feature + L" can't be used in this game";
@@ -10841,7 +10881,8 @@ void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wst
         content = exe + L" uses " + found + L". You allowed Flatline's limiter there, but not this.\n\nIt loads into the game and changes its picture. Online, that can get you kicked or banned. Only use it offline.";
     } else {
         heading = feature + L" loads into the game";
-        content = (running ? L"Flatline found no anti-cheat in " + exe + L", but it can miss one." : exe + L" isn't running, so Flatline couldn't check it for anti-cheat.") +
+        content = (exe == g_limiterExe && LimiterGameRunning() ? L"Windows didn't let Flatline check " + exe + L" for anti-cheat."
+                                                               : exe + L" isn't running, so Flatline couldn't check it for anti-cheat.") +
                   L"\n\nSome online games kick or ban players for tools that load into them. Only use it offline.";
     }
 }
@@ -10849,11 +10890,12 @@ void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wst
 // Before a feature that loads into the limiter's game is turned on there. True when it may be: the caller then
 // saves loadTold with it.
 bool ConfirmLoad(const std::wstring& feature) {
-    const std::wstring exe = g_limiterExe, antiCheat = AntiCheatHere();
+    const std::wstring exe = g_limiterExe;
+    std::wstring antiCheat;
     const auto ask = LoadAskHere(antiCheat);
     if (ask == core::LoadAsk::None) return true;
     std::wstring heading, content;
-    LoadAskTexts(ask, feature, exe, antiCheat, LimiterGameRunning(), heading, content);
+    LoadAskTexts(ask, feature, exe, antiCheat, heading, content);
     const TASKDIALOG_BUTTON buttons[]{{IDOK, L"Turn it on"}, {IDCANCEL, L"Leave it off"}};
     TASKDIALOGCONFIG config{sizeof(config)};
     config.hwndParent = g_settingsWindow;
@@ -10907,8 +10949,9 @@ bool InList(const std::wstring& list, const std::wstring& exe) {
 void SyncMotionFixedRefresh(bool chosen) {
     if (!LimiterHasGame()) return;
     const auto exe = core::LowerName(g_limiterExe);
+    bool checked = false;
     const bool want = MotionClarityAvailable() && MotionRuns(g_limiterExe) != core::MotionMode::Off &&
-                      (RuleFor(g_limiterExe).antiCheatOverride || AntiCheatHere().empty());   // 2.01: nothing for a game it can't run in.
+                      (RuleFor(g_limiterExe).antiCheatOverride || AntiCheatHere(checked).empty());   // 2.01: nothing for a game it can't run in.
     switch (core::MotionFixedActionFor(want, chosen, FlickerChecked(exe), InList(g_settings.motionFixedApps, exe), InList(g_settings.motionFixedOff, exe))) {
     case core::MotionFixedAction::Set:
         if (!g_gsync.nvidia) return;
@@ -10981,13 +11024,14 @@ void ToggleMotionInGame() {
         return;
     }
     if (!LimiterHasGame()) { ShowToast(L"Motion clarity: start a game first", monitor); return; }
+    std::wstring antiCheat;
     if (CurrentMotionMode() != core::MotionMode::Off) {
         SaveMotionRule([](core::GameRule& rule) { rule.motionMode = 0; });
         ShowToast(L"Motion clarity off", monitor);
     } else if (core::MotionStrobes(MotionLastMode()) && !g_settings.motionStrobeWarned) {
         ShowToast(L"Motion clarity: turn it on in Flatline's Motion tab first", monitor);
         return;
-    } else if (const auto ask = MotionLoads(MotionLastMode()) ? LoadAskHere(AntiCheatHere()) : core::LoadAsk::None; ask != core::LoadAsk::None) {
+    } else if (const auto ask = MotionLoads(MotionLastMode()) ? LoadAskHere(antiCheat) : core::LoadAsk::None; ask != core::LoadAsk::None) {
         // 2.01: no window over a running game; the Motion tab asks.
         ShowToast(ask == core::LoadAsk::Refuse ? L"Motion clarity can't be used here: this game has anti-cheat" : L"Motion clarity: turn it on in Flatline's Motion tab first", monitor);
         return;
@@ -11100,18 +11144,19 @@ DWORD g_motionToldPid = 0;
 int32_t g_motionToldState = 0;
 ULONGLONG g_motionPausedSince = 0;   // 1.84: when the presenter paused (0: not paused).
 bool g_motionPauseTold = false;
-bool g_motionStartTold = false, g_motionEndTold = false;   // 1.98: once per game run.
+bool g_motionStartTold = false;      // 1.98: once per game run.
+ULONGLONG g_motionCheckToldAt = 0;   // When the notice of the check came up.
 core::MotionProof MotionProofOf(const pc::HostStatus& live);
 
 // The longest notice there is, with the two that can follow it (NoticeAloneCheck).
 std::wstring MotionStrobeNotice(core::MotionMode mode) {
-    return std::wstring(MotionModeLabel(mode)) + L": checking your display. The flashing starts by itself after 2 minutes without a missed refresh.";
+    return std::wstring(MotionModeLabel(mode)) + L": checking your display. The flashing starts by itself after " + FirstStrobeCheck() + L" without a missed refresh.";
 }
 
 void MotionNoticeTick(const pc::HostStatus& live) {
     const auto mode = CurrentMotionMode();
     if (!LimiterGameRunning() || mode == core::MotionMode::Off || live.state != pc::HostState::Running || live.processId != g_limiterPid) return;
-    if (g_motionToldPid != g_limiterPid) { g_motionToldPid = g_limiterPid; g_motionToldState = 0; g_motionPausedSince = 0; g_motionPauseTold = g_motionStartTold = g_motionEndTold = false; }
+    if (g_motionToldPid != g_limiterPid) { g_motionToldPid = g_limiterPid; g_motionToldState = 0; g_motionPausedSince = 0; g_motionPauseTold = g_motionStartTold = false; }
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     const auto state = static_cast<int32_t>(live.motionState);
     // 1.84: a pause it didn't choose is told once per game run (core::MotionPauseWorthTelling).
@@ -11122,16 +11167,13 @@ void MotionNoticeTick(const pc::HostStatus& live) {
         g_motionPauseTold = true;
         ShowToast(L"Motion clarity paused: the game stopped showing frames. It comes back by itself.", monitor);
     }
-    // 1.98: just before the first strobing, and when it has ended for this game.
+    // 1.98: just before the first strobing. Not where the notice of the check has only just said so.
     if (live.motionState == core::MotionState::Running && core::MotionStrobes(mode)) {
         const auto proof = MotionProofOf(live);
         const auto stage = core::MotionStageOf(proof);
-        if (!g_motionStartTold && core::MotionStartsSoon(stage, proof)) {
+        if (!g_motionStartTold && now - g_motionCheckToldAt > 20000 && core::MotionStartsSoon(stage, proof)) {
             g_motionStartTold = true;
             ShowToast(std::wstring(MotionModeLabel(mode)) + L": the flashing starts in a few seconds. " + MotionKeysText() + L" turns it off.", monitor);
-        } else if (!g_motionEndTold && stage == core::MotionStage::GaveUp) {
-            g_motionEndTold = true;
-            ShowToast(std::wstring(MotionModeLabel(mode)) + L": off until the game restarts, your display missed a refresh three times.", monitor);
         }
     }
     const auto notice = core::MotionNoticeFor(state, g_motionToldState);
@@ -11139,13 +11181,17 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     g_motionToldState = state;
     const std::wstring restart = core::MotionNeedsGameRestart(GsyncAppAtStart(), FlickerChecked(core::LowerName(g_limiterExe))) ? core::kMotionRestartNotice : L"";
     const std::wstring off = L" " + MotionKeysText() + L" turns it off.";
-    if (notice == core::MotionNotice::Showing && core::MotionStrobes(mode))
+    if (notice == core::MotionNotice::Showing && core::MotionStrobes(mode)) {
+        g_motionCheckToldAt = now;
         ShowToast(MotionStrobeNotice(mode) + restart + off, monitor);
+    }
     else if (notice == core::MotionNotice::Showing)
         ShowToast(L"Motion clarity is on for this game: " + MotionChoiceText(mode, CurrentMotionRate()) + L"." + restart + off, monitor);
     else if (notice == core::MotionNotice::Checking)
         // 1.85 (EeK): it measures while you play; no report to save.
         ShowToast(std::wstring(MotionModeLabel(mode)) + L": check only. Accept the flicker warning on Flatline's Motion tab to use it." + restart + off, monitor);
+    else if (const auto ended = core::MotionEndedText(live.motionError); !ended.empty())
+        ShowToast(std::wstring(MotionModeLabel(mode)) + L": " + ended, monitor);
     else
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
 }
@@ -11155,7 +11201,7 @@ std::wstring MotionHintText() {
         return L"Only in the Experimental build for now: Settings > About > Update channel.";
     if (!MotionClarityAvailable())
         return L"Motion clarity is off: turn it on above, then pick a mode.";
-    return L"For offline DirectX 11 and 12 games, borderless or windowed. Not with anti-cheat.";
+    return L"For DirectX 11 and 12 games, borderless or windowed. Online, it can get you banned.";
 }
 
 std::wstring MotionWarningText() {
@@ -11237,6 +11283,7 @@ std::wstring MotionApiName(uint32_t api) {
 
 // Why motion clarity can't run in this game, and what to do.
 std::wstring MotionUnsupportedText(uint32_t api, int32_t error) {
+    if (const auto ended = core::MotionEndedStatus(error); !ended.empty()) return ended;
     const std::wstring name = api ? MotionApiName(api) : std::wstring(L"This game's graphics");
     switch (error) {
     case core::kMotionErrorLateLoad:
@@ -11891,6 +11938,7 @@ core::HdrGameFacts HdrGameNow() {
     return g;
 }
 
+core::HdrKeeper g_hdrKeeper;   // 2.19: KeepWindowsHdr.
 bool WindowsHdrOn() { return g_hdrDisplay.known && g_hdrDisplay.hdrOn; }
 
 HMONITOR HdrMonitor() {   // The game's display, or this window's.
@@ -11899,9 +11947,52 @@ HMONITOR HdrMonitor() {   // The game's display, or this window's.
     return g_settingsWindow ? MonitorFromWindow(g_settingsWindow, MONITOR_DEFAULTTOPRIMARY) : nullptr;
 }
 
+std::wstring MonitorName(HMONITOR monitor) {
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    return monitor && GetMonitorInfoW(monitor, &info) ? info.szDevice : std::wstring();
+}
+
+HMONITOR MonitorNamed(const std::wstring& name) {   // Null: it isn't connected now.
+    struct Find { const std::wstring& name; HMONITOR found; } find{name, nullptr};
+    if (!name.empty()) EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+        auto& f = *reinterpret_cast<Find*>(data);
+        if (MonitorName(monitor) != f.name) return TRUE;
+        f.found = monitor;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&find));
+    return find.found;
+}
+
+HMONITOR g_hdrDisplayMonitor = nullptr;   // The one g_hdrDisplay was read from.
+
+core::HdrDisplayFacts HdrFactsOf(HMONITOR monitor) {
+    return monitor == g_hdrDisplayMonitor && !g_hdrDisplayStale ? g_hdrDisplay : spikebuster::hdr::ReadDisplay(monitor);
+}
+
+// 2.19: the display a game's HDR features, or Flatline's Windows HDR, last ran on. Its colors can stay wrong when HDR
+// goes off there, here or in Windows (its settings, Win+Alt+B): core/color_management.h.
+std::wstring g_hdrUsed;
+bool g_hdrUsedOn = false;   // HDR was seen on there: it can take seconds to come on.
+
+void HdrUsedOn(HMONITOR monitor) {
+    const auto name = MonitorName(monitor);
+    if (name == g_hdrUsed) return;
+    g_hdrUsed = name;
+    g_hdrUsedOn = false;
+}
+
 void ReadHdrDisplay() {
-    g_hdrDisplay = spikebuster::hdr::ReadDisplay(HdrMonitor());
+    g_hdrDisplayMonitor = HdrMonitor();
+    g_hdrDisplay = spikebuster::hdr::ReadDisplay(g_hdrDisplayMonitor);
     g_hdrDisplayStale = false;
+    const HMONITOR used = MonitorNamed(g_hdrUsed);
+    if (!used) return;
+    const auto facts = HdrFactsOf(used);
+    if (facts.known && facts.hdrOn) g_hdrUsedOn = true;
+    if (!facts.known || facts.hdrOn || !g_hdrUsedOn) return;
+    g_hdrUsed.clear();
+    if (!spikebuster::hdr::ColorsBusy()) spikebuster::hdr::ReapplyColors(used);
 }
 
 std::wstring HdrModLabel(const core::HdrMod& mod) {
@@ -12024,8 +12115,9 @@ void SyncHdrFixControls() {
     const bool game = LimiterHasGame();
     const auto rule = game ? RuleFor(g_limiterExe) : core::GameRule{};
     auto enable = EnableControl;
-    enable(c.hdrFixOn, game);
     const bool on = game && rule.hdrFix;
+    const auto offer = LimiterGameRunning() ? core::HdrFixOfferFor(g_hdrDisplay, HdrGameNow(), rule.sdrHdr) : core::HdrFixOffer{};
+    enable(c.hdrFixOn, on || offer.enabled);   // On already: it can always go off.
     for (HWND control : {c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout}) enable(control, on);
     for (HWND control : {c.hdrFixGamePeakLabel, c.hdrFixGamePeak, c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout, c.hdrFixPeakInfo}) enable(control, on && rule.hdrTonemap);
     // 1.50: the game's own peak (its HDR menu).
@@ -12059,6 +12151,7 @@ void SyncHdrFixControls() {
     if (static_cast<int>(SendMessageW(c.hdrFixGain, TBM_GETPOS, 0, 0)) != gain) SendMessageW(c.hdrFixGain, TBM_SETPOS, TRUE, gain);
     SetTextIfChanged(c.hdrFixGainReadout, std::to_wstring(gain) + L"%");
     std::wstring status = HdrFixStatusText();
+    if (status.empty() && !on) status = LimiterGameRunning() ? offer.note : L"Start the game to see if it has HDR to fix.";
     // A mod that already makes the game's HDR: the fixes would apply on top of it.
     if (on && g_overlays.pid == g_limiterPid && (g_overlays.hdrTools.count(core::HdrTool::RenoDx) || g_overlays.hdrTools.count(core::HdrTool::Luma)))
         status += L" A RenoDX or Luma mod already fixes this game's HDR, so these fixes may be too much.";
@@ -12083,6 +12176,7 @@ pc::SdrHdrRequest SdrHdrRequestFor(const std::wstring& exe) {
     r.testDisplay = spikebuster::hdr::TestDisplayOn();
     r.whiteNits = SdrWhiteNits();
     r.srgb = rule.sdrHdrSrgb;
+    r.colors = rule.sdrHdrColors;
     // 1.51 Highlights Off: the SDR picture at paper white with gamma 2.2 only, no
     // stretch and no bright-scene pass (peak = white works with every DLL since 1.43).
     if (rule.sdrHdrHighlights == static_cast<int>(core::SdrHdrHighlights::Off)) {
@@ -12145,12 +12239,15 @@ std::wstring SdrHdrStatusText() {
     std::wstring text;
     switch (live.sdrHdrState) {
     case core::kSdrHdrRunning: text = L"On: the game is in HDR."; break;
-    case core::kSdrHdrWaiting: text = L"Waiting for the game. If this stays, change its resolution or window mode once."; break;
+    case core::kSdrHdrWaiting:
+        if (live.sdrHdrSeen & 1) return L"It didn't work in this game. Save a report (Settings, Reports).";   // Flatline was there from the start.
+        // Stable doesn't join a game at its start, so a restart alone may not be enough there.
+        return kExperimentalBuild ? L"Restart the game to see it in HDR." : L"Restart the game or change its window mode once to see it in HDR.";
     case core::kSdrHdrNativeHdr:
         if (live.hdrMadeBy == core::HdrMadeBy::Phosphor) return L"Off: Phosphor's HDR switch already makes this game HDR. Turn one of them off.";   // 1.58
-        return L"The game has its own HDR on. Use Fixes for HDR games above.";
+        return L"Off: the game has its own HDR on. Fix this game's HDR is for that.";
     case core::kSdrHdrUnsupported:
-        if (live.sdrHdrReason == core::kSdrHdrReasonApi) return L"Not available in this game: SDR to HDR works in DirectX 11 and 12 games.";
+        if (live.sdrHdrReason == core::kSdrHdrReasonApi) return L"Not available: this game isn't DirectX 11 or 12.";
         return L"Not available: this game's picture format can't be converted.";
     case core::kSdrHdrBlocked:
         switch (live.sdrHdrReason) {
@@ -12166,8 +12263,8 @@ std::wstring SdrHdrStatusText() {
     case core::kSdrHdrDisplaySdr:
         // 1.58: Windows HDR turned on after the game set up its picture (Phosphor turns it on as a game starts).
         if (live.hdrDisplayOn || (g_hdrDisplay.known && g_hdrDisplay.hdrOn))
-            return L"Windows HDR came on after the game started. Change the game's window mode once, or restart it.";
-        return L"Turn on Windows HDR above, then restart the game.";
+            return live.sdrHdrSeen & 1 ? L"Starting…" : L"Restart the game to see it in HDR.";   // Joined at the start, it follows the display.
+        return live.sdrHdrSeen & 1 ? L"Turn on Windows HDR above." : L"Turn on Windows HDR above, then restart the game.";
     case core::kSdrHdrFailed: return L"Flatline couldn't convert this game's picture, so it stays in SDR.";
     default: return L"Starting…";
     }
@@ -12187,18 +12284,21 @@ void NoteHdrState() {
     if (!rule.hdrFix && !rule.sdrHdr) return;
     std::wostringstream out;
     out << g_limiterExe << L": SDR to HDR state " << live.sdrHdrState << L", reason " << live.sdrHdrReason << L"; HDR fix state " << live.hdrFixState
-        << L"; game's display in HDR: " << (live.hdrDisplayOn ? L"yes" : L"no");
+        << L"; game's display in HDR: " << (live.hdrDisplayOn ? L"yes" : L"no")
+        << L"; joined at the start: " << (live.sdrHdrSeen & 1 ? L"yes" : L"no") << L"; format " << (live.sdrHdrSeen >> 8 & 0xFF) << L", swap effect " << (live.sdrHdrSeen >> 16);
     g_hdrLastState = out.str();
 }
 
 // For the report.
 std::wstring HdrReport() {
+    if (g_hdrDisplayStale) ReadHdrDisplay();   // "unknown" said nothing (2.19).
     std::wostringstream out;
-    out << L"Windows HDR: " << (!g_hdrDisplay.known ? L"unknown" : g_hdrDisplay.hdrOn ? L"on. " : L"off") << core::HdrDisplaySummary(g_hdrDisplay) << L"\n";
+    out << L"Windows HDR: " << (!g_hdrDisplay.known ? L"unknown" : g_hdrDisplay.hdrOn ? L"on. " : L"off") << core::HdrDisplaySummary(g_hdrDisplay) << (g_hdrKeeper.Ours() ? L" Turned on by Flatline." : L"") << L"\n";
+    if (const auto colors = spikebuster::hdr::ColorReport(HdrMonitor()); !colors.empty()) out << L"Windows colors: " << colors << L"\n";
     if (!LimiterHasGame()) return out.str();
     const auto rule = RuleFor(g_limiterExe);
     out << L"Fixes for HDR games: " << (rule.hdrFix ? L"on" : L"off") << L"\n";
-    out << L"Make this game HDR: " << (rule.sdrHdr ? L"on, highlights " + std::to_wstring(rule.sdrHdrHighlights) + L". " : L"off") << SdrHdrStatusText() << L"\n";
+    out << L"Make this game HDR: " << (rule.sdrHdr ? L"on, highlights " + std::to_wstring(rule.sdrHdrHighlights) + L", colors " + std::to_wstring(rule.sdrHdrColors) + L"%. " : L"off") << SdrHdrStatusText() << L"\n";
     NoteHdrState();
     if (!g_hdrLastState.empty()) out << L"Last seen in " << g_hdrLastState << L"\n";
     return out.str();
@@ -12225,6 +12325,9 @@ void SyncSdrHdrControls() {
     }
     const int peak = core::SdrHdrPeakFor(rule.sdrHdrPeakNits, maxPeak);
     if (static_cast<int>(SendMessageW(c.sdrHdrPeak, TBM_GETPOS, 0, 0)) != peak) SendMessageW(c.sdrHdrPeak, TBM_SETPOS, TRUE, peak);
+    for (HWND control : {c.sdrHdrColorsLabel, c.sdrHdrColors, c.sdrHdrColorsReadout}) enable(control, on);
+    if (static_cast<int>(SendMessageW(c.sdrHdrColors, TBM_GETPOS, 0, 0)) != rule.sdrHdrColors) SendMessageW(c.sdrHdrColors, TBM_SETPOS, TRUE, rule.sdrHdrColors);
+    SetTextIfChanged(c.sdrHdrColorsReadout, std::to_wstring(rule.sdrHdrColors) + L"%");
     SetTextIfChanged(c.sdrHdrPeakReadout, std::to_wstring(peak) + L" nits");
     SetTextIfChanged(c.sdrHdrPeakInfo, L"For the brightest parts. White stays at " + std::to_wstring(SdrWhiteNits()) + L" nits.");
     SetTextIfChanged(c.sdrHdrStatus, SdrHdrStatusText());
@@ -12241,14 +12344,113 @@ bool PhosphorMakesHdr() {
 
 std::wstring g_hdrSwitchMessage;   // Windows refused; gone at the next click or display change.
 
-// 2.11: Windows HDR on or off, only ever from a click. It stays that way when Flatline closes.
+// 2.19: Windows HDR on for a game with "Make this game HDR", and off again when it closes, unless it was on before.
+// Experimental only until EeK has seen it on a real HDR display, as SdrHdrRequest::holdGame.
+DWORD g_hdrKeepGame = 0;          // The game it is kept for.
+std::wstring g_hdrKeepExe;
+std::wstring g_hdrKeepDisplay;    // Where it is kept: Flatline's own window can be on another display.
+
+void SaveHdrKeeper() {
+    const std::wstring ours = g_hdrKeeper.Ours() ? g_hdrKeepDisplay : L"";
+    if (g_settings.windowsHdrOurs == ours) return;
+    g_settings.windowsHdrOurs = ours;
+    SaveSettings();
+}
+
+bool ChangeWindowsHdr(bool on, HMONITOR monitor) {
+    const bool ok = spikebuster::hdr::SetWindowsHdr(monitor, on);
+    if (on && ok) HdrUsedOn(monitor);
+    if (!on && ok && MonitorName(monitor) == g_hdrUsed) g_hdrUsed.clear();   // SetWindowsHdr sees to the colors.
+    ReadHdrDisplay();
+    g_hdrDisplayStale = ok;   // Windows may take a moment: read again at the next tick.
+    return ok;
+}
+
+void DoHdrStep(core::HdrStep step, HMONITOR monitor) {
+    const bool on = step == core::HdrStep::TurnOn;
+    if (on) g_hdrKeepDisplay = MonitorName(monitor);
+    g_hdrKeeper.Done(step, on || step == core::HdrStep::TurnOff ? ChangeWindowsHdr(on, monitor) : true);
+    SaveHdrKeeper();
+}
+
+// A game starts, before the limiter follows it.
+void NoteHdrStart(DWORD pid, const std::wstring& exe) {
+    if (RuleFor(exe).sdrHdr) { g_hdrKeepGame = pid; g_hdrKeepExe = exe; }
+}
+
+// The display a game's largest window is on. Null while it has none.
+HMONITOR GameMonitor(DWORD pid) {
+    struct Find { DWORD pid; HWND window; LONGLONG area; } find{pid, nullptr, 0};
+    EnumWindows([](HWND window, LPARAM data) -> BOOL {
+        auto& f = *reinterpret_cast<Find*>(data);
+        DWORD owner = 0;
+        GetWindowThreadProcessId(window, &owner);
+        RECT r{};
+        if (owner != f.pid || !IsWindowVisible(window) || !GetWindowRect(window, &r)) return TRUE;
+        const LONGLONG area = static_cast<LONGLONG>(r.right - r.left) * (r.bottom - r.top);
+        if (area > f.area) { f.window = window; f.area = area; }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&find));
+    return find.window ? MonitorFromWindow(find.window, MONITOR_DEFAULTTONEAREST) : nullptr;
+}
+
+void KeepWindowsHdr() {
+    if (!kExperimentalBuild && !g_hdrKeeper.Ours()) return;   // Stable only turns off what Experimental left on.
+    if (SdrHdrWantedNow()) { g_hdrKeepGame = g_limiterPid; g_hdrKeepExe = g_limiterExe; }
+    if (g_hdrKeepGame && (!IsProcessAlive(g_hdrKeepGame) || !RuleFor(g_hdrKeepExe).sdrHdr)) g_hdrKeepGame = 0;
+    if ((!g_hdrKeepGame && !g_hdrKeeper.Ours()) || spikebuster::hdr::ColorsBusy()) return;
+    // Only once the game's picture is ready for it: one that can't be made HDR, or has to be restarted first, leaves the display alone.
+    const auto live = pc::Status();
+    const bool ready = live.processId == g_hdrKeepGame && live.state == pc::HostState::Running && (live.sdrHdrSeen & 1) && live.sdrHdrState == core::kSdrHdrDisplaySdr;
+    if (g_hdrDisplayStale) ReadHdrDisplay();
+    // While HDR is Flatline's, its own display is read each time: a display can take seconds to change.
+    const HMONITOR monitor = g_hdrKeeper.Ours() ? MonitorNamed(g_hdrKeepDisplay) : GameMonitor(g_hdrKeepGame);
+    const auto display = !monitor ? core::HdrDisplayFacts{} : g_hdrKeeper.Ours() ? spikebuster::hdr::ReadDisplay(monitor) : HdrFactsOf(monitor);
+    core::HdrKeepFacts facts;
+    facts.game = g_hdrKeepGame;
+    facts.ready = ready;
+    facts.known = display.known;
+    facts.supported = display.hdrSupported;
+    facts.on = display.hdrOn;
+    facts.nowMs = static_cast<int64_t>(GetTickCount64());
+    DoHdrStep(g_hdrKeeper.Next(facts), monitor);
+}
+
+// Flatline starts: HDR left on by one that didn't close properly goes off, or stays while its game still runs.
+void RestoreWindowsHdr() {
+    g_hdrKeepDisplay = g_settings.windowsHdrOurs;
+    g_hdrKeeper.Restore(!g_hdrKeepDisplay.empty());
+    if (!g_hdrKeeper.Ours()) return;
+    g_hdrUsed = g_hdrKeepDisplay;
+    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+    if (snapshot == INVALID_HANDLE_VALUE) return;
+    PROCESSENTRY32W entry{};
+    entry.dwSize = sizeof(entry);
+    for (BOOL more = Process32FirstW(snapshot, &entry); more && !g_hdrKeepGame; more = Process32NextW(snapshot, &entry)) NoteHdrStart(entry.th32ProcessID, entry.szExeFile);
+    CloseHandle(snapshot);
+}
+
+// Flatline closes: a game that still runs goes back to SDR with the display.
+void EndWindowsHdr() {
+    const HMONITOR monitor = g_hdrKeeper.Ours() ? MonitorNamed(g_hdrKeepDisplay) : nullptr;
+    if (!monitor) return;   // Not connected: the next start sees to it.
+    const auto display = spikebuster::hdr::ReadDisplay(monitor);
+    DoHdrStep(g_hdrKeeper.Closing(display.known, display.hdrOn, static_cast<int64_t>(GetTickCount64())), monitor);
+}
+
+// 2.11: Windows HDR on or off by a click. Turned on while no game runs, it stays that way when Flatline closes.
 void ToggleWindowsHdr() {
     if (spikebuster::hdr::ColorsBusy()) return;   // The last click's change is still under way.
     ReadHdrDisplay();   // It may have changed in Windows since.
     if (core::HdrSwitchFor(g_hdrDisplay, WindowsHdrOn() && PhosphorMakesHdr()).enabled) {
-        const bool ok = spikebuster::hdr::SetWindowsHdr(HdrMonitor(), !g_hdrDisplay.hdrOn);
-        ReadHdrDisplay();
-        g_hdrDisplayStale = ok;   // Windows may take a moment: read again at the next tick.
+        const HMONITOR monitor = g_hdrDisplayMonitor;
+        const bool on = !g_hdrDisplay.hdrOn, ok = ChangeWindowsHdr(on, monitor);
+        // A click for another display than the one Flatline keeps in HDR changes nothing about that one.
+        if (const auto name = MonitorName(monitor); ok && (!g_hdrKeeper.Ours() || name == g_hdrKeepDisplay)) {
+            g_hdrKeepDisplay = name;
+            g_hdrKeeper.Clicked(on, LimiterGameRunning() ? g_limiterPid : 0);
+            SaveHdrKeeper();
+        }
         g_hdrSwitchMessage = ok ? L"" : L"Windows didn't allow it. Try Windows HDR settings.";
     }
     SyncHdrControls();
@@ -12278,7 +12480,7 @@ void SyncHdrControls() {
     SetTextIfChanged(c.hdrNotes, notes);
     SetTextIfChanged(c.hdrGameNotes, gameNotes);
     const bool hdrOn = g_hdrDisplay.known && g_hdrDisplay.hdrOn;
-    SetTextIfChanged(c.hdrCalibrate, g_hdrDisplay.calibrated == 1 ? L"Calibrate again" : L"Get Windows HDR Calibration");
+    SetTextIfChanged(c.hdrCalibrate, g_hdrDisplay.calibrated == 1 ? L"Calibrate again" : L"Get HDR Calibration");
     EnableWindow(c.hdrCalibrate, hdrOn);
     // Results belong to one game: a new game starts with a fresh button.
     if (!g_hdrFoundFor.empty() && g_hdrFoundFor != g_limiterExe) { g_hdrFound.clear(); g_hdrFoundFor.clear(); g_hdrModsMessage.clear(); }
@@ -12427,7 +12629,10 @@ void HdrTick() {
     if (g_limiterPid != lastPid) { lastPid = g_limiterPid; g_hdrDisplayStale = true; }   // A game started or closed: it may be on another display.
     const bool showing = g_controls.hdrGame && AppShowing(kHdrTab);
     // 1.42: the fixes need Windows' SDR white for the black floor, read once per game or display change.
-    if (g_hdrDisplayStale && (showing || HdrFixWantedNow() || SdrHdrWantedNow())) ReadHdrDisplay();
+    const bool wanted = HdrFixWantedNow() || SdrHdrWantedNow();
+    if (g_hdrDisplayStale && (showing || wanted || !g_hdrUsed.empty())) ReadHdrDisplay();
+    if (wanted && WindowsHdrOn()) { HdrUsedOn(g_hdrDisplayMonitor); g_hdrUsedOn = true; }
+    KeepWindowsHdr();
     ApplyHdrFix();
     ApplySdrHdr();
     NoteHdrState();
@@ -12518,6 +12723,40 @@ int LayoutHdrPage(int w) {
         Place(control, indent, y, w - indent, h);
         y += h + Ui(8);
     };
+    // What a switch does in the game now, right under it (2.19).
+    auto status = [&](HWND control) {
+        const auto value = ControlText(control);
+        SetVisible(control, !value.empty());
+        if (!value.empty()) note(control);
+    };
+    // SDR to HDR (1.43).
+    {
+        const bool open = title(c.sdrHdrHeader);
+        SetVisible({c.sdrHdrHint, c.sdrHdrOn, c.sdrHdrStatus}, open);
+        if (open) {
+            text(c.sdrHdrHint, Ui(4));
+            check(c.sdrHdrOn, 0);
+            y += RowGap();
+            status(c.sdrHdrStatus);
+        }
+        // Its settings show while it is on (2.15).
+        const bool sdrOn = open && CheckState(kIdSdrHdrOn);
+        const bool brighter = sdrOn && RuleFor(g_limiterExe).sdrHdrHighlights != static_cast<int>(core::SdrHdrHighlights::Off);
+        SetVisible({c.sdrHdrHighlightsLabel, c.sdrHdrHighlights, c.sdrHdrSrgb, c.sdrHdrColorsLabel, c.sdrHdrColors, c.sdrHdrColorsReadout}, sdrOn);
+        SetVisible({c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrPeakInfo, c.sdrHdrLimit}, brighter);
+        if (sdrOn) {
+            combo(c.sdrHdrHighlightsLabel, c.sdrHdrHighlights);   // 1.51
+            if (brighter) {
+                slider(c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout);
+                note(c.sdrHdrPeakInfo);
+            }
+            slider(c.sdrHdrColorsLabel, c.sdrHdrColors, c.sdrHdrColorsReadout);   // 2.19
+            if (brighter) check(c.sdrHdrLimit, indent);
+            check(c.sdrHdrSrgb, indent);
+            y += RowGap();
+        }
+        if (open) y += Ui(8);
+    }
     // Fixes for HDR games (1.42).
     {
         const bool open = title(c.hdrFixHeader);
@@ -12526,6 +12765,7 @@ int LayoutHdrPage(int w) {
             text(c.hdrFixHint, Ui(4));
             check(c.hdrFixOn, 0);
             y += RowGap();
+            status(c.hdrFixStatus);
         }
         // Its settings show while it is on (2.15).
         const bool fixOn = open && CheckState(kIdHdrFixOn);
@@ -12542,33 +12782,7 @@ int LayoutHdrPage(int w) {
             check(c.hdrFixCompare, indent);
             y += RowGap();
         }
-        if (open) { text(c.hdrFixStatus, Ui(8)); y += Ui(8); }
-    }
-    // SDR to HDR (1.43).
-    {
-        const bool open = title(c.sdrHdrHeader);
-        SetVisible({c.sdrHdrHint, c.sdrHdrOn, c.sdrHdrStatus}, open);
-        if (open) {
-            text(c.sdrHdrHint, Ui(4));
-            check(c.sdrHdrOn, 0);
-            y += RowGap();
-        }
-        // Its settings show while it is on (2.15).
-        const bool sdrOn = open && CheckState(kIdSdrHdrOn);
-        const bool brighter = sdrOn && RuleFor(g_limiterExe).sdrHdrHighlights != static_cast<int>(core::SdrHdrHighlights::Off);
-        SetVisible({c.sdrHdrHighlightsLabel, c.sdrHdrHighlights, c.sdrHdrSrgb}, sdrOn);
-        SetVisible({c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrPeakInfo, c.sdrHdrLimit}, brighter);
-        if (sdrOn) {
-            combo(c.sdrHdrHighlightsLabel, c.sdrHdrHighlights);   // 1.51
-            if (brighter) {
-                slider(c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout);
-                note(c.sdrHdrPeakInfo);
-                check(c.sdrHdrLimit, indent);
-            }
-            check(c.sdrHdrSrgb, indent);
-            y += RowGap();
-        }
-        if (open) { text(c.sdrHdrStatus, Ui(8)); y += Ui(8); }
+        if (open) y += Ui(8);
     }
     // Files made by others, one step away (2.15): ReShade presets (1.44) and HDR mods (1.41).
     Place(c.hdrMore, 0, y, w, row);
@@ -12578,21 +12792,23 @@ int LayoutHdrPage(int w) {
     if (g_hdrMoreOpen) {
         header(c.presetHeader);
         text(c.presetHint, Ui(8));
-        y = FlowButtons({c.presetImport}, y, w) + Ui(8);
+        const int single = std::min(w, std::max(ButtonW(ControlText(c.presetImport).c_str()), ButtonW(ControlText(c.hdrFind).c_str())));   // Each alone in its row, equally wide (2.19).
+        Place(c.presetImport, 0, y, single, row);
+        y += row + Ui(8);
         text(c.presetStatus, Ui(8));
         y += Ui(12);
         header(c.hdrModsHeader);
         text(c.hdrModsHint, Ui(8));
-        y = FlowButtons({c.hdrFind}, y, w) + Ui(8);
+        Place(c.hdrFind, 0, y, single, row);
+        y += row + Ui(8);
         text(c.hdrModsStatus, Ui(8));
+        std::vector<HWND> links;
         for (size_t i = 0; i < c.hdrModLinks.size(); ++i) {
             const bool shown = i < g_hdrFound.size();
             SetVisible(c.hdrModLinks[i], shown);
-            if (!shown) continue;
-            // As wide as its text, up to the page: longer names end in "…".
-            Place(c.hdrModLinks[i], 0, y, std::min(w, ButtonW(ControlText(c.hdrModLinks[i]).c_str())), row);
-            y += row + RowGap();
+            if (shown) links.push_back(c.hdrModLinks[i]);
         }
+        if (!links.empty()) y = FlowButtons(links, y, w) + Ui(8);   // Equally wide (2.19); a mod's name that is longer ends in "…".
         text(c.hdrModsWarnings, Ui(8));
     }
     y += Ui(12);
@@ -14028,14 +14244,14 @@ void CreateSettingsControls(HWND window) {
         c.hdrSwitchNote = AddText(p, kIdHdrSwitchNote, L"", true);
         c.hdrDisplay = AddText(p, kIdHdrDisplay, L"", true);
         c.hdrNotes = AddText(p, kIdHdrNotes, L"", true);
-        c.hdrCalibrate = AddButton(p, kIdHdrCalibrate, L"Get Windows HDR Calibration");
+        c.hdrCalibrate = AddButton(p, kIdHdrCalibrate, L"Get HDR Calibration");
         c.hdrWindowsSettings = AddButton(p, kIdHdrWindowsSettings, L"Windows HDR settings");
         c.hdrGameHeader = AddLabel(p, kIdHdrGameHeader, L"Game");
         c.hdrGame = AddText(p, kIdHdrGame, L"", false);
         c.hdrGameNotes = AddText(p, kIdHdrGameNotes, L"", true);
         // 1.42: fixes for HDR games.
         c.hdrFixHeader = AddButton(p, kIdHdrFixHeader, L"Fixes for HDR games");
-        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For gray blacks and blown-out highlights. Not with anti-cheat.", true);
+        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For gray blacks and blown-out highlights. Risks an online ban.", true);
         c.hdrFixOn = AddButton(p, kIdHdrFixOn, L"Fix this game's HDR");
         c.hdrFixBlack = AddButton(p, kIdHdrFixBlack, L"Deeper blacks (gamma 2.2)");
         c.hdrFixTonemap = AddButton(p, kIdHdrFixTonemap, L"Fit highlights to the display");
@@ -14052,7 +14268,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrFixStatus = AddText(p, kIdHdrFixStatus, L"", false);
         // 1.43: SDR to HDR.
         c.sdrHdrHeader = AddButton(p, kIdSdrHdrHeader, L"SDR games in HDR");
-        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, L"For DirectX 11 and 12 games. Not with anti-cheat.", true);
+        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, L"For DirectX 11 and 12 games. Online, it can get you banned.", true);
         c.sdrHdrOn = AddButton(p, kIdSdrHdrOn, L"Make this game HDR");
         c.sdrHdrHighlightsLabel = AddLabel(p, kIdSdrHdrHighlightsLabel, L"Highlights");
         c.sdrHdrHighlights = AddCombo(p, kIdSdrHdrHighlights);
@@ -14061,6 +14277,9 @@ void CreateSettingsControls(HWND window) {
         c.sdrHdrPeak = AddSlider(p, kIdSdrHdrPeak, core::kSdrHdrMinPeakNits, 1000, core::kSdrHdrDefaultPeakNits, 50);
         c.sdrHdrPeakReadout = AddLabel(p, kIdSdrHdrPeakReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.sdrHdrPeakInfo = AddText(p, kIdSdrHdrPeakInfo, L"", true);
+        c.sdrHdrColorsLabel = AddLabel(p, kIdSdrHdrColorsLabel, L"Colors");
+        c.sdrHdrColors = AddSlider(p, kIdSdrHdrColors, core::kSdrHdrColorsDefault, core::kSdrHdrColorsMax, core::kSdrHdrColorsDefault, 5);
+        c.sdrHdrColorsReadout = AddLabel(p, kIdSdrHdrColorsReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.sdrHdrLimit = AddButton(p, kIdSdrHdrLimit, L"Limit bright scenes");
         c.sdrHdrSrgb = AddButton(p, kIdSdrHdrSrgb, L"Lighter shadows (sRGB curve)");
         c.sdrHdrStatus = AddText(p, kIdSdrHdrStatus, L"", false);
@@ -15651,6 +15870,14 @@ int RunUninstall(bool fromSetup, bool silent) {
         if (!RevertExperimentalFeatures(experimentalUndone, error)) problems += error + L"\n";
         if (flatline::othergpu::HasBackup()) needed.push_back(AmdBackupPath().filename().wstring());
     }
+    // Windows HDR that Flatline turned on for a game and couldn't turn off (2.19).
+    if (const HMONITOR monitor = MonitorNamed(g_settings.windowsHdrOurs)) {
+        if (spikebuster::hdr::SetWindowsHdr(monitor, false)) {
+            spikebuster::hdr::FinishColors();
+            g_settings.windowsHdrOurs.clear();
+            SaveSettings();
+        } else problems += L"Windows HDR could not be turned off. Turn it off in Windows' display settings.\n";
+    }
     // Vulkan/OpenGL present method (1.53): a system change, always put back.
     bool presentRestored = false;
     if (nv::PresentMethodChanged()) {
@@ -16017,6 +16244,135 @@ void FillPreviewData() {
     g_overlayNotice.clear();
 }
 
+// --osd-preview (2.18): no overlay text is cut off, in any style, size and choice of items, while Flatline waits for a
+// game's frames, with the longest values, and with warnings and errors. Results in overlay-text-check.txt.
+void OverlayTextCheck(const std::wstring& folder) {
+    std::wofstream log(std::filesystem::path(folder) / L"overlay-text-check.txt");
+    HDC dc = CreateCompatibleDC(nullptr);
+    std::map<std::wstring, int> found;   // Problem and text -> how many of the overlays had it.
+    int overlays = 0;
+    struct Box { std::wstring text; int left, right, top, bottom; };
+    // The text drawn on the overlay now: its problems go in `found`, with the overlay they were on.
+    auto check = [&](const std::wstring& name) {
+        const auto& c = g_osdCanvas;
+        ++overlays;
+        auto miss = [&](const std::wstring& what) { if (++found[what] == 1) SaveOverlayPreview(std::filesystem::path(folder) / (L"cut-off-" + std::to_wstring(found.size()) + L"-" + name + L".bmp")); };
+        std::vector<Box> boxes;
+        std::wstring titles;
+        for (const auto& d : c.drawn) {
+            if (d.kind == OsdDraw::Graph) {
+                if (g_liveStats.frames) continue;   // Frame times are drawn over it.
+                // Only "Waiting for frames" is in a graph without frames: find its pixels above the target line.
+                SelectObject(dc, d.font);
+                SIZE size{}; GetTextExtentPoint32W(dc, L"Waiting for frames", 18, &size);
+                TEXTMETRICW tm{}; GetTextMetricsW(dc, &tm);
+                if (tm.tmHeight < 9) continue;   // 8 pt at 60%: letters this small leave too faint a trace to measure.
+                RECT ink{INT_MAX, INT_MAX, -1, -1};
+                const double target = GraphTargetMs(), low = target * 0.75;
+                const int line = d.y + d.h - 1 - static_cast<int>(std::lround((target - low) / (GraphTopMs() - low) * (d.h - 2))) - std::max(1, MulDiv(1, g_previewDpi, 96));
+                for (int y = d.y; y < line; ++y)
+                    for (int x = d.x; x < d.x + d.w; ++x)
+                        if ((c.maskPixel[static_cast<size_t>(y) * c.w + x] & 0xFFu) > 40) {
+                            ink.left = std::min<LONG>(ink.left, x); ink.right = std::max<LONG>(ink.right, x + 1);
+                            ink.top = std::min<LONG>(ink.top, y); ink.bottom = std::max<LONG>(ink.bottom, y + 1);
+                        }
+                const int slack = tm.tmHeight / 4 + 2;
+                if (ink.right < 0 || std::abs((ink.right - ink.left) - size.cx) > slack || std::abs((ink.left + ink.right) - (d.x * 2 + d.w)) > slack * 2 ||
+                    ink.bottom - ink.top < tm.tmAscent / 2) miss(L"cut off: Waiting for frames");
+                continue;
+            }
+            if (d.kind != OsdDraw::Text || d.text.empty()) continue;
+            SelectObject(dc, d.font);
+            TEXTMETRICW tm{}; GetTextMetricsW(dc, &tm);
+            SetTextCharacterExtra(dc, d.title ? std::max(1, static_cast<int>(tm.tmHeight / 16)) : 0);
+            SIZE size{}; GetTextExtentPoint32W(dc, d.text.c_str(), static_cast<int>(d.text.size()), &size);
+            SetTextCharacterExtra(dc, 0);
+            const int left = d.rightAlign ? d.x - size.cx : d.x;
+            const Box box{d.text, left, left + static_cast<int>(size.cx), d.y - tm.tmAscent * 6 / 10, d.y};
+            const int slack = tm.tmHeight / 8 + 1;
+            if (box.left < -slack || box.right > c.w + slack || d.y - tm.tmAscent < -slack || d.y + tm.tmDescent > c.h + slack) miss(L"outside the overlay: " + d.text);
+            if (d.text.find(L'…') != std::wstring::npos) miss(L"cut: " + d.text);
+            for (const auto& other : boxes)
+                if (box.left < other.right - slack && other.left < box.right - slack && box.top < other.bottom && other.top < box.bottom) miss(L"over each other: " + other.text + L" and " + d.text);
+            boxes.push_back(box);
+        }
+    };
+    const auto settings = g_settings;
+    const auto snapshot = g_snapshot;
+    const auto analyzer = g_analyzer;
+    const auto live = g_liveStats, fast = g_fastStats;
+    const auto frameGen = g_frameGen;
+    const auto sensors = g_previewSensors;
+    const core::OsdMask few = core::kOsdPresetStandard | core::OsdBit(OsdItem::Latency) | core::OsdBit(OsdItem::Api);
+    const std::array<std::wstring, 3> states{L"waiting", L"long", L"warnings"};
+    struct Style { const wchar_t* name; int design, layout; bool compact; };
+    struct TextSize { UINT dpi; int pt; };
+    for (size_t state = 0; state < states.size(); ++state) {
+        g_liveStats = live; g_fastStats = fast; g_frameGen = frameGen; g_analyzer = analyzer; g_previewSensors = sensors; g_snapshot = snapshot;
+        g_previewMotionRow = {};
+        if (state == 0) {   // A game without frames yet: dashes, and "Waiting for frames" in the graph.
+            g_liveStats = {}; g_fastStats = {}; g_frameGen = {};
+            g_analyzer = core::FrameAnalyzer(AnalyzerConfigFromSettings());
+        } else if (state == 1) {   // The longest values.
+            g_fastStats.avgFps = 1888; g_fastStats.avgFrameTimeMs = 188.8; g_liveStats.low1Fps = 1888; g_liveStats.flatnessPct = 100;
+            g_frameGen.realFps = 1888; g_frameGen.shownFps = 7552;
+            g_snapshot.clientWidth = g_snapshot.presentWidth = g_snapshot.renderWidth = g_snapshot.outputWidth = g_snapshot.displayWidth = 7680;
+            g_snapshot.clientHeight = g_snapshot.presentHeight = g_snapshot.renderHeight = g_snapshot.outputHeight = g_snapshot.displayHeight = 4320;
+            g_snapshot.presentReported = g_snapshot.renderDerived = true;
+            g_snapshot.refreshNumerator = 1000;
+            auto& v = g_previewSensors;
+            v.gpuUsagePct = v.cpuUsagePct = v.cpuBusiestCorePct = 100; v.gpuTempC = v.cpuTempC = 108; v.memClockMhz = 28000; v.fanRpm = 3888;
+            v.vramUsedMb = 188.8 * 1024; v.ramUsedGb = 188.8; v.powerW = 1088; v.voltageMv = 1088;
+        } else {   // Warnings, errors and messages.
+            g_snapshot.lowerDisplayMode = true;
+            g_previewSensors.gpuAvailable = false; g_previewSensors.gpuError = L"No NVIDIA driver found";
+            g_previewCapText = L"120 NVIDIA · restart game";
+            g_previewMotionRow = core::MotionOsdRowFor(core::MotionMode::Display, 0, true, 0);
+            g_antiCheatNotice = L"Anti-cheat found · Flatline limiter on (override)";
+            g_conflictNames = g_conflictShort = L"RivaTuner Statistics Server + NVIDIA Frame View";
+            g_overlayNotice = L"REPORT   Copied and saved";
+            g_toast = MotionStrobeNotice(core::MotionMode::CrtBeam) + core::kMotionRestartNotice + L" Ctrl+Shift+F10 turns it off.";   // The longest message.
+            g_antiCheatNoticeUntil = g_conflictNoticeUntil = g_overlayNoticeUntil = g_toastUntil = GetTickCount64() + 600000;
+        }
+        for (const Style& style : {Style{L"classic", 0, 0, false}, Style{L"classic-compact", 0, 0, true}, Style{L"two-columns", 0, 1, false},
+                                   Style{L"two-columns-compact", 0, 1, true}, Style{L"tiles", 1, 0, false}})
+            for (const TextSize size : {TextSize{96, 8}, TextSize{96, 24}, TextSize{288, 11}})
+                for (const int scale : {core::kOsdGroupScaleMin, 100, core::kOsdGroupScaleMax})
+                    for (const core::OsdMask items : {core::kOsdPresetFpsOnly, core::OsdBit(OsdItem::Graph), few, core::kOsdAllItems}) {
+                        g_previewDpi = size.dpi;
+                        g_settings.overlayDesign = style.design; g_settings.overlayLayout = style.layout; g_settings.overlayPt = size.pt;
+                        g_settings.compactOne = g_settings.compactTwo = style.compact;
+                        g_settings.overlayItems = items | core::OsdBit(OsdItem::Warnings) | core::OsdBit(OsdItem::Notices);
+                        g_settings.overlayOpacityPct = 100; g_settings.cardsOnly = true;
+                        g_settings.groupScale = {100, 100, 100, 100, 100};
+                        g_settings.groupScale[static_cast<size_t>(core::OsdGroup::Frames)] = scale;
+                        ReleaseOsdCanvas();
+                        RenderOverlayNow();
+                        check(states[state] + L"-" + style.name + L"-" + std::to_wstring(size.pt) + L"pt-" +
+                              std::to_wstring(size.dpi * 100 / 96) + L"pct-frames-" + std::to_wstring(scale));
+                    }
+        // Pictures of each, with the few items most people show.
+        g_settings.overlayLayout = 0; g_settings.overlayItems = few; g_settings.groupScale = {100, 100, 100, 100, 100};
+        for (const int design : {0, 1}) {
+            g_settings.overlayDesign = design;
+            ReleaseOsdCanvas();
+            RenderOverlayNow();
+            SaveOverlayPreview(std::filesystem::path(folder) / (std::wstring(design ? L"tiles-" : L"classic-") + states[state] + L"-300pct.bmp"));
+        }
+    }
+    g_settings = settings; g_snapshot = snapshot; g_analyzer = analyzer; g_liveStats = live; g_fastStats = fast; g_frameGen = frameGen; g_previewSensors = sensors;
+    g_previewMotionRow = {}; g_previewCapText.clear(); g_previewDpi = 0; g_toastUntil = 0;
+    g_antiCheatNotice.clear(); g_conflictNames.clear(); g_conflictShort.clear(); g_overlayNotice.clear(); g_toast.clear();
+    ReleaseOsdCanvas();
+    DeleteDC(dc);
+    for (const auto& [what, count] : found) {
+        std::wstring plain;   // The log takes plain letters only.
+        for (const wchar_t ch : what) plain += ch < 127 ? std::wstring(1, ch) : ch == L'…' ? L"[...]" : ch == L'·' ? L"-" : ch == L'×' ? L"x" : L"?";
+        log << plain << L" (" << count << L"x)\n";
+    }
+    log << (found.empty() ? L"PASSED: " : L"FAILED: ") << overlays << L" overlays\n";
+}
+
 // Sample states for the pictures (--osd-preview and the screenshot build): a game in front, made-up values.
 void SampleOverviewGame(core::LimiterEngine engine) {
     FillPreviewData();
@@ -16105,7 +16461,13 @@ void ShowScreenshotDemo(int tab) {
     pc::HostStatus live;   // Flatline's limiter running in the sample game.
     live.state = pc::HostState::Running; live.processId = g_limiterPid; live.pacerState = core::PacerState::Ready;
     live.lastHook = L"DXGI"; live.presents = live.pacedFrames = 1380;
+    if (tab == kHdrTab) {   // An SDR game that Flatline makes HDR.
+        g_overlays.hdrTools.clear(); g_overlays.modules.clear();
+        live.dllVersion = 99999;   // Not an older one.
+        live.hdrSignal = core::HdrSignal::Scrgb; live.hdrMadeBy = core::HdrMadeBy::Flatline; live.sdrHdrState = core::kSdrHdrRunning;
+    }
     pc::SetSampleStatus(live);
+    SyncHdrControls();
     g_sessionProcess = g_limiterExe;   // Named on the Analyzer.
     g_fastStats = g_analyzer.RecentStats(kFastWindowSeconds);   // As AnalyzerTick does with live frames.
     g_liveStats = g_analyzer.RecentStats(kLiveWindowSeconds);
@@ -16196,6 +16558,7 @@ int RunOsdPreview(const std::wstring& folder) {
             g_frameGen = gameFrameGen; g_fastStats = gameStats;
         }
     }
+    OverlayTextCheck(folder);
     g_previewDpi = 0;
     g_previewCap = 0;
     g_previewMotionRow = {};
@@ -16439,7 +16802,7 @@ int RunOsdPreview(const std::wstring& folder) {
         }
         g_settings.themeMode = 0; g_settings.darkMode = true;
         g_hdrMoreOpen = true;
-        capture300(L"app-hdr-mods-300pct.bmp", [&] { hdrSample(true)(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.hdrModsHeader); });
+        capture300(L"app-hdr-mods-300pct.bmp", [&] { hdrSample(true)(); g_hdrModList.clear(); ShowHdrResults(); SyncHdrControls();   /* Not listed: both lists. */ ShowActiveTab(); scrollTo(kHdrTab, g_controls.hdrModsHeader); });
         capture300(L"app-hdr-fixes-300pct.bmp", [&] { hdrSample(false)(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.hdrFixHeader); });
         capture300(L"app-sdr-hdr-300pct.bmp", [&] { hdrSample(true)(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.sdrHdrHeader); });
         capture300(L"app-hdr-preset-300pct.bmp", [&] {
@@ -16667,7 +17030,7 @@ int RunOsdPreview(const std::wstring& folder) {
             const TASKDIALOG_BUTTON loadButtons[]{{IDOK, L"Turn it on"}, {IDCANCEL, L"Leave it off"}};
             constexpr core::LoadAsk loadAsks[]{core::LoadAsk::FirstTime, core::LoadAsk::Risk, core::LoadAsk::Refuse};
             for (size_t i = 0; i < load.size(); ++i) {
-                LoadAskTexts(loadAsks[i], L"Motion clarity", L"Game.exe", i ? L"Anti-Cheat Expert" : L"", true, loadHeadings[i], loadTexts[i]);
+                LoadAskTexts(loadAsks[i], L"Motion clarity", L"Game.exe", i ? L"Anti-Cheat Expert" : L"", loadHeadings[i], loadTexts[i]);
                 load[i].cbSize = sizeof(TASKDIALOGCONFIG);
                 load[i].pszWindowTitle = L"Flatline";
                 load[i].pszMainIcon = TD_WARNING_ICON;
@@ -17366,6 +17729,18 @@ void HandleSlider(HWND slider, int code) {
         SyncSdrHdrControls();
         return;
     }
+    if (slider == c.sdrHdrColors) {   // 2.19, likewise.
+        snap(5);
+        if (!LimiterHasGame()) return;
+        auto rule = RuleFor(g_limiterExe);
+        rule.sdrHdrColors = std::clamp(position, core::kSdrHdrColorsDefault, core::kSdrHdrColorsMax);
+        g_gameRules.Set(g_limiterExe, rule);
+        ApplySdrHdr();
+        if (code == TB_ENDTRACK || code == TB_THUMBPOSITION) SaveGameRules();
+        else ScheduleSave();
+        SyncSdrHdrControls();
+        return;
+    }
     if (slider == c.marginSlider) { snap(2); g_settings.overlayMargin = position; }
     else if (slider == c.textSlider) g_settings.overlayPt = position;
     else if (slider == c.bgSlider) { snap(5); g_settings.overlayOpacityPct = position; }
@@ -17762,6 +18137,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         spikebuster::overlayblock::StopWatch();   // 1.48: the folder watch ends with Flatline; the blocks stay.
         spikebuster::StopPresentationEtw();
         flatline::gamestart::Stop();
+        EndWindowsHdr();
         spikebuster::hdr::FinishColors();
         // Caps stay in the NVIDIA profiles: the driver applies them at the next game start.
         spikebuster::nvidia::StopDrsWorker();

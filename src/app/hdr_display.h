@@ -26,9 +26,13 @@ core::HdrDisplayFacts ReadDisplay(HMONITOR monitor);
 bool TestDisplayOn();
 
 // Turns Windows HDR on or off for that display (2.11), as the switch in Windows Settings does. False: Windows refused.
-// Off also makes Windows use "Automatically manage color for apps" again where that is on (2.16, core/color_management.h),
-// on a thread of its own: ColorsBusy until it is done, a second or two.
+// Off also does what ReapplyColors does.
 bool SetWindowsHdr(HMONITOR monitor, bool on);
+// Makes Windows use "Automatically manage color for apps" again where that is on (2.16, core/color_management.h), once HDR
+// is off, however that happened. On a thread of its own: ColorsBusy until it is done, a second or two.
+void ReapplyColors(HMONITOR monitor);
+// "SDR", "wide" or "HDR", and whether that setting is on, for the report (Windows 11 24H2 and later, else empty).
+std::wstring ColorReport(HMONITOR monitor);
 bool ColorsBusy();
 void FinishColors();   // Waits for it, so the setting isn't left off when Flatline closes.
 

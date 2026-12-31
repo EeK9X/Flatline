@@ -40,6 +40,7 @@ void SetSdrHdrLocked(core::PacerBlock* b, DWORD processId) {
     b->sdrHdrSrgb = g_sdrHdr.srgb ? 1 : 0;
     if (b->dllVersion >= 15100) b->sdrHdrHighlights = g_sdrHdr.highlights;   // 1.51, was reserved.
     if (b->dllVersion >= 21600) b->testHdrDisplay = g_sdrHdr.testDisplay ? 1 : 0;
+    if (b->dllVersion >= 21900) b->sdrHdrColors = g_sdrHdr.colors;
     b->sdrHdrOn = g_sdrHdr.on ? 1 : 0;
     if (g_sdrHdr.on && !wasOn) {
         // The DLL's hook thread puts SDR to HDR's hooks in when woken.
@@ -325,7 +326,7 @@ void Uncap(core::PacerBlock* b) {
 // The game's own frames and picture; the DLL stays until the game closes.
 void PassThrough(core::PacerBlock* b) {
     Uncap(b);
-    if (b->dllVersion >= 12400 && b->motionMode) { b->motionMode = 0; b->motionSequence = b->motionSequence + 1; }
+    if (b->dllVersion >= 12400 && b->motionMode) { b->motionMode = 0; b->motionPicks = b->motionPicks + 1; b->motionSequence = b->motionSequence + 1; }
     if (b->dllVersion >= 14200) { b->hdrFixOn = 0; b->hdrFixCompare = 0; }   // 1.42: the game's picture as it is.
     if (b->dllVersion >= 14300) b->sdrHdrOn = 0;   // 1.43: a converted game shows plain SDR again.
 }
@@ -345,12 +346,15 @@ void CloseLocked(bool keepCap = false) {
 
 } // namespace
 
-std::wstring FindAntiCheat(DWORD processId) {
+std::wstring FindAntiCheat(DWORD processId, bool& checked) {
+    checked = false;
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
     if (!process) return {};
     const std::wstring exePath = ProcessPath(process);
     CloseHandle(process);
-    return AntiCheatIn(processId, exePath);
+    const auto modules = LoadedModules(processId);
+    checked = !exePath.empty() && !modules.empty();
+    return core::DetectAntiCheat(exePath, modules, NearbyEntries(exePath));
 }
 
 bool DllAvailable() {
@@ -474,6 +478,7 @@ void SetMotionLocked(const MotionRequest& request) {
     b->motionGainMilli = request.gainMilli;
     b->motionGammaMilli = request.gammaMilli;
     b->motionCompare = request.compare ? 1 : 0;
+    if (b->motionMode != mode) b->motionPicks = b->motionPicks + 1;   // Older DLLs ignore it (it was reserved).
     b->motionSequence = b->motionSequence + 1;
     b->motionMode = mode;
 }
@@ -701,9 +706,10 @@ HostStatus Status() {
             copy.hdrColorSpace = b->hdrColorSpace;
             copy.hdrFormat = b->hdrFormat;
             copy.hdrGuessed = b->hdrGuessed != 0;
-            copy.hdrDisplayOn = b->hdrDisplayOn != 0;
+            copy.hdrDisplayOn = b->hdrDisplayOn == 1;
             if (b->dllVersion >= 14200) copy.hdrFixState = b->hdrFixState;
             if (b->dllVersion >= 14300) { copy.sdrHdrState = b->sdrHdrState; copy.sdrHdrReason = b->sdrHdrReason; }
+            if (b->dllVersion >= 21900) copy.sdrHdrSeen = b->sdrHdrSeen;
             if (b->dllVersion >= 15800 && b->hdrMadeBy >= 0 && b->hdrMadeBy <= 2) copy.hdrMadeBy = static_cast<core::HdrMadeBy>(b->hdrMadeBy);
         }
         if (copy.pacerState == core::PacerState::Failed && copy.state == HostState::Running) {

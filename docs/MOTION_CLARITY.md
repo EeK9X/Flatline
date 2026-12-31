@@ -19,12 +19,48 @@ Some displays shorten each picture's time by themselves. Flatline can't do it as
 - Not proven: any real flashing display, and how the small errors of moved-on pictures look when they are flashed.
 
 
+## 2.17
+
+**2.17: the first real display that ran the check of Black frames and CRT beam.** A 4K TV at 120 Hz with a 60 fps game stayed on "checking" for good, and the game fell to 46 fps.
+
+The cause was the steady picture that waits behind each strobed one (1.89). It went out with sync interval 1, so it took a refresh of its own on the screen. The report's numbers and the ones of `tests/standby_queue_tests.cpp`, which plays the DXGI queue as [Microsoft describes it](https://learn.microsoft.com/windows/win32/api/dxgi/nf-dxgi-idxgiswapchain-present):
+
+| At 120 Hz, game at 60 fps | Report (2.16) | Simulation, 2.16 | Simulation, 2.17 |
+| --- | --- | --- | --- |
+| New pictures a second | 60 | 60 | 120 |
+| Present call to screen | 27.3 ms | 25.0 ms | 1.3 ms |
+| Longest wait of the game | 20.8 ms | 20.8 ms | 13.5 ms |
+| Game | 46 to 47 fps | 46 fps | 60 fps |
+| Check passes | never | never | after 15 s |
+
+What changed:
+
+- The steady picture uses sync interval 0, which DXGI drops when a newer one is queued. The real pictures keep interval 1.
+- Until something may strobe, the game isn't timed by the pictures on the screen (`DisplayPacedMotion::TimeGame`). It is only kept from running faster than the picked rate, so a display that fails the check can't slow it.
+- A check that can't pass ends (`StrobeGuard::Hopeless`): after 5 seconds in a row with 3 or more failed checks each, 8 seconds without timing from the display, or 1 minute without reaching the proof (3 times the proof's length once that is more). The game then gets its own picture and pace back, and Flatline says why. The display's refresh rate stays until the game closes.
+- The proof takes 15 seconds, then 60, then 120. A display that slips once a minute passes the first proof 78% of the time (14% with 2 minutes), so more displays that slip now and then will strobe at first. What limits the harm is unchanged: a miss ends the strobing with the next picture, and the third ends it for the game, so 3 blinks a game at most.
+
+The shorter proof is weaker for displays that go wrong now and then. Simulated, 100 games of one hour each at 120 Hz:
+
+| Missed refreshes | Strobes at all, 2.16 / 2.17 | Blinks a game on average, 2.16 / 2.17 | Most blinks in one game, 2.16 / 2.17 |
+| --- | --- | --- | --- |
+| 1 a minute | 100% / 100% | 1.4 / 2.5 | 2 / 3 |
+| 4 a minute | 9% / 95% | 0.1 / 1.1 | 1 / 2 |
+| 10 a minute | 0% / 59% | 0 / 0.6 | 0 / 1 |
+
+Refreshes that G-SYNC stretches now and then give fewer blinks than these. Either way the strobing is over within 3 refreshes (25 ms), comes back by itself after 60 clean seconds, then after 120, and not a third time.
+
+Black frames shares all of this with CRT beam. Steady motion and the mode for displays that strobe by themselves have no steady picture in waiting, no check, and don't time the game.
+
+Not proven: strobing on any real display. The simulation knows the queue only from the documentation and one report.
+
+
 ## 1.98
 
 **1.98: Black frames and CRT beam may strobe again, in the Experimental build only** (EeK's go, 2026-12-23).
 
 - `core::MotionStrobeAllowed`: the Experimental build, and its flicker warning accepted. Both builds ship the same FlatlinePacer.dll, so Flatline.exe tells it (`PacerBlock::motionMayStrobe`, 0 by default). Stable never sets it, and Stable strobing needs a go of its own.
-- Then the proof of 1.89 (`core::StrobeGuard`) has to stand on that PC: 2 minutes without a miss, 5 after one, 10 after two, and the third miss ends it for that game.
+- Then the proof of 1.89 (`core::StrobeGuard`) has to stand on that PC: 15 seconds without a miss, 1 minute after one, 2 after two (until 2.16: 2, 5 and 10 minutes), and the third miss ends it for that game.
 - Until then the picture is as bright as the game's own. At any frame rate it is moved on as in steady motion, so the check runs under the same load as the strobing. With a picked frame rate the game is held to it from the start.
 - `core::StrobeSwitch`: once the proof stands the picture dims to the strobing's brightness over 2 seconds, then the strobing grows over 1 second (`core::StrobeEase`). A miss stops it with the next picture.
 - The DLL stops it as well when Flatline.exe hasn't counted up `motionAppBeat` for 10 seconds: a strobe nobody can turn off must not go on.
@@ -196,7 +232,7 @@ The first try on a real PC (2026-12-11, a DirectX 11 game at 60 fps on a 120 Hz 
 - the display's count: one new picture on each refresh. A repeat that a lost picture makes up for (two pictures, two refreshes) is caught at the refresh that had no new picture. The older tally ("So far in this game") can count that pair as on time, so it may show fewer slips than the proof does.
 - the display's clock: each refresh lasts as long as the display mode says, within 5%. A late time stamp that the next one makes up for is noise. With G-SYNC on, the count was perfect while refreshes took 7 to 21 ms (1.76), so the count alone proves nothing.
 
-The picture is steady while the proof runs: 2 minutes without a miss. A miss afterward ends strobing with the very next picture, and the proof then takes 5 minutes, then 10. The third miss ends it for that game. A hidden window or a new display mode starts the proof over without counting as a miss. No timing from the display means no strobing.
+The picture is steady while the proof runs: 2 minutes without a miss (15 seconds since 2.17). A miss afterward ends strobing with the very next picture, and the proof then takes 5 minutes, then 10 (since 2.17: 1 minute, then 2). The third miss ends it for that game. A hidden window or a new display mode starts the proof over without counting as a miss. No timing from the display means no strobing.
 
 The simulation (tests/strobe_sim.h, tests/strobe_guard_tests.cpp) judges the light on the screen: a change of more than 10% over 50 ms is a blink, the size WCAG 2 counts as a flash. Black frames at 120 Hz, one hour each:
 
@@ -242,7 +278,7 @@ Details: scRGB colors outside sRGB have negative channels; the fixes grade each 
 - Before each Present, on the game's own queue: a 1 x 1 pass measures a 32 x 18 grid of the frame for the bright-scene limiter (ping-ponged, so it eases from frame to frame), then a full-screen pass decodes the stand-in (gamma 2.2 or sRGB), puts it at Windows' SDR white and stretches luminance above 0.5 toward the chosen peak, keeping hue. The game's own Present shows the real buffer.
 - Direct3D 11: the game draws into one stand-in for buffer 0 (as with any DirectX 11 swap chain), and the passes run on the immediate context under Flatline's own device context state (`SwapDeviceContextState`), so the game's bound state is untouched. An older bitblt (DISCARD or SEQUENTIAL) swap chain is made a flip-model one (HDR needs it), with at least 2 buffers; the game still sees its own swap effect and buffer count. Its shaders are built for shader model 4.0, so feature level 10 devices work too.
 - A game that switches to a 10-bit or float format of its own gets its swap chain back unchanged. A swap chain made before the hooks went in is converted at its next resize.
-- Off (with a reason for the HDR tab) for other APIs, DLSS Frame Generation, Special K, RenoDX/Luma/AutoHDR add-ons, vkd3d-proton, DXVK, GDI-compatible, multisampled or composition swap chains, and when Windows HDR is off on the game's display. Turned off while running, the shader keeps the converted swap chain at plain SDR brightness.
+- Off (with a reason for the HDR tab) for other APIs, DLSS Frame Generation, Special K, RenoDX/Luma/AutoHDR add-ons, vkd3d-proton, DXVK, GDI-compatible, multisampled or composition swap chains, and when Windows HDR is off on the game's display, unless the DLL joined the game as it started (2.19): then the converted picture shows plain SDR until HDR is on. Turned off while running, the shader keeps the converted swap chain at plain SDR brightness.
 
 ## ReShade preset import (1.44)
 

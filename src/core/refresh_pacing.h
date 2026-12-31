@@ -354,6 +354,12 @@ public:
     // `ratio`: refreshes per game frame. `paceGame` false: the game is never held.
     void Reset(double ratio, double oneSecond, bool paceGame = true);
 
+    // 2.17: whether the game is timed to the scan (it strobes, or is about to). While the display is
+    // still being checked nothing depends on when the game's frames come, so it is only kept from running
+    // faster than the scan's rate, by the clock. The scan can't slow it down then: on the first real TV
+    // the pictures came at half their rate, and a 60 fps game was held to 46.
+    void TimeGame(bool on) { m_timeGame = on; }
+
     // --- Game thread, once per game frame ---
     int AcquireWriteSlot(uint64_t completedFence = UINT64_MAX) { return m_queue.AcquireWriteSlot(completedFence); }
     // Returns when the game may go on (at or before `arrival`: at once).
@@ -386,6 +392,7 @@ private:
     RefreshHealth m_health;
     double m_second = 1;
     bool m_paceGame = true;
+    bool m_timeGame = true;
     // The last cycle start the presenter planned: its time, the refresh's window
     // start there and the refresh period, from which the next cycles follow.
     bool m_haveAnchor = false;

@@ -52,10 +52,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     are being copied; Flatline only reads it (1.87). Unit: MpoOffSettingFindsBothRegistrySettings,
     SummaryNamesTheMpoSettingOnlyWhenFramesAreCopied.
 
-48. Motion clarity, the HDR fix and SDR to HDR load into the game, so turning one on says so once for each game. With
-    anti-cheat a pop-up says why it can't be used and it stays off, and "Flatline anyway" covers the limiter only: each of them asks
+48. Motion clarity, the HDR fix and SDR to HDR load into the game. Where no anti-cheat was found they turn on without a question; in a game that
+    is closed, and so can't be checked, turning one on says so once (2.19). With anti-cheat a pop-up says why it can't be used and it stays off, and "Flatline anyway" covers the limiter only: each of them asks
     on its own (2.01). Unit: FeaturesThatLoadIntoAGameAskFirst, AllowingTheLimiterDespiteAntiCheatTurnsTheOtherFeaturesOff,
-    RulesFromBeforeTheLoadQuestion. UI: `--other-gpu` run (Load question); `--osd-preview` dialog-load pictures.
+    RulesFromBeforeTheLoadQuestion. UI: `--other-gpu` and `--sdr-hdr` runs (Load question); `--osd-preview` dialog-load pictures.
 49. A page that fits shows no scroll bar, and nothing changes width when one appears (bug fixed in 2.01). UI: Every tab.
 50. The sample line beside "Target" has whole, even dashes at every scale (bug fixed in 2.01).
     The overlay's sample beside TARGET too, and the target line shows over the frame times in every overlay theme.
@@ -113,7 +113,13 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     off (bug fixed in 2.16). Unit: color_management_tests. UI: Every tab (HDR switch).
     "Make this game HDR" keeps its request while a game starts, and is in the game before it sets up its picture, however
     fast it is (bugs fixed in 2.16, Experimental only). The screen shows the HDR picture and the report says so, and Steady motion runs with it. UI:
-    SDR to HDR (small DirectX 11 games, on a test display). DirectX 12 games and a real HDR display: EeK's PC.
+    SDR to HDR (small DirectX 11 and 12 games, on a test display). A real HDR display: EeK's PC.
+    Turned on while a DirectX 11 or 12 game runs, it asks for a restart (bug fixed in 2.19). Windows HDR then goes on with the
+    game and off when it closes, after a crash of Flatline too; HDR that was on before stays on (2.19, Experimental only).
+    Unit: windows_hdr_tests. UI: SDR to HDR (Windows HDR).
+    Its Colors slider keeps brightness and grays (2.19). Unit: SdrHdrColorsMoveAwayFromGrayAndKeepTheRest.
+    Fix this game's HDR is gray where there is no HDR to fix (2.19). Unit: HdrFixIsOfferedWhereThereIsHdrToFix. UI:
+    `--other-gpu` run.
 66. Each Guide link opens its own section of docs/GUIDE.md, and the section exists (2.11). UI: Every tab (Guide links). Lint:
     every Guide link has its section.
 67. The download's THIRD-PARTY-NOTICES.txt has the license of everything Flatline includes, and an update removes the seven
@@ -143,6 +149,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     game running steadily below its cap has none (bug fixed in 2.14). The Stutter line has a check box, on in Tiles and off in
     Classic. Unit: SteadyFramesBelowTheCapAreNoStutters, GraphStuttersFollowTheAnalyzersSpikeRule,
     GraphMakesRoomForAGameBelowItsCap. UI: Overview and Overlay rows. Pictures: `--osd-preview`.
+77. No text on the overlay is cut off, off its edge or over other text, in any style and size: while it waits for a game's
+    frames, with the longest values, and with warnings and errors (bug fixed in 2.18). CI: Overlay text check (`--osd-preview`).
 
 ## Updates
 
@@ -213,6 +221,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     itself. It also stops when Flatline is gone (1.98). Unit: OnlyTheExperimentalBuildMayStrobeAndOnlyAfterTheWarning,
     ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs, StrobingStopsWhenFlatlineIsGone. Self-test: `--motion-selftest` (game and
     ease runs). UI: `--other-gpu`, Experimental build (Motion checks). The check passing: only on a real display.
+76. The check of Black frames and CRT beam never slows the game, and ends in seconds with a reason where it can't pass (bugs
+    fixed in 2.17, Experimental only). Unit: TheSteadyPictureInWaitingNeverTakesARefreshOfItsOwn,
+    CheckingTheDisplayNeverSlowsTheGame, ACheckThatCantPassEndsInSeconds. Self-test: `--motion-selftest` (game runs).
 47. A display that strobes by itself (Experimental): its mode is in the list only after the test picture showed that it
     flashes, saved for that display model. The game then gets a picture of its own for every flash, never a dark one; with
     G-SYNC Pulsar it is left alone and the tab says when it is out of Pulsar's range (1.99). Unit: display_strobe_tests,

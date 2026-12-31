@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 2.16 LANGUAGES C CXX)
+project(Flatline VERSION 2.19 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -71,6 +71,7 @@ add_library(spikebuster_core STATIC
     src/core/color_management.cpp
     src/core/hdr_fix.cpp
     src/core/sdr_hdr.cpp
+    src/core/windows_hdr.cpp
     src/core/reshade_preset.cpp
     src/core/text.cpp
     src/core/trace_loss.cpp
@@ -406,6 +407,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/motion_tests.cpp
         tests/refresh_sim_tests.cpp
         tests/steady_pace_tests.cpp
+        tests/standby_queue_tests.cpp
         tests/display_strobe_tests.cpp
         tests/strobe_guard_tests.cpp
         tests/steady_motion_tests.cpp
@@ -414,6 +416,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/color_management_tests.cpp
         tests/hdr_fix_tests.cpp
         tests/sdr_hdr_tests.cpp
+        tests/windows_hdr_tests.cpp
         tests/reshade_preset_tests.cpp
         tests/low_latency_tests.cpp
         tests/load_cap_tests.cpp
