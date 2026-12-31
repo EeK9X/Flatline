@@ -4,15 +4,105 @@
 
 #include <windows.h>
 #include <d3d11.h>
-#include <dxgi1_3.h>
+#include <d3d12.h>
+#include <dxgi1_4.h>
 
 #include <algorithm>
 #include <string>
+#include <utility>
 
 constexpr wchar_t kHdrGameClass[] = L"FlatlineHdrGame";
 
+// How the game sets up its picture. Fna: as FNA and Unity games do on Direct3D 11 (Marvel Cosmic Invasion is one): a
+// device made only to look at the card first, a hidden window, three buffers, and a resize before the first frame.
+enum class HdrGameKind { Plain, Fna, Dx12 };
+
+inline int RunDx12HdrGame(HWND window, IDXGIFactory2* factory) {
+    const HMODULE d3d12 = LoadLibraryW(L"d3d12.dll");
+    const auto createDevice = d3d12 ? reinterpret_cast<PFN_D3D12_CREATE_DEVICE>(reinterpret_cast<void*>(GetProcAddress(d3d12, "D3D12CreateDevice"))) : nullptr;
+    ID3D12Device* device = nullptr;
+    if (!createDevice) return 21;
+    if (FAILED(createDevice(nullptr, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), reinterpret_cast<void**>(&device)))) {
+        IDXGIFactory4* four = nullptr;
+        IDXGIAdapter* warp = nullptr;
+        if (FAILED(factory->QueryInterface(__uuidof(IDXGIFactory4), reinterpret_cast<void**>(&four))) ||
+            FAILED(four->EnumWarpAdapter(__uuidof(IDXGIAdapter), reinterpret_cast<void**>(&warp))) ||
+            FAILED(createDevice(warp, D3D_FEATURE_LEVEL_11_0, __uuidof(ID3D12Device), reinterpret_cast<void**>(&device)))) return 22;
+    }
+    ID3D12CommandQueue* queue = nullptr;
+    ID3D12DescriptorHeap* heap = nullptr;
+    ID3D12CommandAllocator* allocator = nullptr;
+    ID3D12GraphicsCommandList* list = nullptr;
+    ID3D12Fence* fence = nullptr;
+    IDXGISwapChain1* made = nullptr;
+    IDXGISwapChain3* chain = nullptr;
+    const D3D12_COMMAND_QUEUE_DESC queueDesc{};
+    if (FAILED(device->CreateCommandQueue(&queueDesc, __uuidof(ID3D12CommandQueue), reinterpret_cast<void**>(&queue)))) return 23;
+    constexpr UINT kBuffers = 3;
+    DXGI_SWAP_CHAIN_DESC1 desc{};
+    desc.Width = 640;
+    desc.Height = 360;
+    desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = kBuffers;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
+    if (FAILED(factory->CreateSwapChainForHwnd(queue, window, &desc, nullptr, nullptr, &made)) ||
+        FAILED(made->QueryInterface(__uuidof(IDXGISwapChain3), reinterpret_cast<void**>(&chain)))) return 24;
+    D3D12_DESCRIPTOR_HEAP_DESC heapDesc{};
+    heapDesc.Type = D3D12_DESCRIPTOR_HEAP_TYPE_RTV;
+    heapDesc.NumDescriptors = kBuffers;
+    if (FAILED(device->CreateDescriptorHeap(&heapDesc, __uuidof(ID3D12DescriptorHeap), reinterpret_cast<void**>(&heap)))) return 25;
+    const UINT step = device->GetDescriptorHandleIncrementSize(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+    ID3D12Resource* buffers[kBuffers]{};
+    const auto view = [&](UINT i) {
+        auto handle = heap->GetCPUDescriptorHandleForHeapStart();
+        handle.ptr += static_cast<SIZE_T>(i) * step;
+        return handle;
+    };
+    bool typed = true;
+    for (UINT i = 0; i < kBuffers; ++i) {
+        if (FAILED(chain->GetBuffer(i, __uuidof(ID3D12Resource), reinterpret_cast<void**>(&buffers[i])))) return 26;
+        typed = typed && buffers[i]->GetDesc().Format == DXGI_FORMAT_R8G8B8A8_UNORM;
+        device->CreateRenderTargetView(buffers[i], nullptr, view(i));
+    }
+    if (FAILED(device->CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT, __uuidof(ID3D12CommandAllocator), reinterpret_cast<void**>(&allocator))) ||
+        FAILED(device->CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, allocator, nullptr, __uuidof(ID3D12GraphicsCommandList), reinterpret_cast<void**>(&list))) ||
+        FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE, __uuidof(ID3D12Fence), reinterpret_cast<void**>(&fence)))) return 27;
+    list->Close();
+    SetWindowTextW(window, typed ? L"typed" : L"other format");
+    UINT64 frame = 0;
+    const ULONGLONG start = GetTickCount64();
+    MSG message{};
+    while (message.message != WM_QUIT && GetTickCount64() - start < 120000) {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) && message.message != WM_QUIT) DispatchMessageW(&message);
+        const UINT i = chain->GetCurrentBackBufferIndex();
+        allocator->Reset();
+        list->Reset(allocator, nullptr);
+        D3D12_RESOURCE_BARRIER barrier{};
+        barrier.Transition.pResource = buffers[i];
+        barrier.Transition.StateBefore = D3D12_RESOURCE_STATE_PRESENT;
+        barrier.Transition.StateAfter = D3D12_RESOURCE_STATE_RENDER_TARGET;
+        list->ResourceBarrier(1, &barrier);
+        const float half[4]{128 / 255.0f, 128 / 255.0f, 128 / 255.0f, 1}, dark[4]{64 / 255.0f, 64 / 255.0f, 64 / 255.0f, 1};
+        const D3D12_RECT right{320, 0, 640, 360};
+        list->ClearRenderTargetView(view(i), half, 0, nullptr);
+        list->ClearRenderTargetView(view(i), dark, 1, &right);
+        std::swap(barrier.Transition.StateBefore, barrier.Transition.StateAfter);
+        list->ResourceBarrier(1, &barrier);
+        if (FAILED(list->Close())) return 28;
+        ID3D12CommandList* lists[]{list};
+        queue->ExecuteCommandLists(1, lists);
+        if (FAILED(chain->Present(1, 0))) return 29;
+        queue->Signal(fence, ++frame);
+        while (fence->GetCompletedValue() < frame) Sleep(1);
+        Sleep(8);
+    }
+    return 0;
+}
+
 // `loadMs` before it loads DirectX. Its window's title says what the game sees; it closes itself after two minutes.
-inline int RunHdrGame(int loadMs) {
+inline int RunHdrGame(int loadMs, HdrGameKind kind = HdrGameKind::Plain) {
     WNDCLASSW cls{};
     cls.lpfnWndProc = [](HWND window, UINT message, WPARAM w, LPARAM l) -> LRESULT {
         if (message == WM_DESTROY) { PostQuitMessage(0); return 0; }
@@ -26,7 +116,7 @@ inline int RunHdrGame(int loadMs) {
     const auto createFactory = dxgi ? reinterpret_cast<CreateFactory>(reinterpret_cast<void*>(GetProcAddress(dxgi, "CreateDXGIFactory1"))) : nullptr;
     const auto createDevice = d3d11 ? reinterpret_cast<PFN_D3D11_CREATE_DEVICE>(reinterpret_cast<void*>(GetProcAddress(d3d11, "D3D11CreateDevice"))) : nullptr;
     if (!createFactory || !createDevice) return 1;
-    HWND window = CreateWindowExW(WS_EX_TOPMOST, kHdrGameClass, L"starting", WS_POPUP | WS_VISIBLE, 40, 40, 640, 360, nullptr, nullptr, nullptr, nullptr);
+    HWND window = CreateWindowExW(WS_EX_TOPMOST, kHdrGameClass, L"starting", WS_POPUP | (kind == HdrGameKind::Fna ? 0 : WS_VISIBLE), 40, 40, 640, 360, nullptr, nullptr, nullptr, nullptr);
     SetForegroundWindow(window);
     IDXGIFactory2* factory = nullptr;
     ID3D11Device* device = nullptr;
@@ -36,6 +126,11 @@ inline int RunHdrGame(int loadMs) {
     ID3D11RenderTargetView* target = nullptr;
     ID3D11Texture2D* patch = nullptr;
     if (FAILED(createFactory(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory)))) return 2;
+    if (kind == HdrGameKind::Dx12) return RunDx12HdrGame(window, factory);
+    if (kind == HdrGameKind::Fna) {
+        ID3D11Device* look = nullptr;
+        if (SUCCEEDED(createDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &look, nullptr, nullptr))) look->Release();
+    }
     if (FAILED(createDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context)) &&
         FAILED(createDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context))) return 3;
     DXGI_SWAP_CHAIN_DESC1 desc{};
@@ -44,9 +139,14 @@ inline int RunHdrGame(int loadMs) {
     desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
     desc.SampleDesc.Count = 1;
     desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    desc.BufferCount = 2;
+    desc.BufferCount = kind == HdrGameKind::Fna ? 3 : 2;
     desc.SwapEffect = DXGI_SWAP_EFFECT_FLIP_DISCARD;
     if (FAILED(factory->CreateSwapChainForHwnd(device, window, &desc, nullptr, nullptr, &chain))) return 4;
+    if (kind == HdrGameKind::Fna) {
+        if (FAILED(chain->ResizeBuffers(3, 640, 360, DXGI_FORMAT_UNKNOWN, 0))) return 9;
+        ShowWindow(window, SW_SHOW);
+        SetForegroundWindow(window);
+    }
     if (FAILED(chain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back)))) return 5;
     if (FAILED(device->CreateRenderTargetView(back, nullptr, &target))) return 6;
     // The rest is copied in, as games that draw into a texture of their own do.

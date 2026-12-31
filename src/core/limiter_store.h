@@ -112,6 +112,7 @@ struct GameRule {
 //   load-cap=0|1  load-cap-low=90 (1.90)
 //   load-told=0|1 (2.01)
 //   sdr-hdr-highlights=off|normal|bright-colors (1.51)
+//   sdr-hdr-colors=100 to 200, percent (2.18)
 std::wstring WriteAppProfile(const std::wstring& exe, const GameRule& rule);
 // False when the text names no exe.
 bool ReadAppProfile(const std::wstring& text, std::wstring& exe, GameRule& rule);

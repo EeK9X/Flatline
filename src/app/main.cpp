@@ -12197,7 +12197,7 @@ std::wstring SdrHdrStatusText() {
     case core::kSdrHdrDisplaySdr:
         // 1.58: Windows HDR turned on after the game set up its picture (Phosphor turns it on as a game starts).
         if (live.hdrDisplayOn || (g_hdrDisplay.known && g_hdrDisplay.hdrOn))
-            return L"Restart the game to see it in HDR.";
+            return live.sdrHdrSeen & 1 ? L"Starting…" : L"Restart the game to see it in HDR.";   // Joined at the start, it follows the display.
         return live.sdrHdrSeen & 1 ? L"Turn on Windows HDR above." : L"Turn on Windows HDR above, then restart the game.";
     case core::kSdrHdrFailed: return L"Flatline couldn't convert this game's picture, so it stays in SDR.";
     default: return L"Starting…";
