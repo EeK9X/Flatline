@@ -14250,7 +14250,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrGameNotes = AddText(p, kIdHdrGameNotes, L"", true);
         // 1.42: fixes for HDR games.
         c.hdrFixHeader = AddButton(p, kIdHdrFixHeader, L"Fixes for HDR games");
-        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For gray blacks and blown-out highlights. Online, it can get you banned.", true);
+        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For gray blacks and blown-out highlights. Risks an online ban.", true);
         c.hdrFixOn = AddButton(p, kIdHdrFixOn, L"Fix this game's HDR");
         c.hdrFixBlack = AddButton(p, kIdHdrFixBlack, L"Deeper blacks (gamma 2.2)");
         c.hdrFixTonemap = AddButton(p, kIdHdrFixTonemap, L"Fit highlights to the display");
@@ -16461,11 +16461,12 @@ void ShowScreenshotDemo(int tab) {
     live.state = pc::HostState::Running; live.processId = g_limiterPid; live.pacerState = core::PacerState::Ready;
     live.lastHook = L"DXGI"; live.presents = live.pacedFrames = 1380;
     if (tab == kHdrTab) {   // An SDR game that Flatline makes HDR.
-        g_overlays.hdrTools.clear();
-        live.dllVersion = FLATLINE_VERSION_MAJOR * 10000 + FLATLINE_VERSION_MINOR * 100;
+        g_overlays.hdrTools.clear(); g_overlays.modules.clear();
+        live.dllVersion = 99999;   // Not an older one.
         live.hdrSignal = core::HdrSignal::Scrgb; live.hdrMadeBy = core::HdrMadeBy::Flatline; live.sdrHdrState = core::kSdrHdrRunning;
     }
     pc::SetSampleStatus(live);
+    SyncHdrControls();
     g_sessionProcess = g_limiterExe;   // Named on the Analyzer.
     g_fastStats = g_analyzer.RecentStats(kFastWindowSeconds);   // As AnalyzerTick does with live frames.
     g_liveStats = g_analyzer.RecentStats(kLiveWindowSeconds);
