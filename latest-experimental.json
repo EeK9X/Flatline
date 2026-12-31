@@ -1,7 +1,7 @@
 {
-  "version": "2.20.631",
-  "zip": "Flatline-2.20.631-experimental-portable.zip",
-  "sha256": "89337bb7c6a472687985a54e12b1790d942648e0803e1daa4d36f3ff5273a827",
+  "version": "2.21.637",
+  "zip": "Flatline-2.21.637-experimental-portable.zip",
+  "sha256": "119657f39003f6a4f81d1bafab4992bf75de5e363444b7d46230a0ebbe1e53f6",
   "channel": "experimental",
-  "notes": "- The Overview has a new Auto pacing switch, on by default. It uses Smooth, or Low latency in games that max out your graphics card. If you had picked Low latency or NVIDIA, games Flatline already knows keep your pick\n- Pacing and Method now highlight what's actually in use, for example when anti-cheat moves the cap to the driver\n- New Pacing item for the overlay, found under Frames\n- NVIDIA pacing now works in 32-bit games and in DirectX 9 and 10. If the driver can't hold the cap, Flatline paces the game itself\n- Low latency now reduces lag from a maxed-out graphics card in all graphics APIs except OpenGL older than 3.2\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.19"
+  "notes": "- Make this game HDR now works in DirectX 9, DirectX 10, OpenGL and Vulkan games too, so in every graphics API. Start Flatline before the game\n- In DirectX 9 and OpenGL, it needs borderless or windowed mode, not exclusive fullscreen, adds one frame of lag and can stop G-SYNC from working\n- Fixed: Make this game HDR and motion clarity didn't work in DirectX 11 games that use DirectX from one thread only\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.19"
 }
