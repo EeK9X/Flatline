@@ -1,6 +1,6 @@
 {
-  "version": "2.16.566",
-  "zip": "Flatline-2.16.566-portable.zip",
-  "sha256": "4f98f87a6e9b265aac8243990759d28be096b566a77c1b2700d5982265684f66",
-  "notes": "- Fixed: after you turned Windows HDR off in Flatline, colors could look wrong until you switched \"Automatically manage color for apps\" off and on in Windows. Flatline now does that for you\n- The report has an HDR part, with what the HDR tab's settings did in the game"
+  "version": "2.18.599",
+  "zip": "Flatline-2.18.599-portable.zip",
+  "sha256": "5ac5fe017440d5287ada407e1130e111ca50cc52bf26b025bcfbe4c80373fc5c",
+  "notes": "- Fixed: before a game showed its first frame, only the last letters of \"Waiting for frames\" were left on the overlay\n- Fixed: warnings, messages and long values on a narrow overlay could end in \"…\". They now show in full, except very long game file names\n- Fixed: in the Tiles style, the Stutter line ran through \"Waiting for frames\""
 }
