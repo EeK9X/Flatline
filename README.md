@@ -1,6 +1,6 @@
 # <img src="docs/icon.png" width="48" height="48" align="absmiddle" alt=""> Flatline
 
-A Windows frame-rate limiter and frame-time analyzer for flat frame times with VRR/G-SYNC on, and as little OLED VRR flicker as the hardware allows.
+Flatline is a frame-rate limiter for Windows that keeps frame times flat on G-SYNC and VRR screens. It also shows how long every frame took and helps with OLED flicker.
 
 - Caps the frame rate from inside the game or through the NVIDIA driver, set separately for each game.
 - Shows what the frame rate hides: every frame's time, 1% lows, spikes, dropped frames and latency, live and in an overlay you can arrange.
@@ -15,7 +15,7 @@ Flatline at 4K, Dark theme, with sample data (made-up game and values). Click a 
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="400" alt="Overview tab: FPS 138, 1% low 132, frame time 7.2 ms, a flat frame-time graph, the limiter on Recommended with Flatline's method, and Smooth, Low latency and NVIDIA pacing"></a><br><b>Overview</b>: live FPS, 1% low and frame time for the game in front, with Flatline's own frame limiter set per game.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="400" alt="Overview tab: FPS 138, 1% low 132, frame time 7.2 ms, a flat frame-time graph, the limiter on Recommended with Flatline's method, and Smooth, Low latency and NVIDIA pacing"></a><br><b>Overview</b>: live FPS, 1% low and frame time for the game in front, and a frame limit you set for each game.</td>
 <td width="50%" valign="top"><a href="docs/screenshots/analyzer.png"><img src="docs/screenshots/analyzer.png" width="400" alt="Analyzer tab: frame-time graph with display and present lines, and a table of frame metrics for the last 10 seconds and the whole session"></a><br><b>Analyzer</b>: a frame-time graph and every figure of the session: dropped frames, 1% lows, display rate, flatness, spikes and LFC.</td>
 </tr>
 <tr>
@@ -32,7 +32,7 @@ Flatline at 4K, Dark theme, with sample data (made-up game and values). Click a 
 
 Get `Flatline-<version>-portable.zip` from the [latest release](https://github.com/EeK9X/Flatline/releases/latest). The Experimental build is there too (`Flatline-<version>-experimental-portable.zip`), and each release lists the SHA-256 of its zips if you want to check the download.
 
-From version 1.96 on there is also a preview for Linux, not yet tried with real games: [Flatline for Linux](docs/LINUX.md).
+There's also a Linux preview, not yet tried with real games: [Flatline for Linux](docs/LINUX.md).
 
 ## Quick start
 
@@ -110,9 +110,9 @@ If you turn on **Start with Windows**, Flatline offers to move itself to `C:\Pro
 
 ## Updates
 
-Flatline asks GitHub for a newer version once a day when it starts, and only tells you: nothing is downloaded or installed until you click. That is one small file, and GitHub sees your IP address. Turn it off with **Settings > About > Check at startup**.
+When it starts, at most once a day, Flatline checks GitHub for a newer version by reading one small file, so GitHub sees your IP address. Nothing installs until you click. Turn it off with **Settings > About > Check at startup**.
 
-To look yourself, click **Check for updates** at the bottom of the Overview. When there is a newer version, the button turns blue and installs it and keeps your settings. **Settings > About > Update channel** picks Stable (the default) or Experimental.
+To check by hand, click **Check for updates** at the bottom of the Overview. If there's a newer version, the button turns blue. Click it to install; your settings stay. **Settings > About > Update channel** picks Stable (the default) or Experimental.
 
 ## Uninstall
 
