@@ -40,6 +40,16 @@ What changed:
 - A check that can't pass ends (`StrobeGuard::Hopeless`): after 5 seconds in a row with 3 or more failed checks each, 8 seconds without timing from the display, or 1 minute without reaching the proof (3 times the proof's length once that is more). The game then gets its own picture and pace back, and Flatline says why. The display's refresh rate stays until the game closes.
 - The proof takes 15 seconds, then 60, then 120. A display that slips once a minute passes the first proof 78% of the time (14% with 2 minutes), so more displays that slip now and then will strobe at first. What limits the harm is unchanged: a miss ends the strobing with the next picture, and the third ends it for the game, so 3 blinks a game at most.
 
+The shorter proof is weaker for displays that go wrong now and then. Simulated, 100 games of one hour each at 120 Hz:
+
+| Missed refreshes | Strobes at all, 2.16 / 2.17 | Blinks a game on average, 2.16 / 2.17 | Most blinks in one game, 2.16 / 2.17 |
+| --- | --- | --- | --- |
+| 1 a minute | 100% / 100% | 1.4 / 2.5 | 2 / 3 |
+| 4 a minute | 9% / 95% | 0.1 / 1.1 | 1 / 2 |
+| 10 a minute | 0% / 59% | 0 / 0.6 | 0 / 1 |
+
+Refreshes that G-SYNC stretches now and then give fewer blinks than these. Either way the strobing is over within 3 refreshes (25 ms), comes back by itself after 60 clean seconds, then after 120, and not a third time.
+
 Black frames shares all of this with CRT beam. Steady motion and the mode for displays that strobe by themselves have no steady picture in waiting, no check, and don't time the game.
 
 Not proven: strobing on any real display. The simulation knows the queue only from the documentation and one report.

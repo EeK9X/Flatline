@@ -330,6 +330,37 @@ TEST(SimDisplayThatKeepsSlippingBlinksThreeTimesAGameAtMost) {
     }
 }
 
+TEST(SimGsyncThatStillStretchesRefreshesBlinksThreeTimesAGameAtMost) {
+    // 2.17: with a check of 15 seconds a display that stretches a refresh only now and then does get to strobe.
+    for (double perMinute : {0.2, 1.0, 3.0, 10.0}) {
+        for (bool leftOut : {false, true}) {
+            Scenario s = Hour();
+            (leftOut ? s.leftOutPerSecond : s.stretchPerSecond) = perMinute / 60;
+            Each(s, [](const Result& r) {
+                CHECK(r.blinks <= StrobeGuard::kMaxFailures);
+                CHECK(r.blinksPerSecondMax <= 1);
+                CHECK(r.longestAfterFault <= 3);   // 25 ms at 120 Hz.
+                CHECK(r.gaveUp || r.failures < StrobeGuard::kMaxFailures);
+            });
+        }
+    }
+}
+
+TEST(AfterAMissStrobingComesBackOnlyAfterALongerCheckAndTwiceAtMost) {
+    Display d;
+    int back = 0;
+    d.Clean(StrobeGuard::kProofSeconds[0] + 1);
+    for (int miss = 1; miss <= 10; ++miss) {
+        d.Next(0);
+        CHECK(!d.guard.MayStrobe());   // Stopped by the miss itself.
+        d.Clean(miss == 1 ? 59 : 119);
+        CHECK(!d.guard.MayStrobe());
+        d.Clean(2);
+        back += d.guard.MayStrobe();
+    }
+    CHECK(back == StrobeGuard::kMaxFailures - 1);
+}
+
 TEST(SimLateNumbersDelayTheStopByAsMuch) {
     for (int late : {1, 2, 4}) {
         Scenario s;
