@@ -59,6 +59,18 @@ TEST(AutoGoesBackToSmoothWhenSomethingElseHoldsTheGameBack) {
     CHECK(a.GpuMaxed());
 }
 
+// An old slow scene must not start a trial while the game holds its cap.
+TEST(AutoStartsNoTrialInAGameThatHoldsItsCapAgain) {
+    AutoPacing a;
+    a.Start(false);
+    Play(a, 35, 80, false);                    // A trial that found nothing to cut.
+    Play(a, 200, 80, false);
+    for (int i = 0; i < 100; ++i) {
+        Play(a, 1, 120, false);
+        CHECK_EQ(a.Pacing(), kPacingSmooth);
+    }
+}
+
 TEST(AutoForgetsAGameThatNowHoldsItsCapButOnlyForTheNextStart) {
     AutoPacing a;
     a.Start(true);
@@ -105,6 +117,13 @@ TEST(AutoWaitsUntilItKnowsTheGameAndIgnoresMissingReadings) {
     Play(a, 100, 0, true);   // Not in front.
     for (int i = 0; i < 100; ++i) a.Tick(Facts(), {80, 0, false});   // No cap.
     CHECK_EQ(a.Pacing(), kPacingSmooth);
+}
+
+TEST(TheOverlayNamesWhatReallyPaces) {
+    CHECK(PacingNowText(kPacingSmooth, false, true) == L"Smooth (auto)");
+    CHECK(PacingNowText(kPacingLowLatency, false, false) == L"Low latency");
+    CHECK(PacingNowText(kPacingNvidia, true, false) == L"NVIDIA");
+    CHECK(PacingNowText(kPacingNvidia, false, false) == L"Low latency");   // The driver doesn't: Flatline paces.
 }
 
 TEST(AutoTextsFitATooltip) {

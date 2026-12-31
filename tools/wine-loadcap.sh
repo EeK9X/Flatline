@@ -26,6 +26,7 @@ cat > "$work/no_nvapi.cpp" <<'CPP'
 namespace flatline::nvsleep {
 void NoteSwapChain(IDXGISwapChain*) {}
 void NoteDeviceD3D9(IDirect3DDevice9*) {}
+void ForgetD3D9(IUnknown*) {}
 void Forget() {}
 bool AfterPresent(spikebuster::core::DriverPacingRequest, uint32_t, double, spikebuster::core::DriverPacingState&) { return false; }
 bool Active() { return false; }

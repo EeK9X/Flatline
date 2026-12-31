@@ -1,4 +1,4 @@
-// Flatline core: the Pacing row's Auto choice.
+// Flatline core: the Auto pacing switch.
 //
 // Auto uses Smooth, and Low latency in games that max out the graphics card. Smooth is the most
 // even while a game holds its cap. Below the cap it never waits, so finished frames pile up in
@@ -15,6 +15,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string>
 
 #include "core/reflex.h"
 
@@ -47,7 +48,7 @@ struct AutoPacingSample {
 
 class AutoPacing {
 public:
-    // A game started. `gpuMaxed`: what was saved for it (GameRule::gpuMaxed).
+    // A game started. `gpuMaxed`: what an earlier run found.
     void Start(bool gpuMaxed);
     void Tick(const AutoPacingFacts& facts, const AutoPacingSample& sample);
 
@@ -72,7 +73,10 @@ private:
     int m_atCap = 0;           // Seconds without the cut having work, in a row but for short bursts.
 };
 
-// The Auto choice's tooltip: what it does, what it uses now and why. `running`: the game runs with Flatline's limiter.
+// The switch's tooltip: what it does, what it uses now and why. `running`: the game runs with Flatline's limiter.
 const wchar_t* AutoPacingText(AutoPacingReason reason, bool running);
+
+// The overlay's PACING value: `pacing` as in GameRule, `driverPaces`: the NVIDIA driver really does (else NVIDIA is Low latency).
+std::wstring PacingNowText(int pacing, bool driverPaces, bool autoPicked);
 
 } // namespace spikebuster::core

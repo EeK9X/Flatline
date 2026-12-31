@@ -179,6 +179,7 @@ core::DriverIntervalRamp g_driverRamp;   // 1.57: Flicker Guard for the NVIDIA d
 int64_t g_gameStart = 0;          // When the game was let go for the frame it is making (0: unknown).
 double g_avgCutWaitTicks = 0;
 double g_avgQueued = -1;          // Frames waiting for the GPU at the start of a frame, smoothed (-1: no fence).
+bool g_markLate = false;          // It couldn't be: Vulkan, joined after the game set up its graphics.
 bool g_fenceFrame = false;        // The frame just presented was marked with a GPU fence.
 int64_t g_markQpc = 0;           // When the frame just presented was marked.
 int64_t g_prevMarkQpc = 0;       // When the frame before it was marked.
@@ -238,6 +239,7 @@ void LoadCapBeforeWait(core::PacerBlock* block, const FrameSource& source, int64
     }
     const core::LoadCapState state = MarkGameFrame(source, true);
     g_fenceFrame = state == core::LoadCapState::Running;
+    g_markLate = state == core::LoadCapState::LateLoad;
     g_prevMarkQpc = g_markQpc;
     g_markQpc = g_fenceFrame ? Qpc() : 0;
     if (state != core::LoadCapState::Running) {
@@ -323,7 +325,7 @@ void UpdateLowLatencyStatsLocked(core::PacerBlock* block, bool lowLatency, bool 
         return;
     }
     core::GpuCutState state = core::GpuCutState::Off;
-    if (cutOn) state = !fence ? core::GpuCutState::NoFence : cutting ? core::GpuCutState::Cutting : core::GpuCutState::Ready;
+    if (cutOn) state = !fence ? (g_markLate ? core::GpuCutState::LateLoad : core::GpuCutState::NoFence) : cutting ? core::GpuCutState::Cutting : core::GpuCutState::Ready;
     block->gpuCutState = static_cast<int32_t>(state);
     block->leadUs = g_pacer->Active() ? static_cast<int32_t>(TicksToUs(g_lead->Lead(g_pacer->IntervalTicks()))) : 0;
     block->gpuFrameUs = g_gpuCut->Engaged() ? static_cast<int32_t>(TicksToUs(g_gpuCut->GpuFrameTicks())) : 0;
@@ -464,6 +466,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
         g_lastRelease = now;
         WriteHookName(api);
         ReleaseSRWLockExclusive(&g_lock);
+        if (g_fenceFrame) flatline::gpufence::Forget();   // Not needed while the driver paces.
         g_fenceFrame = false;
         g_loadOn = false;
         return;
@@ -508,7 +511,9 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
     if (g_loadOn) {
         // 1.90: marked before the wait already (LoadCapBeforeWait).
     } else if (lowLatency) {
-        g_fenceFrame = MarkGameFrame(source, false) == core::LoadCapState::Running;
+        const core::LoadCapState mark = MarkGameFrame(source, false);
+        g_fenceFrame = mark == core::LoadCapState::Running;
+        g_markLate = mark == core::LoadCapState::LateLoad;
         g_prevMarkQpc = g_markQpc;
         g_markQpc = g_fenceFrame ? Qpc() : 0;
     } else {

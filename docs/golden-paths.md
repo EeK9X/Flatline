@@ -248,10 +248,12 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     cap hands it back to Flatline. It never moves another row. The check box from
     before 2.11 carries over (2.11). Unit: driver_pacing_tests, moved_settings_tests. UI: Experimental section (Overview
     checks); Close (saved settings carry over).
-76. Auto is the first choice under Pacing and the default. It uses Smooth, goes to Low latency when a game
-    stays below its cap because the graphics card is maxed out, remembers that for the game, and never picks NVIDIA or
-    changes a game's own choice. The app-wide choice from before moves to the games Flatline already knew. Unit:
-    auto_pacing_tests, driver_pacing_tests. UI: Experimental section (Overview checks); Close (saved settings carry over).
+77. Auto pacing is a switch above the Pacing buttons, on by default. It uses Smooth, goes to Low latency when a game
+    stays below its cap because the graphics card is maxed out, remembers that game, and never picks NVIDIA. The button in
+    use is highlighted, under Method too when anti-cheat moves the cap away from Flatline. Clicking a button turns Auto off
+    for the game; turning Auto off keeps the pacing in use. The overlay's Pacing item names what paces. The app-wide choice
+    from before moves to the games Flatline already knew. Unit: auto_pacing_tests, driver_pacing_tests, osd_tests. UI:
+    Experimental section (Overview checks); Close (saved settings carry over).
     A real game that maxes out the card: EeK's PC.
 
 38. On an AMD or Intel card the G-SYNC tab (named FreeSync or VRR there) shows what the driver says, with nothing

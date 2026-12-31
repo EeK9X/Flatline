@@ -111,6 +111,12 @@ void NoteDeviceD3D9(IDirect3DDevice9* device) {
     ReleaseSRWLockExclusive(&g_lock);
 }
 
+void ForgetD3D9(IUnknown* device) {
+    AcquireSRWLockExclusive(&g_lock);
+    if (g_isD3D9 && g_device == device) DropDeviceLocked();
+    ReleaseSRWLockExclusive(&g_lock);
+}
+
 void Forget() {
     AcquireSRWLockExclusive(&g_lock);
     DropDeviceLocked();

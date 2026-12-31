@@ -185,7 +185,7 @@ enum : int {
     kIdThemeFirst = 1460,                // Dark, Light, Match Windows
     kIdPacingLabel = 1470,
     kIdPacingFirst = 1475,               // Smooth, Low latency, NVIDIA (2.11, NVIDIA PCs only)
-    kIdPacingAuto = 1478,                // First in the row
+    kIdPacingAuto = 1478,                // The Auto pacing switch above them
     // G-SYNC tab
     kIdGsyncHint = 1620, kIdGsyncStatus, kIdGsyncRestart, kIdGsyncApplyAgain, kIdGsyncDefaults,
     kIdGsyncLabelFirst = 1630,           // One label and one list per core::GsyncTweaks entry.
@@ -357,6 +357,7 @@ struct Settings {
     std::wstring hotkey = core::kOverlayShortcut;
     std::wstring reportHotkey = L"Ctrl+Alt+D";
     std::wstring notGameHotkey = L"Ctrl+Alt+N";   // 1.21: "Not a game" for the app in front (a toggle).
+    std::wstring gpuMaxedGames;   // Games that max out the graphics card, found by Auto pacing (core/auto_pacing.h).
     std::wstring hintedGames;     // 1.21: apps that got the one-time "New game" hint, so it shows once.
     std::wstring reportFolder;    // Empty: Documents\Flatline.
     int reportGameAction = 0;     // ReportAction for the shortcut: copy, save or both.
@@ -903,7 +904,7 @@ constexpr SavedNumber kSavedNumbers[]{
     {L"reportGameAction", &Settings::reportGameAction, 0, 2}, {L"reportLastChoice", &Settings::reportLastChoice, 0, 2},
 };
 constexpr SavedText kSavedTexts[]{
-    {L"notGameHotkey", &Settings::notGameHotkey}, {L"motionHotkey", &Settings::motionHotkey}, {L"hintedGames", &Settings::hintedGames},
+    {L"notGameHotkey", &Settings::notGameHotkey}, {L"motionHotkey", &Settings::motionHotkey}, {L"hintedGames", &Settings::hintedGames}, {L"gpuMaxedGames", &Settings::gpuMaxedGames},
     {L"hotkey", &Settings::hotkey}, {L"reportHotkey", &Settings::reportHotkey}, {L"reportFolder", &Settings::reportFolder}, {L"flickerApps", &Settings::flickerApps},
     {L"flickerHidden", &Settings::flickerHidden}, {L"motionFixedApps", &Settings::motionFixedApps}, {L"motionFixedOff", &Settings::motionFixedOff},
     {L"displayStrobes", &Settings::displayStrobes},
@@ -2298,6 +2299,7 @@ std::wstring GameApiLabel(const Snapshot& s) {
 // (Experimental). Without the box, its bit follows the rest of the set (core::OsdTieMotion).
 constexpr bool kOsdMotionOffered = kExperimentalBuild;
 core::MotionOsdRow MotionOverlayRow();
+std::wstring PacingOverlayText();
 core::MotionOsdRow g_previewMotionRow;   // --osd-preview: the MOTION row to draw (pictures in any build).
 
 // The overlay's blocks with the rows the user shows; empty blocks are left out.
@@ -2434,6 +2436,10 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
     {
         const auto cap = LimiterCapLine();
         add(block, OsdItem::Cap, cap.empty() ? L"Off" : cap, cap.empty() ? kOsdLabel : LimiterStateColor(false));
+    }
+    if (core::OsdShows(mask, OsdItem::Pacing)) {
+        const auto pacing = PacingOverlayText();
+        add(block, OsdItem::Pacing, pacing.empty() ? none : pacing);
     }
     if (core::OsdShows(mask, OsdItem::Motion)) {
         // 1.63: only while a motion clarity mode is picked for the game. It names the mode and
@@ -4474,8 +4480,7 @@ const wchar_t* TabLabel(int tab) { return tab == kGsyncTab ? core::VrrTabLabel(g
 int TabIndexForId(int id) { return id >= kIdTabFirst && id < kIdTabFirst + kTabCount ? id - kIdTabFirst : -1; }
 bool IsModeId(int id) { return id >= kIdModeFirst && id < kIdModeFirst + 3; }
 bool IsEngineId(int id) { return id >= kIdEngineFirst && id < kIdEngineFirst + 3; }
-bool IsPacingId(int id) { return id >= kIdPacingFirst && id <= kIdPacingAuto; }
-int PacingOfId(int id) { return id == kIdPacingAuto ? core::kPacingAuto : id - kIdPacingFirst; }
+bool IsPacingId(int id) { return id >= kIdPacingFirst && id < kIdPacingFirst + 3; }
 bool IsSpanId(int id) { return id >= kIdSpanFirst && id < kIdSpanFirst + 3; }
 bool IsLayoutId(int id) { return id >= kIdLayoutFirst && id < kIdLayoutFirst + 2; }
 bool IsFpsSizeId(int id) { return id >= kIdFpsSizeFirst && id < kIdFpsSizeFirst + 2; }
@@ -4510,8 +4515,8 @@ constexpr wchar_t kExpOverlayBlockName[] = L"Keep overlays out of games (experim
 // An on/off setting of its own: drawn as a switch. Check boxes are for lists and for options of another setting.
 bool IsSettingsSwitchId(int id) { return id == kIdInGameKeysOn || id == kIdCloseToTray || id == kIdStartWithWindows || id == kIdCapNewGames || id == kIdGpuCut || id == kIdAboutAuto; }
 bool IsOverlaySwitchId(int id) { return id == kIdCompactRows || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOledShift; }
-bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || IsOverlaySwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps; }
-bool IsCheckId(int id) { return IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
+bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || IsOverlaySwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPacingAuto; }
+bool IsCheckId(int id) { return id == kIdPacingAuto || IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdStutterLine || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
     id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdHdrSwitch || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto || id == kIdAmdCap; }
@@ -4527,13 +4532,14 @@ std::wstring LoadCapLowText(int fps) { return L"to " + std::to_wstring(fps) + L"
 
 bool WindowsHdrOn();   // The HDR tab's switch.
 
+int OverviewColumn();
+
 // Smallest client width: the tab row and the widest fixed row of the Overview.
 // 1.65: and the G-SYNC tab's lists beside their labels (with the short Alt+F shortcut
 // in 1.63 the window got narrow enough to stack them at some sizes, which looked broken).
 int MinimumClientWidth() {
-    const int labelW = std::max({UiTextWidth(L"Limiter"), UiTextWidth(L"Method"), UiTextWidth(L"Cap"), UiTextWidth(L"Pacing")}) + Ui(12);
+    const int labelW = OverviewColumn();
     const int limiterRow = labelW + 3 * std::max({Ui(56), UiTextWidth(L"NVIDIA") + Ui(20), TextWidth(L"Low latency", g_boldFont) + Ui(12), TextWidth(L"Recommended", g_boldFont) + Ui(12)});
-    const int pacingRow = labelW + 4 * (TextWidth(L"Low latency", g_boldFont) + Ui(12));
     const int bottomRow = 2 * std::max(ButtonW(L"Find conflicts"), TextWidth(L"Update to 99.99.9999", g_boldFont) + Ui(24)) + Ui(8);   // Two equal buttons.
     // 1.41: every tab label (bold, as when selected) with a little room around it.
     int tabRow = 0;
@@ -4542,7 +4548,7 @@ int MinimumClientWidth() {
     // The G-SYNC page: its content stops 16 DIP short of the scroll bar, which always keeps its place.
     const int gsyncRow = g_settingsWindow && g_uiFont ? GsyncSideBySideWidth() + Ui(12) + Ui(16) + GetSystemMetricsForDpi(SM_CXVSCROLL, g_windowDpi) : 0;
     const int loadCapRow = kExperimentalBuild ? Ui(29) + UiTextWidth(kLoadCapText) + Ui(8) + ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str())) : 0;
-    return std::max({Ui(320), limiterRow + Ui(24), pacingRow + Ui(24), bottomRow + Ui(24), loadCapRow + Ui(24), tabRow + Ui(24), gsyncRow});
+    return std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), loadCapRow + Ui(24), tabRow + Ui(24), gsyncRow});
 }
 
 // Smallest client size: that width and the Overview stack (OverviewMinHeight).
@@ -4786,7 +4792,7 @@ void PaintButton(const DRAWITEMSTRUCT* draw) {
 // One button of a segmented control: [Off | NVIDIA | Manual]. The group's outer
 // corners are square; the selected segment is filled.
 // `inUse`: marked with a line, as what the selected choice comes down to.
-void PaintSegment(const DRAWITEMSTRUCT* draw, bool selected, bool inUse = false) {
+void PaintSegment(const DRAWITEMSTRUCT* draw, bool selected) {
     const bool disabled = (draw->itemState & ODS_DISABLED) != 0;
     const bool hovered = draw->hwndItem == g_hoverButton && !disabled;
     const bool pressed = (draw->itemState & ODS_SELECTED) != 0;
@@ -4794,10 +4800,6 @@ void PaintSegment(const DRAWITEMSTRUCT* draw, bool selected, bool inUse = false)
     if (pressed && !selected) fill = g_settings.darkMode ? RGB(34, 38, 45) : RGB(214, 219, 226);
     Fill(draw->hDC, draw->rcItem, fill);
     Frame(draw->hDC, draw->rcItem, selected && !disabled ? AccentFill() : BorderColor(), std::max(1, Ui(1)));
-    if (inUse && !selected && !disabled) {
-        RECT line = draw->rcItem; line.top = line.bottom - Ui(3);
-        Fill(draw->hDC, line, AccentColor());
-    }
     std::array<wchar_t, 32> text{}; GetWindowTextW(draw->hwndItem, text.data(), static_cast<int>(text.size()));
     SetBkMode(draw->hDC, TRANSPARENT);
     SetTextColor(draw->hDC, selected && !disabled ? RGB(255, 255, 255) : disabled ? (selected ? MutedColor() : DisabledColor()) : TextColor());
@@ -4926,6 +4928,7 @@ const wchar_t* ShortcutTakenBy(HWND field, const std::wstring& text) {
 }
 
 bool MarkedNotAGame();
+int ChosenPacing();
 
 bool CheckState(int id) {
     if (IsFlickerAppId(id)) return FlickerChecked(FlickerExeAt(id - kIdFlickerAppFirst));
@@ -4934,6 +4937,7 @@ bool CheckState(int id) {
     if (IsLatencyShowId(id)) { const int i = id - kIdLatencyShowFirst; return i == 0 ? g_settings.latencyShow == 0 : (g_settings.latencyShow & (1 << (i - 1))) != 0; }
     switch (id) {
     case kIdNotGame: return MarkedNotAGame();
+    case kIdPacingAuto: return ChosenPacing() == core::kPacingAuto;
     case kIdCloseToTray: return g_settings.closeToTray;
     case kIdStartWithWindows: return g_startWithWindows;
     case kIdAboutAuto: return g_settings.autoUpdateCheck;
@@ -5154,6 +5158,9 @@ void DrawSwitch(const DRAWITEMSTRUCT* draw, int left, bool on) {
 
 int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font = nullptr);
 
+// Where the Overview's buttons, slider and switch start: 12 after its longest name.
+int OverviewColumn() { return MaxTextWidth({L"Limiter", L"Method", L"Target", L"Auto pacing"}) + Ui(12); }
+
 // Where the HDR tab's switches, lists and sliders start: 12 after its longest name, the settings under a switch indented 24.
 int HdrColumn() {
     return std::max(MaxTextWidth({L"Windows HDR", L"Fix this game's HDR", L"Make this game HDR"}),
@@ -5181,6 +5188,7 @@ void PaintSwitchRow(const DRAWITEMSTRUCT* draw) {
     int left = UiTextWidth(ControlText(draw->hwndItem).c_str()) + Ui(14);
     if (id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn) left = HdrColumn();
     if (IsOverlaySwitchId(id)) left = OverlayColumn();
+    if (id == kIdPacingAuto) left = OverviewColumn();
     if (IsSettingsSwitchId(id)) left = SettingsColumn(id == kIdAboutAuto ? kAboutSection : id == kIdInGameKeysOn ? 1 : id == kIdCapNewGames || id == kIdGpuCut ? 5 : 0);
     if (id == kIdExpOverlayBlock || id == kIdExpBgApps) left = MaxTextWidth({kExpOverlayBlockName, kExpBgAppsName}) + Ui(14);
     Fill(draw->hDC, draw->rcItem, PageBg());
@@ -6288,12 +6296,16 @@ int ChosenPacing() {
     const int pacing = LimiterHasGame() ? RuleFor(g_limiterExe).pacing : core::kPacingAuto;
     return pacing == core::kPacingNvidia && !NvidiaDriverHere() ? core::kPacingLowLatency : pacing;
 }
+bool LimiterGameRunning() { return LimiterHasGame() && g_limiterPid != 0; }
+// Auto pacing found that the game maxes out the graphics card, in this run or an earlier one.
+bool AutoFoundGpuMaxed() { return LimiterHasGame() && InList(g_settings.gpuMaxedGames, core::LowerName(g_limiterExe)); }
 // What the game gets: the choice, or what Auto uses now.
 int EffectivePacing() {
     const int pacing = ChosenPacing();
-    return pacing == core::kPacingAuto ? g_autoPacing.Pacing() : pacing;
+    if (pacing != core::kPacingAuto) return pacing;
+    if (LimiterGameRunning()) return g_autoPacing.Pacing();
+    return g_settings.gpuCut && AutoFoundGpuMaxed() ? core::kPacingLowLatency : core::kPacingSmooth;   // What it will start with.
 }
-bool LimiterGameRunning() { return LimiterHasGame() && g_limiterPid != 0; }
 
 // The game's saved rule; a game without one starts at NVIDIA recommended (or Off,
 // if the user turned that off in Settings > Limiter).
@@ -6450,6 +6462,14 @@ std::wstring LimiterCapLine() {
     std::wstring line = std::to_wstring(desired) + (mode == core::LimiterMode::Recommended ? L" NVIDIA" : L" manual");
     if (g_limiterNeedsRestart) line += L" · restart game";
     return line;
+}
+
+// The overlay's PACING value: what paces the game now. Empty unless Flatline's limiter does.
+std::wstring PacingOverlayText() {
+    if (CurrentLimiterMode() == core::LimiterMode::Off || !UsingLive()) return {};
+    const auto live = pc::Status();
+    if (!LiveReady(live) || live.processId != g_limiterPid) return {};
+    return core::PacingNowText(EffectivePacing(), live.driverPacingState == core::DriverPacingState::Active, ChosenPacing() == core::kPacingAuto);
 }
 
 void DriverStatusText(std::wstring& line, std::wstring& tip);
@@ -6749,8 +6769,10 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                     tip += L"\nThis game has NVIDIA Reflex: turn it on in the game for the lowest lag.";
                 else if (!g_settings.gpuCut)
                     tip += L"\nCut GPU lag is off (Settings > Limiter).";
+                else if (live.gpuCutState == core::GpuCutState::LateLoad)
+                    tip += L"\nRestart the game to cut extra lag when the GPU is maxed out.";
                 else if (live.gpuCutState == core::GpuCutState::NoFence)
-                    tip += live.presentApi == core::kMotionApiVulkan ? L"\nRestart the game to cut extra lag when the GPU is maxed out." : L"\nThis game's graphics API is too old to cut extra lag when the GPU is maxed out.";
+                    tip += L"\nThis game's graphics API is too old to cut extra lag when the GPU is maxed out.";
             }
             if (const auto loadCap = LoadCapStatusText(live, cap); !loadCap.empty()) tip += L"\n" + loadCap;
             if (!live.antiCheat.empty()) tip = live.antiCheat + L" found. You chose Flatline's limiter anyway. Click to change";
@@ -6904,6 +6926,14 @@ bool UsingGameLimiter() {
     if (engine != core::LimiterEngine::Live || g_settings.antiCheatEngine != static_cast<int>(core::LimiterEngine::Game)) return false;
     const auto live = pc::Status();
     return live.state == pc::HostState::Blocked && !live.antiCheat.empty();
+}
+
+// The method that caps the game now: the choice, or what stands in for Flatline's limiter where it can't run.
+core::LimiterEngine EngineInUse() {
+    const auto chosen = ChosenEngine();
+    if (chosen != core::LimiterEngine::Live) return chosen == core::LimiterEngine::Game ? chosen : core::LimiterEngine::Driver;
+    if (UsingGameLimiter()) return core::LimiterEngine::Game;
+    return UsingLive() || (OtherCard() && g_amdCapFps <= 0) ? core::LimiterEngine::Live : core::LimiterEngine::Driver;   // No cap at all: the choice.
 }
 
 bool LiveReady(const pc::HostStatus& status) { return status.state == pc::HostState::Running && status.pacerState == core::PacerState::Ready; }
@@ -7187,7 +7217,8 @@ void LimiterStep() {
         const bool dxgiGame = live.presentApi == core::kMotionApiD3D10 || live.presentApi == core::kMotionApiD3D11 || live.presentApi == core::kMotionApiD3D12;
         const bool wrapped = DxgiJoinMissed(live) || (live.dxgiJoin == core::kDxgiJoinFound && dxgiGame);
         // 1.95: and a Vulkan game with the load-based cap, which has to see the game set up its graphics.
-        const bool lateLoadCap = LoadCapChecked() && live.loadCapState == core::LoadCapState::LateLoad;
+        // The GPU lag cut needs the same.
+        const bool lateLoadCap = (LoadCapChecked() && live.loadCapState == core::LoadCapState::LateLoad) || live.gpuCutState == core::GpuCutState::LateLoad;
         if ((wrapped || lateLoadCap) && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
             auto rule = RuleFor(g_limiterExe);
             rule.joinAtStart = true;
@@ -7286,7 +7317,7 @@ void AutoPacingTick(const pc::HostStatus& live) {
     static ULONGLONG last = 0;
     if (pid != g_limiterPid) {
         pid = g_limiterPid;
-        g_autoPacing.Start(pid && RuleFor(g_limiterExe).gpuMaxed);
+        g_autoPacing.Start(pid && AutoFoundGpuMaxed());
     }
     const ULONGLONG now = GetTickCount64();
     if (!pid || ChosenPacing() != core::kPacingAuto || now - last < 900) return;
@@ -7299,10 +7330,10 @@ void AutoPacingTick(const pc::HostStatus& live) {
     facts.frameGeneration = GameHasFrameGeneration();
     facts.gpuCut = g_settings.gpuCut;
     g_autoPacing.Tick(facts, {g_limiterRecentFps, static_cast<double>(LiveCapFps()), live.gpuCutState == core::GpuCutState::Cutting});
-    if (auto rule = RuleFor(g_limiterExe); rule.gpuMaxed != g_autoPacing.GpuMaxed()) {
-        rule.gpuMaxed = g_autoPacing.GpuMaxed();
-        g_gameRules.Set(g_limiterExe, rule);
-        SaveGameRules();
+    // Kept apart from the game's own settings: a game the user never touched stays one.
+    if (AutoFoundGpuMaxed() != g_autoPacing.GpuMaxed()) {
+        core::ToggleListItem(g_settings.gpuMaxedGames, core::LowerName(g_limiterExe));
+        ScheduleSave();
     }
 }
 
@@ -7663,7 +7694,10 @@ void MaybeHintNewGame(DWORD pid, HMONITOR monitor) {
 
 void SetLimiterEngine(core::LimiterEngine engine) {
     if (!LimiterHasGame()) return;
-    if (engine == ChosenEngine()) return;
+    if (engine == ChosenEngine()) {
+        if (engine != EngineInUse()) ShowAntiCheatChoice();   // Flatline's limiter, held back by anti-cheat.
+        return;
+    }
     if (engine == core::LimiterEngine::Live && !ConfirmLiveLimiter()) { UpdateLimiterUi(); return; }
     auto rule = RuleFor(g_limiterExe);
     rule.engine = engine;
@@ -8448,8 +8482,8 @@ void UpdateLimiterUi() {
         if (IsWindowEnabled(segment) != (haveGame ? TRUE : FALSE)) EnableWindow(segment, haveGame);
         else if (wasSelected != (i == selected)) InvalidateRect(segment, nullptr, FALSE);
     }
-    const auto chosen = ChosenEngine();
-    const int engine = chosen == core::LimiterEngine::Live ? 0 : chosen == core::LimiterEngine::Game ? 2 : 1;
+    const auto used = EngineInUse();
+    const int engine = used == core::LimiterEngine::Live ? 0 : used == core::LimiterEngine::Game ? 2 : 1;
     SetTextIfChanged(g_controls.capLabel, haveGame && UsingGameLimiter() ? L"Target" : L"Cap");
     for (int i = 0; i < 3; ++i) {
         HWND segment = g_controls.engines[static_cast<size_t>(i)];
@@ -8480,14 +8514,16 @@ void UpdateLimiterUi() {
         if (shownLoadCap != rule.loadCap) { shownLoadCap = rule.loadCap; InvalidateRect(g_controls.loadCap, nullptr, FALSE); }
         SyncLoadCapLow(rule.loadCapLow);
     }
-    static int shownPacing = -2, shownChoice = -2;
-    if (const int choice = ChosenPacing(); shownPacing != pacing || shownChoice != choice) {
-        shownPacing = pacing; shownChoice = choice;
+    static int shownPacing = -2;
+    static bool shownAuto = false;
+    const bool autoOn = ChosenPacing() == core::kPacingAuto;
+    if (shownPacing != pacing || shownAuto != autoOn) {
+        shownPacing = pacing; shownAuto = autoOn;
         for (HWND segment : g_controls.pacings) InvalidateRect(segment, nullptr, FALSE);
         InvalidateRect(g_controls.pacingAuto, nullptr, FALSE);
     }
     static const wchar_t* shownAutoTip = nullptr;
-    if (const wchar_t* tip = core::AutoPacingText(g_autoPacing.Reason(), LimiterGameRunning() && UsingLive()); tip != shownAutoTip) {
+    if (const wchar_t* tip = core::AutoPacingText(g_autoPacing.Reason(), autoOn && LimiterGameRunning() && UsingLive()); tip != shownAutoTip) {
         shownAutoTip = tip;
         SetTooltipText(g_controls.pacingAuto, tip);
     }
@@ -8658,9 +8694,9 @@ int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font) {
     return widest;
 }
 
-// Header, tiles, sparkline (68 DIP at least), limiter, cap slider, method, pacing, status and the bottom row, with 8/16 gaps.
+// Header, tiles, sparkline (68 DIP at least), limiter, cap slider, method, auto pacing, pacing, status and the bottom row, with 8/16 gaps.
 // 1.90: and the load-based cap's row in the Experimental build.
-int OverviewMinHeight() { return Ui(216) + RowH() * 5 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? RowH() + Ui(8) : 0); }
+int OverviewMinHeight() { return Ui(224) + RowH() * 6 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? RowH() + Ui(8) : 0); }
 
 void LayoutOverviewRows(int w, int h);
 
@@ -8748,7 +8784,7 @@ void LayoutOverviewRows(int w, int h) {
     const int sparkH = Ui(68) + std::max(0, h - OverviewMinHeight());
     Place(c.sparkline, 0, y, w, sparkH);
     y += sparkH + Ui(16);
-    const int labelW = MaxTextWidth({L"Limiter", L"Method", L"Cap", L"Target", L"Pacing"}) + Ui(12);
+    const int labelW = OverviewColumn();
     Place(c.limiterLabel, 0, y, labelW, row);
     const int segW = (w - labelW) / 3;
     for (int i = 0; i < 3; ++i) Place(c.modes[static_cast<size_t>(i)], labelW + i * segW, y, i == 2 ? w - labelW - 2 * segW : segW, row);
@@ -8762,9 +8798,11 @@ void LayoutOverviewRows(int w, int h) {
     Place(c.engineLabel, 0, y, labelW, row);
     for (int i = 0; i < 3; ++i) Place(c.engines[static_cast<size_t>(i)], labelW + i * segW, y, i == 2 ? w - labelW - 2 * segW : segW, row);
     y += row + Ui(8);
+    Place(c.pacingAuto, 0, y, labelW + Ui(kSwitchW) + Ui(12) + UiTextWidth(L"Off") + Ui(8), row);
+    y += row + Ui(8);
     Place(c.pacingLabel, 0, y, labelW, row);
-    const int choices = NvidiaDriverHere() ? 4 : 3, choiceW = (w - labelW) / choices;
-    for (int i = 0; i < choices; ++i) Place(i ? c.pacings[static_cast<size_t>(i - 1)] : c.pacingAuto, labelW + i * choiceW, y, i == choices - 1 ? w - labelW - i * choiceW : choiceW, row);
+    const int choices = NvidiaDriverHere() ? 3 : 2, choiceW = choices == 3 ? segW : (w - labelW) / 2;
+    for (int i = 0; i < choices; ++i) Place(c.pacings[static_cast<size_t>(i)], labelW + i * choiceW, y, i == choices - 1 ? w - labelW - i * choiceW : choiceW, row);
     y += row + Ui(8);
     if (c.loadCap) {
         const int comboW = ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str()));
@@ -13708,8 +13746,8 @@ void CreateSettingsControls(HWND window) {
         c.engineLabel = AddLabel(p, kIdEngineLabel, L"Method");
         const std::array<const wchar_t*, 3> engines{L"Flatline", L"Driver", L"Game"};
         for (int i = 0; i < 3; ++i) c.engines[static_cast<size_t>(i)] = AddButton(p, kIdEngineFirst + i, engines[static_cast<size_t>(i)]);
+        c.pacingAuto = AddButton(p, kIdPacingAuto, L"Auto pacing");
         c.pacingLabel = AddLabel(p, kIdPacingLabel, L"Pacing");
-        c.pacingAuto = AddButton(p, kIdPacingAuto, L"Auto");
         c.pacings[0] = AddButton(p, kIdPacingFirst, L"Smooth");
         c.pacings[1] = AddButton(p, kIdPacingFirst + 1, L"Low latency");
         c.pacings[2] = AddButton(p, kIdPacingFirst + 2, L"NVIDIA");
@@ -16857,7 +16895,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         return true;
     }
     if (IsPacingId(id) && click) {
-        SetPacing(PacingOfId(id));
+        SetPacing(id - kIdPacingFirst);
         return true;
     }
     if (IsModeId(id) && click) {
@@ -16987,6 +17025,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         return true;
     case kIdGameName: if (code == STN_CLICKED) ShowAppPicker(); return true;
     case kIdNotGame: if (click) NotAGameFromApp(); return true;
+    case kIdPacingAuto: if (click) SetPacing(ChosenPacing() == core::kPacingAuto ? EffectivePacing() : core::kPacingAuto); return true;   // Off keeps the pacing in use.
     case kIdOpenProfiles:
         if (click) {
             std::error_code ec;
@@ -17498,7 +17537,7 @@ void PaintOwnerDrawn(const DRAWITEMSTRUCT* draw) {
     const int id = static_cast<int>(draw->CtlID);
     if (TabIndexForId(id) >= 0) PaintTab(draw, TabIndexForId(id));
     else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
-    else if (IsPacingId(id)) PaintSegment(draw, PacingOfId(id) == ChosenPacing(), LimiterGameRunning() && PacingOfId(id) == EffectivePacing());   // Under Auto, the pacing in use is marked.
+    else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());   // Under Auto, the one in use.
     else if (id == kIdShowOverlay) { Fill(draw->hDC, draw->rcItem, PageBg()); DrawSwitch(draw, draw->rcItem.left, g_settings.overlayShown); }
     else if (GroupTitleBit(id)) PaintSection(draw, GroupOpen(id));
     else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));

@@ -68,6 +68,7 @@ constexpr int kIdOsdItemRealFps = 1240 + 35;                 // main.cpp kIdItem
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34, kIdOsdItemGraph = 1240 + 3, kIdOsdItemLatency = 1240 + 31;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
 constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
+constexpr int kIdEngineFirst = 1125;   // Method: Flatline, Driver, Game.
 constexpr int kIdPacingFirst = 1475;   // Smooth, Low latency, NVIDIA (2.11).
 constexpr int kIdAboutSource = 2220, kIdAboutCreditsToggle = 2221, kIdAboutCredits = 1659, kIdAboutNotices = 2222;   // 2.11
 constexpr int kIdHdrDisplayHeader = 1951;   // 2.15: a title that closes its group
@@ -1888,10 +1889,11 @@ int wmain(int argc, wchar_t** argv) {
         HWND smooth = Control(main, kIdPacingFirst), nvidia = Control(main, kIdPacingFirst + 2);
         Check(smooth && nvidia && GetParent(nvidia) == Control(main, kIdPageFirst) && Text(nvidia) == L"NVIDIA", L"Overview: NVIDIA is the third choice under Pacing");
         Check(nvidia && !(GetWindowLongPtrW(nvidia, GWL_STYLE) & WS_VISIBLE), L"Overview: it stays hidden without an NVIDIA card");
-        HWND autoChoice = Control(main, kIdPacingFirst + 3);   // Auto, the first in the row.
-        RECT first{}, second{};
-        if (autoChoice && smooth) { GetWindowRect(autoChoice, &first); GetWindowRect(smooth, &second); }
-        Check(autoChoice && Text(autoChoice) == L"Auto" && first.top == second.top && first.right <= second.left + 1 && first.right > first.left, L"Overview: Auto is the first choice under Pacing");
+        HWND autoSwitch = Control(main, kIdPacingFirst + 3);   // The Auto pacing switch, between Method and Pacing.
+        RECT above{}, below{}, method{};
+        if (autoSwitch && smooth) { GetWindowRect(autoSwitch, &above); GetWindowRect(smooth, &below); GetWindowRect(Control(main, kIdEngineFirst), &method); }
+        Check(autoSwitch && Text(autoSwitch) == L"Auto pacing" && method.bottom <= above.top && above.bottom <= below.top && method.left == below.left, L"Overview: the Auto pacing switch is above the Pacing buttons, which line up with Method");
+        Check(autoSwitch && SendMessageW(autoSwitch, BM_GETCHECK, 0, 0) == BST_CHECKED, L"Overview: Auto pacing starts on");
     }
 
     HWND expHeader = Control(main, kIdSectionFirst + kExperimentalSection);

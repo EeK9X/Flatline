@@ -23,6 +23,8 @@ void NoteSwapChain(IDXGISwapChain* swapChain);
 // The same for Direct3D 9. The device is never referenced (the game counts on freeing
 // it), so call this before every Present while Active() or asked for.
 void NoteDeviceD3D9(IDirect3DDevice9* device);
+// A Direct3D 9 device is being reset or is gone.
+void ForgetD3D9(IUnknown* device);
 // The game presents with another API now: let go of the device (and turn the
 // driver's mode off first if Flatline turned it on).
 void Forget();

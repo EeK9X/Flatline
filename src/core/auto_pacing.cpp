@@ -32,7 +32,7 @@ void AutoPacing::Tick(const AutoPacingFacts& facts, const AutoPacingSample& samp
     const bool below = sample.fps < sample.capFps * 0.95;
     switch (m_phase) {
     case Phase::Watching:
-        m_below = std::max(0, m_below + (below ? 1 : -1));
+        m_below = std::clamp(m_below + (below ? 1 : -1), 0, static_cast<int>(kBelowSeconds));   // No more: a slow scene long gone starts no trial.
         if (m_below < kBelowSeconds || m_retryIn > 0) break;
         m_phase = Phase::Trial;
         m_trial = m_trialCuts = 0;
@@ -68,6 +68,11 @@ const wchar_t* AutoPacingText(AutoPacingReason reason, bool running) {
     case AutoPacingReason::CutOff: return L"Using Smooth: Cut GPU lag is off in Settings.";
     }
     return L"";
+}
+
+std::wstring PacingNowText(int pacing, bool driverPaces, bool autoPicked) {
+    std::wstring text = pacing == kPacingSmooth ? L"Smooth" : pacing == kPacingNvidia && driverPaces ? L"NVIDIA" : L"Low latency";
+    return autoPicked ? text + L" (auto)" : text;
 }
 
 } // namespace spikebuster::core
