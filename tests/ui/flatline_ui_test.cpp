@@ -2024,7 +2024,7 @@ int wmain(int argc, wchar_t** argv) {
         if (motionMode) GetWindowRect(motionMode, &modeRect);
         Check(motionStatus && IsWindowVisible(motionStatus) && Text(motionStatus).rfind(L"Status: ", 0) == 0, L"Motion: the status line is labeled \"Status:\"");
         Check(motionStatus && motionMode && statusRect.bottom <= modeRect.top, L"Motion: the status line is above the settings");
-        Check(motionHint && Contains(Text(motionHint), L"DirectX 11 and 12") && Contains(Text(motionHint), L"anti-cheat") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
+        Check(motionHint && Contains(Text(motionHint), L"DirectX 11 and 12") && Contains(Text(motionHint), L"Online, it can get you banned") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
         // 1.84 (EeK): motion clarity is per game, and that shows first: the game and its mode
         // above the explanation, the games it is on in, and a way to turn it off in each.
         {
