@@ -143,6 +143,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     game running steadily below its cap has none (bug fixed in 2.14). The Stutter line has a check box, on in Tiles and off in
     Classic. Unit: SteadyFramesBelowTheCapAreNoStutters, GraphStuttersFollowTheAnalyzersSpikeRule,
     GraphMakesRoomForAGameBelowItsCap. UI: Overview and Overlay rows. Pictures: `--osd-preview`.
+76. No text on the overlay is cut off, off its edge or over other text, in any style and size: while it waits for a game's
+    frames, with the longest values, and with warnings and errors (bug fixed in 2.18). CI: Overlay text check (`--osd-preview`).
 
 ## Updates
 
