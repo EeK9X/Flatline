@@ -1562,7 +1562,8 @@ int RunLatencySelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     if (!renderer) { out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n"; return 10; }
     // Heavy frames: many clears of the whole window (WARP fills them on the CPU's other cores).
     std::vector<Layer> layers;
-    for (int i = 0; i < 48; ++i) {
+    // Direct3D 10: light frames, so a wait for the GPU that never ends (20 ms at least) shows in the frame rate.
+    for (int i = 0; i < (api == Api::D3D10 ? 4 : 48); ++i) {
         Layer layer;
         layer.color = Color{0.1f + 0.015f * static_cast<float>(i), 0.2f, 0.3f};
         layer.rects.push_back(RECT{0, 0, w, h});
@@ -1846,32 +1847,32 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
     for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d12", 1}, Run{L"d3d10", 0}, Run{L"d3d9", 0}, Run{L"d3d9ex", 1}, Run{L"opengl", 0}}) loadCap(run);
     // Where the renderer runs frames ahead (WARP does), the cut must leave fewer frames waiting.
     const auto compare = [&](const std::wstring& api) {
-    auto& off = results[api + L"-nocut"];
-    auto& on = results[api + L"-cut"];
-    // WARP shares the runner's CPU with other jobs, so one run's frame rate can swing by 20% on its own.
-    // When the frame-rate check would fail, both runs are measured once more and each side keeps its
-    // better frame rate: the same 20% limit, compared at equal luck.
-    if (off.count(L"queued") && off.at(L"queued") >= 0.5 && on.count(L"fps") && off.count(L"fps") && on.at(L"fps") < off.at(L"fps") * 0.8) {
-        summary << api << L" frame rate " << on.at(L"fps") << L" with the cut vs " << off.at(L"fps") << L" without: measuring both again\n";
-        if (!runOne(Run{api.c_str(), 0}, api + L"-nocut-2")) ++failures;
-        if (!runOne(Run{api.c_str(), 1}, api + L"-cut-2")) ++failures;
-        const auto& off2 = results[api + L"-nocut-2"];
-        const auto& on2 = results[api + L"-cut-2"];
-        if (off2.count(L"fps")) off[L"fps"] = std::max(off.at(L"fps"), off2.at(L"fps"));
-        if (on2.count(L"fps")) on[L"fps"] = std::max(on.at(L"fps"), on2.at(L"fps"));
-    }
-    if (off.count(L"queued") && on.count(L"queued")) {
-        const double qOff = off.at(L"queued"), qOn = on.at(L"queued");
-        summary << api << L" frames waiting for the GPU: " << qOff << L" without the cut, " << qOn << L" with it\n";
-        if (qOff >= 0.5) {
-            if (!(qOn < qOff * 0.6)) { ++failures; summary << L"FAIL: the cut didn't shorten the GPU queue\n"; }
-            if (on.count(L"fps") && off.count(L"fps") && on.at(L"fps") < off.at(L"fps") * 0.8) { ++failures; summary << L"FAIL: the cut cost more than 20% fps\n"; }
-        } else {
-            summary << L"note: the renderer wasn't GPU-bound here, so the cut had nothing to remove\n";
+        auto& off = results[api + L"-nocut"];
+        auto& on = results[api + L"-cut"];
+        // WARP shares the runner's CPU with other jobs, so one run's frame rate can swing by 20% on its own.
+        // When the frame-rate check would fail, both runs are measured once more and each side keeps its
+        // better frame rate: the same 20% limit, compared at equal luck.
+        if (off.count(L"queued") && off.at(L"queued") >= 0.5 && on.count(L"fps") && off.count(L"fps") && on.at(L"fps") < off.at(L"fps") * 0.8) {
+            summary << api << L" frame rate " << on.at(L"fps") << L" with the cut vs " << off.at(L"fps") << L" without: measuring both again\n";
+            if (!runOne(Run{api.c_str(), 0}, api + L"-nocut-2")) ++failures;
+            if (!runOne(Run{api.c_str(), 1}, api + L"-cut-2")) ++failures;
+            const auto& off2 = results[api + L"-nocut-2"];
+            const auto& on2 = results[api + L"-cut-2"];
+            if (off2.count(L"fps")) off[L"fps"] = std::max(off.at(L"fps"), off2.at(L"fps"));
+            if (on2.count(L"fps")) on[L"fps"] = std::max(on.at(L"fps"), on2.at(L"fps"));
         }
-    }
+        if (off.count(L"queued") && on.count(L"queued")) {
+            const double qOff = off.at(L"queued"), qOn = on.at(L"queued");
+            summary << api << L" frames waiting for the GPU: " << qOff << L" without the cut, " << qOn << L" with it\n";
+            if (qOff >= 0.5) {
+                if (!(qOn < qOff * 0.6)) { ++failures; summary << L"FAIL: the cut didn't shorten the GPU queue\n"; }
+                if (on.count(L"fps") && off.count(L"fps") && on.at(L"fps") < off.at(L"fps") * 0.8) { ++failures; summary << L"FAIL: the cut cost more than 20% fps\n"; }
+            } else {
+                summary << L"note: the renderer wasn't GPU-bound here, so the cut had nothing to remove\n";
+            }
+        }
     };
-    for (const wchar_t* api : {L"d3d11", L"d3d10", L"d3d9"}) compare(api);
+    for (const wchar_t* api : {L"d3d11", L"d3d9"}) compare(api);
     summary << L"failures=" << failures << L"\n";
     return failures ? 1 : 0;
 }
