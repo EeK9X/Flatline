@@ -59,7 +59,7 @@ void AutoPacing::Tick(const AutoPacingFacts& facts, const AutoPacingSample& samp
 }
 
 const wchar_t* AutoPacingText(AutoPacingReason reason, bool running) {
-    if (!running) return L"Smooth, or Low latency when the GPU is maxed out.";
+    if (!running) return L"Uses Smooth, or Low latency when the GPU is maxed out.";
     switch (reason) {
     case AutoPacingReason::GpuKeepsUp: return L"Using Smooth. Switches to Low latency if the GPU is maxed out.";
     case AutoPacingReason::GpuMaxedOut: return L"Using Low latency: this game maxes out the GPU.";
