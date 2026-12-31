@@ -7,13 +7,14 @@ Say what changed for people using Flatline, one short line each. "none" under St
 
 ## 2.21
 ### Stable
-- Fixed: for Make this game HDR, DirectX 9, OpenGL and Vulkan games said "Starting…" forever. Flatline now says that the game isn't supported
-- Fixed: Make this game HDR and motion clarity didn't work in DirectX 11 games that use DirectX from one thread only
+none
 
 ### Experimental
 - Make this game HDR now works in Vulkan and DirectX 10 games. Start Flatline before the game
+- Fixed: Make this game HDR said "Starting…" forever in DirectX 9 and OpenGL games. It now says they aren't supported
+- Fixed: Make this game HDR and motion clarity didn't work in DirectX 11 games that use DirectX from one thread only
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
-- Includes everything in Stable 2.21
+- Includes everything in Stable 2.19
 
 ## 2.19
 ### Stable
