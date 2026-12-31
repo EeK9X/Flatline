@@ -46,6 +46,7 @@ GameRule RandomRule() {
     r.antiCheatOverride = Pick(0, 1) != 0;
     r.loadTold = Pick(0, 1) != 0;
     r.pacing = Pick(-1, 2);
+    r.gpuMaxed = Pick(0, 1) != 0;
     r.motionMode = Pick(0, 4);
     r.motionFps = Pick(0, 1000);
     r.motionHz = Pick(0, 1) ? 120 : 0;
@@ -67,7 +68,7 @@ GameRule RandomRule() {
 
 bool SameRule(const GameRule& a, const GameRule& b) {
     return a.mode == b.mode && a.manualFps == b.manualFps && a.engine == b.engine &&
-           a.antiCheatOverride == b.antiCheatOverride && a.pacing == b.pacing && a.motionMode == b.motionMode &&
+           a.antiCheatOverride == b.antiCheatOverride && a.pacing == b.pacing && a.gpuMaxed == b.gpuMaxed && a.motionMode == b.motionMode &&
            a.motionFps == b.motionFps && a.motionHz == b.motionHz && a.hdrFix == b.hdrFix &&
            a.hdrBlackFloor == b.hdrBlackFloor && a.hdrTonemap == b.hdrTonemap && a.hdrPeakNits == b.hdrPeakNits &&
            a.hdrBrightness == b.hdrBrightness && a.hdrGamePeakNits == b.hdrGamePeakNits && a.sdrHdr == b.sdrHdr &&

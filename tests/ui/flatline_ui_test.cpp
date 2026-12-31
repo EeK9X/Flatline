@@ -1888,6 +1888,10 @@ int wmain(int argc, wchar_t** argv) {
         HWND smooth = Control(main, kIdPacingFirst), nvidia = Control(main, kIdPacingFirst + 2);
         Check(smooth && nvidia && GetParent(nvidia) == Control(main, kIdPageFirst) && Text(nvidia) == L"NVIDIA", L"Overview: NVIDIA is the third choice under Pacing");
         Check(nvidia && !(GetWindowLongPtrW(nvidia, GWL_STYLE) & WS_VISIBLE), L"Overview: it stays hidden without an NVIDIA card");
+        HWND autoChoice = Control(main, kIdPacingFirst + 3);   // Auto, the first in the row.
+        RECT first{}, second{};
+        if (autoChoice && smooth) { GetWindowRect(autoChoice, &first); GetWindowRect(smooth, &second); }
+        Check(autoChoice && Text(autoChoice) == L"Auto" && first.top == second.top && first.right <= second.left + 1 && first.right > first.left, L"Overview: Auto is the first choice under Pacing");
     }
 
     HWND expHeader = Control(main, kIdSectionFirst + kExperimentalSection);
@@ -2262,7 +2266,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(Contains(saved, L"\ningamekeys.pacing=Alt+F") && !Contains(saved, L"driverpacing") && !Contains(saved, L"exp.ingamekeys"),
               L"Moved to Stable: the settings are saved under their new names");
         // 2.11: the NVIDIA driver pacing check box became the third choice under Pacing. Low latency games had used it.
-        Check(Contains(saved, L"pacingPoint=2"), L"Pacing: with NVIDIA driver pacing on, new games start with NVIDIA");
+        Check(Contains(saved, L"pacingPoint=0"), L"Pacing: the app-wide choice is gone, new games start on Auto");
         Check(Contains(ReadFileText(app / L"Profiles" / L"Apps" / L"lowlatency.exe.ini"), L"pacing=nvidia"), L"Pacing: a Low latency game moves to NVIDIA");
         Check(Contains(ReadFileText(app / L"Profiles" / L"Apps" / L"smooth.exe.ini"), L"pacing=smooth"), L"Pacing: a Smooth game stays on Smooth");
     }

@@ -42,4 +42,13 @@ bool MoveDriverPacing(std::map<std::wstring, std::wstring>& settings, GameRules&
     return true;
 }
 
+bool MoveAppPacing(GameRules& rules, int& pacing) {
+    if (pacing == kPacingSmooth) return false;
+    const auto all = rules.All();
+    for (auto [exe, rule] : all)
+        if (rule.pacing == kPacingAuto) { rule.pacing = pacing; rules.Set(exe, rule); }
+    pacing = kPacingSmooth;
+    return true;
+}
+
 } // namespace spikebuster::core

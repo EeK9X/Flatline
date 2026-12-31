@@ -21,8 +21,9 @@ bool DriverPacingPossible(const DriverPacingSituation& s) {
 }
 
 int NextPacing(int pacing, bool nvidiaPossible) {
+    if (pacing == kPacingAuto) return kPacingSmooth;
     if (pacing == kPacingSmooth) return kPacingLowLatency;
-    return pacing == kPacingLowLatency && nvidiaPossible ? kPacingNvidia : kPacingSmooth;
+    return pacing == kPacingLowLatency && nvidiaPossible ? kPacingNvidia : kPacingAuto;
 }
 
 uint32_t DriverIntervalUs(int32_t targetMilliFps) {

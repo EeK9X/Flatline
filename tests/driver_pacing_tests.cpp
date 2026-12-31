@@ -37,11 +37,12 @@ TEST(NvidiaCanBePickedUnlessTheGameRulesItOut) {
 }
 
 TEST(ThePacingShortcutSkipsNvidiaWhereItCantWork) {
+    CHECK_EQ(NextPacing(kPacingAuto, true), kPacingSmooth);
     CHECK_EQ(NextPacing(kPacingSmooth, true), kPacingLowLatency);
     CHECK_EQ(NextPacing(kPacingLowLatency, true), kPacingNvidia);
-    CHECK_EQ(NextPacing(kPacingNvidia, true), kPacingSmooth);
-    CHECK_EQ(NextPacing(kPacingLowLatency, false), kPacingSmooth);
-    CHECK_EQ(NextPacing(kPacingNvidia, false), kPacingSmooth);
+    CHECK_EQ(NextPacing(kPacingNvidia, true), kPacingAuto);
+    CHECK_EQ(NextPacing(kPacingLowLatency, false), kPacingAuto);
+    CHECK_EQ(NextPacing(kPacingNvidia, false), kPacingAuto);
 }
 
 TEST(DriverIntervalIsTheCapInMicroseconds) {

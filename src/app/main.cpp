@@ -73,6 +73,7 @@
 #include "../core/latency.h"
 #include "../core/limiter_store.h"
 #include "../core/anticheat.h"
+#include "../core/auto_pacing.h"
 #include "../core/display_strobe.h"
 #include "../core/dashes.h"
 #include "../core/motion.h"
@@ -184,6 +185,7 @@ enum : int {
     kIdThemeFirst = 1460,                // Dark, Light, Match Windows
     kIdPacingLabel = 1470,
     kIdPacingFirst = 1475,               // Smooth, Low latency, NVIDIA (2.11, NVIDIA PCs only)
+    kIdPacingAuto = 1478,                // First in the row
     // G-SYNC tab
     kIdGsyncHint = 1620, kIdGsyncStatus, kIdGsyncRestart, kIdGsyncApplyAgain, kIdGsyncDefaults,
     kIdGsyncLabelFirst = 1630,           // One label and one list per core::GsyncTweaks entry.
@@ -348,7 +350,7 @@ struct Settings {
     int antiCheatEngine = 1;      // 1.21: what anti-cheat games use instead of Flatline's own: 1 driver cap, 3 the game's own limiter.
     bool capNewGames = true;      // Games without a saved rule start at NVIDIA recommended.
     bool gpuCut = true;           // 1.39: Low latency cuts extra lag when the GPU is maxed out (core/low_latency.h).
-    int pacingPoint = 0;          // As GameRule::pacing: 0 Smooth, 1 Low latency, 2 NVIDIA.
+    int pacingPoint = 0;          // The app-wide pacing before Auto: read once (core::MoveAppPacing), 0 since.
     // Last window position (physical pixels) and size (DIPs, so it survives scaling changes).
     bool windowSaved = false;
     int windowX = 0, windowY = 0, windowW = 0, windowH = 0;
@@ -496,6 +498,7 @@ struct Controls {
     HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
     HWND pacingLabel{};
     std::array<HWND, 3> pacings{};       // Smooth, Low latency, NVIDIA
+    HWND pacingAuto{};
     HWND gsyncHint{}, gsyncStatus{}, gsyncRestart{}, gsyncApplyAgain{}, gsyncDefaults{};
     HWND flickerHeader{}, flickerHint{}, flickerAdd{}, flickerStatus{}, flickerRemove{};   // 1.38; Remove 1.65
     HWND presentHeader{}, presentStatus{}, presentLayered{};              // 1.53
@@ -4471,7 +4474,8 @@ const wchar_t* TabLabel(int tab) { return tab == kGsyncTab ? core::VrrTabLabel(g
 int TabIndexForId(int id) { return id >= kIdTabFirst && id < kIdTabFirst + kTabCount ? id - kIdTabFirst : -1; }
 bool IsModeId(int id) { return id >= kIdModeFirst && id < kIdModeFirst + 3; }
 bool IsEngineId(int id) { return id >= kIdEngineFirst && id < kIdEngineFirst + 3; }
-bool IsPacingId(int id) { return id >= kIdPacingFirst && id < kIdPacingFirst + 3; }
+bool IsPacingId(int id) { return id >= kIdPacingFirst && id <= kIdPacingAuto; }
+int PacingOfId(int id) { return id == kIdPacingAuto ? core::kPacingAuto : id - kIdPacingFirst; }
 bool IsSpanId(int id) { return id >= kIdSpanFirst && id < kIdSpanFirst + 3; }
 bool IsLayoutId(int id) { return id >= kIdLayoutFirst && id < kIdLayoutFirst + 2; }
 bool IsFpsSizeId(int id) { return id >= kIdFpsSizeFirst && id < kIdFpsSizeFirst + 2; }
@@ -4527,7 +4531,9 @@ bool WindowsHdrOn();   // The HDR tab's switch.
 // 1.65: and the G-SYNC tab's lists beside their labels (with the short Alt+F shortcut
 // in 1.63 the window got narrow enough to stack them at some sizes, which looked broken).
 int MinimumClientWidth() {
-    const int limiterRow = std::max({UiTextWidth(L"Limiter"), UiTextWidth(L"Method"), UiTextWidth(L"Cap"), UiTextWidth(L"Pacing")}) + Ui(12) + 3 * std::max({Ui(56), UiTextWidth(L"NVIDIA") + Ui(20), TextWidth(L"Low latency", g_boldFont) + Ui(12), TextWidth(L"Recommended", g_boldFont) + Ui(12)});
+    const int labelW = std::max({UiTextWidth(L"Limiter"), UiTextWidth(L"Method"), UiTextWidth(L"Cap"), UiTextWidth(L"Pacing")}) + Ui(12);
+    const int limiterRow = labelW + 3 * std::max({Ui(56), UiTextWidth(L"NVIDIA") + Ui(20), TextWidth(L"Low latency", g_boldFont) + Ui(12), TextWidth(L"Recommended", g_boldFont) + Ui(12)});
+    const int pacingRow = labelW + 4 * (TextWidth(L"Low latency", g_boldFont) + Ui(12));
     const int bottomRow = 2 * std::max(ButtonW(L"Find conflicts"), TextWidth(L"Update to 99.99.9999", g_boldFont) + Ui(24)) + Ui(8);   // Two equal buttons.
     // 1.41: every tab label (bold, as when selected) with a little room around it.
     int tabRow = 0;
@@ -4536,7 +4542,7 @@ int MinimumClientWidth() {
     // The G-SYNC page: its content stops 16 DIP short of the scroll bar, which always keeps its place.
     const int gsyncRow = g_settingsWindow && g_uiFont ? GsyncSideBySideWidth() + Ui(12) + Ui(16) + GetSystemMetricsForDpi(SM_CXVSCROLL, g_windowDpi) : 0;
     const int loadCapRow = kExperimentalBuild ? Ui(29) + UiTextWidth(kLoadCapText) + Ui(8) + ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str())) : 0;
-    return std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), loadCapRow + Ui(24), tabRow + Ui(24), gsyncRow});
+    return std::max({Ui(320), limiterRow + Ui(24), pacingRow + Ui(24), bottomRow + Ui(24), loadCapRow + Ui(24), tabRow + Ui(24), gsyncRow});
 }
 
 // Smallest client size: that width and the Overview stack (OverviewMinHeight).
@@ -4779,7 +4785,8 @@ void PaintButton(const DRAWITEMSTRUCT* draw) {
 
 // One button of a segmented control: [Off | NVIDIA | Manual]. The group's outer
 // corners are square; the selected segment is filled.
-void PaintSegment(const DRAWITEMSTRUCT* draw, bool selected) {
+// `inUse`: marked with a line, as what the selected choice comes down to.
+void PaintSegment(const DRAWITEMSTRUCT* draw, bool selected, bool inUse = false) {
     const bool disabled = (draw->itemState & ODS_DISABLED) != 0;
     const bool hovered = draw->hwndItem == g_hoverButton && !disabled;
     const bool pressed = (draw->itemState & ODS_SELECTED) != 0;
@@ -4787,6 +4794,10 @@ void PaintSegment(const DRAWITEMSTRUCT* draw, bool selected) {
     if (pressed && !selected) fill = g_settings.darkMode ? RGB(34, 38, 45) : RGB(214, 219, 226);
     Fill(draw->hDC, draw->rcItem, fill);
     Frame(draw->hDC, draw->rcItem, selected && !disabled ? AccentFill() : BorderColor(), std::max(1, Ui(1)));
+    if (inUse && !selected && !disabled) {
+        RECT line = draw->rcItem; line.top = line.bottom - Ui(3);
+        Fill(draw->hDC, line, AccentColor());
+    }
     std::array<wchar_t, 32> text{}; GetWindowTextW(draw->hwndItem, text.data(), static_cast<int>(text.size()));
     SetBkMode(draw->hDC, TRANSPARENT);
     SetTextColor(draw->hDC, selected && !disabled ? RGB(255, 255, 255) : disabled ? (selected ? MutedColor() : DisabledColor()) : TextColor());
@@ -6270,14 +6281,17 @@ bool LimiterHasGame() { return !g_limiterExe.empty(); }
 bool g_sampleNvidiaPacing = false;   // --osd-preview: an NVIDIA card.
 bool NvidiaDriverHere() { return g_sampleNvidiaPacing || nv::Driver().available; }
 
-// The game's own pacing, or the app-wide one when it has none. NVIDIA without an NVIDIA driver is Low latency.
-int EffectivePacing() {
-    int pacing = g_settings.pacingPoint;
-    if (LimiterHasGame()) {
-        const int own = RuleFor(g_limiterExe).pacing;
-        if (own >= 0) pacing = own;
-    }
+core::AutoPacing g_autoPacing;   // For the limiter's game; fed by AutoPacingTick.
+
+// The choice for the game. NVIDIA without an NVIDIA driver is Low latency.
+int ChosenPacing() {
+    const int pacing = LimiterHasGame() ? RuleFor(g_limiterExe).pacing : core::kPacingAuto;
     return pacing == core::kPacingNvidia && !NvidiaDriverHere() ? core::kPacingLowLatency : pacing;
+}
+// What the game gets: the choice, or what Auto uses now.
+int EffectivePacing() {
+    const int pacing = ChosenPacing();
+    return pacing == core::kPacingAuto ? g_autoPacing.Pacing() : pacing;
 }
 bool LimiterGameRunning() { return LimiterHasGame() && g_limiterPid != 0; }
 
@@ -6351,6 +6365,7 @@ bool LiveChosen();
 bool UsingLive();
 bool UsingGameLimiter();
 bool LiveReady(const pc::HostStatus& status);
+void AutoPacingTick(const pc::HostStatus& live);
 std::wstring LiveFallbackReason(const pc::HostStatus& status, std::wstring* shortText);
 int LiveCapFps();
 int LoadCapNow(const pc::HostStatus& live, int cap);
@@ -6952,8 +6967,7 @@ bool NvidiaPacingPossible() {
     return core::DriverPacingPossible(s);
 }
 
-// 1.90, Experimental: why the cap never moves in this game although its box is checked.
-core::LoadCapBlock LoadCapBlockNow(int cap) {
+bool GameHasFrameGeneration() {
     static DWORD pid = 0;
     static unsigned version = 0;
     static bool frameGeneration = false;
@@ -6964,10 +6978,15 @@ core::LoadCapBlock LoadCapBlockNow(int cap) {
         version = g_modules.version;
         frameGeneration = core::DetectUpscaler(g_modules.paths).frameGeneration;
     }
+    return frameGeneration;
+}
+
+// 1.90, Experimental: why the cap never moves in this game although its box is checked.
+core::LoadCapBlock LoadCapBlockNow(int cap) {
     core::LoadCapSituation s;
     s.antiCheat = !pc::Status().antiCheat.empty();
     s.gameReflex = CurrentReflex() == core::ReflexSupport::Yes;
-    s.frameGeneration = frameGeneration;
+    s.frameGeneration = GameHasFrameGeneration();
     s.motionClarity = MotionWantedNow();
     s.driverPacing = DriverPacingWanted(cap) == core::DriverPacingRequest::On;
     s.capFps = cap;
@@ -7178,6 +7197,7 @@ void LimiterStep() {
         }
     }
     const bool useLive = liveChosen && LiveFallbackReason(live, nullptr).empty();
+    AutoPacingTick(live);
     ApplyLiveCap();
     MotionTick();
     MotionNoticeTick(live);   // Also when it can't run: that is when it matters most.
@@ -7260,6 +7280,32 @@ void LimiterStep() {
 }
 
 bool AmdMotionPaces() { return MotionWantedNow() && MotionPaces(pc::Status()); }   // Motion clarity sets the pace.
+
+// Auto pacing learns once a second, only from a game in front that Flatline's limiter paces alone.
+void AutoPacingTick(const pc::HostStatus& live) {
+    static DWORD pid = 0;
+    static ULONGLONG last = 0;
+    if (pid != g_limiterPid) {
+        pid = g_limiterPid;
+        g_autoPacing.Start(pid && RuleFor(g_limiterExe).gpuMaxed);
+    }
+    const ULONGLONG now = GetTickCount64();
+    if (!pid || ChosenPacing() != core::kPacingAuto || now - last < 900) return;
+    if (live.processId != pid || !LiveReady(live) || !UsingLive() || MotionWantedNow() || LoadCapChecked()) return;
+    if (!g_snapshot.valid || g_snapshot.processId != pid) return;
+    last = now;
+    core::AutoPacingFacts facts;
+    facts.presentApi = live.presentApi;
+    facts.reflex = LimitedGameReflex();
+    facts.frameGeneration = GameHasFrameGeneration();
+    facts.gpuCut = g_settings.gpuCut;
+    g_autoPacing.Tick(facts, {g_limiterRecentFps, static_cast<double>(LiveCapFps()), live.gpuCutState == core::GpuCutState::Cutting});
+    if (auto rule = RuleFor(g_limiterExe); rule.gpuMaxed != g_autoPacing.GpuMaxed()) {
+        rule.gpuMaxed = g_autoPacing.GpuMaxed();
+        g_gameRules.Set(g_limiterExe, rule);
+        SaveGameRules();
+    }
+}
 
 void LimiterTick() {
     LimiterStep();
@@ -7642,17 +7688,12 @@ void SetLimiterEngine(core::LimiterEngine engine) {
     RenderOverlay();
 }
 
-void SetPacingPoint(int point) {
-    if (EffectivePacing() == point) return;
-    g_settings.pacingPoint = point;   // New games start with the pacing picked last.
-    if (LimiterHasGame()) {
-        auto rule = RuleFor(g_limiterExe);
-        rule.pacing = point;
-        g_gameRules.Set(g_limiterExe, rule);
-        SaveGameRules();
-    }
-    for (HWND segment : g_controls.pacings) InvalidateRect(segment, nullptr, FALSE);
-    ScheduleSave();
+void SetPacing(int pacing) {
+    if (!LimiterHasGame() || ChosenPacing() == pacing) return;
+    auto rule = RuleFor(g_limiterExe);
+    rule.pacing = pacing;
+    g_gameRules.Set(g_limiterExe, rule);
+    SaveGameRules();
     ApplyLiveCap();
     UpdateLimiterUi();
 }
@@ -7730,7 +7771,9 @@ std::wstring LimiterReport() {
                 << L", interval " << FormatNumber(live.appliedIntervalUs / 1000.0, 3) << L" ms, average wait " << FormatNumber(live.avgWaitUs / 1000.0, 3) << L" ms";
             if (live.apis & core::kPacerApiDxgi) out << L", DXGI " << core::DxgiJoinText(live.dxgiJoin, live.dxgiWrapper);
         }
-        out << L", pacing " << (EffectivePacing() == core::kPacingSmooth ? L"smooth" : EffectivePacing() == core::kPacingLowLatency ? L"low latency" : L"NVIDIA") << L"\n";
+        out << L", pacing " << (EffectivePacing() == core::kPacingSmooth ? L"smooth" : EffectivePacing() == core::kPacingLowLatency ? L"low latency" : L"NVIDIA");
+        if (ChosenPacing() == core::kPacingAuto) out << L" (Auto: " << core::AutoPacingText(g_autoPacing.Reason(), live.state == pc::HostState::Running) << L")";
+        out << L"\n";
         if (EffectivePacing() != core::kPacingSmooth && live.state == pc::HostState::Running) {
             static const wchar_t* kCutStates[]{L"off", L"no GPU fence for this API", L"ready (the GPU keeps up)", L"cutting (the GPU is maxed out)"};
             const int cut = std::clamp(static_cast<int>(live.gpuCutState), 0, 3);
@@ -8425,6 +8468,7 @@ void UpdateLimiterUi() {
         const bool enable = pacingOn && (i != core::kPacingNvidia || pacing == core::kPacingNvidia || NvidiaPacingPossible());
         if (IsWindowEnabled(segment) != (enable ? TRUE : FALSE)) EnableWindow(segment, enable);
     }
+    if (IsWindowEnabled(g_controls.pacingAuto) != (pacingOn ? TRUE : FALSE)) EnableWindow(g_controls.pacingAuto, pacingOn);
     // Laid out again once the NVIDIA driver has answered: the row gets its third choice.
     if (HWND third = g_controls.pacings[core::kPacingNvidia]; NvidiaDriverHere() != ((GetWindowLongPtrW(third, GWL_STYLE) & WS_VISIBLE) != 0)) {
         SetVisible(third, NvidiaDriverHere());
@@ -8437,10 +8481,16 @@ void UpdateLimiterUi() {
         if (shownLoadCap != rule.loadCap) { shownLoadCap = rule.loadCap; InvalidateRect(g_controls.loadCap, nullptr, FALSE); }
         SyncLoadCapLow(rule.loadCapLow);
     }
-    static int shownPacing = -1;
-    if (shownPacing != pacing) {
-        shownPacing = pacing;
+    static int shownPacing = -2, shownChoice = -2;
+    if (const int choice = ChosenPacing(); shownPacing != pacing || shownChoice != choice) {
+        shownPacing = pacing; shownChoice = choice;
         for (HWND segment : g_controls.pacings) InvalidateRect(segment, nullptr, FALSE);
+        InvalidateRect(g_controls.pacingAuto, nullptr, FALSE);
+    }
+    static const wchar_t* shownAutoTip = nullptr;
+    if (const wchar_t* tip = core::AutoPacingText(g_autoPacing.Reason(), LimiterGameRunning() && UsingLive()); tip != shownAutoTip) {
+        shownAutoTip = tip;
+        SetTooltipText(g_controls.pacingAuto, tip);
     }
     const int high = std::max(g_limiterMaxHz, 240);
     if (static_cast<int>(SendMessageW(g_controls.capSlider, TBM_GETRANGEMAX, 0, 0)) != high) SendMessageW(g_controls.capSlider, TBM_SETRANGEMAX, TRUE, high);
@@ -8714,8 +8764,8 @@ void LayoutOverviewRows(int w, int h) {
     for (int i = 0; i < 3; ++i) Place(c.engines[static_cast<size_t>(i)], labelW + i * segW, y, i == 2 ? w - labelW - 2 * segW : segW, row);
     y += row + Ui(8);
     Place(c.pacingLabel, 0, y, labelW, row);
-    const int choices = NvidiaDriverHere() ? 3 : 2, choiceW = (w - labelW) / choices;
-    for (int i = 0; i < choices; ++i) Place(c.pacings[static_cast<size_t>(i)], labelW + i * choiceW, y, i == choices - 1 ? w - labelW - i * choiceW : choiceW, row);
+    const int choices = NvidiaDriverHere() ? 4 : 3, choiceW = (w - labelW) / choices;
+    for (int i = 0; i < choices; ++i) Place(i ? c.pacings[static_cast<size_t>(i - 1)] : c.pacingAuto, labelW + i * choiceW, y, i == choices - 1 ? w - labelW - i * choiceW : choiceW, row);
     y += row + Ui(8);
     if (c.loadCap) {
         const int comboW = ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str()));
@@ -11018,8 +11068,8 @@ void InGameKeyPressed(size_t i) {
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     if (!LimiterHasGame()) { ShowToast(L"Flatline: start a game first", monitor); return; }
     if (i == kPacingKey) {
-        SetPacingPoint(core::NextPacing(EffectivePacing(), NvidiaDriverHere() && NvidiaPacingPossible()));
-        ShowToast(core::PacingShortcutText(EffectivePacing(), UsingLive()), monitor);
+        SetPacing(core::NextPacing(ChosenPacing(), NvidiaDriverHere() && NvidiaPacingPossible()));
+        ShowToast(core::PacingShortcutText(ChosenPacing(), UsingLive()), monitor);
         return;
     }
     if (UsingGameLimiter()) { ShowToast(L"This game uses its own limiter: set the cap in the game", monitor); return; }
@@ -13654,6 +13704,7 @@ void CreateSettingsControls(HWND window) {
         const std::array<const wchar_t*, 3> engines{L"Flatline", L"Driver", L"Game"};
         for (int i = 0; i < 3; ++i) c.engines[static_cast<size_t>(i)] = AddButton(p, kIdEngineFirst + i, engines[static_cast<size_t>(i)]);
         c.pacingLabel = AddLabel(p, kIdPacingLabel, L"Pacing");
+        c.pacingAuto = AddButton(p, kIdPacingAuto, L"Auto");
         c.pacings[0] = AddButton(p, kIdPacingFirst, L"Smooth");
         c.pacings[1] = AddButton(p, kIdPacingFirst + 1, L"Low latency");
         c.pacings[2] = AddButton(p, kIdPacingFirst + 2, L"NVIDIA");
@@ -14089,6 +14140,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.modes[0], OffTooltip());
     AddTooltip(c.modes[1], L"Just under your top refresh rate (138 fps at 144 Hz), as NVIDIA Reflex does.");
     AddTooltip(c.modes[2], L"Your own cap.");
+    AddTooltip(c.pacingAuto, core::AutoPacingText(core::AutoPacingReason::GpuKeepsUp, false));
     AddTooltip(c.pacings[0], L"Most even motion, with a little more input lag. Best for slower games.");
     AddTooltip(c.pacings[1], L"Fastest response, on any graphics card. Costs a few % fps when the GPU is maxed out.");
     if (c.loadCap) {
@@ -16352,6 +16404,7 @@ int RunOsdPreview(const std::wstring& folder) {
                 g_gameRules.Set(g_limiterExe, rule);
             };
         };
+        capture300(L"app-overview-auto-pacing-300pct.bmp", pacingSample(core::kPacingAuto), defaultH);
         capture300(L"app-overview-driver-pacing-300pct.bmp", pacingSample(core::kPacingNvidia), defaultH);
         g_settings.themeMode = 1; g_settings.darkMode = false;
         capture300(L"app-overview-driver-pacing-light-300pct.bmp", pacingSample(core::kPacingNvidia), defaultH);
@@ -16799,7 +16852,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         return true;
     }
     if (IsPacingId(id) && click) {
-        SetPacingPoint(id - kIdPacingFirst);
+        SetPacing(PacingOfId(id));
         return true;
     }
     if (IsModeId(id) && click) {
@@ -17440,7 +17493,7 @@ void PaintOwnerDrawn(const DRAWITEMSTRUCT* draw) {
     const int id = static_cast<int>(draw->CtlID);
     if (TabIndexForId(id) >= 0) PaintTab(draw, TabIndexForId(id));
     else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
-    else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());
+    else if (IsPacingId(id)) PaintSegment(draw, PacingOfId(id) == ChosenPacing(), LimiterGameRunning() && PacingOfId(id) == EffectivePacing());   // Under Auto, the pacing in use is marked.
     else if (id == kIdShowOverlay) { Fill(draw->hDC, draw->rcItem, PageBg()); DrawSwitch(draw, draw->rcItem.left, g_settings.overlayShown); }
     else if (GroupTitleBit(id)) PaintSection(draw, GroupOpen(id));
     else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));
@@ -17851,6 +17904,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     const bool updated = updater::CleanUpAfterUpdate(ExeFolder()) && commandLine.find(L"/updated") != std::wstring::npos;
     LoadGameRules();
     if (core::MoveDriverPacing(g_settings.experimental, g_gameRules, g_settings.pacingPoint)) { SaveGameRules(); SaveSettings(); }   // 2.11
+    if (core::MoveAppPacing(g_gameRules, g_settings.pacingPoint)) { SaveGameRules(); SaveSettings(); }
     if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) {
         ReadGsync();   // Once; the G-SYNC tab reads again when opened.
         // 1.93: left over from a Flatline that didn't close properly. The Stable build does this in StartExperimentalFeatures.

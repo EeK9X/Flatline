@@ -8,7 +8,8 @@
 // (the start of its next frame). The driver then holds the game just long
 // enough that its frames don't wait in line for the GPU, and caps the rate.
 //
-// Direct3D 11 and 12 on NVIDIA only, 64-bit games only (NVIDIA's own limits).
+// Direct3D 11 and 12 on NVIDIA only. 64-bit games only, because Flatline includes only NVIDIA's 64-bit
+// library; NVIDIA has a 32-bit one, and a separate interface for Vulkan. It has none for OpenGL.
 // Games with NVIDIA Reflex of their own are left alone: their Reflex is better
 // (it knows where the game reads input). Nothing is stored: the driver forgets
 // the setting when the game closes, and turning it off resets it at once.
@@ -23,9 +24,11 @@
 
 namespace spikebuster::core {
 
-// The Pacing row's choices, as saved in GameRule::pacing and the app-wide setting. NVIDIA is
+// The Pacing row's choices, as saved in GameRule::pacing. NVIDIA is
 // Low latency (PacingPoint::LowLatency) with the driver's cap on top.
 inline constexpr int kPacingSmooth = 0, kPacingLowLatency = 1, kPacingNvidia = 2;
+// No choice of the game's own: Flatline picks (core/auto_pacing.h).
+inline constexpr int kPacingAuto = -1;
 constexpr PacingPoint PointOf(int pacing) { return pacing == kPacingSmooth ? PacingPoint::Smooth : PacingPoint::LowLatency; }
 
 // What the app asks the DLL to do (PacerBlock::driverPacing).
@@ -57,7 +60,7 @@ struct DriverPacingSituation {
 };
 bool DriverPacingPossible(const DriverPacingSituation& s);
 
-// The pacing after the in-game shortcut: Smooth, Low latency, NVIDIA (where it can be picked), Smooth.
+// The choice after the in-game shortcut: Auto, Smooth, Low latency, NVIDIA (where it can be picked), Auto.
 int NextPacing(int pacing, bool nvidiaPossible);
 
 // The driver's minimum frame interval for a cap in 1/1000 fps, in whole

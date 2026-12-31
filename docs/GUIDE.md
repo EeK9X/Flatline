@@ -29,11 +29,12 @@ You can allow Flatline's limiter in one game anyway. Motion clarity and the HDR 
 
 ### Pacing
 
-All three hold the same cap. They wait at different moments.
+Every choice holds the same cap. They wait at different moments.
 
+- **Auto** picks for you, and a line marks the choice in use. It starts with Smooth. If a game stays below its cap for a while, Auto tries Low latency for 15 seconds and keeps it if the graphics card was the reason. Flatline remembers that for the game's next start. Auto never picks NVIDIA, and it stays on Smooth in games with NVIDIA Reflex or frame generation, and outside DirectX 11 and 12.
 - **Smooth** holds each finished frame until it's due. Motion is at its most even, with a little more input lag. Best for slower games.
 - **Low latency** waits before the game starts its next frame, so the frame uses newer input. It helps most when the graphics card is maxed out, and can cost a few percent of your fps there.
-- **NVIDIA** lets the NVIDIA driver do the waiting, with the least input lag. It needs an NVIDIA card and a 64-bit DirectX 11 or 12 game without NVIDIA Reflex. In other games the choice isn't there, and Flatline paces.
+- **NVIDIA** lets the NVIDIA driver do the waiting, with the least input lag. It needs an NVIDIA card and a 64-bit DirectX 11 or 12 game without NVIDIA Reflex. In other games the choice is gray, and Flatline paces. NVIDIA has nothing like it for OpenGL. Flatline doesn't support it in Vulkan and 32-bit games yet.
 
 ## Overlay
 

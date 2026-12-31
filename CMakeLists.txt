@@ -52,6 +52,7 @@ add_library(spikebuster_core STATIC
     src/core/limiter_store.cpp
     src/core/low_latency.cpp
     src/core/load_cap.cpp
+    src/core/auto_pacing.cpp
     src/core/driver_pacing.cpp
     src/core/motion.cpp
     src/core/moved_settings.cpp
@@ -418,6 +419,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/low_latency_tests.cpp
         tests/load_cap_tests.cpp
         tests/driver_pacing_tests.cpp
+        tests/auto_pacing_tests.cpp
         tests/property_tests.cpp
     )
     target_link_libraries(spikebuster_tests PRIVATE spikebuster_core)

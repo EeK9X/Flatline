@@ -244,6 +244,11 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     NVIDIA card, and a 64-bit DirectX 11 or 12 game without its own Reflex. It never moves another row. The check box from
     before 2.11 carries over (2.11). Unit: driver_pacing_tests, moved_settings_tests. UI: Experimental section (Overview
     checks); Close (saved settings carry over).
+76. Auto is the first choice under Pacing and the default. It uses Smooth, goes to Low latency when a DirectX 11 or 12 game
+    stays below its cap because the graphics card is maxed out, remembers that for the game, and never picks NVIDIA or
+    changes a game's own choice. The app-wide choice from before moves to the games Flatline already knew. Unit:
+    auto_pacing_tests, driver_pacing_tests. UI: Experimental section (Overview checks); Close (saved settings carry over).
+    A real game that maxes out the card: EeK's PC.
 
 38. On an AMD or Intel card the G-SYNC tab (named FreeSync or VRR there) shows what the driver says, with nothing
     that needs NVIDIA, the report has the same values, and the Stable build writes nothing to the driver (1.93).

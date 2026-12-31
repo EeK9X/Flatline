@@ -60,8 +60,10 @@ struct GameRule {
     LimiterEngine engine = LimiterEngine::Default;
     // The user chose the in-game limiter although the game has anti-cheat.
     bool antiCheatOverride = false;
-    // In-game pacing for this game: 0 smooth, 1 low latency, 2 NVIDIA (2.11, core/driver_pacing.h); -1 follows the app-wide choice.
+    // In-game pacing for this game: 0 smooth, 1 low latency, 2 NVIDIA (2.11, core/driver_pacing.h); -1 Auto (core/auto_pacing.h).
     int pacing = -1;
+    // Auto pacing found that the game maxes out the graphics card. Set by Flatline, never by the user.
+    bool gpuMaxed = false;
     // Motion clarity for this game (1.24): MotionMode as a number (0 off,
     // 1 black frames, 2 CRT beam, 3 Pulsar-style) and the game frame rate it runs
     // at (0: the first one offered for the display).
@@ -103,7 +105,8 @@ struct GameRule {
 
 // Per-app profile file (Profiles\Apps\<exe>.ini), one key per line:
 //   exe=game.exe  mode=manual|nvidia|off  fps=120  method=default|driver|in-game|game
-//   pacing=default|smooth|low-latency|nvidia  anticheat-override=0|1
+//   pacing=default|smooth|low-latency|nvidia (default: Auto)  gpu-maxed=0|1
+//   anticheat-override=0|1
 //   motion=off|black-frames|crt-beam|pulsar|steady-motion|display-strobing  motion-fps=72  motion-hz=0|120
 //   hdr-fix=0|1  hdr-black-floor=0|1  hdr-tonemap=0|1  hdr-peak=0  hdr-brightness=100 (1.42)
 //   hdr-game-peak=0 (1.50)
