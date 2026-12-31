@@ -16561,7 +16561,7 @@ int RunOsdPreview(const std::wstring& folder) {
         }
         g_settings.themeMode = 0; g_settings.darkMode = true;
         g_hdrMoreOpen = true;
-        capture300(L"app-hdr-mods-300pct.bmp", [&] { hdrSample(true)(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.hdrModsHeader); });
+        capture300(L"app-hdr-mods-300pct.bmp", [&] { hdrSample(true)(); g_hdrModList.clear(); ShowHdrResults(); SyncHdrControls();   /* Not listed: both lists. */ ShowActiveTab(); scrollTo(kHdrTab, g_controls.hdrModsHeader); });
         capture300(L"app-hdr-fixes-300pct.bmp", [&] { hdrSample(false)(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.hdrFixHeader); });
         capture300(L"app-sdr-hdr-300pct.bmp", [&] { hdrSample(true)(); ShowActiveTab(); scrollTo(kHdrTab, g_controls.sdrHdrHeader); });
         capture300(L"app-hdr-preset-300pct.bmp", [&] {

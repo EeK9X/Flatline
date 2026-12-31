@@ -2,6 +2,8 @@
 
 #include "core/sdr_hdr.h"
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 
 using namespace spikebuster::core;
