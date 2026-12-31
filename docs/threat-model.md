@@ -5,7 +5,7 @@ What Flatline protects, from whom, and what it doesn't try to. Update this page 
 ## What it protects
 
 - **Your files.** Flatline can share a folder with other files and keep its settings copy in a folder you picked. It copies and deletes only the files listed in `src/core/own_files.h`, and doesn't delete or move files through a link.
-- **Windows and the graphics driver.** Before Flatline changes a driver or system setting, it saves the old value. Turning the feature off, or Uninstall, puts it back. The Windows HDR switch is the exception: it does what Windows' own switch does, and stays the way you leave it.
+- **Windows and the graphics driver.** Before Flatline changes a driver or system setting, it saves the old value. Turning the feature off, or Uninstall, puts it back. The Windows HDR switch is the exception: it does what Windows' own switch does, and stays the way you leave it. HDR that Flatline turned on for a game goes off when the game or Flatline closes, or at Flatline's next start after a crash.
 - **Administrator rights.** Flatline runs as administrator, so another program must not be able to use it to get those rights.
 - **Your game accounts.** Nothing loads into a game with known anti-cheat unless you allow it for that game.
 

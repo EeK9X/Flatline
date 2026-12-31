@@ -206,18 +206,30 @@ bool AskForHdr(const DisplayPath& path, bool on) {
 
 bool SetWindowsHdr(HMONITOR monitor, bool on) {
     FinishColors();
-    const DisplayPath path = PathOf(OrPrimary(monitor));
-    const bool managed = !on && WindowsColorDisplay(path).Read().managed;
-    if (!AskForHdr(path, on)) return false;
-    if (managed) {   // On its own thread: a display can take seconds to change.
-        g_colorBusy = true;
-        g_colorThread = std::thread([path] {
-            WindowsColorDisplay display(path);
-            core::ReapplyColorManagement(display);
-            g_colorBusy = false;
-        });
-    }
+    if (!AskForHdr(PathOf(OrPrimary(monitor)), on)) return false;
+    if (!on) ReapplyColors(monitor);
     return true;
+}
+
+// 2.19: whether the setting is on is only read once HDR is off (core/color_management.h): what Windows says about it
+// while HDR is on isn't documented.
+void ReapplyColors(HMONITOR monitor) {
+    FinishColors();
+    if (TestDisplay().empty() && WindowsBuild() < 26100) return;
+    g_colorBusy = true;
+    g_colorThread = std::thread([path = PathOf(OrPrimary(monitor))] {   // A display can take seconds to change.
+        WindowsColorDisplay display(path);
+        core::ReapplyColorManagement(display);
+        g_colorBusy = false;
+    });
+}
+
+std::wstring ColorReport(HMONITOR monitor) {
+    if (WindowsBuild() < 26100) return {};
+    auto info = DisplayPacket<AdvancedColorInfo2>(PathOf(OrPrimary(monitor)), kGetAdvancedColorInfo2);
+    if (DisplayConfigGetDeviceInfo(&info.header) != ERROR_SUCCESS) return {};
+    return std::wstring(info.activeColorMode == 2 ? L"HDR" : info.activeColorMode == 1 ? L"wide" : L"SDR") +
+           L", Automatically manage color for apps: " + ((info.value >> 7) & 1 ? L"on" : L"off") + L", flags " + std::to_wstring(info.value);
 }
 
 bool TestDisplayOn() {

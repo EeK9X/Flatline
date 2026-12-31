@@ -27,15 +27,15 @@ std::wstring DetectAntiCheat(const std::wstring& exeName,
 // 2.01: what to ask before motion clarity, the HDR fixes or SDR to HDR is turned on for a
 // game. All three load FlatlinePacer.dll into it, whatever limiter the game uses.
 enum class LoadAsk {
-    None,        // Told before in this game.
-    FirstTime,   // Nothing found: say once per game that it loads into the game.
+    None,        // Checked and nothing found (2.19, EeK's choice), or told before in this game.
+    FirstTime,   // It couldn't be checked, mostly because the game isn't running: say once per game that it loads into the game.
     Risk,        // The user allowed Flatline's limiter in spite of anti-cheat: each feature asks on its own, every time.
     Refuse,      // Anti-cheat found: it can't be used.
 };
-constexpr LoadAsk LoadAskFor(bool antiCheatFound, bool antiCheatOverride, bool toldBefore) {
+constexpr LoadAsk LoadAskFor(bool antiCheatFound, bool antiCheatOverride, bool checked, bool toldBefore) {
     if (antiCheatOverride) return LoadAsk::Risk;
     if (antiCheatFound) return LoadAsk::Refuse;
-    return toldBefore ? LoadAsk::None : LoadAsk::FirstTime;
+    return checked || toldBefore ? LoadAsk::None : LoadAsk::FirstTime;
 }
 
 } // namespace spikebuster::core

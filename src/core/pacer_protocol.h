@@ -147,7 +147,7 @@ struct PacerBlock {
     int32_t hdrColorSpace;        // The game's last SetColorSpace1 (DXGI_COLOR_SPACE_TYPE), -1 = not seen.
     uint32_t hdrFormat;           // The swap chain's DXGI_FORMAT.
     int32_t hdrGuessed;           // 1: 10-bit with an unseen color space on an HDR display, assumed HDR10.
-    int32_t hdrDisplayOn;         // 1: Windows HDR is on for the display the game is on.
+    int32_t hdrDisplayOn;         // 1: Windows HDR is on for the display the game is on. -1 (2.19): can't tell.
     // 1.50 (was reserved; written by the app, read by DLL 1.50 and later): the
     // peak set in the game's HDR menu for the HDR fixes' highlight fit; 0 = the
     // game has no peak setting (10,000 nits).
@@ -331,6 +331,11 @@ struct PacerBlock {
     // 2.17 (was reserved): the app counts it up when it changes motionMode. After a check that couldn't pass
     // (MotionCheckEnded) only that starts a new one, however many other settings change.
     uint32_t motionPicks;
+
+    // 2.19 (DLL 2.19 and later), SDR to HDR.
+    int32_t sdrHdrColors;         // The Colors slider, percent (core::SdrHdrColors); 0 or 100: as the game drew them. Written by the app.
+    uint32_t sdrHdrSeen;          // For the report, written by the DLL: 1: in the game before its first swap chain; the game's
+                                  // swap chain when it was looked at: format << 8, swap effect << 16.
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -352,11 +357,11 @@ constexpr const wchar_t* kPacerHdrPrefix = L"Local\\FlatlinePacerHdr.";
 enum SdrHdrState : int32_t {
     kSdrHdrOff = 0,
     kSdrHdrRunning = 1,        // The game's swap chain is HDR now.
-    kSdrHdrWaiting = 2,        // On, no swap chain made or resized since: change the game's resolution or window mode, or restart it.
+    kSdrHdrWaiting = 2,        // On, no swap chain made or resized since: restart the game.
     kSdrHdrNativeHdr = 3,      // The game has its own HDR on: nothing to convert (use the fixes for HDR games).
     kSdrHdrUnsupported = 4,    // Not Direct3D 11 or 12, or a swap chain this can't convert; see sdrHdrReason.
     kSdrHdrBlocked = 5,        // Off because of another tool in the game; see sdrHdrReason.
-    kSdrHdrDisplaySdr = 6,     // Windows HDR is off on the game's display.
+    kSdrHdrDisplaySdr = 6,     // Windows HDR is off on the game's display. A game joined as it started turns HDR by itself once it is on (2.19).
     kSdrHdrFailed = 7,
 };
 

@@ -23,7 +23,7 @@ Flatline at 4K, Dark theme, with sample data (made-up game and values). Click a 
 <td width="50%" valign="top"><a href="docs/screenshots/gsync.png"><img src="docs/screenshots/gsync.png" width="400" alt="G-SYNC tab: frame doubling, frame smoothing and cursor refresh rate settings for an NVIDIA GeForce RTX 4090"></a><br><b>G-SYNC</b>: NVIDIA driver settings that reduce G-SYNC flicker on OLED screens, backed up first and undone with one click.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/hdr.png"><img src="docs/screenshots/hdr.png" width="400" alt="HDR tab: the Windows HDR switch, the display's brightness values, the game's HDR source (RenoDX), and fixes for HDR games"></a><br><b>HDR</b>: what your display and the game use for HDR, and fixes for HDR that looks gray or loses highlights.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/hdr.png"><img src="docs/screenshots/hdr.png" width="400" alt="HDR tab: the Windows HDR switch, the display's brightness values, and an SDR game shown in HDR with its highlight settings"></a><br><b>HDR</b>: show SDR games in HDR, or fix a game's HDR that looks gray or loses highlights.</td>
 <td width="50%" valign="top"><a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="400" alt="Settings tab with the General section open: theme, text size, tray, startup and settings copy, and the other sections collapsed"></a><br><b>Settings</b>: everything else in sections you open as needed, such as your screen's VRR range.</td>
 </tr>
 </table>
@@ -79,7 +79,7 @@ Yes, but not with Flatline's own limiter. That one loads a DLL into the game, so
 | NVIDIA | The NVIDIA driver's own frame cap. Flatline sets it for you, and it applies the next time the game starts. |
 | AMD or Intel | The game's own limiter, or one in your graphics driver that you set yourself. Set **Settings > Limiter > Anti-cheat** to the game's limiter; Flatline then shows the number to enter in the game and checks that it holds. On AMD, the Experimental build can set the cap for you with Radeon Chill (**Cap with Radeon Chill** on the FreeSync tab). |
 
-Motion clarity and the HDR features also run inside the game, so they can't be turned on there. In other games, Flatline warns you about the ban risk the first time you turn one of them on. Frame times and the overlay still work, because Flatline gets the timing from Windows and draws the overlay in a window of its own.
+Motion clarity and the HDR features also run inside the game, so they can't be turned on there. In other games they turn on without a question, unless the game is closed and Flatline can't check it. They can still get you banned online. Frame times and the overlay still work, because Flatline gets the timing from Windows and draws the overlay in a window of its own.
 
 You can override the block for the limiter in a single game. Motion clarity and the HDR features then stay off until you turn them on and accept a warning for each. Don't do that online, because it can get you kicked or banned. Anti-cheat detection can also miss something, so for any online game, pick **Driver** or **Game** as the limiter method yourself.
 

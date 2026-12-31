@@ -3,7 +3,7 @@
 //
 //   flatline_ui_test.exe <folder with Flatline.exe and FlatlinePacer.dll> <version> <output folder>
 //   flatline_ui_test.exe <folder> <version> <output folder> --random <seed> <seconds>   (random-click run only)
-//   flatline_ui_test.exe <folder> <version> <output folder> --sdr-hdr   (SDR to HDR only, Experimental edition)
+//   flatline_ui_test.exe <folder> <version> <output folder> --sdr-hdr [switch]   (SDR to HDR only, Experimental edition; switch: only Windows HDR on and off with a game)
 //   flatline_ui_test.exe <folder> <version> <output folder> --other-gpu <fake_gpu_driver.dll>   (AMD and Intel cards only)
 //
 // Checks: the first-start question and its answer on disk, nothing written outside the folder, the version in the
@@ -49,7 +49,7 @@ constexpr UINT kPressMessage = WM_APP + 0x3A1;
 constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3, kUnboxedMessage = WM_APP + 0x3A4;
 constexpr int kIdTabFirst = 1001, kIdPageFirst = 1011, kTabCount = 7;
 constexpr int kSettingsTab = 6;
-constexpr int kHdrTab = 5, kIdHdrFixOn = 1982, kIdSdrHdrOn = 2102, kIdSdrHdrStatus = 2109;   // 1.42, 1.43
+constexpr int kHdrTab = 5, kIdHdrFixOn = 1982, kIdSdrHdrOn = 2102, kIdSdrHdrStatus = 2109, kIdHdrGameHeader = 1955;   // 1.42, 1.43
 constexpr int kIdExclusions = 1415, kIdAllow = 1673;   // Never and Always treat as games
 constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8, kSectionCount = 9;
@@ -84,7 +84,8 @@ fs::path g_out;
 int g_failed = 0, g_passed = 0;
 std::wofstream g_log;
 
-void Log(const std::wstring& line) {
+void Log(std::wstring line) {
+    for (wchar_t& c : line) if (c > 126) c = L'?';   // One "…" would stop both outputs for good.
     std::wprintf(L"%ls\n", line.c_str());
     std::fflush(stdout);
     g_log << line << L"\n";
@@ -1000,20 +1001,12 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         Pause(500);
         Check(!on(kIdSdrHdrOn) && !Contains(ReadFileText(rules), L"sdr-hdr=1"), L"Load question: with anti-cheat, the switch stays off");
         fs::remove_all(antiCheat, ec);
-        asked = asks(kIdHdrFixOn);
-        text = asked ? DialogText(asked) : std::wstring();
-        Check(Contains(text, L"loads into the game") && Contains(text, L"offline"), L"Load question: the first feature in a game says that it loads into it");
-        if (asked) { Shot(asked, L"load-first"); Press(asked, IDCANCEL); }
-        Pause(500);
-        Check(!on(kIdHdrFixOn) && !Contains(ReadFileText(rules), L"load-told=1"), L"Load question: Leave it off changes nothing");
-        asked = asks(kIdHdrFixOn);
-        if (asked) Press(asked, IDOK);
-        Check(asked && waitFor([&] { return on(kIdHdrFixOn) && Contains(ReadFileText(rules), L"load-told=1"); }, 5000), L"Load question: Turn it on turns it on, and the answer is saved");
-        Click(main, kIdHdrFixOn, 800);
-        ClickLater(main, kIdHdrFixOn);
-        Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && on(kIdHdrFixOn), L"Load question: once for each game");
-        Click(main, kIdHdrFixOn, 800);
-        Check(!on(kIdHdrFixOn), L"Load question: turning a feature off never asks");
+        // 2.19 (EeK): nothing found in a game that runs, so no pop-up.
+        ClickLater(main, kIdSdrHdrOn);
+        Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && waitFor([&] { return on(kIdSdrHdrOn); }, 3000), L"Load question: without anti-cheat, the switch turns on without a question");
+        Check(!IsWindowEnabled(Control(main, kIdHdrFixOn)), L"HDR: Fix this game's HDR is gray while Make this game HDR is on");
+        Click(main, kIdSdrHdrOn, 800);
+        Check(!on(kIdSdrHdrOn), L"Load question: turning a feature off never asks");
         // 2.13: Not a game is a check box beside the name, and the app stays there so another click undoes it.
         const fs::path settings = folder / L"Profiles" / L"Flatline.ini";
         const auto named = [&] { return Contains(Text(Control(main, kIdGameName)), L"standingame"); };
@@ -1221,7 +1214,7 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
 // SDR to HDR from start to end (2.16), with a game that starts as real ones do (hdr_game.h) and a stand-in for the
 // display's HDR. The picture is read off the screen, so it shows what the game's 128 and 64 gray became: in scRGB with
 // SDR white at 200 nits they are brighter than in SDR.
-void SdrHdrRun(const fs::path& exe) {
+void SdrHdrRun(const fs::path& exe, bool onlySwitch) {
     const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
     const fs::path folder = exe.parent_path(), hdr = folder / L"test-hdr.txt";
     std::error_code ec;
@@ -1231,18 +1224,24 @@ void SdrHdrRun(const fs::path& exe) {
     fs::create_directories(folder / L"Profiles" / L"Apps", ec);
     std::ofstream(folder / L"Flatline-portable.ini", std::ios::binary) << "profiles=folder\ncopy=none\n";
     std::ofstream(folder / L"Profiles" / L"Flatline.ini", std::ios::binary) << "liveConsent=1\nexp.motion.on=1\n";
-    struct Case { const wchar_t* game; const char* rule; int loadMs; const wchar_t* what; };
+    struct Case { const wchar_t* game; const char* rule; int loadMs; const wchar_t* what; const wchar_t* kind = L""; };
     const std::vector<Case> cases{{L"hdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts quickly"},
                             {L"slowhdrgame.exe", "sdr-hdr=1\n", 4000, L"a game that takes 4 seconds"},
                             {L"sdrgame.exe", "sdr-hdr=0\n", 400, L"a game with SDR to HDR off"},
                             {L"steadysdrgame.exe", "sdr-hdr=0\nmotion=steady-motion\n", 1500, L"a game with Steady motion only"},
-                            {L"steadyhdrgame.exe", "sdr-hdr=1\nmotion=steady-motion\n", 1500, L"a game with Steady motion too"}};
+                            {L"steadyhdrgame.exe", "sdr-hdr=1\nmotion=steady-motion\n", 1500, L"a game with Steady motion too"},
+                            {L"fnahdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts as FNA games do", L" fna"},
+                            {L"dx12hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 12 game", L" dx12"}};
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     for (const auto& c : cases) {
         fs::copy_file(self, folder / c.game, fs::copy_options::overwrite_existing, ec);
         std::ofstream(folder / L"Profiles" / L"Apps" / (std::wstring(c.game) + L".ini"), std::ios::binary)
             << "exe=" << fs::path(c.game).string() << "\nmode=off\nload-told=1\n" << c.rule;
+    }
+    for (const char* late : {"closedgame.exe", "lateDx11.exe", "lateDx12.exe"}) {   // A saved game: Flatline follows it in a small window too.
+        fs::copy_file(self, folder / late, fs::copy_options::overwrite_existing, ec);
+        std::ofstream(folder / L"Profiles" / L"Apps" / (std::string(late) + ".ini"), std::ios::binary) << "exe=" << late << "\nmode=off\n";
     }
     HANDLE process = Start(exe, L"");
     HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
@@ -1251,10 +1250,10 @@ void SdrHdrRun(const fs::path& exe) {
     if (HWND note = WaitWindow(Pid(process), L"Flatline.Dialog", 500)) Press(note, IDOK);
     bool steadyRuns = false;   // Steady motion runs on this machine, without SDR to HDR.
     for (const auto& c : cases) {
-        if (!main) break;
+        if (!main || onlySwitch) break;
         const std::wstring name = L"SDR to HDR, " + std::wstring(c.what) + L": ";
         const bool on = std::string(c.rule).starts_with("sdr-hdr=1");
-        HANDLE game = Start(folder / c.game, L"--hdr-game " + std::to_wstring(c.loadMs));
+        HANDLE game = Start(folder / c.game, L"--hdr-game " + std::to_wstring(c.loadMs) + c.kind);
         if (wine) PostMessageW(main, kGameStartMessage, Pid(game), 0);   // Wine doesn't report program starts.
         HWND window = WaitWindow(Pid(game), kHdrGameClass, 15000);
         Check(window != nullptr, name + L"the game runs");
@@ -1294,6 +1293,92 @@ void SdrHdrRun(const fs::path& exe) {
         CloseHandle(game);
         Pause(3000);
     }
+    Check(Contains(ReadFileText(hdr), L"on"), L"Windows HDR: on before the games, it stays on after them");
+
+    // 2.19: Windows HDR goes on for a game made HDR, and off with it. Turned on for a game that runs already, the
+    // setting asks for a restart: before 2.19 it called a DirectX 12 game "not DirectX 11 or 12".
+    const auto waitFor = [&](auto test, int ms) { for (int waited = 0; waited < ms; waited += 100) { if (test()) return true; Pause(100); } return test(); };
+    const auto hdrOn = [&] { return Contains(ReadFileText(hdr), L"on"); };
+    const auto status = [&] { return Text(Control(main, kIdSdrHdrStatus)); };
+    const fs::path colors = folder / L"test-hdr.txt.colors";
+    const auto start = [&](const Case& c) {
+        HANDLE game = Start(folder / c.game, L"--hdr-game " + std::to_wstring(c.loadMs) + c.kind);
+        if (wine) PostMessageW(main, kGameStartMessage, Pid(game), 0);
+        if (HWND window = WaitWindow(Pid(game), kHdrGameClass, 15000)) ToFront(window);
+        return game;
+    };
+    const auto shows = [&] {   // The HDR tab follows the game, by its window's title.
+        return waitFor([&, n = 0]() mutable {
+            if (wine && n++ % 25 == 0) if (HWND window = FindWindowW(kHdrGameClass, nullptr)) ToFront(window);
+            return Contains(Text(Control(main, kIdHdrGameHeader)), L"typed") && IsWindowEnabled(Control(main, kIdSdrHdrOn));
+        }, 20000);
+    };
+    const auto end = [&](HANDLE game) { Kill(game); CloseHandle(game); };
+    if (main) {
+        std::ofstream(hdr, std::ios::trunc) << "off";
+        std::ofstream(colors, std::ios::trunc) << "1";
+        Click(main, kIdTabFirst, 500);
+        Click(main, kIdTabFirst + kHdrTab, 1000);   // Reads the display again.
+        {   // A game that closed can't be checked for anti-cheat, so there the question comes, once.
+            const Case closed{L"closedgame.exe", "", 400, L""};
+            const fs::path rules = folder / L"Profiles" / L"Apps" / L"closedgame.exe.ini";
+            HANDLE game = start(closed);
+            Check(shows(), L"Load question: the HDR tab knows the game");
+            end(game);
+            Pause(3000);
+            const auto on = [&] { return SendMessageW(Control(main, kIdSdrHdrOn), BM_GETCHECK, 0, 0) == BST_CHECKED; };
+            const auto asks = [&] { ClickLater(main, kIdSdrHdrOn); return WaitWindow(Pid(process), L"Flatline.Dialog", 4000); };
+            HWND asked = asks();
+            const auto text = asked ? DialogText(asked) : std::wstring();
+            Check(Contains(text, L"loads into the game") && Contains(text, L"offline"), L"Load question: a game that couldn't be checked asks first");
+            if (asked) { Shot(asked, L"load-first"); Press(asked, IDCANCEL); }
+            Pause(500);
+            Check(!on() && !Contains(ReadFileText(rules), L"load-told=1"), L"Load question: Leave it off changes nothing");
+            asked = asks();
+            if (asked) Press(asked, IDOK);
+            Check(asked && waitFor([&] { return on() && Contains(ReadFileText(rules), L"load-told=1"); }, 5000), L"Load question: Turn it on turns it on, and the answer is saved");
+            Click(main, kIdSdrHdrOn, 800);
+            ClickLater(main, kIdSdrHdrOn);
+            Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && on(), L"Load question: once for each game");
+        }
+        for (const wchar_t* name : {L"lateDx11.exe", L"lateDx12.exe"}) {
+            const bool dx12 = Contains(name, L"Dx12");
+            const Case late{name, "", 400, L"", dx12 ? L" dx12" : L""};
+            const std::wstring what = dx12 ? L"Windows HDR, DirectX 12: " : L"Windows HDR, DirectX 11: ";
+            std::ofstream(colors, std::ios::trunc) << "1";
+            HANDLE game = start(late);
+            Check(shows(), what + L"the tab shows the game");
+            ClickLater(main, kIdSdrHdrOn);
+            HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500);
+            Check(!asked, what + L"no warning in a game where no anti-cheat was found");
+            if (asked) Press(asked, IDOK);
+            const bool restart = waitFor([&] { return Contains(status(), L"estart the game"); }, 15000);
+            // Wine 9 hangs when a second Direct3D 12 device is made beside a game that draws, so Flatline's DLL never gets that far there.
+            if (wine && dx12) Log(L"Wine: the restart message isn't checked for DirectX 12");
+            else Check(restart, what + L"in a game that runs already, it asks for a restart (" + status() + L")");
+            if (!restart && !wine) Log(ReportText(main));
+            Check(!hdrOn(), what + L"it stays off until the restart");
+            Shot(main, dx12 ? L"hdr-restart-dx12" : L"hdr-restart-dx11");
+            end(game);
+            Pause(4500);
+            game = start(late);
+            Check(waitFor(hdrOn, 15000), what + L"it goes on with the restarted game");
+            const bool running = waitFor([&] { return status() == L"On: the game is in HDR."; }, 10000);
+            Check(running, what + L"the game is in HDR (" + status() + L")");
+            Shot(main, dx12 ? L"hdr-on-dx12" : L"hdr-on-dx11");
+            Check(Contains(ReportText(main), L"Turned on by Flatline"), what + L"the report says who turned it on");
+            if (dx12) {   // Flatline closes unexpectedly: the next start sees to it.
+                Kill(process);
+                CloseHandle(process);
+                end(game);
+                Check(hdrOn(), what + L"still on after a crash");
+                process = Start(exe, L"");
+                main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
+            } else end(game);
+            Check(waitFor([&] { return !hdrOn(); }, 15000), what + (dx12 ? L"the next start turns it off" : L"it goes off when the game closes"));
+            Check(waitFor([&] { const auto c = ReadFileText(colors); return c.size() >= 3 && c.ends_with(L"01"); }, 8000), what + L"Windows' color management is applied again (" + ReadFileText(colors) + L")");
+        }
+    }
     if (main) PostMessageW(main, WM_CLOSE, 0, 0);
     if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
     if (!WaitExit(process, 5000)) Kill(process);
@@ -1301,7 +1386,8 @@ void SdrHdrRun(const fs::path& exe) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-    if (argc == 3 && std::wstring(argv[1]) == L"--hdr-game") return RunHdrGame(_wtoi(argv[2]));
+    if (argc >= 3 && std::wstring(argv[1]) == L"--hdr-game")
+        return RunHdrGame(_wtoi(argv[2]), argc < 4 ? HdrGameKind::Plain : std::wstring(argv[3]) == L"dx12" ? HdrGameKind::Dx12 : HdrGameKind::Fna);
     if (argc == 2 && std::wstring(argv[1]) == L"--stand-in") return RunStandIn();
     if (argc < 4) {
         std::fwprintf(stderr, L"usage: flatline_ui_test <folder with Flatline.exe> <version> <output folder>\n");
@@ -1339,7 +1425,7 @@ int wmain(int argc, wchar_t** argv) {
 
     // flatline_ui_test <folder> <version> <output> --sdr-hdr: only SDR to HDR, in small games of its own.
     if (argc >= 5 && std::wstring(argv[4]) == L"--sdr-hdr") {
-        SdrHdrRun(exe);
+        SdrHdrRun(exe, argc >= 6 && std::wstring(argv[5]) == L"switch");
         Log(std::to_wstring(g_passed) + L" passed, " + std::to_wstring(g_failed) + L" failed");
         return g_failed;
     }
@@ -1938,7 +2024,7 @@ int wmain(int argc, wchar_t** argv) {
         if (motionMode) GetWindowRect(motionMode, &modeRect);
         Check(motionStatus && IsWindowVisible(motionStatus) && Text(motionStatus).rfind(L"Status: ", 0) == 0, L"Motion: the status line is labeled \"Status:\"");
         Check(motionStatus && motionMode && statusRect.bottom <= modeRect.top, L"Motion: the status line is above the settings");
-        Check(motionHint && Contains(Text(motionHint), L"DirectX 11 and 12") && Contains(Text(motionHint), L"anti-cheat") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
+        Check(motionHint && Contains(Text(motionHint), L"DirectX 11 and 12") && Contains(Text(motionHint), L"Online, it can get you banned") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
         // 1.84 (EeK): motion clarity is per game, and that shows first: the game and its mode
         // above the explanation, the games it is on in, and a way to turn it off in each.
         {
