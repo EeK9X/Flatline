@@ -2102,7 +2102,7 @@ constexpr COLORREF kOsdMonoGraphLine = RGB(132, 138, 147);   // Mono: the frame 
 constexpr COLORREF kOsdDanger = RGB(239, 99, 99);
 
 // One overlay row: LABEL and value, a full-width line (warnings), or the graph.
-constexpr int kNoticeLines = 16;   // A message is never cut: NoticeAloneCheck holds the longest one against it.
+constexpr int kNoticeLines = 24;   // A message is never cut: NoticeAloneCheck and OverlayTextCheck hold the longest one against it.
 
 struct OsdRow {
     std::wstring label;
@@ -2111,7 +2111,7 @@ struct OsdRow {
     COLORREF color2 = CLR_INVALID;   // Compact rows: the second value's color (CLR_INVALID: same as color).
     bool graph = false;
     bool wide = false;       // One line without a label (warnings, notices).
-    int maxLines = 2;        // Value lines before it ends in "…" (the game name gets 3).
+    int maxLines = 4;        // Value lines before it ends in "…". Only a file name (PROCESS, two lines) can need more.
     int item = -1;           // OsdItem, for layouts that place items (two-column FRAMES).
     std::vector<OsdRow> parts;   // Compact rows: the two rows merged here, drawn apart when the pair doesn't fit.
 };
@@ -2262,7 +2262,6 @@ void CompactOsdRows(std::vector<OsdBlockRows>& blocks) {
                 else { row.value = a + L" → " + b; row.label = pair.label; }
                 break;
             }
-            row.maxLines = 2;
             rows.erase(find(pair.b));
         }
     }
@@ -2300,6 +2299,7 @@ std::wstring GameApiLabel(const Snapshot& s) {
 constexpr bool kOsdMotionOffered = kExperimentalBuild;
 core::MotionOsdRow MotionOverlayRow();
 std::wstring PacingOverlayText();
+std::wstring g_previewCapText;           // --osd-preview: the CAP row's text.
 core::MotionOsdRow g_previewMotionRow;   // --osd-preview: the MOTION row to draw (pictures in any build).
 
 // The overlay's blocks with the rows the user shows; empty blocks are left out.
@@ -2320,10 +2320,10 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
         block.rows.push_back(std::move(row));
         return &block.rows.back();
     };
-    auto wide = [](std::wstring text, COLORREF color) { OsdRow row{L"", std::move(text), color}; row.wide = true; return row; };
+    auto wide = [](std::wstring text, COLORREF color) { OsdRow row{L"", std::move(text), color}; row.wide = true; row.maxLines = kNoticeLines; return row; };
 
     OsdBlockRows status{OsdBlock::Status};
-    if (!g_toast.empty() && GetTickCount64() < g_toastUntil) { status.rows.push_back(wide(g_toast, kOsdNotice)); status.rows.back().maxLines = kNoticeLines; }
+    if (!g_toast.empty() && GetTickCount64() < g_toastUntil) { status.rows.push_back(wide(g_toast, kOsdNotice)); }
     if (core::OsdShows(mask, OsdItem::Notices) && !g_overlayNotice.empty() && GetTickCount64() < g_overlayNoticeUntil) {
         std::wstring notice = g_overlayNotice;
         if (notice.rfind(L"REPORT", 0) == 0) notice = L"Report " + Lower(Trim(notice.substr(6)));
@@ -2334,17 +2334,17 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
         const ULONGLONG now = GetTickCount64();
         if (g_power.closeAt && g_power.closePid) {
             const int left = static_cast<int>((g_power.closeAt > now ? g_power.closeAt - now : 0) + 999) / 1000;
-            status.rows.push_back(wide(L"⚠ GPU power " + std::to_wstring(g_power.watts) + L"\u00A0W, closing game in " + std::to_wstring(left) + L"\u00A0s", kOsdDanger));
+            status.rows.push_back(wide(L"⚠\u00A0GPU power " + std::to_wstring(g_power.watts) + L"\u00A0W, closing game in " + std::to_wstring(left) + L"\u00A0s", kOsdDanger));
         }
         if (g_settings.powerOverlayAlert && (g_power.alerting || now < g_power.alertUntil))
-            status.rows.push_back(wide(L"⚠ GPU power high: " + std::to_wstring(std::max(0, g_power.watts)) + L"\u00A0W", kOsdDanger));
+            status.rows.push_back(wide(L"⚠\u00A0GPU power high: " + std::to_wstring(std::max(0, g_power.watts)) + L"\u00A0W", kOsdDanger));
         if (g_power.capPid && g_power.capPid == g_limiterPid)
-            status.rows.push_back(wide(L"⚠ FPS capped to " + std::to_wstring(g_settings.powerCapFps) + L" (GPU power)", kOsdWarning));
+            status.rows.push_back(wide(L"⚠\u00A0FPS capped to " + std::to_wstring(g_settings.powerCapFps) + L" (GPU power)", kOsdWarning));
     }
     if (core::OsdShows(mask, OsdItem::Warnings)) {
-        if (s.lowerDisplayMode) status.rows.push_back(wide(L"⚠ Lower display mode", kOsdWarning));
-        if (!g_antiCheatNotice.empty() && GetTickCount64() < g_antiCheatNoticeUntil) status.rows.push_back(wide(L"⚠ " + g_antiCheatNotice, kOsdWarning));
-        if (!g_conflictNames.empty() && GetTickCount64() < g_conflictNoticeUntil) status.rows.push_back(wide(L"⚠ " + g_conflictShort + L" running", kOsdWarning));
+        if (s.lowerDisplayMode) status.rows.push_back(wide(L"⚠\u00A0Lower display mode", kOsdWarning));
+        if (!g_antiCheatNotice.empty() && GetTickCount64() < g_antiCheatNoticeUntil) status.rows.push_back(wide(L"⚠\u00A0" + g_antiCheatNotice, kOsdWarning));
+        if (!g_conflictNames.empty() && GetTickCount64() < g_conflictNoticeUntil) status.rows.push_back(wide(L"⚠\u00A0" + g_conflictShort + L" running", kOsdWarning));
     }
     push(std::move(status));
 
@@ -2358,7 +2358,8 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
 
     OsdBlockRows game{OsdBlock::Game, L"GAME"};
     // Process and window mode as two short rows.
-    if (add(game, OsdItem::Game, s.valid ? s.processName : none)) {
+    if (auto* row = add(game, OsdItem::Game, s.valid ? s.processName : none)) {
+        row->maxLines = 2;
         game.rows.push_back({L"MODE", s.valid ? std::wstring(ModeName(s.mode)) : none});
         game.rows.back().item = kOsdRowMode;
     }
@@ -2434,7 +2435,7 @@ std::vector<OsdBlockRows> BuildOsdBlocks(const Snapshot& s, core::OsdMask mask, 
         add(block, OsdItem::Path, s.valid ? SentenceCase(PresentationGradeName(grade)) : none, s.valid ? PresentationGradeColor(grade) : kOsdText);
     }
     {
-        const auto cap = LimiterCapLine();
+        const auto cap = g_previewCapText.empty() ? LimiterCapLine() : g_previewCapText;
         add(block, OsdItem::Cap, cap.empty() ? L"Off" : cap, cap.empty() ? kOsdLabel : LimiterStateColor(false));
     }
     if (core::OsdShows(mask, OsdItem::Pacing)) {
@@ -2662,17 +2663,14 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
     const double top = GraphTopMs(), bottom = target * style.floor;
     auto yOf = [&](double ms) { return r.bottom - 1 - static_cast<int>(std::lround(std::clamp((ms - bottom) / (top - bottom), 0.0, 1.0) * (h - 2))); };
 
+    // The overlay draws its rows on the same dc: its text before this can be right-aligned, on a baseline or letter-spaced,
+    // and DrawTextW would keep that (2.18: only "r frames" was left of the text below).
+    SetTextAlign(dc, TA_TOP | TA_LEFT);
+    SetTextCharacterExtra(dc, 0);
     SetBkMode(dc, TRANSPARENT);
     HGDIOBJ oldFont = labelFont ? SelectObject(dc, labelFont) : nullptr;
     // Drawn over the frame times: at the cap they lie right on the target and would hide it.
     auto drawTarget = [&] { DashedLine(dc, r.left, r.right, yOf(target), std::max(2, px(4)), std::max(2, px(3)), std::max(1, px(1)), style.target); };
-    if (style.stutter != CLR_INVALID) {
-        HPEN pen = CreatePen(PS_SOLID, std::max(1, px(1)), style.stutter);
-        HGDIOBJ previous = SelectObject(dc, pen);
-        const int y = yOf(GraphStutterMs());
-        MoveToEx(dc, r.left, y, nullptr); LineTo(dc, r.right, y);
-        SelectObject(dc, previous); DeleteObject(pen);
-    }
     if (frames.size() < 2 || !g_analyzer.QpcFrequency()) {
         drawTarget();
         if (labelFont) {
@@ -2683,6 +2681,13 @@ void DrawFrameTimeGraph(HDC dc, const RECT& r, UINT dpi, double span, HFONT labe
         }
         if (oldFont) SelectObject(dc, oldFont);
         return;
+    }
+    if (style.stutter != CLR_INVALID) {
+        HPEN pen = CreatePen(PS_SOLID, std::max(1, px(1)), style.stutter);
+        HGDIOBJ previous = SelectObject(dc, pen);
+        const int y = yOf(GraphStutterMs());
+        MoveToEx(dc, r.left, y, nullptr); LineTo(dc, r.right, y);
+        SelectObject(dc, previous); DeleteObject(pen);
     }
     uint64_t newest = 0;
     for (const auto& f : frames) newest = std::max(newest, f.presentQpc);
@@ -2776,7 +2781,7 @@ std::vector<std::wstring> WrapOsdText(HDC dc, const std::wstring& text, int maxW
 struct OsdDraw {
     enum Kind { Text, Card, Graph } kind = Text;
     int x = 0, y = 0, w = 0, h = 0;   // Text: x (left, or right edge when rightAlign) and the baseline in y. Card/Graph: the rectangle.
-    HFONT font{};
+    HFONT font{};                     // Graph: the font of "Waiting for frames", in its group's size.
     COLORREF color = kOsdText;
     std::wstring text;
     bool rightAlign = false;
@@ -2997,7 +3002,7 @@ int LayoutOsdRows(const OsdMetrics& base, std::vector<OsdDraw>& out, const std::
         for (const auto& row : block->rows) {
             if (row.graph) {
                 if (any) y += m.graphAbove;
-                out.push_back({OsdDraw::Graph, left, y, right - left, m.graphH});
+                out.push_back({OsdDraw::Graph, left, y, right - left, m.graphH, m.smallFont});
                 y += m.graphH;
             } else if (row.wide) {
                 if (any) y += m.rowGap;
@@ -3046,6 +3051,21 @@ int OsdMergedNeed(const OsdMetrics& m, const std::vector<const OsdBlockRows*>& b
                 const int need = gm.Width(gm.labelFont, row.label) + gm.gap + OsdValueWidth(gm, row.value);
                 if (need <= gm.Width(gm.labelFont, row.label) + gm.gap + cap) widest = std::max(widest, need);
             }
+    }
+    return widest;
+}
+
+// Width the notices need: every word whole, and no narrower than about 10 em for a longer text.
+int OsdNoticeWidth(const OsdMetrics& m, const std::vector<const OsdBlockRows*>& blocks) {
+    int widest = 0;
+    for (const auto* block : blocks) {
+        const OsdMetrics& gm = GroupMetrics(m, block);
+        for (const auto& row : block->rows) {
+            if (!row.wide) continue;
+            widest = std::max(widest, std::min(gm.Width(gm.valueFont, row.value), 10 * gm.em));
+            std::wstringstream words(row.value);
+            for (std::wstring word; std::getline(words, word, L' ');) widest = std::max(widest, gm.Width(gm.valueFont, word));
+        }
     }
     return widest;
 }
@@ -3103,7 +3123,7 @@ SIZE LayoutOsd(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::vector
         }
         const wchar_t* reference = sizes ? L"3840×2160" : sensors ? L"14001 MHz" : L"00.0 ms";
         int innerW = std::max({OsdLabelWidth(m, all) + m.gap + std::max(OsdValueColumn(m, all, reference), largeFps ? fm.Width(fm.largeFont, L"000") : 0),
-                               OsdTitleWidth(m, all), OsdMergedNeed(m, all, reference), OsdHasGraph(frames) ? graphMinW : 0});
+                               OsdTitleWidth(m, all), OsdMergedNeed(m, all, reference), OsdNoticeWidth(m, all), OsdHasGraph(frames) ? graphMinW : 0});
         if (m.bareFps) {
             // FPS only: as wide as the number ("000" at least), wider only for a notice.
             HFONT font = m.largeFps ? fm.largeFont : fm.valueFont;
@@ -3152,7 +3172,7 @@ SIZE LayoutOsd(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::vector
     const int heroValueW = fps ? std::max(fm.Width(fm.bigFont, fps->value), fm.Width(fm.bigFont, L"000")) : 0;
     if (fps) leftIn = std::max(leftIn, fm.Width(fm.labelFont, fps->label) + fm.gap + heroValueW);
     if (frames && !frames->title.empty()) leftIn = std::max(leftIn, fm.Width(fm.titleFont, frames->title, true));
-    int fullIn = std::max(minWidth - padX * 2 - inX * 2, top.empty() ? 0 : std::max({OsdLabelWidth(m, top) + m.gap + OsdValueColumn(m, top, L"3840×2160"), OsdTitleWidth(m, top), OsdMergedNeed(m, top, L"3840×2160")}));
+    int fullIn = std::max(minWidth - padX * 2 - inX * 2, top.empty() ? 0 : std::max({OsdLabelWidth(m, top) + m.gap + OsdValueColumn(m, top, L"3840×2160"), OsdTitleWidth(m, top), OsdMergedNeed(m, top, L"3840×2160"), OsdNoticeWidth(m, top)}));
     if (graph) fullIn = std::max(fullIn, graphMinW);
     const int sidesIn = leftIn + rightIn + inX * 2 + m.cardGap;   // Full width inside a card, from the two columns.
     if (fullIn > sidesIn) { const int extra = fullIn - sidesIn; leftIn += extra / 2; rightIn += extra - extra / 2; }
@@ -3200,7 +3220,7 @@ SIZE LayoutOsd(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::vector
         }
         if (graph) {
             if (any) y += fm.graphAbove;
-            out.push_back({OsdDraw::Graph, xL, y, xRR - xL, fm.graphH});
+            out.push_back({OsdDraw::Graph, xL, y, xRR - xL, fm.graphH, fm.smallFont});
             y += fm.graphH;
         }
         y += inY;
@@ -3287,7 +3307,10 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
         }
         if (!block.title.empty() && (block.block == OsdBlock::Gpu || block.block == OsdBlock::Cpu))
             fullIn = std::max(fullIn, gm.Width(gm.titleFont, block.title, true));
-        if (block.block == OsdBlock::Status) continue;   // Notices wrap to whatever width the rest needs.
+        if (block.block == OsdBlock::Status) {   // Notices wrap to whatever width the rest needs, but never inside a word.
+            fullW = std::max(fullW, OsdNoticeWidth(m, {&block}) + gm.tilePadX * 2);
+            continue;
+        }
         colW = std::max(colW, colIn + gm.tilePadX * 2);
         fullW = std::max(fullW, fullIn + gm.tilePadX * 2);
     }
@@ -3306,28 +3329,31 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
         t.title = true;
         out.push_back(t);
     };
-    // A reading tile at (x, y): label, then the value left-aligned under it.
+    // A reading tile at (x, y): label, then the value left-aligned under it. Returns the y below it.
     auto readingTile = [&](const OsdMetrics& gm, const OsdRow& row, int x, int y, int w) {
         const int padX = gm.tilePadX, padY = gm.tilePadY;
-        tile(x, y, w, tileHOf(gm), m.tileFill);
-        label(gm, x + padX, y + padY, row.label, m.tileLabel);
         const int baseline = y + padY + gm.tileLabelH + gm.tileLabelGap + gm.ascent;
         const int room = w - padX * 2;
+        int h = tileHOf(gm);
+        label(gm, x + padX, y + padY, row.label, m.tileLabel);
         if (OsdValueWidth(gm, row.value) <= room) {
             PushOsdValue(gm, out, x + padX + OsdValueWidth(gm, row.value), baseline, row.value, row.color, nullptr, row.color2);
         } else {
             SelectObject(gm.dc, gm.valueFont);
-            const auto lines = WrapOsdText(gm.dc, row.value, room, 1);
-            out.push_back({OsdDraw::Text, x + padX, baseline, 0, 0, gm.valueFont, row.color, lines.front()});
+            const auto lines = WrapOsdText(gm.dc, row.value, room, row.maxLines);
+            for (size_t i = 0; i < lines.size(); ++i) out.push_back({OsdDraw::Text, x + padX, baseline + static_cast<int>(i) * gm.lineH, 0, 0, gm.valueFont, row.color, lines[i]});
+            h += static_cast<int>(lines.size() - 1) * gm.lineH;
         }
+        tile(x, y, w, h, m.tileFill);
+        return y + h;
     };
-    // Tiles two to a row; an odd last tile spans the row.
+    // Tiles two to a row; an odd last tile, or a value too long for half a row, spans the row.
     auto grid = [&](const OsdMetrics& gm, const std::vector<const OsdRow*>& rows, int y) {
-        for (size_t i = 0; i < rows.size(); i += 2) {
+        auto fits = [&](size_t i) { return i < rows.size() && OsdValueWidth(gm, rows[i]->value) <= colW - gm.tilePadX * 2; };
+        for (size_t i = 0; i < rows.size(); ++i) {
             if (i) y += gap;
-            if (i + 1 < rows.size()) { readingTile(gm, *rows[i], x0, y, colW); readingTile(gm, *rows[i + 1], x1, y, colW); }
-            else readingTile(gm, *rows[i], x0, y, fullW);
-            y += tileHOf(gm);
+            if (fits(i) && fits(i + 1)) { readingTile(gm, *rows[i], x0, y, colW); y = readingTile(gm, *rows[++i], x1, y, colW); }
+            else y = readingTile(gm, *rows[i], x0, y, fullW);
         }
         return y;
     };
@@ -3360,11 +3386,7 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
         if (block.block == OsdBlock::Game) {
             // The game's rows on one tile, labels left and values right; empty readings left out.
             std::vector<OsdRow> rows;
-            for (const auto& row : block.rows) if (shownInTiles(block, row)) {
-                rows.push_back(row);
-                // One line each; UPSCALER and PRESET may take two so no part is cut.
-                rows.back().maxLines = row.item == static_cast<int>(OsdItem::Upscaler) || row.item == kOsdRowPreset ? 2 : 1;
-            }
+            for (const auto& row : block.rows) if (shownInTiles(block, row)) rows.push_back(row);
             if (rows.empty()) continue;
             next();
             const int top = y;
@@ -3487,7 +3509,7 @@ SIZE LayoutOsdTiles(const OsdMetrics& m, std::vector<OsdDraw>& out, const std::v
                 }
             }
             y += gm.tileLabelH + gm.tileLabelGap + gm.em * 15 / 100;
-            OsdDraw g{OsdDraw::Graph, x0 + padX, y, fullW - padX * 2, gm.graphH};
+            OsdDraw g{OsdDraw::Graph, x0 + padX, y, fullW - padX * 2, gm.graphH, gm.smallFont};
             out.push_back(g);
             y += gm.graphH + padY;
             tile(x0, top, fullW, y - top, m.tileFill);
@@ -4015,7 +4037,7 @@ void RenderOverlayNow() {
                     if (StutterLineSetting()) style.stutter = kOsdWarning;
                     if (mask) { style.line = style.slow = style.clip = style.target = style.text = RGB(255, 255, 255); if (style.stutter != CLR_INVALID) style.stutter = RGB(255, 255, 255); }
                     else style.target = kOsdGraphTarget;
-                    DrawFrameTimeGraph(dc, graph, dpi, g_settings.graphSpan, g_overlaySmallFont, style);
+                    DrawFrameTimeGraph(dc, graph, dpi, g_settings.graphSpan, d.font, style);
                     SetBkMode(dc, TRANSPARENT);
                     continue;
                 }
@@ -16112,6 +16134,135 @@ void FillPreviewData() {
     g_overlayNotice.clear();
 }
 
+// --osd-preview (2.18): no overlay text is cut off, in any style, size and choice of items, while Flatline waits for a
+// game's frames, with the longest values, and with warnings and errors. Results in overlay-text-check.txt.
+void OverlayTextCheck(const std::wstring& folder) {
+    std::wofstream log(std::filesystem::path(folder) / L"overlay-text-check.txt");
+    HDC dc = CreateCompatibleDC(nullptr);
+    std::map<std::wstring, int> found;   // Problem and text -> how many of the overlays had it.
+    int overlays = 0;
+    struct Box { std::wstring text; int left, right, top, bottom; };
+    // The text drawn on the overlay now: its problems go in `found`, with the overlay they were on.
+    auto check = [&](const std::wstring& name) {
+        const auto& c = g_osdCanvas;
+        ++overlays;
+        auto miss = [&](const std::wstring& what) { if (++found[what] == 1) SaveOverlayPreview(std::filesystem::path(folder) / (L"cut-off-" + std::to_wstring(found.size()) + L"-" + name + L".bmp")); };
+        std::vector<Box> boxes;
+        std::wstring titles;
+        for (const auto& d : c.drawn) {
+            if (d.kind == OsdDraw::Graph) {
+                if (g_liveStats.frames) continue;   // Frame times are drawn over it.
+                // Only "Waiting for frames" is in a graph without frames: find its pixels above the target line.
+                SelectObject(dc, d.font);
+                SIZE size{}; GetTextExtentPoint32W(dc, L"Waiting for frames", 18, &size);
+                TEXTMETRICW tm{}; GetTextMetricsW(dc, &tm);
+                if (tm.tmHeight < 9) continue;   // 8 pt at 60%: letters this small leave too faint a trace to measure.
+                RECT ink{INT_MAX, INT_MAX, -1, -1};
+                const double target = GraphTargetMs(), low = target * 0.75;
+                const int line = d.y + d.h - 1 - static_cast<int>(std::lround((target - low) / (GraphTopMs() - low) * (d.h - 2))) - std::max(1, MulDiv(1, g_previewDpi, 96));
+                for (int y = d.y; y < line; ++y)
+                    for (int x = d.x; x < d.x + d.w; ++x)
+                        if ((c.maskPixel[static_cast<size_t>(y) * c.w + x] & 0xFFu) > 40) {
+                            ink.left = std::min<LONG>(ink.left, x); ink.right = std::max<LONG>(ink.right, x + 1);
+                            ink.top = std::min<LONG>(ink.top, y); ink.bottom = std::max<LONG>(ink.bottom, y + 1);
+                        }
+                const int slack = tm.tmHeight / 4 + 2;
+                if (ink.right < 0 || std::abs((ink.right - ink.left) - size.cx) > slack || std::abs((ink.left + ink.right) - (d.x * 2 + d.w)) > slack * 2 ||
+                    ink.bottom - ink.top < tm.tmAscent / 2) miss(L"cut off: Waiting for frames");
+                continue;
+            }
+            if (d.kind != OsdDraw::Text || d.text.empty()) continue;
+            SelectObject(dc, d.font);
+            TEXTMETRICW tm{}; GetTextMetricsW(dc, &tm);
+            SetTextCharacterExtra(dc, d.title ? std::max(1, static_cast<int>(tm.tmHeight / 16)) : 0);
+            SIZE size{}; GetTextExtentPoint32W(dc, d.text.c_str(), static_cast<int>(d.text.size()), &size);
+            SetTextCharacterExtra(dc, 0);
+            const int left = d.rightAlign ? d.x - size.cx : d.x;
+            const Box box{d.text, left, left + static_cast<int>(size.cx), d.y - tm.tmAscent * 6 / 10, d.y};
+            const int slack = tm.tmHeight / 8 + 1;
+            if (box.left < -slack || box.right > c.w + slack || d.y - tm.tmAscent < -slack || d.y + tm.tmDescent > c.h + slack) miss(L"outside the overlay: " + d.text);
+            if (d.text.find(L'…') != std::wstring::npos) miss(L"cut: " + d.text);
+            for (const auto& other : boxes)
+                if (box.left < other.right - slack && other.left < box.right - slack && box.top < other.bottom && other.top < box.bottom) miss(L"over each other: " + other.text + L" and " + d.text);
+            boxes.push_back(box);
+        }
+    };
+    const auto settings = g_settings;
+    const auto snapshot = g_snapshot;
+    const auto analyzer = g_analyzer;
+    const auto live = g_liveStats, fast = g_fastStats;
+    const auto frameGen = g_frameGen;
+    const auto sensors = g_previewSensors;
+    const core::OsdMask few = core::kOsdPresetStandard | core::OsdBit(OsdItem::Latency) | core::OsdBit(OsdItem::Api);
+    const std::array<std::wstring, 3> states{L"waiting", L"long", L"warnings"};
+    struct Style { const wchar_t* name; int design, layout; bool compact; };
+    struct TextSize { UINT dpi; int pt; };
+    for (size_t state = 0; state < states.size(); ++state) {
+        g_liveStats = live; g_fastStats = fast; g_frameGen = frameGen; g_analyzer = analyzer; g_previewSensors = sensors; g_snapshot = snapshot;
+        g_previewMotionRow = {};
+        if (state == 0) {   // A game without frames yet: dashes, and "Waiting for frames" in the graph.
+            g_liveStats = {}; g_fastStats = {}; g_frameGen = {};
+            g_analyzer = core::FrameAnalyzer(AnalyzerConfigFromSettings());
+        } else if (state == 1) {   // The longest values.
+            g_fastStats.avgFps = 1888; g_fastStats.avgFrameTimeMs = 188.8; g_liveStats.low1Fps = 1888; g_liveStats.flatnessPct = 100;
+            g_frameGen.realFps = 1888; g_frameGen.shownFps = 7552;
+            g_snapshot.clientWidth = g_snapshot.presentWidth = g_snapshot.renderWidth = g_snapshot.outputWidth = g_snapshot.displayWidth = 7680;
+            g_snapshot.clientHeight = g_snapshot.presentHeight = g_snapshot.renderHeight = g_snapshot.outputHeight = g_snapshot.displayHeight = 4320;
+            g_snapshot.presentReported = g_snapshot.renderDerived = true;
+            g_snapshot.refreshNumerator = 1000;
+            auto& v = g_previewSensors;
+            v.gpuUsagePct = v.cpuUsagePct = v.cpuBusiestCorePct = 100; v.gpuTempC = v.cpuTempC = 108; v.memClockMhz = 28000; v.fanRpm = 3888;
+            v.vramUsedMb = 188.8 * 1024; v.ramUsedGb = 188.8; v.powerW = 1088; v.voltageMv = 1088;
+        } else {   // Warnings, errors and messages.
+            g_snapshot.lowerDisplayMode = true;
+            g_previewSensors.gpuAvailable = false; g_previewSensors.gpuError = L"No NVIDIA driver found";
+            g_previewCapText = L"120 NVIDIA · restart game";
+            g_previewMotionRow = core::MotionOsdRowFor(core::MotionMode::Display, 0, true, 0);
+            g_antiCheatNotice = L"Anti-cheat found · Flatline limiter on (override)";
+            g_conflictNames = g_conflictShort = L"RivaTuner Statistics Server + NVIDIA Frame View";
+            g_overlayNotice = L"REPORT   Copied and saved";
+            g_toast = MotionStrobeNotice(core::MotionMode::CrtBeam) + core::kMotionRestartNotice + L" Ctrl+Shift+F10 turns it off.";   // The longest message.
+            g_antiCheatNoticeUntil = g_conflictNoticeUntil = g_overlayNoticeUntil = g_toastUntil = GetTickCount64() + 600000;
+        }
+        for (const Style& style : {Style{L"classic", 0, 0, false}, Style{L"classic-compact", 0, 0, true}, Style{L"two-columns", 0, 1, false},
+                                   Style{L"two-columns-compact", 0, 1, true}, Style{L"tiles", 1, 0, false}})
+            for (const TextSize size : {TextSize{96, 8}, TextSize{96, 24}, TextSize{288, 11}})
+                for (const int scale : {core::kOsdGroupScaleMin, 100, core::kOsdGroupScaleMax})
+                    for (const core::OsdMask items : {core::kOsdPresetFpsOnly, core::OsdBit(OsdItem::Graph), few, core::kOsdAllItems}) {
+                        g_previewDpi = size.dpi;
+                        g_settings.overlayDesign = style.design; g_settings.overlayLayout = style.layout; g_settings.overlayPt = size.pt;
+                        g_settings.compactOne = g_settings.compactTwo = style.compact;
+                        g_settings.overlayItems = items | core::OsdBit(OsdItem::Warnings) | core::OsdBit(OsdItem::Notices);
+                        g_settings.overlayOpacityPct = 100; g_settings.cardsOnly = true;
+                        g_settings.groupScale = {100, 100, 100, 100, 100};
+                        g_settings.groupScale[static_cast<size_t>(core::OsdGroup::Frames)] = scale;
+                        ReleaseOsdCanvas();
+                        RenderOverlayNow();
+                        check(states[state] + L"-" + style.name + L"-" + std::to_wstring(size.pt) + L"pt-" +
+                              std::to_wstring(size.dpi * 100 / 96) + L"pct-frames-" + std::to_wstring(scale));
+                    }
+        // Pictures of each, with the few items most people show.
+        g_settings.overlayLayout = 0; g_settings.overlayItems = few; g_settings.groupScale = {100, 100, 100, 100, 100};
+        for (const int design : {0, 1}) {
+            g_settings.overlayDesign = design;
+            ReleaseOsdCanvas();
+            RenderOverlayNow();
+            SaveOverlayPreview(std::filesystem::path(folder) / (std::wstring(design ? L"tiles-" : L"classic-") + states[state] + L"-300pct.bmp"));
+        }
+    }
+    g_settings = settings; g_snapshot = snapshot; g_analyzer = analyzer; g_liveStats = live; g_fastStats = fast; g_frameGen = frameGen; g_previewSensors = sensors;
+    g_previewMotionRow = {}; g_previewCapText.clear(); g_previewDpi = 0; g_toastUntil = 0;
+    g_antiCheatNotice.clear(); g_conflictNames.clear(); g_conflictShort.clear(); g_overlayNotice.clear(); g_toast.clear();
+    ReleaseOsdCanvas();
+    DeleteDC(dc);
+    for (const auto& [what, count] : found) {
+        std::wstring plain;   // The log takes plain letters only.
+        for (const wchar_t ch : what) plain += ch < 127 ? std::wstring(1, ch) : ch == L'…' ? L"[...]" : ch == L'·' ? L"-" : ch == L'×' ? L"x" : L"?";
+        log << plain << L" (" << count << L"x)\n";
+    }
+    log << (found.empty() ? L"PASSED: " : L"FAILED: ") << overlays << L" overlays\n";
+}
+
 // Sample states for the pictures (--osd-preview and the screenshot build): a game in front, made-up values.
 void SampleOverviewGame(core::LimiterEngine engine) {
     FillPreviewData();
@@ -16291,6 +16442,7 @@ int RunOsdPreview(const std::wstring& folder) {
             g_frameGen = gameFrameGen; g_fastStats = gameStats;
         }
     }
+    OverlayTextCheck(folder);
     g_previewDpi = 0;
     g_previewCap = 0;
     g_previewMotionRow = {};

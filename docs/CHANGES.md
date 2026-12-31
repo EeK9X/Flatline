@@ -5,6 +5,16 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.18
+### Stable
+- Fixed: before a game showed its first frame, only the last letters of "Waiting for frames" were left on the overlay
+- Fixed: warnings, messages and long values on a narrow overlay could end in "…". They now show in full, except very long game file names
+- Fixed: in the Tiles style, the Stutter line ran through "Waiting for frames"
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.18
+
 ## 2.17
 ### Stable
 none

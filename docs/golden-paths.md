@@ -143,6 +143,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     game running steadily below its cap has none (bug fixed in 2.14). The Stutter line has a check box, on in Tiles and off in
     Classic. Unit: SteadyFramesBelowTheCapAreNoStutters, GraphStuttersFollowTheAnalyzersSpikeRule,
     GraphMakesRoomForAGameBelowItsCap. UI: Overview and Overlay rows. Pictures: `--osd-preview`.
+77. No text on the overlay is cut off, off its edge or over other text, in any style and size: while it waits for a game's
+    frames, with the longest values, and with warnings and errors (bug fixed in 2.18). CI: Overlay text check (`--osd-preview`).
 
 ## Updates
 
@@ -248,7 +250,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     cap hands it back to Flatline. It never moves another row. The check box from
     before 2.11 carries over (2.11). Unit: driver_pacing_tests, moved_settings_tests. UI: Experimental section (Overview
     checks); Close (saved settings carry over).
-77. Auto pacing is a switch above the Pacing buttons, on by default. It uses Smooth, goes to Low latency when a game
+79. Auto pacing is a switch above the Pacing buttons, on by default. It uses Smooth, goes to Low latency when a game
     stays below its cap because the graphics card is maxed out, remembers that game, and never picks NVIDIA. The button in
     use is highlighted, under Method too when anti-cheat moves the cap away from Flatline. Clicking a button turns Auto off
     for the game; turning Auto off keeps the pacing in use. The overlay's Pacing item names what paces. The app-wide choice
