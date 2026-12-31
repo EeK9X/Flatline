@@ -8,19 +8,19 @@ namespace spikebuster::core {
 const std::array<GsyncTweak, kGsyncTweakCount>& GsyncTweaks() {
     static const std::array<GsyncTweak, kGsyncTweakCount> tweaks{{
         {GsyncTweakId::FrameDoubling, L"vrrFrameSplitBehavior", kFrameSplitDefault, L"Frame doubling",
-         L"When G-SYNC starts showing each frame twice. Only when needed stops the jumps that OLEDs show as flicker.",
+         L"Shows frames twice at low fps. Only when needed: less flicker.",
          {{L"NVIDIA default", std::nullopt}, {L"Only when needed (less flicker)", kFrameSplitLowest}}},
         {GsyncTweakId::Smoothing, L"enableVrrFrameSmoothing", 3, L"Frame smoothing",
-         L"On: steadier refresh and less OLED flicker, for a little latency. Off: lowest latency.",
+         L"On: less flicker. Off: lowest latency.",
          {{L"On (NVIDIA default)", std::nullopt}, {L"Off", 0u}}},
         {GsyncTweakId::SmoothingMax, L"vrrDeflickerMaxUs", 3000, L"Smoothing limit",
-         L"The most the driver may hold back one frame. Higher evens out bigger swings, but adds latency.",
+         L"Max frame delay. Higher: steadier, more latency.",
          {{L"3 ms (NVIDIA default)", std::nullopt}, {L"1 ms", 1000u}, {L"2 ms", 2000u}, {L"5 ms", 5000u}, {L"8 ms", 8000u}}},
         {GsyncTweakId::SmoothingStrength, L"vrrMonAdj", 50, L"Smoothing strength",
-         L"How much of each long/short frame difference the driver evens out.",
+         L"How strongly uneven frames are evened.",
          {{L"50% (NVIDIA default)", std::nullopt}, {L"25%", 25u}, {L"75%", 75u}, {L"100%", 100u}}},
         {GsyncTweakId::CursorRate, L"minVrrCursorFPS", 30, L"Cursor refresh rate",
-         L"How often the cursor redraws while a game stalls. Lower means less OLED flicker but a choppier cursor.",
+         L"Cursor redraws during stalls. Lower: less flicker, choppier cursor.",
          {{L"30 per second (NVIDIA default)", std::nullopt}, {L"10 per second", 10u}, {L"15 per second", 15u}, {L"20 per second", 20u},
           {L"60 per second", 60u}}},
     }};
@@ -153,7 +153,7 @@ std::wstring PresentMethodStatus(int value) {
 }
 
 const wchar_t* PresentMethodTip() {
-    return L"Shows Vulkan and OpenGL games the way DirectX games are shown: less latency, and G-SYNC in borderless windows.";
+    return L"Vulkan/OpenGL: less latency, G-SYNC in borderless.";
 }
 
 } // namespace spikebuster::core

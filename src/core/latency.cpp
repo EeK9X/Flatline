@@ -21,15 +21,15 @@ const wchar_t* LatencyMetricName(LatencyMetric metric) {
 const wchar_t* LatencyMetricTip(LatencyMetric metric) {
     switch (metric) {
     case LatencyMetric::Pc:
-        return L"From your input to the frame on screen, as NVIDIA measures it. Only in games with NVIDIA Reflex.";
+        return L"Input to screen. Reflex games only.";
     case LatencyMetric::Input:
-        return L"From your mouse or keyboard input to the frame on screen. Move the mouse to measure it.";
+        return L"Mouse/keyboard to screen. Move the mouse to measure.";
     case LatencyMetric::Click:
-        return L"Input lag for mouse clicks only. Click a few times to measure it.";
+        return L"Click to screen. Click a few times.";
     case LatencyMetric::Render:
-        return L"From the game starting a frame to it reaching the display. Works in every game.";
+        return L"Frame start to screen. Every game.";
     case LatencyMetric::Present:
-        return L"From the game finishing a frame to it reaching the display.";
+        return L"Frame finish to screen.";
     default: return L"";
     }
 }
