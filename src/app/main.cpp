@@ -12480,7 +12480,7 @@ void SyncHdrControls() {
     SetTextIfChanged(c.hdrNotes, notes);
     SetTextIfChanged(c.hdrGameNotes, gameNotes);
     const bool hdrOn = g_hdrDisplay.known && g_hdrDisplay.hdrOn;
-    SetTextIfChanged(c.hdrCalibrate, g_hdrDisplay.calibrated == 1 ? L"Calibrate again" : L"Get Windows HDR Calibration");
+    SetTextIfChanged(c.hdrCalibrate, g_hdrDisplay.calibrated == 1 ? L"Calibrate again" : L"Get HDR Calibration");
     EnableWindow(c.hdrCalibrate, hdrOn);
     // Results belong to one game: a new game starts with a fresh button.
     if (!g_hdrFoundFor.empty() && g_hdrFoundFor != g_limiterExe) { g_hdrFound.clear(); g_hdrFoundFor.clear(); g_hdrModsMessage.clear(); }
@@ -14244,7 +14244,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrSwitchNote = AddText(p, kIdHdrSwitchNote, L"", true);
         c.hdrDisplay = AddText(p, kIdHdrDisplay, L"", true);
         c.hdrNotes = AddText(p, kIdHdrNotes, L"", true);
-        c.hdrCalibrate = AddButton(p, kIdHdrCalibrate, L"Get Windows HDR Calibration");
+        c.hdrCalibrate = AddButton(p, kIdHdrCalibrate, L"Get HDR Calibration");
         c.hdrWindowsSettings = AddButton(p, kIdHdrWindowsSettings, L"Windows HDR settings");
         c.hdrGameHeader = AddLabel(p, kIdHdrGameHeader, L"Game");
         c.hdrGame = AddText(p, kIdHdrGame, L"", false);
