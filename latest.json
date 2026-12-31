@@ -1,6 +1,6 @@
 {
-  "version": "2.18.599",
-  "zip": "Flatline-2.18.599-portable.zip",
-  "sha256": "5ac5fe017440d5287ada407e1130e111ca50cc52bf26b025bcfbe4c80373fc5c",
-  "notes": "- Fixed: before a game showed its first frame, only the last letters of \"Waiting for frames\" were left on the overlay\n- Fixed: warnings, messages and long values on a narrow overlay could end in \"…\". They now show in full, except very long game file names\n- Fixed: in the Tiles style, the Stutter line ran through \"Waiting for frames\""
+  "version": "2.19.607",
+  "zip": "Flatline-2.19.607-portable.zip",
+  "sha256": "88888db5e59ef0a4aef6292e3c66a40285daa5d6decf290164f7087f10aee968",
+  "notes": "- Fixed: Make this game HDR called DirectX 12 games that were already running \"not DirectX 11 or 12\". Flatline now says to restart the game, and then it works\n- Fixed: colors stay right however Windows HDR is turned off: in Windows, by another app or as a game closes\n- New Colors slider for Make this game HDR: stronger colors, past what SDR can show\n- Make this game HDR now starts with Brighter highlights, because games hardly looked different without it. Games already using it keep their setting\n- Fix this game's HDR is gray in games with no HDR to fix\n- The ban warning pops up only when Flatline finds anti-cheat, or can't check because the game is closed. A short note stays on the HDR and Motion tabs\n- Make this game HDR is now first on the HDR tab, with what it's doing in the game right under it. Side-by-side buttons are equally wide"
 }

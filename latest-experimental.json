@@ -1,7 +1,7 @@
 {
-  "version": "2.18.599",
-  "zip": "Flatline-2.18.599-experimental-portable.zip",
-  "sha256": "6313e54963596c8d645a85b0685df87537f229a479bfbe11fe1e15e9580a1e50",
+  "version": "2.19.607",
+  "zip": "Flatline-2.19.607-experimental-portable.zip",
+  "sha256": "16c72a7206350cb11764570c87ca42bb49d477343d1bccc3ab29a934bcb8c1ae",
   "channel": "experimental",
-  "notes": "- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.18"
+  "notes": "- Make this game HDR turns Windows HDR on when the game starts and off when it closes. If HDR was already on, it stays on\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.19"
 }
