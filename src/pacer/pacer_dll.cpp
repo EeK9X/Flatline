@@ -1612,9 +1612,12 @@ bool IsDll(const LdrString* name, const wchar_t* dll) {
     return name && name->buffer && name->length / sizeof(wchar_t) == length && _wcsnicmp(name->buffer, dll, length) == 0;
 }
 
+constexpr const wchar_t* kDirect3DDlls[]{L"d3d10.dll", L"d3d10_1.dll", L"d3d11.dll", L"d3d12.dll"};
+
 bool IsWatchedDll(const LdrString* name) {
-    for (const wchar_t* candidate : {L"_nvngx.dll", L"nvngx.dll", L"libxess.dll", L"vulkan-1.dll", L"d3d9.dll", L"opengl32.dll", L"dxgi.dll", L"d3d11.dll", L"d3d12.dll"})
+    for (const wchar_t* candidate : {L"_nvngx.dll", L"nvngx.dll", L"libxess.dll", L"vulkan-1.dll", L"d3d9.dll", L"opengl32.dll", L"dxgi.dll"})
         if (IsDll(name, candidate)) return true;
+    for (const wchar_t* candidate : kDirect3DDlls) if (IsDll(name, candidate)) return true;
     return false;
 }
 
@@ -1622,8 +1625,7 @@ bool IsWatchedDll(const LdrString* name) {
 VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*) {
     if (reason != 1 || !data || !IsWatchedDll(data->baseName) || !g_loadEvent) return;
     const auto module = static_cast<HMODULE>(data->base);
-    if (IsDll(data->baseName, L"d3d11.dll")) flatline::sdrhdr::HoldGame(&HookNow, module, nullptr);
-    if (IsDll(data->baseName, L"d3d12.dll")) flatline::sdrhdr::HoldGame(&HookNow, nullptr, module);
+    for (const wchar_t* dll : kDirect3DDlls) if (IsDll(data->baseName, dll)) flatline::sdrhdr::HoldGame(&HookNow, dll, module);
     if (IsDll(data->baseName, L"vulkan-1.dll")) flatline::sdrhdr::vulkan::HoldGame(module, &HookNow);
     SetEvent(g_loadEvent);
 }
@@ -1631,7 +1633,8 @@ VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*
 // Hooks each graphics API whose DLL is loaded and isn't hooked yet.
 void HookGraphics() {
     if (!g_hooksReady) return;
-    flatline::sdrhdr::HoldGame(&HookNow, GetModuleHandleW(L"d3d11.dll"), GetModuleHandleW(L"d3d12.dll"));   // Loaded before Flatline came.
+    for (const wchar_t* dll : kDirect3DDlls)   // Loaded before Flatline came.
+        if (const HMODULE module = GetModuleHandleW(dll)) flatline::sdrhdr::HoldGame(&HookNow, dll, module);
     const HMODULE vulkan = GetModuleHandleW(L"vulkan-1.dll");   // One that loads from here on is for the next round.
     flatline::sdrhdr::vulkan::HoldGame(vulkan, &HookNow);
     struct Go { bool vulkan; ~Go() { flatline::sdrhdr::LetGameGo(); if (vulkan) flatline::sdrhdr::vulkan::LetGameGo(); } } go{vulkan != nullptr};   // However this ends.

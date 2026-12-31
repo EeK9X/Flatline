@@ -3,6 +3,7 @@
 #pragma once
 
 #include <windows.h>
+#include <d3d10.h>
 #include <d3d11.h>
 #include <d3d12.h>
 #include <dxgi1_4.h>
@@ -17,7 +18,8 @@ constexpr wchar_t kHdrGameClass[] = L"FlatlineHdrGame";
 
 // How the game sets up its picture. Fna: as FNA and Unity games do on Direct3D 11 (Marvel Cosmic Invasion is one): a
 // device made only to look at the card first, a hidden window, three buffers, and a resize before the first frame.
-enum class HdrGameKind { Plain, Fna, Dx12, Vulkan };
+// OneThread: a device that promises to be used from one thread only.
+enum class HdrGameKind { Plain, Fna, Dx12, Vulkan, Dx10, OneThread };
 
 inline int RunDx12HdrGame(HWND window, IDXGIFactory2* factory) {
     const HMODULE d3d12 = LoadLibraryW(L"d3d12.dll");
@@ -103,6 +105,65 @@ inline int RunDx12HdrGame(HWND window, IDXGIFactory2* factory) {
     return 0;
 }
 
+// As games of 2007 do: device and swap chain in one call, the old way of showing frames.
+inline int RunDx10HdrGame(HWND window) {
+    const HMODULE d3d10 = LoadLibraryW(L"d3d10.dll");
+    const auto create = d3d10 ? reinterpret_cast<decltype(&D3D10CreateDeviceAndSwapChain)>(reinterpret_cast<void*>(GetProcAddress(d3d10, "D3D10CreateDeviceAndSwapChain"))) : nullptr;
+    if (!create) return 41;
+    DXGI_SWAP_CHAIN_DESC desc{};
+    desc.BufferDesc.Width = 640;
+    desc.BufferDesc.Height = 360;
+    desc.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    desc.SampleDesc.Count = 1;
+    desc.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    desc.BufferCount = 1;
+    desc.OutputWindow = window;
+    desc.Windowed = TRUE;
+    desc.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+    ID3D10Device* device = nullptr;
+    IDXGISwapChain* chain = nullptr;
+    if (FAILED(create(nullptr, D3D10_DRIVER_TYPE_HARDWARE, nullptr, 0, D3D10_SDK_VERSION, &desc, &chain, &device)) &&
+        FAILED(create(nullptr, D3D10_DRIVER_TYPE_WARP, nullptr, 0, D3D10_SDK_VERSION, &desc, &chain, &device))) return 42;
+    ID3D10Texture2D* back = nullptr;
+    ID3D10RenderTargetView* target = nullptr;
+    ID3D10Texture2D* patch = nullptr;
+    // A window change right after the start, with everything let go of first.
+    if (FAILED(chain->GetBuffer(0, __uuidof(ID3D10Texture2D), reinterpret_cast<void**>(&back))) || FAILED(device->CreateRenderTargetView(back, nullptr, &target))) return 43;
+    device->OMSetRenderTargets(1, &target, nullptr);
+    device->OMSetRenderTargets(0, nullptr, nullptr);
+    target->Release();
+    back->Release();
+    if (FAILED(chain->ResizeBuffers(1, 640, 360, DXGI_FORMAT_R8G8B8A8_UNORM, 0))) return 44;
+    if (FAILED(chain->GetBuffer(0, __uuidof(ID3D10Texture2D), reinterpret_cast<void**>(&back))) || FAILED(device->CreateRenderTargetView(back, nullptr, &target))) return 45;
+    D3D10_TEXTURE2D_DESC tex{};
+    back->GetDesc(&tex);
+    const bool typed = tex.Format == DXGI_FORMAT_R8G8B8A8_UNORM;
+    tex.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    tex.Width = 320;
+    tex.BindFlags = D3D10_BIND_SHADER_RESOURCE;
+    tex.MiscFlags = 0;
+    std::string gray(static_cast<size_t>(tex.Width) * tex.Height * 4, '\x40');
+    const D3D10_SUBRESOURCE_DATA data{gray.data(), tex.Width * 4, 0};
+    if (FAILED(device->CreateTexture2D(&tex, &data, &patch))) return 46;
+    SetWindowTextW(window, typed ? L"typed" : L"other format");
+    const ULONGLONG start = GetTickCount64();
+    MSG message{};
+    while (message.message != WM_QUIT && GetTickCount64() - start < 120000) {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) && message.message != WM_QUIT) DispatchMessageW(&message);
+        const float half[4]{128 / 255.0f, 128 / 255.0f, 128 / 255.0f, 1};
+        ID3D10RenderTargetView* bound = nullptr;
+        if (typed) device->OMSetRenderTargets(1, &target, nullptr);
+        device->OMGetRenderTargets(1, &bound, nullptr);
+        if (bound != target) return 47;
+        bound->Release();
+        device->ClearRenderTargetView(target, half);
+        device->CopySubresourceRegion(back, 0, 320, 0, 0, patch, 0, nullptr);
+        if (FAILED(chain->Present(1, 0))) return 48;
+        Sleep(8);
+    }
+    return 0;
+}
+
 // `loadMs` before it loads DirectX. Its window's title says what the game sees; it closes itself after two minutes.
 inline int RunHdrGame(int loadMs, HdrGameKind kind = HdrGameKind::Plain) {
     WNDCLASSW cls{};
@@ -117,6 +178,11 @@ inline int RunHdrGame(int loadMs, HdrGameKind kind = HdrGameKind::Plain) {
         HWND own = CreateWindowExW(WS_EX_TOPMOST, kHdrGameClass, L"starting", WS_POPUP | WS_VISIBLE, 40, 40, 640, 360, nullptr, nullptr, nullptr, nullptr);
         SetForegroundWindow(own);
         return RunVulkanHdrGame(own);
+    }
+    if (kind == HdrGameKind::Dx10) {
+        HWND own = CreateWindowExW(WS_EX_TOPMOST, kHdrGameClass, L"starting", WS_POPUP | WS_VISIBLE, 40, 40, 640, 360, nullptr, nullptr, nullptr, nullptr);
+        SetForegroundWindow(own);
+        return RunDx10HdrGame(own);
     }
     const HMODULE d3d11 = LoadLibraryW(L"d3d11.dll"), dxgi = LoadLibraryW(L"dxgi.dll");
     using CreateFactory = HRESULT(WINAPI*)(REFIID, void**);
@@ -138,8 +204,9 @@ inline int RunHdrGame(int loadMs, HdrGameKind kind = HdrGameKind::Plain) {
         ID3D11Device* look = nullptr;
         if (SUCCEEDED(createDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &look, nullptr, nullptr))) look->Release();
     }
-    if (FAILED(createDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context)) &&
-        FAILED(createDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, 0, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context))) return 3;
+    const UINT flags = kind == HdrGameKind::OneThread ? D3D11_CREATE_DEVICE_SINGLETHREADED : 0;
+    if (FAILED(createDevice(nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context)) &&
+        FAILED(createDevice(nullptr, D3D_DRIVER_TYPE_WARP, nullptr, flags, nullptr, 0, D3D11_SDK_VERSION, &device, nullptr, &context))) return 3;
     DXGI_SWAP_CHAIN_DESC1 desc{};
     desc.Width = 640;
     desc.Height = 360;

@@ -1,4 +1,4 @@
-// FlatlinePacer.dll: SDR to HDR for Direct3D 11 and 12 games (1.43; math in core/sdr_hdr.h).
+// FlatlinePacer.dll: SDR to HDR for Direct3D 10, 11 and 12 games (1.43; math in core/sdr_hdr.h).
 //
 // When the app turns it on for a game (PacerBlock::sdrHdrOn), hooks go in on
 // DXGI's swap chain creation and on a few swap chain and device functions. An
@@ -36,13 +36,13 @@ bool Wanted();
 bool Installed();
 // 2.16: HoldGame may hold this game (the app asked for it as it loaded this DLL).
 void AllowHold();
-// 2.16: makes the game's first Direct3D 11 or 12 device wait for Install's hooks (at most 3 seconds), so a game that sets
-// up its picture quickly isn't missed. Only while SDR to HDR is on; once per DLL, null when it isn't loaded. `hookNow`
+// 2.16: makes the game's first Direct3D device wait for Install's hooks (at most 3 seconds), so a game that sets
+// up its picture quickly isn't missed. Only while SDR to HDR is on; once per DLL (`module` is `dll`, loaded). `hookNow`
 // also enables. Runs under the loader lock, so neither it nor anything that waits for its locks may load a DLL.
-void HoldGame(AddHookFn hookNow, HMODULE d3d11, HMODULE d3d12);
+void HoldGame(AddHookFn hookNow, const wchar_t* dll, HMODULE module);
 // Install's hooks are enabled, or can't be, for the DLLs it has seen: the game goes on.
 void LetGameGo();
-// Puts the hooks in (from the hook thread, for each of Direct3D 11 and 12 that is loaded).
+// Puts the hooks in (from the hook thread, for each Direct3D that is loaded).
 // The caller enables them. False: nothing hooked.
 bool Install(AddHookFn addHook);
 

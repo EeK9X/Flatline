@@ -12227,7 +12227,7 @@ void ToggleHdrRule(bool core::GameRule::*on, const wchar_t* feature, void (*save
 }
 
 // Said wherever core::SdrHdrWorksIn is false.
-constexpr const wchar_t* kNotForSdrHdr = kExperimentalBuild ? L"Not available: this game isn't DirectX 11, 12 or Vulkan." : L"Not available: this game isn't DirectX 11 or 12.";
+constexpr const wchar_t* kNotForSdrHdr = kExperimentalBuild ? L"Not available: this game isn't DirectX 10 to 12 or Vulkan." : L"Not available: this game isn't DirectX 11 or 12.";
 
 std::wstring SdrHdrStatusText() {
     if (!LimiterHasGame()) return L"Start a game to make it HDR.";
@@ -14272,7 +14272,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrFixStatus = AddText(p, kIdHdrFixStatus, L"", false);
         // 1.43: SDR to HDR.
         c.sdrHdrHeader = AddButton(p, kIdSdrHdrHeader, L"SDR games in HDR");
-        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, kExperimentalBuild ? L"For DirectX 11, 12 and Vulkan games. Online, it can get you banned." : L"For DirectX 11 and 12 games. Online, it can get you banned.", true);
+        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, kExperimentalBuild ? L"For DirectX 10 to 12 and Vulkan games. Online, it can get you banned." : L"For DirectX 11 and 12 games. Online, it can get you banned.", true);
         c.sdrHdrOn = AddButton(p, kIdSdrHdrOn, L"Make this game HDR");
         c.sdrHdrHighlightsLabel = AddLabel(p, kIdSdrHdrHighlightsLabel, L"Highlights");
         c.sdrHdrHighlights = AddCombo(p, kIdSdrHdrHighlights);

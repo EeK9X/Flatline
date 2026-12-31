@@ -1226,12 +1226,13 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
     std::ofstream(folder / L"Profiles" / L"Flatline.ini", std::ios::binary) << "liveConsent=1\nexp.motion.on=1\n";
     struct Case { const wchar_t* game; const char* rule; int loadMs; const wchar_t* what; const wchar_t* kind = L""; };
     const std::vector<Case> cases{{L"hdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts quickly"},
-                            {L"slowhdrgame.exe", "sdr-hdr=1\n", 4000, L"a game that takes 4 seconds"},
+                            {L"slowhdrgame.exe", "sdr-hdr=1\n", 4000, L"a game that takes 4 seconds", L" one-thread"},
                             {L"sdrgame.exe", "sdr-hdr=0\n", 400, L"a game with SDR to HDR off"},
                             {L"steadysdrgame.exe", "sdr-hdr=0\nmotion=steady-motion\n", 1500, L"a game with Steady motion only"},
                             {L"steadyhdrgame.exe", "sdr-hdr=1\nmotion=steady-motion\n", 1500, L"a game with Steady motion too"},
                             {L"fnahdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts as FNA games do", L" fna"},
                             {L"dx12hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 12 game", L" dx12"},
+                            {L"dx10hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 10 game", L" dx10"},
                             {L"vulkanhdrgame.exe", "sdr-hdr=1\n", 400, L"a Vulkan game", L" vulkan"}};
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -1253,7 +1254,7 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
     bool steadyRuns = false;   // Steady motion runs on this machine, without SDR to HDR.
     for (const auto& c : cases) {
         if (!main || only == L"switch") break;
-        if (only == L"vulkan" && !Contains(c.kind, only)) continue;
+        if (!only.empty() && !Contains(c.kind, only)) continue;
         const std::wstring name = L"SDR to HDR, " + std::wstring(c.what) + L": ";
         const bool on = std::string(c.rule).starts_with("sdr-hdr=1");
         HANDLE game = Start(folder / c.game, L"--hdr-game " + std::to_wstring(c.loadMs) + c.kind);
@@ -1354,7 +1355,7 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
         }
         for (const wchar_t* name : {L"lateDx11.exe", L"lateDx12.exe", L"lateVulkan.exe"}) {
             const bool dx12 = Contains(name, L"Dx12"), vulkan = Contains(name, L"Vulkan");
-            if ((only == L"vulkan" && !vulkan) || (vulkan && noVulkan)) continue;
+            if ((!only.empty() && only != L"switch" && !(vulkan && only == L"vulkan")) || (vulkan && noVulkan)) continue;
             const Case late{name, "", 400, L"", dx12 ? L" dx12" : vulkan ? L" vulkan" : L""};
             const std::wstring api = dx12 ? L"dx12" : vulkan ? L"vulkan" : L"dx11", what = L"Windows HDR, " + api + L": ";
             std::ofstream(colors, std::ios::trunc) << "1";
@@ -1412,7 +1413,11 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
 
 int wmain(int argc, wchar_t** argv) {
     if (argc >= 3 && std::wstring(argv[1]) == L"--hdr-game")
-        return RunHdrGame(_wtoi(argv[2]), argc < 4 ? HdrGameKind::Plain : std::wstring(argv[3]) == L"dx12" ? HdrGameKind::Dx12 : std::wstring(argv[3]) == L"vulkan" ? HdrGameKind::Vulkan : HdrGameKind::Fna);
+    {
+        const std::wstring kind = argc < 4 ? L"" : argv[3];
+        return RunHdrGame(_wtoi(argv[2]), kind == L"dx10" ? HdrGameKind::Dx10 : kind == L"dx12" ? HdrGameKind::Dx12 : kind == L"vulkan" ? HdrGameKind::Vulkan :
+                                          kind == L"fna" ? HdrGameKind::Fna : kind == L"one-thread" ? HdrGameKind::OneThread : HdrGameKind::Plain);
+    }
     if (argc == 2 && std::wstring(argv[1]) == L"--stand-in") return RunStandIn();
     if (argc < 4) {
         std::fwprintf(stderr, L"usage: flatline_ui_test <folder with Flatline.exe> <version> <output folder>\n");
