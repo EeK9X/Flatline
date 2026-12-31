@@ -11,8 +11,18 @@ void StrobeGuard::Reset(double oneSecond) {
 }
 
 void StrobeGuard::Restart() {
+    m_checking = std::max(0.0, m_checking - m_clean);   // Leaving the game isn't the display's fault.
     m_proven = m_have = false;
     m_clean = m_suspect = m_newAt = 0;
+    m_lookedAt = m_blind = m_inSecond = 0;
+    m_faultsBefore = faults;
+    m_badSeconds = 0;
+}
+
+void StrobeGuard::TryAgain() {
+    m_hopeless = false;
+    m_checking = 0;
+    Restart();
 }
 
 void StrobeGuard::Fault(StrobeFault what) {
@@ -24,6 +34,34 @@ void StrobeGuard::Fault(StrobeFault what) {
 }
 
 void StrobeGuard::Look(const DisplayLook& look, double period) {
+    Check(look, period);
+    Patience(look.now, !look.timed);
+}
+
+// Is there still hope? Only while the proof runs: once it stands, a miss decides.
+void StrobeGuard::Patience(double now, bool blind) {
+    const double passed = m_lookedAt > 0 ? std::clamp(now - m_lookedAt, 0.0, 0.5 * m_second) : 0;
+    m_lookedAt = now;
+    if (m_proven || GaveUp()) {
+        m_checking = 0;
+        m_blind = m_inSecond = 0;
+        m_faultsBefore = faults;
+        m_badSeconds = 0;
+        return;
+    }
+    m_checking += passed;
+    m_blind = blind ? m_blind + passed : 0;
+    m_inSecond += passed;
+    if (m_inSecond >= m_second) {
+        m_badSeconds = faults - m_faultsBefore >= kBadFaults ? m_badSeconds + 1 : 0;
+        m_faultsBefore = faults;
+        m_inSecond = 0;
+    }
+    m_hopeless = m_badSeconds >= kBadSeconds || m_blind >= kBlindSeconds * m_second ||
+                 m_checking >= std::max(kLeastPatience, kPatience * ProofNeeded()) * m_second;
+}
+
+void StrobeGuard::Check(const DisplayLook& look, double period) {
     if (!look.timed || !(period > 0)) {
         // Without numbers nothing is proven, and a proof that stood is at most a few refreshes old.
         if (!m_have || look.now - m_newAt > kBlindRefreshes * period) {

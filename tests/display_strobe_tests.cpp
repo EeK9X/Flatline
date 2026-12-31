@@ -105,13 +105,15 @@ TEST(SaysWhenSteadyMotionIsTheBetterChoice) {
     CHECK(Has(tv, L"epilepsy"));
     CHECK(!Has(DisplayStrobeSetupText(DisplayStrobeKind::Backlight, 120, 240), L"Steady motion"));
     CHECK(Has(DisplayStrobeSetupText(DisplayStrobeKind::Pulsar, 360, 360), L"turn G-SYNC on"));
+    CHECK(Has(DisplayStrobeSetupText(DisplayStrobeKind::Pulsar, 360, 360), L"For 60 fps games, use ULMB2 60 Hz instead"));
     CHECK(Has(DisplayStrobeSetupText(DisplayStrobeKind::Backlight, 120, 240), L"Turn G-SYNC, FreeSync or Adaptive Sync off"));
 }
 
 TEST(PulsarSaysWhenTheGameLeavesItsRange) {
     CHECK(Has(PulsarStatusText(0, 360), L"Ready"));
     CHECK(Has(PulsarStatusText(212, 360), L"On. The game draws 212 fps"));
-    CHECK(Has(PulsarStatusText(78, 360), L"turns off below 90"));
+    CHECK(Has(PulsarStatusText(78, 360), L"turns off below 90. Lower the game's settings"));
+    CHECK(Has(PulsarStatusText(60, 360), L"turns off below 90. For 60 fps games"));   // Lower settings don't help a game locked to 60.
     CHECK(Has(PulsarStatusText(360, 360), L"frame rate limit"));
     CHECK(Has(PulsarStatusText(342, 360), L"On."));   // NVIDIA's recommended cap at 360 Hz is lower still.
     CHECK(Has(PulsarDriverText(true, true), L"uncheck this game"));

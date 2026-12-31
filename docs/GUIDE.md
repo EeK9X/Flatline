@@ -77,7 +77,7 @@ Pictures on an OLED or LCD stay lit until the next one arrives, and your eyes sm
 
 **Steady motion** shows a new picture on every refresh. It compares the game's last two frames and moves everything on to where it should be at that moment. The new pictures are a good guess, so look for small errors around the edges of fast things. The higher the game's own frame rate, the fewer there are.
 
-**Black frames and CRT beam check your display first.** The picture keeps its normal brightness while you play, and the flashing starts by itself after 2 minutes without a missed refresh. A miss later on stops it with the next picture, and the check starts over with a longer wait. The third miss ends it until the game restarts. Switching to another window also starts the check over.
+**Black frames and CRT beam check your display first.** The picture keeps its normal brightness while you play, and the flashing starts by itself after 15 seconds without a missed refresh. The game keeps its frame rate during the check. If your display can't pass, Flatline turns the mode off within seconds, or after a minute when it only misses now and then, and says why. **Steady motion** works on such displays. To check again, pick **Off**, then the mode. A miss after the flashing has started stops it with the next picture, and the check starts over with a longer wait. The third miss ends it until the game restarts. Switching to another window also starts the check over.
 
 ### What it changes on your PC
 
@@ -109,6 +109,7 @@ With **60 fps · display at 120 Hz**, the display switches to 120 Hz while the g
 Some monitors and TVs have their own version of this: G-SYNC Pulsar, a flashing backlight (ULMB, ELMB, DyAc, PureXP, MPRT, Aim Stabilizer) or black frames (LED Clear Motion on Samsung, OLED Motion on LG, ELMB on ASUS). **Set up display strobing** adds a mode that works with it.
 
 - **G-SYNC Pulsar** needs G-SYNC on and an NVIDIA card. It turns itself off below 90 fps, or 75 if you lower that in the monitor's menu. Keep a cap below the refresh rate, and update the monitor's firmware: updates in 2026 removed double images at low frame rates.
+- **60 fps games on a Pulsar monitor:** use ULMB2 60 Hz instead, which needs firmware 1.1.4 or later. Turn G-SYNC off in the NVIDIA app, pick 60 Hz in Windows, turn ULMB2 60 Hz on in the monitor's menu, and turn V-SYNC on in the game. Then set the display up again as a flashing backlight. It flickers more than Pulsar, most of all on still pictures.
 - **The others** need G-SYNC, FreeSync or VRR off, and a refresh rate they work at. A rate below the display's highest often leaves fewer ghost images. A shorter pulse width is sharper and darker.
 - Don't combine them with Black frames or CRT beam. Two kinds of flashing at once double or darken the picture.
 
