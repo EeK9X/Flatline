@@ -32,6 +32,8 @@ enum class OsdItem : int {
     // 2.02: the frames the game drew itself and the ones frame generation added, as two rows.
     // Only there in games where something can generate frames (core/frame_gen.h).
     RealFps,
+    // What paces the game under Flatline's limiter (Smooth, Low latency, NVIDIA), and whether Auto picked it.
+    Pacing,
     Count
 };
 

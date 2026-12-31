@@ -47,6 +47,7 @@ TEST(InGameShortcutTextsSayWhatChanged) {
     CHECK_EQ(CapShortcutText(LimiterMode::Manual, 60, true), std::wstring(L"Cap 60 fps · saved for this game · driver cap: some games need a restart"));
     CHECK_EQ(PacingShortcutText(1, true), std::wstring(L"Pacing: Low latency · saved for this game"));
     CHECK_EQ(PacingShortcutText(2, true), std::wstring(L"Pacing: NVIDIA · saved for this game"));
+    CHECK_EQ(PacingShortcutText(-1, true), std::wstring(L"Pacing: Auto · saved for this game"));
     CHECK_EQ(PacingShortcutText(0, false), std::wstring(L"Pacing: Smooth · saved for this game · used with Flatline's own limiter"));
 }
 

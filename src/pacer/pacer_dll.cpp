@@ -181,6 +181,7 @@ core::DriverIntervalRamp g_driverRamp;   // 1.57: Flicker Guard for the NVIDIA d
 int64_t g_gameStart = 0;          // When the game was let go for the frame it is making (0: unknown).
 double g_avgCutWaitTicks = 0;
 double g_avgQueued = -1;          // Frames waiting for the GPU at the start of a frame, smoothed (-1: no fence).
+bool g_markLate = false;          // It couldn't be: Vulkan, joined after the game set up its graphics.
 bool g_fenceFrame = false;        // The frame just presented was marked with a GPU fence.
 int64_t g_markQpc = 0;           // When the frame just presented was marked.
 int64_t g_prevMarkQpc = 0;       // When the frame before it was marked.
@@ -203,10 +204,10 @@ struct FrameSource {
     bool openGl = false;
 };
 
-// Marks the frame for the load-based cap: Running, or why the GPU can't be asked.
-core::LoadCapState MarkLoadFrame(const FrameSource& source) {
+// Marks the end of the frame's GPU work: Running, or why the GPU can't be asked. `submit`: gpufence::MarkFrame.
+core::LoadCapState MarkGameFrame(const FrameSource& source, bool submit) {
     bool marked = false;
-    if (source.dxgi) marked = flatline::gpufence::MarkFrame(source.dxgi, true);
+    if (source.dxgi) marked = flatline::gpufence::MarkFrame(source.dxgi, submit);
     else if (source.d3d9) marked = flatline::gpufence::MarkFrameD3D9(source.d3d9);
     else if (source.d3d9Chain) {
         IDirect3DDevice9* device = nullptr;
@@ -238,8 +239,9 @@ void LoadCapBeforeWait(core::PacerBlock* block, const FrameSource& source, int64
         g_loadStart = 0;
         return;
     }
-    const core::LoadCapState state = MarkLoadFrame(source);
-    g_fenceFrame = state == core::LoadCapState::Running && flatline::gpufence::Supported();   // The GPU lag cut needs a real fence.
+    const core::LoadCapState state = MarkGameFrame(source, true);
+    g_fenceFrame = state == core::LoadCapState::Running;
+    g_markLate = state == core::LoadCapState::LateLoad;
     g_prevMarkQpc = g_markQpc;
     g_markQpc = g_fenceFrame ? Qpc() : 0;
     if (state != core::LoadCapState::Running) {
@@ -325,7 +327,7 @@ void UpdateLowLatencyStatsLocked(core::PacerBlock* block, bool lowLatency, bool 
         return;
     }
     core::GpuCutState state = core::GpuCutState::Off;
-    if (cutOn) state = !fence ? core::GpuCutState::NoFence : cutting ? core::GpuCutState::Cutting : core::GpuCutState::Ready;
+    if (cutOn) state = !fence ? (g_markLate ? core::GpuCutState::LateLoad : core::GpuCutState::NoFence) : cutting ? core::GpuCutState::Cutting : core::GpuCutState::Ready;
     block->gpuCutState = static_cast<int32_t>(state);
     block->leadUs = g_pacer->Active() ? static_cast<int32_t>(TicksToUs(g_lead->Lead(g_pacer->IntervalTicks()))) : 0;
     block->gpuFrameUs = g_gpuCut->Engaged() ? static_cast<int32_t>(TicksToUs(g_gpuCut->GpuFrameTicks())) : 0;
@@ -350,7 +352,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
         // 1.57: left Low latency while the NVIDIA driver paced: turn its mode off.
         if (flatline::nvsleep::Active()) {
             core::DriverPacingState state{};
-            flatline::nvsleep::AfterPresent(core::DriverPacingRequest::Off, 0, state);
+            flatline::nvsleep::AfterPresent(core::DriverPacingRequest::Off, 0, 0, state);
             block->driverPacingState = static_cast<int32_t>(state);
             block->driverIntervalUs = 0;
         }
@@ -382,7 +384,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
             const auto request = static_cast<core::DriverPacingRequest>(block->driverPacing);
             const uint32_t intervalUs = g_driverRamp.Step(core::DriverIntervalUs(milliFps), ramp != 0);
             core::DriverPacingState state{};
-            const bool driver = flatline::nvsleep::AfterPresent(request, intervalUs, state);
+            const bool driver = flatline::nvsleep::AfterPresent(request, intervalUs, static_cast<double>(block->lastIntervalUs), state);
             block->driverPacingState = static_cast<int32_t>(state);
             block->driverIntervalUs = driver ? static_cast<int32_t>(intervalUs) : 0;
             if (driver) {
@@ -413,7 +415,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
                 const double gpuFrameMs = g_gpuCut->GpuFrameTicks() * 1000.0 / static_cast<double>(g_qpcFrequency);
                 const DWORD timeoutMs = static_cast<DWORD>(std::clamp(gpuFrameMs * 2.0 + 5.0, 20.0, 100.0));
                 const int64_t waitStart = Qpc();
-                const bool waited = flatline::gpufence::WaitAllButNewest(timeoutMs, doneAt);
+                const bool waited = flatline::gpufence::WaitAllButNewest(timeoutMs, doneAt, [] { g_waiter.Nap(g_qpcFrequency / 4000); });
                 AcquireSRWLockExclusive(&g_lock);
                 g_gpuCut->OnFrame(waited, doneAt, g_prevMarkQpc, waited ? static_cast<double>(doneAt - waitStart) : -1.0);
                 if (waited) {
@@ -449,9 +451,14 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
         return;
     }
 
-    // 1.57: the device for NVIDIA driver pacing (Direct3D 11 and 12 only).
-    if (lowLatency && block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On)) {
+    // 1.57: the device for NVIDIA driver pacing. Also while its mode is still on, to turn it off on the right one.
+    if ((lowLatency && block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On)) || flatline::nvsleep::Active()) {
         if (swapChain) flatline::nvsleep::NoteSwapChain(swapChain);
+        else if (source.d3d9) flatline::nvsleep::NoteDeviceD3D9(source.d3d9);
+        else if (IDirect3DDevice9* device = nullptr; source.d3d9Chain && SUCCEEDED(source.d3d9Chain->GetDevice(&device)) && device) {
+            flatline::nvsleep::NoteDeviceD3D9(device);
+            device->Release();
+        }
         else flatline::nvsleep::Forget();
     }
     if (lowLatency && flatline::nvsleep::Active()) {
@@ -461,6 +468,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
         g_lastRelease = now;
         WriteHookName(api);
         ReleaseSRWLockExclusive(&g_lock);
+        if (g_fenceFrame) flatline::gpufence::Forget();   // Not needed while the driver paces.
         g_fenceFrame = false;
         g_loadOn = false;
         return;
@@ -501,16 +509,17 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
     }
     ReleaseSRWLockExclusive(&g_lock);
 
-    // Marks the end of this frame's GPU work (Direct3D 11.3+ and 12), for the
-    // queue reading and the GPU lag cut. Other APIs: no fence.
+    // Marks the end of this frame's GPU work, for the queue reading and the GPU lag cut.
     if (g_loadOn) {
         // 1.90: marked before the wait already (LoadCapBeforeWait).
     } else if (lowLatency) {
-        g_fenceFrame = swapChain && flatline::gpufence::MarkFrame(swapChain);
+        const core::LoadCapState mark = MarkGameFrame(source, false);
+        g_fenceFrame = mark == core::LoadCapState::Running;
+        g_markLate = mark == core::LoadCapState::LateLoad;
         g_prevMarkQpc = g_markQpc;
         g_markQpc = g_fenceFrame ? Qpc() : 0;
-        if (!swapChain) flatline::gpufence::Forget();
     } else {
+        if (g_fenceFrame) flatline::gpufence::Forget();   // Left Low latency: let go of the game's objects.
         g_fenceFrame = false;
     }
 }

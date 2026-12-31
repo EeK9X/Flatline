@@ -35,4 +35,9 @@ void MoveTestedSettings(std::map<std::wstring, std::wstring>& settings, bool wen
 // on Low latency move to NVIDIA. True when the switch was in the file: save both after it.
 bool MoveDriverPacing(std::map<std::wstring, std::wstring>& settings, GameRules& rules, int& pacing);
 
+// Games without a pacing of their own used the app-wide choice (`pacing`) until Auto took its place.
+// Games Flatline already knows keep it as their own; `pacing` goes to Smooth, its value from then on.
+// True when something moved: save both after it.
+bool MoveAppPacing(GameRules& rules, int& pacing);
+
 } // namespace spikebuster::core

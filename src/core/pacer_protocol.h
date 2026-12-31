@@ -394,9 +394,10 @@ enum HdrFixState : int32_t {
 // What the GPU lag cut is doing (PacerBlock::gpuCutState).
 enum class GpuCutState : int32_t {
     Off = 0,          // Not Low latency, turned off, or no frame yet.
-    NoFence = 1,      // The game's graphics API can't tell when the GPU is done (only Direct3D 11.3+ and 12 can).
+    NoFence = 1,      // The game can't be asked when the GPU is done (older OpenGL).
     Ready = 2,        // On, and the GPU keeps up: nothing to cut.
     Cutting = 3,      // The GPU is the bottleneck: frames start just in time.
+    LateLoad = 4,     // Vulkan: Flatline joined after the game set up its graphics. Works from the next start (joinAtStart).
 };
 
 constexpr uint32_t kMotionStartRing = 128;

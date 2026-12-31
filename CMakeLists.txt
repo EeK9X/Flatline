@@ -52,6 +52,7 @@ add_library(spikebuster_core STATIC
     src/core/limiter_store.cpp
     src/core/low_latency.cpp
     src/core/load_cap.cpp
+    src/core/auto_pacing.cpp
     src/core/driver_pacing.cpp
     src/core/motion.cpp
     src/core/moved_settings.cpp
@@ -153,12 +154,13 @@ if(WIN32)
     set_source_files_properties(${MINHOOK_ROOT}/src/buffer.c ${MINHOOK_ROOT}/src/hook.c ${MINHOOK_ROOT}/src/trampoline.c
         ${MINHOOK_ROOT}/src/hde/${FLATLINE_HDE}.c PROPERTIES COMPILE_OPTIONS "/W0")
     target_link_libraries(FlatlinePacer PRIVATE user32 uuid)
-    # 1.57 (Experimental): NVIDIA driver low latency (src/pacer/nv_sleep.cpp). NVAPI (MIT)
-    # has no 32-bit library here, so FlatlinePacer32.dll builds without it.
+    # 1.57: NVIDIA driver low latency (src/pacer/nv_sleep.cpp), NVAPI (MIT).
     target_include_directories(FlatlinePacer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nvapi)
     set_source_files_properties(src/pacer/nv_sleep.cpp PROPERTIES COMPILE_OPTIONS "/W0")
     if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         target_link_libraries(FlatlinePacer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nvapi/amd64/nvapi64.lib)
+    else()
+        target_link_libraries(FlatlinePacer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nvapi/x86/nvapi.lib)
     endif()
     install(TARGETS FlatlinePacer RUNTIME DESTINATION .)
 endif()
@@ -424,6 +426,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/low_latency_tests.cpp
         tests/load_cap_tests.cpp
         tests/driver_pacing_tests.cpp
+        tests/auto_pacing_tests.cpp
         tests/property_tests.cpp
     )
     target_link_libraries(spikebuster_tests PRIVATE spikebuster_core)
