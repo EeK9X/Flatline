@@ -51,6 +51,7 @@
 #include "pacer/motion_dxgi.h"
 #include "pacer/motion_presenter.h"
 #include "pacer/motion_d3d9.h"
+#include "pacer/sdr_hdr_screen.h"
 #include "pacer/motion_vulkan.h"
 #include "pacer/dxgi_join.h"
 
@@ -779,6 +780,8 @@ void STDMETHODCALLTYPE HookExecuteCommandLists(ID3D12CommandQueue* queue, UINT c
 
 // OpenGL: the cap only. Motion clarity reports "not supported" here (1.60).
 BOOL WINAPI HookSwapBuffers(HDC dc) {
+    // Wine shows Direct3D frames with OpenGL, on a thread of its own and through gdi32: not an OpenGL game.
+    if (g_block && g_block->presentApi && g_block->presentApi != core::kMotionApiOpenGl && GetModuleHandleW(L"wined3d.dll")) return g_swapBuffers(dc);
     NotePresentApi(core::kMotionApiOpenGl, _ReturnAddress());
     HWND window = WindowFromDC(dc);
     const bool pace = t_depth == 0 && IsPrimarySwapChain(window ? static_cast<void*>(window) : static_cast<void*>(dc));
@@ -791,6 +794,7 @@ BOOL WINAPI HookSwapBuffers(HDC dc) {
     // 1.60: motion clarity has no display-paced presenter on OpenGL yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiOpenGl, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
+    if (pace) flatline::sdrhdr::screen::PresentOpenGl(window);
     const BOOL ok = g_swapBuffers(dc);
     if (capWaits) Pace(L"OpenGL SwapBuffers", false);
     --t_depth;
@@ -813,6 +817,7 @@ HRESULT D3D9Paced(void* key, const wchar_t* api, const flatline::motion::d3d9::P
     // 1.60: motion clarity has no display-paced presenter on Direct3D 9 yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiD3D9, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
+    if (pace) flatline::sdrhdr::screen::PresentD3D9(call.device, call.swapChain, call.window);
     HRESULT hr = S_OK;
     if (call.swapPresent) hr = call.swapPresent(call.swapChain, call.source, call.dest, call.window, call.dirty, call.flags);
     else if (call.presentEx) hr = call.presentEx(static_cast<IDirect3DDevice9Ex*>(call.device), call.source, call.dest, call.window, call.dirty, call.flags);

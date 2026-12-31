@@ -12227,7 +12227,7 @@ void ToggleHdrRule(bool core::GameRule::*on, const wchar_t* feature, void (*save
 }
 
 // Said wherever core::SdrHdrWorksIn is false.
-constexpr const wchar_t* kNotForSdrHdr = kExperimentalBuild ? L"Not available: this game isn't DirectX 10 to 12 or Vulkan." : L"Not available: this game isn't DirectX 11 or 12.";
+constexpr const wchar_t* kNotForSdrHdr = L"Not available: this game isn't DirectX 11 or 12.";
 
 std::wstring SdrHdrStatusText() {
     if (!LimiterHasGame()) return L"Start a game to make it HDR.";
@@ -12251,7 +12251,8 @@ std::wstring SdrHdrStatusText() {
         if (live.hdrMadeBy == core::HdrMadeBy::Phosphor) return L"Off: Phosphor's HDR switch already makes this game HDR. Turn one of them off.";   // 1.58
         return L"Off: the game has its own HDR on. Fix this game's HDR is for that.";
     case core::kSdrHdrUnsupported:
-        if (live.sdrHdrReason == core::kSdrHdrReasonApi) return kNotForSdrHdr;
+        if (live.sdrHdrReason == core::kSdrHdrReasonApi) return kExperimentalBuild ? L"Restart the game to see it in HDR." : kNotForSdrHdr;
+        if (live.sdrHdrReason == core::kSdrHdrReasonFullscreen) return L"Set the game to borderless or windowed to get HDR.";
         return L"Not available: this game's picture format can't be converted.";
     case core::kSdrHdrBlocked:
         switch (live.sdrHdrReason) {
@@ -14272,7 +14273,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrFixStatus = AddText(p, kIdHdrFixStatus, L"", false);
         // 1.43: SDR to HDR.
         c.sdrHdrHeader = AddButton(p, kIdSdrHdrHeader, L"SDR games in HDR");
-        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, kExperimentalBuild ? L"For DirectX 10 to 12 and Vulkan games. Online, it can get you banned." : L"For DirectX 11 and 12 games. Online, it can get you banned.", true);
+        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, kExperimentalBuild ? L"Online, it can get you banned." : L"For DirectX 11 and 12 games. Online, it can get you banned.", true);
         c.sdrHdrOn = AddButton(p, kIdSdrHdrOn, L"Make this game HDR");
         c.sdrHdrHighlightsLabel = AddLabel(p, kIdSdrHdrHighlightsLabel, L"Highlights");
         c.sdrHdrHighlights = AddCombo(p, kIdSdrHdrHighlights);

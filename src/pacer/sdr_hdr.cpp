@@ -69,6 +69,36 @@ bool DisplayInHdr() {
     return !g_atStart || !b || b->testHdrDisplay || b->hdrDisplayOn;
 }
 
+namespace {
+
+// Whether the window's display is in HDR, for PacerBlock::hdrDisplayOn. Asks Windows again only when a display changed.
+int32_t DisplayState(HWND window) {
+    static IDXGIFactory1* factory = nullptr;
+    static HMONITOR monitor = nullptr;
+    static int32_t state = -1;
+    if (g_block && g_block->testHdrDisplay) return 1;
+    if (!window) return -1;
+    const HMONITOR on = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+    if (factory && on == monitor && factory->IsCurrent()) return state;
+    if (factory) factory->Release();
+    factory = flatline::motion::NewDxgiFactory();
+    monitor = on;
+    bool hdr = false;
+    state = factory && flatline::motion::PeakNitsForWindow(window, &hdr, nullptr, factory) > 0 ? (hdr ? 1 : 0) : -1;
+    return state;
+}
+
+} // namespace
+
+void FollowDisplay(HWND window, bool now) {
+    static ULONGLONG checked = 0;
+    const ULONGLONG ms = GetTickCount64();
+    auto* b = g_block;
+    if (!b || (!now && ms - checked < 1000)) return;
+    checked = ms;
+    if (const int32_t state = DisplayState(window); b->hdrDisplayOn != state) b->hdrDisplayOn = state;
+}
+
 void WriteState(int32_t state, int32_t reason) {
     core::PacerBlock* b = g_block;
     if (!b) return;
@@ -928,6 +958,17 @@ private:
     ID3D11RenderTargetView* m_realRtv = nullptr;
 };
 
+class OwnPicture11 final : public OwnPicture {
+public:
+    ~OwnPicture11() override { m_chain->Release(); }
+    bool Init(IDXGISwapChain* swapChain, ID3D11Device* device) { return m_chain->Init(swapChain, device, nullptr, DXGI_FORMAT_B8G8R8A8_UNORM, 0); }
+    ID3D11Texture2D* Input() const override { return static_cast<ID3D11Texture2D*>(m_chain->StandIn(0)); }
+    void Draw() override { m_chain->Draw(); }
+
+private:
+    D3D11Chain* m_chain = new D3D11Chain();
+};
+
 // Under g_lock (shared or exclusive).
 DXGI_FORMAT StandInFormatLocked(const void* resource) {
     for (Chain* c : g_chains)
@@ -990,6 +1031,13 @@ private:
 };
 
 } // namespace
+
+std::unique_ptr<OwnPicture> OwnPicture::Make(IDXGISwapChain* swapChain, ID3D11Device* device) {
+    auto picture = std::make_unique<OwnPicture11>();
+    if (!picture->Init(swapChain, device)) return nullptr;
+    SetSwapChainColorSpace(swapChain, DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+    return picture;
+}
 
 // A Direct3D DLL from the game's folder that runs on Vulkan (DXVK, vkd3d-proton).
 // ReShade, Special K and other proxies with the same file name aren't one:
@@ -1663,7 +1711,7 @@ std::atomic<ULONGLONG> g_gateEnds{0};
 bool OnHookThread() { return GetCurrentThreadId() == g_hookThread; }
 
 void WaitForHooks(const std::atomic<bool>& ready) {
-    if (ready || !Wanted() || OnHookThread()) return;
+    if (ready || !Wanted() || OnHookThread() || t_depth > 0) return;   // Flatline's own devices don't need them.
     ULONGLONG ends = 0;
     const ULONGLONG now = GetTickCount64();
     if (g_gateEnds.compare_exchange_strong(ends, now + kGateMs)) ends = now + kGateMs;

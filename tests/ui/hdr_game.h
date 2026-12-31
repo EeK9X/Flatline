@@ -3,6 +3,7 @@
 #pragma once
 
 #include <windows.h>
+#include <d3d9.h>
 #include <d3d10_1.h>
 #include <d3d11.h>
 #include <d3d12.h>
@@ -19,7 +20,7 @@ constexpr wchar_t kHdrGameClass[] = L"FlatlineHdrGame";
 // How the game sets up its picture. Fna: as FNA and Unity games do on Direct3D 11 (Marvel Cosmic Invasion is one): a
 // device made only to look at the card first, a hidden window, three buffers, and a resize before the first frame.
 // OneThread: a device that promises to be used from one thread only.
-enum class HdrGameKind { Plain, Fna, Dx12, Vulkan, Dx10, OneThread };
+enum class HdrGameKind { Plain, Fna, Dx12, Vulkan, Dx10, OneThread, Dx9, OpenGl };
 
 inline int RunDx12HdrGame(HWND window, IDXGIFactory2* factory) {
     const HMODULE d3d12 = LoadLibraryW(L"d3d12.dll");
@@ -164,6 +165,87 @@ inline int RunDx10HdrGame(HWND window) {
     return 0;
 }
 
+inline int RunDx9HdrGame(HWND window) {
+    const HMODULE dll = LoadLibraryW(L"d3d9.dll");
+    const auto create = dll ? reinterpret_cast<IDirect3D9*(WINAPI*)(UINT)>(reinterpret_cast<void*>(GetProcAddress(dll, "Direct3DCreate9"))) : nullptr;
+    IDirect3D9* d3d = create ? create(D3D_SDK_VERSION) : nullptr;
+    if (!d3d) return 51;
+    D3DPRESENT_PARAMETERS params{};
+    params.Windowed = TRUE;
+    params.SwapEffect = D3DSWAPEFFECT_DISCARD;
+    params.BackBufferFormat = D3DFMT_X8R8G8B8;
+    params.BackBufferWidth = 320;
+    params.BackBufferHeight = 180;
+    params.hDeviceWindow = window;
+    params.PresentationInterval = D3DPRESENT_INTERVAL_ONE;
+    IDirect3DDevice9* device = nullptr;
+    if (FAILED(d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &params, &device))) return 52;
+    const auto frame = [&](LONG width, LONG height) {
+        const D3DRECT right{width / 2, 0, width, height};
+        device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(128, 128, 128), 1, 0);
+        device->Clear(1, &right, D3DCLEAR_TARGET, D3DCOLOR_XRGB(64, 64, 64), 1, 0);
+        return SUCCEEDED(device->Present(nullptr, nullptr, nullptr, nullptr));
+    };
+    const ULONGLONG start = GetTickCount64();
+    MSG message{};
+    bool resized = false;
+    while (message.message != WM_QUIT && GetTickCount64() - start < 120000) {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) && message.message != WM_QUIT) DispatchMessageW(&message);
+        if (!frame(static_cast<LONG>(params.BackBufferWidth), static_cast<LONG>(params.BackBufferHeight))) return 53;
+        if (!resized && GetTickCount64() - start > 2000) {   // A new resolution fails while anyone still holds video memory of the old one.
+            resized = true;
+            params.BackBufferWidth = 640;
+            params.BackBufferHeight = 360;
+            if (FAILED(device->Reset(&params))) return 54;
+            SetWindowTextW(window, L"typed");
+        }
+        Sleep(8);
+    }
+    return 0;
+}
+
+// Through gdi32 and opengl32 by name, so the test program itself doesn't load OpenGL.
+inline int RunOpenGlHdrGame(HWND window) {
+    const HMODULE dll = LoadLibraryW(L"opengl32.dll");
+    if (!dll) return 61;
+    const auto get = [&](const char* name) { return reinterpret_cast<void*>(GetProcAddress(dll, name)); };
+    const auto createContext = reinterpret_cast<HGLRC(WINAPI*)(HDC)>(get("wglCreateContext"));
+    const auto makeCurrent = reinterpret_cast<BOOL(WINAPI*)(HDC, HGLRC)>(get("wglMakeCurrent"));
+    const auto clearColor = reinterpret_cast<void(WINAPI*)(float, float, float, float)>(get("glClearColor"));
+    const auto clear = reinterpret_cast<void(WINAPI*)(unsigned)>(get("glClear"));
+    const auto scissor = reinterpret_cast<void(WINAPI*)(int, int, int, int)>(get("glScissor"));
+    const auto enable = reinterpret_cast<void(WINAPI*)(unsigned)>(get("glEnable"));
+    const auto disable = reinterpret_cast<void(WINAPI*)(unsigned)>(get("glDisable"));
+    const auto getInteger = reinterpret_cast<void(WINAPI*)(unsigned, int*)>(get("glGetIntegerv"));
+    const auto pixelStore = reinterpret_cast<void(WINAPI*)(unsigned, int)>(get("glPixelStorei"));
+    const HDC dc = GetDC(window);
+    PIXELFORMATDESCRIPTOR format{sizeof(format), 1, PFD_DRAW_TO_WINDOW | PFD_SUPPORT_OPENGL | PFD_DOUBLEBUFFER, PFD_TYPE_RGBA, 32};
+    if (!SetPixelFormat(dc, ChoosePixelFormat(dc, &format), &format)) return 62;
+    const HGLRC context = createContext(dc);
+    if (!context || !makeCurrent(dc, context)) return 63;
+    if (!reinterpret_cast<PROC(WINAPI*)(LPCSTR)>(get("wglGetProcAddress"))("glBindFramebuffer")) return 30;   // Windows' own OpenGL 1.1: no driver here.
+    pixelStore(0x0D05, 2);   // Pack alignment: the game's own state, checked every frame.
+    SetWindowTextW(window, L"typed");
+    const ULONGLONG start = GetTickCount64();
+    MSG message{};
+    while (message.message != WM_QUIT && GetTickCount64() - start < 120000) {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) && message.message != WM_QUIT) DispatchMessageW(&message);
+        int alignment = 0;
+        getInteger(0x0D05, &alignment);
+        if (alignment != 2) return 64;
+        disable(0x0C11);
+        clearColor(128 / 255.0f, 128 / 255.0f, 128 / 255.0f, 1);
+        clear(0x4000);
+        enable(0x0C11);
+        scissor(320, 0, 320, 360);
+        clearColor(64 / 255.0f, 64 / 255.0f, 64 / 255.0f, 1);
+        clear(0x4000);
+        SwapBuffers(dc);
+        Sleep(8);
+    }
+    return 0;
+}
+
 // `loadMs` before it loads DirectX. Its window's title says what the game sees; it closes itself after two minutes.
 inline int RunHdrGame(int loadMs, HdrGameKind kind = HdrGameKind::Plain) {
     WNDCLASSW cls{};
@@ -179,10 +261,10 @@ inline int RunHdrGame(int loadMs, HdrGameKind kind = HdrGameKind::Plain) {
         SetForegroundWindow(own);
         return RunVulkanHdrGame(own);
     }
-    if (kind == HdrGameKind::Dx10) {
+    if (kind == HdrGameKind::Dx10 || kind == HdrGameKind::Dx9 || kind == HdrGameKind::OpenGl) {
         HWND own = CreateWindowExW(WS_EX_TOPMOST, kHdrGameClass, L"starting", WS_POPUP | WS_VISIBLE, 40, 40, 640, 360, nullptr, nullptr, nullptr, nullptr);
         SetForegroundWindow(own);
-        return RunDx10HdrGame(own);
+        return kind == HdrGameKind::Dx10 ? RunDx10HdrGame(own) : kind == HdrGameKind::Dx9 ? RunDx9HdrGame(own) : RunOpenGlHdrGame(own);
     }
     const HMODULE d3d11 = LoadLibraryW(L"d3d11.dll"), dxgi = LoadLibraryW(L"dxgi.dll");
     using CreateFactory = HRESULT(WINAPI*)(REFIID, void**);

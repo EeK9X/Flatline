@@ -8,6 +8,7 @@
 
 #include "core/motion.h"
 #include "pacer/gpu_fence.h"
+#include "pacer/sdr_hdr_screen.h"
 #include "pacer/motion_loop.h"
 #include "pacer/shader_compiler.h"
 
@@ -420,6 +421,7 @@ HRESULT STDMETHODCALLTYPE CreateDeviceExDetour(IDirect3D9Ex* d3d, UINT adapter, 
 // Before a Reset: let go of Flatline's video memory on this device.
 void BeforeReset(IDirect3DDevice9* device) {
     gpufence::ForgetD3D9(device);
+    sdrhdr::screen::ForgetD3D9(device);
     AcquireSRWLockExclusive(&g_lock);
     if (g_engine && g_engine->Device() == device) { DestroyEngine(); Reset(); }
     if (g_engineDevice == device) g_engineDevice = nullptr;
@@ -454,7 +456,7 @@ template <int N>
 ULONG STDMETHODCALLTYPE ReleaseDetour(IUnknown* object) {
     const ULONG left = reinterpret_cast<ReleaseFn>(g_releaseSlots.original[N])(object);
     if (t_releasing || left == 0) return left;
-    const ULONG markers = gpufence::D3D9Refs(object);   // 1.95: the load-based cap's.
+    const ULONG markers = gpufence::D3D9Refs(object) + sdrhdr::screen::D3D9Refs(object);   // 1.95: the load-based cap's. 2.21: SDR to HDR's.
     if (!g_engine && !markers) return left;
     AcquireSRWLockExclusive(&g_lock);
     ULONG result = left;
@@ -462,6 +464,7 @@ ULONG STDMETHODCALLTYPE ReleaseDetour(IUnknown* object) {
     if (left <= markers + (engine ? g_engine->OwnRefs() : 0)) {
         t_releasing = true;
         gpufence::ForgetD3D9(object);
+        sdrhdr::screen::ForgetD3D9(object);
         t_releasing = false;
         if (engine) {
             DestroyEngine();

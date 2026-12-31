@@ -409,7 +409,7 @@ jobs:
           cmake --build buildx --config Release --parallel --target Flatline
           if (-not (Test-Path buildx/Release/Flatline.exe)) { Write-Error "No Experimental Flatline.exe"; exit 1 }
 
-      # Vulkan has no driver on these machines: Mesa's and Khronos' loader, for the test below only.
+      # Vulkan and OpenGL have no driver on these machines: Mesa's and Khronos' loader, for the test below only.
       - name: Keep the Vulkan driver
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)
         uses: actions/cache@v4
@@ -417,7 +417,7 @@ jobs:
           path: drivers
           key: windows-vulkan-${{ hashFiles('tests/windows/get_drivers.ps1') }}
 
-      - name: Vulkan driver for the tests
+      - name: Drivers for the tests
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)
         shell: pwsh
         run: ./tests/windows/get_drivers.ps1 drivers
@@ -434,11 +434,14 @@ jobs:
           $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$bin`"", "`"$env:SPIKEBUSTER_VERSION Experimental`"", "`"$out`"") -PassThru -NoNewWindow
           if (-not $proc.WaitForExit(600000)) { $proc.Kill(); Write-Error "UI tests timed out"; exit 1 }
           if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) UI check(s) failed in the Experimental edition"; exit 1 }
-          $env:FLATLINE_TEST_NEEDS_VULKAN = "1"
+          $env:FLATLINE_TEST_NEEDS_DRIVERS = "1"
+          # OpenGL has no driver here either: Mesa's, beside the test games.
+          Copy-Item drivers/mesa/x64/opengl32.dll, drivers/mesa/x64/libgallium_wgl.dll $bin/ -ErrorAction Stop
+          $env:GALLIUM_DRIVER = "llvmpipe"
           # SDR to HDR (2.16): small games, joined as they start, their picture read off the screen.
           $out = Join-Path $PWD "ui-test-experimental-sdr-hdr"
           $proc = Start-Process -FilePath "build/Release/flatline_ui_test.exe" -ArgumentList @("`"$bin`"", "`"$env:SPIKEBUSTER_VERSION Experimental`"", "`"$out`"", "--sdr-hdr") -PassThru -NoNewWindow
-          if (-not $proc.WaitForExit(480000)) { $proc.Kill(); Write-Error "SDR to HDR tests timed out"; exit 1 }
+          if (-not $proc.WaitForExit(600000)) { $proc.Kill(); Write-Error "SDR to HDR tests timed out"; exit 1 }
           if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) SDR to HDR check(s) failed in the Experimental edition"; exit 1 }
           # The AMD switches (1.93), against the stand-in driver.
           $out = Join-Path $PWD "ui-test-experimental-other-gpu"

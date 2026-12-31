@@ -1233,6 +1233,8 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
                             {L"fnahdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts as FNA games do", L" fna"},
                             {L"dx12hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 12 game", L" dx12"},
                             {L"dx10hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 10 game", L" dx10"},
+                            {L"dx9hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 9 game", L" dx9"},
+                            {L"openglhdrgame.exe", "sdr-hdr=1\n", 400, L"an OpenGL game", L" opengl"},
                             {L"vulkanhdrgame.exe", "sdr-hdr=1\n", 400, L"a Vulkan game", L" vulkan"}};
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
@@ -1260,11 +1262,12 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
         HANDLE game = Start(folder / c.game, L"--hdr-game " + std::to_wstring(c.loadMs) + c.kind);
         if (wine) PostMessageW(main, kGameStartMessage, Pid(game), 0);   // Wine doesn't report program starts.
         HWND window = WaitWindow(Pid(game), kHdrGameClass, 15000);
-        if (DWORD code = 0; Contains(c.kind, L"vulkan") && WaitForSingleObject(game, 3000) == WAIT_OBJECT_0 && GetExitCodeProcess(game, &code) && code == 30) {
-            Log(L"No Vulkan on this PC: the Vulkan games are not tested");
-            Check(GetEnvironmentVariableW(L"FLATLINE_TEST_NEEDS_VULKAN", nullptr, 0) == 0, L"SDR to HDR: this machine should have a Vulkan driver");
+        const bool vulkan = Contains(c.kind, L"vulkan");
+        if (DWORD code = 0; (vulkan || Contains(c.kind, L"opengl")) && WaitForSingleObject(game, 3000) == WAIT_OBJECT_0 && GetExitCodeProcess(game, &code) && code == 30) {
+            Log(std::wstring(L"No driver on this PC for ") + c.what + L": not tested");
+            Check(GetEnvironmentVariableW(L"FLATLINE_TEST_NEEDS_DRIVERS", nullptr, 0) == 0, name + L"this machine should have a driver");
             CloseHandle(game);
-            noVulkan = true;
+            noVulkan |= vulkan;
             continue;
         }
         Check(window != nullptr, name + L"the game runs");
@@ -1415,7 +1418,7 @@ int wmain(int argc, wchar_t** argv) {
     if (argc >= 3 && std::wstring(argv[1]) == L"--hdr-game")
     {
         const std::wstring kind = argc < 4 ? L"" : argv[3];
-        return RunHdrGame(_wtoi(argv[2]), kind == L"dx10" ? HdrGameKind::Dx10 : kind == L"dx12" ? HdrGameKind::Dx12 : kind == L"vulkan" ? HdrGameKind::Vulkan :
+        return RunHdrGame(_wtoi(argv[2]), kind == L"dx10" ? HdrGameKind::Dx10 : kind == L"dx9" ? HdrGameKind::Dx9 : kind == L"opengl" ? HdrGameKind::OpenGl : kind == L"dx12" ? HdrGameKind::Dx12 : kind == L"vulkan" ? HdrGameKind::Vulkan :
                                           kind == L"fna" ? HdrGameKind::Fna : kind == L"one-thread" ? HdrGameKind::OneThread : HdrGameKind::Plain);
     }
     if (argc == 2 && std::wstring(argv[1]) == L"--stand-in") return RunStandIn();

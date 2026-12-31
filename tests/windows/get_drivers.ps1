@@ -1,4 +1,4 @@
-# Software driver for the Vulkan test on GitHub's Windows machines, which have none (from Phosphor's tests). For the test
+# Software drivers for the Vulkan and OpenGL tests on GitHub's Windows machines, which have none (from Phosphor's tests). For the test
 # only: nothing here goes into Flatline. EeK approved both versions; don't change them without asking.
 #   get_drivers.ps1 <folder>   makes <folder>\mesa\x64 and <folder>\loader\vulkan-1.dll, and sets both up on this machine
 param([string]$dir)

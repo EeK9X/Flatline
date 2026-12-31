@@ -511,32 +511,6 @@ bool Offered(VkPhysicalDevice physical, VkSurfaceKHR surface) {
 
 bool TestDisplay() { const auto* b = Block(); return b && b->testHdrDisplay; }
 
-// Whether the window's display is in HDR, for PacerBlock::hdrDisplayOn. Asks Windows again only when a display changed.
-int32_t DisplayState(HWND window) {
-    static IDXGIFactory1* factory = nullptr;
-    static HMONITOR monitor = nullptr;
-    static int32_t state = -1;
-    if (TestDisplay()) return 1;
-    if (!window) return -1;
-    const HMONITOR on = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
-    if (factory && on == monitor && factory->IsCurrent()) return state;
-    if (factory) factory->Release();
-    factory = flatline::motion::NewDxgiFactory();
-    monitor = on;
-    bool hdr = false;
-    state = factory && flatline::motion::PeakNitsForWindow(window, &hdr, nullptr, factory) > 0 ? (hdr ? 1 : 0) : -1;
-    return state;
-}
-
-void SetDisplayState(HWND window, bool now) {
-    static ULONGLONG checked = 0;
-    const ULONGLONG ms = GetTickCount64();
-    auto* b = Block();
-    if (!b || (!now && ms - checked < 1000)) return;
-    checked = ms;
-    if (const int32_t state = DisplayState(window); b->hdrDisplayOn != state) b->hdrDisplayOn = state;
-}
-
 // ToolReason, or a Direct3D game that runs on Vulkan: that is DXVK's or vkd3d-proton's own swap chain.
 int32_t Tool() {
     if (const int32_t tool = ToolReason()) return tool;
@@ -599,7 +573,7 @@ bool CreateSwapchain(const DeviceInfo& device, HWND window, PFN_vkCreateSwapchai
                      const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain, bool& spent) {
     spent = false;
     if (!Wanted() || !AtStart() || !g_colorSpaces || g_failures >= kGiveUp || !Possible(device, info) || Tool()) return false;
-    SetDisplayState(window, true);
+    FollowDisplay(window, true);
     if (!DisplayInHdr()) return false;   // Asked for again once Windows HDR is on (AfterPresent).
     const bool offered = Offered(device.physical, info.surface);
     if (!offered && !TestDisplay()) return false;
@@ -697,7 +671,7 @@ bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR 
         }
     }
     if (primary && known[0].handle) {
-        if (Wanted() || known[0].chain || known[0].colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) SetDisplayState(known[0].window, false);
+        if (Wanted() || known[0].chain || known[0].colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) FollowDisplay(known[0].window, false);
         Report(known[0]);
     }
     if (primary && !known[0].chain) {

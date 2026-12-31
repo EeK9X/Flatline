@@ -121,6 +121,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Windows HDR was on. UI: SDR to HDR (`--sdr-hdr vulkan`), where there is a Vulkan driver.
     DirectX 10 games too (2.21, Experimental only), and DirectX 11 games made for one thread (bug fixed in 2.21). UI: SDR to HDR
     (`--sdr-hdr dx10`, `--sdr-hdr one-thread`).
+    DirectX 9 and OpenGL games too (2.21, Experimental only), in a window of Flatline's right above the game's; the game's own
+    OpenGL state stays as it was. UI: SDR to HDR (`--sdr-hdr dx9`, `--sdr-hdr opengl`), where there is an OpenGL driver.
     A graphics driver's own swap chain, under a Vulkan or OpenGL game, is left alone. Unit: SdrHdrLeavesTheDriversOwnSwapChainAlone.
     In APIs it doesn't work in, it says so instead of "Starting…" (bug fixed in 2.21). Unit: SdrHdrSaysWhichApisItWorksIn.
     Its Colors slider keeps brightness and grays (2.19). Unit: SdrHdrColorsMoveAwayFromGrayAndKeepTheRest.

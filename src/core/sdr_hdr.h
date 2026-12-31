@@ -67,10 +67,10 @@ double SdrHdrBudgetNits(bool limit, double fullFrameNits, double paperNits, doub
 // The peak the slider allows: 200 nits up to the display's peak.
 int SdrHdrPeakFor(int chosenNits, int displayPeakNits);
 
-// The graphics APIs (MotionApi, 0: no frame yet) SDR to HDR works in. Vulkan (2.21) and DirectX 10 (2.21) only where
-// Flatline joins a game at its start, which the Experimental build does.
+// The graphics APIs (MotionApi, 0: no frame yet) SDR to HDR works in: DirectX 11 and 12, and every one where Flatline joins
+// a game at its start, which the Experimental build does (2.21).
 constexpr bool SdrHdrWorksIn(uint32_t api, bool joinsAtStart) {
-    return api == kMotionApiNone || api == kMotionApiD3D11 || api == kMotionApiD3D12 || (joinsAtStart && (api == kMotionApiVulkan || api == kMotionApiD3D10));
+    return joinsAtStart || api == kMotionApiNone || api == kMotionApiD3D11 || api == kMotionApiD3D12;
 }
 
 } // namespace spikebuster::core

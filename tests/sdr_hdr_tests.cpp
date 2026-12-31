@@ -199,7 +199,6 @@ TEST(SdrHdrColorsMoveAwayFromGrayAndKeepTheRest) {
 TEST(SdrHdrSaysWhichApisItWorksIn) {
     for (bool atStart : {false, true}) {
         for (uint32_t api : {kMotionApiNone, kMotionApiD3D11, kMotionApiD3D12}) CHECK(SdrHdrWorksIn(api, atStart));
-        for (uint32_t api : {kMotionApiD3D9, kMotionApiOpenGl}) CHECK(!SdrHdrWorksIn(api, atStart));
-        for (uint32_t api : {kMotionApiD3D10, kMotionApiVulkan}) CHECK(SdrHdrWorksIn(api, atStart) == atStart);
+        for (uint32_t api : {kMotionApiD3D9, kMotionApiD3D10, kMotionApiVulkan, kMotionApiOpenGl}) CHECK(SdrHdrWorksIn(api, atStart) == atStart);
     }
 }

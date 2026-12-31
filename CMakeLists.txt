@@ -127,6 +127,7 @@ if(WIN32)
         src/pacer/color_space.cpp
         src/pacer/sdr_hdr.cpp
         src/pacer/sdr_hdr_vulkan.cpp
+        src/pacer/sdr_hdr_screen.cpp
         src/pacer/dxgi_join.cpp
         src/core/hdr.cpp
         src/core/hdr_fix.cpp
