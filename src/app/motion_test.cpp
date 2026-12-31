@@ -1081,7 +1081,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     auto ranEnough = [&] {
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
-        return freeze ? ms(start, now) > 7000.0 : game ? runFrames >= 320 || ms(start, now) > 20000.0 : (running && runFrames >= 60) || ms(start, now) > 8000.0;
+        return freeze ? ms(start, now) > 7000.0 : game ? runFrames >= 160 || ms(start, now) > 20000.0 : (running && runFrames >= 60) || ms(start, now) > 8000.0;
     };
     // Steady motion: a part of the picture where nothing moves, on the screen itself, from before the presenter's first picture to after its last.
     const bool still = steady && supported && !hdr;
@@ -1244,6 +1244,32 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const bool shaderScanOk = block->motionShaderScan == core::MotionShaderScan(mode, core::CrtScanFromInt(crtScan));
     const bool hdrMeasured = block->motionHdr == 1 && block->motionAblReads > 0;
 
+    // 2.17: a display that reports no timing can't pass the check. It must end by itself, say why, and leave the game alone.
+    if (game) {
+        LARGE_INTEGER from{}, now{};
+        QueryPerformanceCounter(&from);
+        const auto ended = [&] { return block->motionState == static_cast<int32_t>(core::MotionState::Unsupported); };
+        bool dark = false;
+        long worst = 0;
+        do {
+            renderer->Draw(gray);
+            worst = std::min(worst, renderer->Present(1));
+            dark |= block->motionStrobing != 0;
+            QueryPerformanceCounter(&now);
+        } while (Pump() && !ended() && ms(from, now) < 15000.0);
+        out << L"\nendedAfter=" << ms(from, now) / 1000.0 << L"\nendedState=" << block->motionState << L"\nendedError=0x" << std::hex << static_cast<unsigned>(block->motionError) << std::dec;
+        if (!land.timed) {
+            need(ended() && block->motionError == core::kMotionErrorNoTiming, L"the check went on though the display reports no timing");
+            need(!dark, L"it strobed without the proof");
+        }
+        for (int i = 0; i < 30; ++i) {
+            renderer->Draw(gray);
+            worst = std::min(worst, renderer->Present(1));
+        }
+        need(worst >= 0, L"the game's present call failed after the check had ended");
+        if (!land.timed) need(ended() && block->motionOverlayChain == 0, L"motion clarity came back by itself after the check had ended");
+    }
+
     // Off again: the presenter must be gone at once, and the game goes on as before.
     SetMotion(block, core::MotionMode::Off, 0, 0, 2200, false);
     long afterOff = 0;
@@ -1311,7 +1337,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         }
 
         if (game) {
-            // An even gray game: the same gray on the screen all the way, whatever Flatline is allowed to do, as no two minutes have passed.
+            // An even gray game: the same gray on the screen all the way, whatever Flatline is allowed to do, as the display hasn't passed the check.
             std::vector<int> levels;
             for (const auto& s : watch.samples) levels.push_back(s.level);
             std::sort(levels.begin(), levels.end());

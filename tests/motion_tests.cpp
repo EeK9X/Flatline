@@ -816,7 +816,17 @@ TEST(MotionSaysHowFarTheCheckIs) {
     CHECK(MotionStageOf(p) == MotionStage::NoTiming);
     p.state = StrobeProof::GaveUp;
     CHECK(MotionStageOf(p) == MotionStage::GaveUp);
+    CHECK(MotionStageText(MotionStageOf(p), p) == MotionEndedText(kMotionErrorUnsteady));   // The check itself couldn't pass (2.17).
+    p.failures = 3;
     CHECK(MotionStageText(MotionStageOf(p), p).find(L"until the game restarts") != std::wstring::npos);
+    // Each reason names what to use instead, and only the last one can't be tried again.
+    for (int32_t error : {kMotionErrorUnsteady, kMotionErrorNoTiming, kMotionErrorNoStandby, kMotionErrorMisses}) {
+        CHECK(MotionEndedText(error).find(L"Steady motion") != std::wstring::npos);
+        CHECK((MotionEndedStatus(error).find(L"check again") != std::wstring::npos) == (error != kMotionErrorMisses));
+    }
+    CHECK(MotionEndedStatus(kMotionErrorSlow).empty());
+    CHECK(MotionWaitLength(15) == L"15 seconds");
+    CHECK(MotionWaitLength(120) == L"2 minutes");
     // Steady motion has nothing to check.
     CHECK_EQ(MotionOsdRowFor(MotionMode::Steady, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Steady motion · on"));
 }

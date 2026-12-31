@@ -58,7 +58,7 @@ struct Display {
 
 } // namespace
 
-TEST(StrobeProofTakesTwoCleanMinutesFirst) {
+TEST(StrobeProofTakesFifteenCleanSecondsFirst) {
     Display d;
     d.Clean(StrobeGuard::kProofSeconds[0] - 1);
     CHECK(!d.guard.MayStrobe());
@@ -74,7 +74,7 @@ TEST(StrobeProofEndsAtTheFirstMissWhateverItIs) {
     for (const Miss& m : {Miss{0, 1, 1, StrobeFault::Repeat}, Miss{1, 2, 2, StrobeFault::Repeat}, Miss{2, 1, 1, StrobeFault::Lost},
                           Miss{1, 1, 2, StrobeFault::Period}, Miss{0, 5, 5, StrobeFault::Stalled}}) {
         Display d;
-        d.Clean(121);
+        d.Clean(StrobeGuard::kProofSeconds[0] + 1);
         CHECK(d.guard.MayStrobe());
         d.Next(m.pictures, m.refreshes, m.lasts);
         CHECK(!d.guard.MayStrobe());
@@ -86,7 +86,7 @@ TEST(StrobeProofEndsAtTheFirstMissWhateverItIs) {
 TEST(StrobeProofSeesARepeatThatALostPictureHides) {
     // The display's count adds up again (two pictures, two refreshes), as in the 1.84 run on a real PC.
     Display d;
-    d.Clean(121);
+    d.Clean(StrobeGuard::kProofSeconds[0] + 1);
     d.Next(0);
     d.Next(2);
     CHECK(!d.guard.MayStrobe());
@@ -95,7 +95,7 @@ TEST(StrobeProofSeesARepeatThatALostPictureHides) {
 
 TEST(StrobeProofTellsALateTimeStampFromALongRefresh) {
     Display d;
-    d.Clean(121);
+    d.Clean(StrobeGuard::kProofSeconds[0] + 1);
     d.Next(1, 1, 1.3);
     d.Next(1, 1, 0.7);   // Made up for: only the time stamp was late.
     CHECK(d.guard.MayStrobe());
@@ -123,13 +123,13 @@ TEST(StrobeProofTakesLongerAfterEachMissAndEndsWithTheThird) {
 
 TEST(StrobeProofStartsOverWhenTheWindowWasHidden) {
     Display d;
-    d.Clean(121);
+    d.Clean(StrobeGuard::kProofSeconds[0] + 1);
     d.guard.Restart();
     CHECK(!d.guard.MayStrobe());
     CHECK(d.guard.failures == 0);   // Nothing strobed across it.
     d.look.shownPicture = 0;        // A new swap chain counts from zero.
     d.look.shownRefresh = d.look.syncRefresh = 0;
-    d.Clean(121);
+    d.Clean(StrobeGuard::kProofSeconds[0] + 1);
     CHECK(d.guard.MayStrobe());
     CHECK(d.guard.faults == 0);
 }
@@ -237,7 +237,7 @@ TEST(ThePictureStaysAsBrightAsTheGameUntilTheProofStands) {
         worstStep = std::max(worstStep, before - light);
         before = light;
     }
-    CHECK(provenAt >= 120);
+    CHECK(provenAt >= StrobeGuard::kProofSeconds[0]);
     CHECK(strobesAt - provenAt > StrobeSwitch::kGlideSeconds - 0.05);
     CHECK(worstStep * hz * 0.05 < 0.03);   // Under 3% in 50 ms: a flash starts at 10%.
     // A miss: off with that picture, and the light comes back over the same two seconds.
@@ -324,7 +324,7 @@ TEST(SimDisplayThatKeepsSlippingBlinksThreeTimesAGameAtMost) {
                 CHECK(r.failures <= StrobeGuard::kMaxFailures);
                 CHECK(r.blinks <= StrobeGuard::kMaxFailures);
                 CHECK(r.blinksPerSecondMax <= 1);   // WCAG 2 allows three flashes in one second.
-                CHECK(r.gaveUp == (r.failures == StrobeGuard::kMaxFailures));
+                CHECK(r.gaveUp || r.failures < StrobeGuard::kMaxFailures);
             });
         }
     }
@@ -387,4 +387,72 @@ TEST(SimSteadyPictureInWaitingCoversMostFreezes) {
     CHECK(bare >= 195);
     CHECK(covered <= 60);   // About a fifth (1 - kHandOver).
     CHECK(covered >= 20);   // Not none: the docs say so too.
+}
+
+TEST(ACheckThatCantPassEndsInSeconds) {
+    // EeK's 2.16 report: 33 missed refreshes a second, "checking" for 508 seconds.
+    Display d;
+    int refreshes = 0;
+    while (!d.guard.GaveUp() && refreshes < 120 * 60) d.Next(++refreshes % 3 ? 1 : 0);
+    CHECK(d.guard.Hopeless());
+    CHECK(d.guard.failures == 0);   // Nothing strobed.
+    CHECK(refreshes <= 120 * (StrobeGuard::kBadSeconds + 1));
+    CHECK(d.guard.State() == StrobeProof::GaveUp);
+    d.Clean(600);
+    CHECK(!d.guard.MayStrobe());    // Off is off, until the user turns it on again.
+    d.guard.TryAgain();
+    CHECK(d.guard.State() == StrobeProof::Checking);
+    d.Clean(StrobeGuard::kProofSeconds[0] + 1);
+    CHECK(d.guard.MayStrobe());
+
+    // One miss every 4 seconds: it could still settle, but the wait has an end. Looking away doesn't start it over.
+    Display slow;
+    double seconds = 0;
+    while (!slow.guard.GaveUp() && seconds < 600) {
+        slow.Clean(4);
+        slow.Next(0);
+        seconds += 4;
+        if (static_cast<int>(seconds) % 20 == 0) slow.guard.Restart();
+    }
+    CHECK(seconds >= 55 && seconds <= 70);
+
+    // No numbers from the display.
+    Display blind;
+    blind.look.timed = false;
+    refreshes = 0;
+    while (!blind.guard.GaveUp() && refreshes < 120 * 60) { ++refreshes; blind.look.now += blind.period; blind.guard.Look(blind.look, blind.period); }
+    CHECK(blind.guard.last == StrobeFault::NoTiming);
+    CHECK(refreshes <= 120 * (StrobeGuard::kBlindSeconds + 1));
+}
+
+TEST(ADisplayThatSettlesAfterALoadingScreenStillGetsItsTurn) {
+    Display d;
+    for (int i = 0; i < 4 * 120; ++i) d.Next(i % 10 ? 1 : 0);   // Four rough seconds.
+    d.Clean(3);
+    for (int i = 0; i < 4 * 120; ++i) d.Next(i % 10 ? 1 : 0);
+    d.Clean(StrobeGuard::kProofSeconds[0] + 1);
+    CHECK(d.guard.MayStrobe());
+}
+
+TEST(MissesThatWereBlinksArentForgottenByTurningItOffAndOn) {
+    Display d;
+    for (int i = 0; i < StrobeGuard::kMaxFailures; ++i) {
+        d.Clean(StrobeGuard::kProofSeconds[i] + 1);
+        CHECK(d.guard.MayStrobe());
+        d.Next(0);
+        d.guard.TryAgain();
+    }
+    CHECK(d.guard.GaveUp());
+    CHECK(!d.guard.Hopeless());
+    d.Clean(600);
+    CHECK(!d.guard.MayStrobe());
+}
+
+TEST(SimDisplaysSeenOnRealPcsAreGivenUpOn) {
+    for (double slips : {33.0, 4.2}) {
+        Scenario s;
+        s.seconds = 30;
+        s.slipsPerSecond = slips;
+        Each(s, [](const Result& r) { CHECK(r.gaveUp); CHECK(r.failures == 0); });
+    }
 }

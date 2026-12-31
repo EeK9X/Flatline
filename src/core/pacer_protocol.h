@@ -500,6 +500,11 @@ enum MotionError : int32_t {
     kMotionErrorFullscreen = 0x464C0007,  // Exclusive fullscreen: Flatline's window can't show over it. Use borderless or windowed.
     kMotionErrorSharing = 0x464C0008,     // The graphics driver can't share the game's frames with Flatline's presenter.
     kMotionErrorSlow = 0x464C0009,        // Steady motion: the graphics card can't draw the pictures in time beside the game.
+    // 2.17, black frames and CRT beam: the check of the display ended without a result to strobe on (core::StrobeGuard).
+    kMotionErrorUnsteady = 0x464C000A,    // Refreshes keep getting missed or change their length.
+    kMotionErrorNoTiming = 0x464C000B,    // The display doesn't report when it shows each picture.
+    kMotionErrorNoStandby = 0x464C000C,   // No steady picture can wait behind each one.
+    kMotionErrorMisses = 0x464C000D,      // It strobed and missed a refresh three times: off until the game restarts.
 };
 
 enum PacerUpscaler : uint32_t {
