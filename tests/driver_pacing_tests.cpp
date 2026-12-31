@@ -30,10 +30,9 @@ TEST(NvidiaPacingIsLowLatencyForTheGame) {
 // 2.11: NVIDIA in the Pacing row is gray only where the driver is known not to work.
 TEST(NvidiaCanBePickedUnlessTheGameRulesItOut) {
     CHECK(DriverPacingPossible({}));   // Nothing known yet.
-    for (uint32_t api : {11u, 12u}) CHECK(DriverPacingPossible({false, api, ReflexSupport::No}));
-    for (uint32_t api : {9u, 10u, 20u, 30u}) CHECK(!DriverPacingPossible({false, api, ReflexSupport::No}));
-    CHECK(!DriverPacingPossible({true, 11, ReflexSupport::No}));
-    CHECK(!DriverPacingPossible({false, 11, ReflexSupport::Yes}));
+    for (uint32_t api : {9u, 10u, 11u, 12u}) CHECK(DriverPacingPossible({api, ReflexSupport::No}));
+    for (uint32_t api : {20u, 30u}) CHECK(!DriverPacingPossible({api, ReflexSupport::No}));
+    CHECK(!DriverPacingPossible({11, ReflexSupport::Yes}));
 }
 
 TEST(ThePacingShortcutSkipsNvidiaWhereItCantWork) {
@@ -73,6 +72,21 @@ TEST(DriverIntervalRampMovesOnePercentPerFrame) {
     // Cap off resets at once, and the next cap starts fresh.
     CHECK_EQ(ramp.Step(0, true), 0u);
     CHECK_EQ(ramp.Step(16667, true), 16667u);
+}
+
+// A driver that accepts the cap and then doesn't hold it: Flatline has to take over.
+TEST(ADriverThatDoesNotHoldTheCapIsNoticed) {
+    DriverCapCheck check;
+    auto run = [&check](double frameUs, int frames) {
+        for (int i = 0; i < frames; ++i) if (!check.OnFrame(frameUs, 8333)) return false;
+        return true;
+    };
+    CHECK(run(8333, 5000));
+    CHECK(run(8000, 5000));    // A little above the cap is the driver's own rounding.
+    CHECK(run(16000, 5000));   // A game that can't reach the cap.
+    CHECK(run(3000, 60) && run(12000, 60));   // A short burst.
+    CHECK(!run(3000, DriverCapCheck::kFrames));
+    CHECK(check.OnFrame(3000, 0));   // No cap.
 }
 
 TEST(DriverPacingTextSaysWhyFlatlinePaces) {

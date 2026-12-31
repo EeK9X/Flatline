@@ -233,7 +233,7 @@ bool MarkFrame(IDXGISwapChain* swapChain, bool submit) {
     if (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D10Device), reinterpret_cast<void**>(&d3d10))) && d3d10) {
         AcquireSRWLockExclusive(&g_lock);
         ReleaseLocked();
-        const bool marked = submit && MarkD3D10Locked(d3d10);
+        const bool marked = MarkD3D10Locked(d3d10);
         ReleaseSRWLockExclusive(&g_lock);
         d3d10->Release();
         return marked;
@@ -353,7 +353,7 @@ VulkanMark MarkFrameVulkan(VkQueue queue) {
 
 bool Supported() {
     AcquireSRWLockShared(&g_lock);
-    const bool ok = HasFenceLocked();
+    const bool ok = HasFenceLocked() || g_ring.api != Api::None;
     ReleaseSRWLockShared(&g_lock);
     return ok;
 }
@@ -388,8 +388,23 @@ HANDLE NewestDoneEvent() {
 
 bool NewestDone() { return Pending() == 0; }
 
-bool WaitAllButNewest(DWORD timeoutMs, int64_t& doneQpc) {
+bool WaitAllButNewest(DWORD timeoutMs, int64_t& doneQpc, void (*nap)()) {
     AcquireSRWLockExclusive(&g_lock);
+    if (g_ring.api != Api::None) {
+        const ULONGLONG give = GetTickCount64() + timeoutMs;
+        int pending = RingPendingLocked();
+        if (pending <= 1) { ReleaseSRWLockExclusive(&g_lock); return false; }
+        while (pending > 1 && GetTickCount64() < give) {
+            ReleaseSRWLockExclusive(&g_lock);
+            nap();
+            AcquireSRWLockExclusive(&g_lock);
+            pending = g_ring.api != Api::None ? RingPendingLocked() : 0;
+        }
+        ReleaseSRWLockExclusive(&g_lock);
+        if (pending > 1) return false;
+        doneQpc = Qpc();
+        return true;
+    }
     if (!HasFenceLocked() || g_state.marked < 2) { ReleaseSRWLockExclusive(&g_lock); return false; }
     const uint64_t target = g_state.marked - 1;
     const uint64_t done = CompletedLocked();

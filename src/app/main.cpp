@@ -6750,7 +6750,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                 else if (!g_settings.gpuCut)
                     tip += L"\nCut GPU lag is off (Settings > Limiter).";
                 else if (live.gpuCutState == core::GpuCutState::NoFence)
-                    tip += L"\nCutting extra lag when the GPU is maxed out needs DirectX 11 or 12.";
+                    tip += live.presentApi == core::kMotionApiVulkan ? L"\nRestart the game to cut extra lag when the GPU is maxed out." : L"\nThis game's graphics API is too old to cut extra lag when the GPU is maxed out.";
             }
             if (const auto loadCap = LoadCapStatusText(live, cap); !loadCap.empty()) tip += L"\n" + loadCap;
             if (!live.antiCheat.empty()) tip = live.antiCheat + L" found. You chose Flatline's limiter anyway. Click to change";
@@ -6960,7 +6960,6 @@ bool NvidiaPacingPossible() {
     const auto live = pc::Status();
     core::DriverPacingSituation s;
     if (LimiterGameRunning() && live.processId == g_limiterPid && live.state == pc::HostState::Running) {
-        s.wow64 = live.wow64;
         s.presentApi = live.presentApi;
     }
     s.reflex = LimitedGameReflex();
@@ -7775,7 +7774,7 @@ std::wstring LimiterReport() {
         if (ChosenPacing() == core::kPacingAuto) out << L" (Auto: " << core::AutoPacingText(g_autoPacing.Reason(), live.state == pc::HostState::Running) << L")";
         out << L"\n";
         if (EffectivePacing() != core::kPacingSmooth && live.state == pc::HostState::Running) {
-            static const wchar_t* kCutStates[]{L"off", L"no GPU fence for this API", L"ready (the GPU keeps up)", L"cutting (the GPU is maxed out)"};
+            static const wchar_t* kCutStates[]{L"off", L"can't ask the GPU in this game", L"ready (the GPU keeps up)", L"cutting (the GPU is maxed out)"};
             const int cut = std::clamp(static_cast<int>(live.gpuCutState), 0, 3);
             out << L"Low latency: lead " << FormatNumber(live.leadUs / 1000.0, 2) << L" ms, GPU lag cut " << kCutStates[cut]
                 << L" (setting " << (g_settings.gpuCut ? L"on" : L"off") << L", game Reflex " << ReflexStatusText() << L")"
@@ -14218,7 +14217,7 @@ void CreateSettingsControls(HWND window) {
         // 1.84: it does change something outside the game (G-SYNC off in the NVIDIA driver).
         AddTooltip(c.expMotion, L"Off until you pick a mode for a game. There, G-SYNC goes off, and comes back after.");
     }
-    AddTooltip(c.pacings[2], L"The NVIDIA driver paces the game, with the least input lag. For 64-bit DirectX 11 and 12 games without Reflex.");
+    AddTooltip(c.pacings[2], L"Least input lag. For DirectX games without Reflex.");
     AddTooltip(c.gpuCut, L"Less lag when the GPU is maxed out, for Low latency pacing. Costs a few % fps and can rarely stutter.");
     AddTooltip(c.powerYellow, L"The overlay's POWER value turns yellow from here. No alert.");
     AddTooltip(c.powerRed, L"The overlay's POWER value turns red from here. No alert.");

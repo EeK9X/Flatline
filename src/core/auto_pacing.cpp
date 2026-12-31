@@ -8,7 +8,6 @@ namespace spikebuster::core {
 
 AutoPacingReason AutoPacingRuledOut(const AutoPacingFacts& facts) {
     if (!facts.gpuCut) return AutoPacingReason::CutOff;
-    if (facts.presentApi != 0 && facts.presentApi != kMotionApiD3D11 && facts.presentApi != kMotionApiD3D12) return AutoPacingReason::NotThisApi;
     if (facts.reflex == ReflexSupport::Yes) return AutoPacingReason::GameReflex;
     if (facts.frameGeneration) return AutoPacingReason::FrameGeneration;
     return AutoPacingReason::GpuKeepsUp;
@@ -60,14 +59,13 @@ void AutoPacing::Tick(const AutoPacingFacts& facts, const AutoPacingSample& samp
 }
 
 const wchar_t* AutoPacingText(AutoPacingReason reason, bool running) {
-    if (!running) return L"Uses Smooth, or Low latency in games that max out the graphics card.";
+    if (!running) return L"Smooth, or Low latency when the GPU is maxed out.";
     switch (reason) {
-    case AutoPacingReason::GpuKeepsUp: return L"Uses Smooth now. Switches to Low latency if this game maxes out the graphics card.";
-    case AutoPacingReason::GpuMaxedOut: return L"Uses Low latency, because this game maxes out the graphics card.";
-    case AutoPacingReason::GameReflex: return L"Uses Smooth, because this game has NVIDIA Reflex of its own.";
-    case AutoPacingReason::FrameGeneration: return L"Uses Smooth, because this game has frame generation.";
-    case AutoPacingReason::NotThisApi: return L"Uses Smooth. Switching to Low latency by itself needs a DirectX 11 or 12 game.";
-    case AutoPacingReason::CutOff: return L"Uses Smooth, because Cut GPU lag is off in Settings.";
+    case AutoPacingReason::GpuKeepsUp: return L"Using Smooth. Switches to Low latency if the GPU is maxed out.";
+    case AutoPacingReason::GpuMaxedOut: return L"Using Low latency: this game maxes out the GPU.";
+    case AutoPacingReason::GameReflex: return L"Using Smooth: this game has its own Reflex.";
+    case AutoPacingReason::FrameGeneration: return L"Using Smooth: this game has frame generation.";
+    case AutoPacingReason::CutOff: return L"Using Smooth: Cut GPU lag is off in Settings.";
     }
     return L"";
 }

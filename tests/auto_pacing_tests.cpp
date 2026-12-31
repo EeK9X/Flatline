@@ -72,8 +72,6 @@ TEST(AutoForgetsAGameThatNowHoldsItsCapButOnlyForTheNextStart) {
 TEST(AutoStaysOnSmoothWhereLowLatencyHasNothingToAdd) {
     struct { AutoPacingFacts facts; AutoPacingReason reason; } cases[]{
         {Facts(12, ReflexSupport::Yes), AutoPacingReason::GameReflex},
-        {Facts(9), AutoPacingReason::NotThisApi}, {Facts(10), AutoPacingReason::NotThisApi},
-        {Facts(20), AutoPacingReason::NotThisApi}, {Facts(30), AutoPacingReason::NotThisApi},
         {{11, ReflexSupport::No, true, true}, AutoPacingReason::FrameGeneration},
         {{11, ReflexSupport::No, false, false}, AutoPacingReason::CutOff},
     };
@@ -83,6 +81,16 @@ TEST(AutoStaysOnSmoothWhereLowLatencyHasNothingToAdd) {
         Play(a, 120, 80, true, c.facts);
         CHECK_EQ(a.Pacing(), kPacingSmooth);
         CHECK(a.Reason() == c.reason);
+    }
+}
+
+TEST(AutoWorksInEveryApi) {
+    for (uint32_t api : {9u, 10u, 11u, 12u, 20u, 30u}) {
+        AutoPacing a;
+        a.Start(false);
+        Play(a, 60, 80, true, Facts(api));
+        CHECK_EQ(a.Pacing(), kPacingLowLatency);
+        CHECK(a.GpuMaxed());
     }
 }
 

@@ -241,10 +241,11 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Self-test: `--latency-selftest` (Direct3D 9, old OpenGL), `tools/wine-loadcap.sh` (Vulkan, OpenGL; in the session,
     the runner has no driver for them): run it when `src/pacer/gpu_fence.cpp` or the load-based cap changes.
 36. NVIDIA is the third choice under Pacing, saved for each game, and shown only where it can work: Flatline's limiter, an
-    NVIDIA card, and a 64-bit DirectX 11 or 12 game without its own Reflex. It never moves another row. The check box from
+    NVIDIA card, and a DirectX game (32-bit too) without its own Reflex. A driver that refuses the game or doesn't hold the
+    cap hands it back to Flatline. It never moves another row. The check box from
     before 2.11 carries over (2.11). Unit: driver_pacing_tests, moved_settings_tests. UI: Experimental section (Overview
     checks); Close (saved settings carry over).
-76. Auto is the first choice under Pacing and the default. It uses Smooth, goes to Low latency when a DirectX 11 or 12 game
+76. Auto is the first choice under Pacing and the default. It uses Smooth, goes to Low latency when a game
     stays below its cap because the graphics card is maxed out, remembers that for the game, and never picks NVIDIA or
     changes a game's own choice. The app-wide choice from before moves to the games Flatline already knew. Unit:
     auto_pacing_tests, driver_pacing_tests. UI: Experimental section (Overview checks); Close (saved settings carry over).

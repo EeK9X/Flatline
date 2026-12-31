@@ -26,7 +26,6 @@ enum class AutoPacingReason {
     GpuMaxedOut,       // Low latency (or its trial).
     GameReflex,        // Smooth: the game's own Reflex deals with the queue.
     FrameGeneration,   // Smooth: the GPU lag cut isn't made for generated frames.
-    NotThisApi,        // Smooth: the GPU lag cut needs Direct3D 11 or 12.
     CutOff,            // Smooth: "Cut GPU lag" is off in Settings.
 };
 
