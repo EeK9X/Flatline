@@ -385,7 +385,7 @@ struct Settings {
     // 1.79: the check at start (Settings > About > Check at startup): on by default, and the Unix time of the last answer (0: never).
     bool autoUpdateCheck = true;
     long long lastUpdateCheck = 0;
-    bool windowsHdrOurs = false;   // 2.18: Flatline turned Windows HDR on for a game and hasn't turned it off yet (core::HdrKeeper).
+    std::wstring windowsHdrOurs;   // 2.18: the display Flatline turned HDR on for a game on and hasn't turned it off yet (core::HdrKeeper).
     // 1.48: experimental features' settings ("exp." keys, lower case). Kept as text so the Stable
     // build keeps them untouched when it saves, and its undo code can still read them.
     std::map<std::wstring, std::wstring> experimental;
@@ -990,7 +990,7 @@ void LoadSettings() {
             else if (key == L"alwaysgames") g_settings.alwaysGames = value;
             else if (key == L"updatechannel") g_settings.updateChannel = std::clamp(std::stoi(value), -1, 1);
             else if (key == L"autoupdatecheck") g_settings.autoUpdateCheck = std::stoi(value) != 0;
-            else if (key == L"windowshdrours") g_settings.windowsHdrOurs = value == L"1";
+            else if (key == L"windowshdrours") g_settings.windowsHdrOurs = value;
             else if (key == L"lastupdatecheck") g_settings.lastUpdateCheck = std::max(0LL, std::stoll(value));
             else if (key.rfind(L"exp.", 0) == 0 || core::IsMovedSetting(key)) g_settings.experimental[key] = value;
         } catch (...) {}
@@ -1070,7 +1070,7 @@ bool SaveSettings() {
     if (g_settings.updateChannel >= 0) file << L"updateChannel=" << g_settings.updateChannel << L"\n";
     if (g_settings.startupMoveAsked) file << L"startupMoveAsked=1\n";
     if (!g_settings.autoUpdateCheck) file << L"autoUpdateCheck=0\n";   // On is the default: no line.
-    if (g_settings.windowsHdrOurs) file << L"windowsHdrOurs=1\n";
+    if (!g_settings.windowsHdrOurs.empty()) file << L"windowsHdrOurs=" << g_settings.windowsHdrOurs << L"\n";
     if (g_settings.lastUpdateCheck > 0) file << L"lastUpdateCheck=" << g_settings.lastUpdateCheck << L"\n";
     for (const auto& [key, value] : g_settings.experimental) file << key << L"=" << value << L"\n";
     for (const auto& flag : kSavedFlags) file << flag.key << L"=" << g_settings.*flag.field << L"\n";
@@ -12282,16 +12282,35 @@ std::wstring g_hdrSwitchMessage;   // Windows refused; gone at the next click or
 // Experimental only until EeK has seen it on a real HDR display, as SdrHdrRequest::holdGame.
 DWORD g_hdrKeepGame = 0;          // The game it is kept for.
 std::wstring g_hdrKeepExe;
+std::wstring g_hdrKeepDisplay;    // Where HDR was last turned on: Flatline's own window can be on another display.
+
+HMONITOR KeptHdrMonitor() {   // Null: it isn't connected now.
+    struct Find { HMONITOR found; } find{};
+    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+        MONITORINFOEXW info{};
+        info.cbSize = sizeof(info);
+        if (!GetMonitorInfoW(monitor, &info) || g_hdrKeepDisplay != info.szDevice) return TRUE;
+        reinterpret_cast<Find*>(data)->found = monitor;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&find));
+    return find.found;
+}
 
 void SaveHdrKeeper() {
-    if (g_settings.windowsHdrOurs == g_hdrKeeper.Ours()) return;
-    g_settings.windowsHdrOurs = g_hdrKeeper.Ours();
+    const std::wstring ours = g_hdrKeeper.Ours() ? g_hdrKeepDisplay : L"";
+    if (g_settings.windowsHdrOurs == ours) return;
+    g_settings.windowsHdrOurs = ours;
     SaveSettings();
 }
 
-bool ChangeWindowsHdr(bool on) {
-    const bool ok = spikebuster::hdr::SetWindowsHdr(HdrMonitor(), on);
-    if (on && ok) g_hdrUsed = true;
+bool ChangeWindowsHdr(bool on, HMONITOR monitor) {
+    const bool ok = spikebuster::hdr::SetWindowsHdr(monitor, on);
+    if (on && ok) {
+        g_hdrUsed = true;
+        MONITORINFOEXW info{};
+        info.cbSize = sizeof(info);
+        if (GetMonitorInfoW(monitor, &info)) g_hdrKeepDisplay = info.szDevice;
+    }
     if (!on && ok) g_hdrUsed = false;   // SetWindowsHdr sees to the colors.
     ReadHdrDisplay();
     g_hdrDisplayStale = ok;   // Windows may take a moment: read again at the next tick.
@@ -12312,22 +12331,26 @@ void KeepWindowsHdr() {
     const auto live = pc::Status();
     const bool ready = live.processId == g_hdrKeepGame && live.state == pc::HostState::Running && (live.sdrHdrSeen & 1) && live.sdrHdrState == core::kSdrHdrDisplaySdr;
     if (g_hdrDisplayStale) ReadHdrDisplay();
+    // While HDR is Flatline's, its own display is read each time: a display can take seconds to change.
+    const HMONITOR monitor = g_hdrKeeper.Ours() ? KeptHdrMonitor() : HdrMonitor();
+    const auto display = !g_hdrKeeper.Ours() ? g_hdrDisplay : monitor ? spikebuster::hdr::ReadDisplay(monitor) : core::HdrDisplayFacts{};
     core::HdrKeepFacts facts;
     facts.game = g_hdrKeepGame;
     facts.ready = ready;
-    facts.known = g_hdrDisplay.known;
-    facts.supported = g_hdrDisplay.hdrSupported;
-    facts.on = g_hdrDisplay.hdrOn;
+    facts.known = display.known;
+    facts.supported = display.hdrSupported;
+    facts.on = display.hdrOn;
     facts.nowMs = static_cast<int64_t>(GetTickCount64());
     const auto step = g_hdrKeeper.Next(facts);
     if (step == core::HdrStep::None) { SaveHdrKeeper(); return; }
-    g_hdrKeeper.Done(step, step == core::HdrStep::Release || ChangeWindowsHdr(step == core::HdrStep::TurnOn));
+    g_hdrKeeper.Done(step, step == core::HdrStep::Release || ChangeWindowsHdr(step == core::HdrStep::TurnOn, monitor));
     SaveHdrKeeper();
 }
 
 // Flatline starts: HDR left on by one that didn't close properly goes off, or stays while its game still runs.
 void RestoreWindowsHdr() {
-    g_hdrKeeper.Restore(g_settings.windowsHdrOurs);
+    g_hdrKeepDisplay = g_settings.windowsHdrOurs;
+    g_hdrKeeper.Restore(!g_hdrKeepDisplay.empty());
     if (!g_hdrKeeper.Ours()) return;
     g_hdrUsed = true;
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
@@ -12340,10 +12363,10 @@ void RestoreWindowsHdr() {
 
 // Flatline closes: a game that still runs goes back to SDR with the display.
 void EndWindowsHdr() {
-    if (!g_hdrKeeper.Ours()) return;
-    ReadHdrDisplay();
-    const auto step = g_hdrDisplay.hdrOn ? core::HdrStep::TurnOff : core::HdrStep::Release;
-    g_hdrKeeper.Done(step, step == core::HdrStep::Release || ChangeWindowsHdr(false));
+    const HMONITOR monitor = g_hdrKeeper.Ours() ? KeptHdrMonitor() : nullptr;
+    if (!monitor) return;   // Not connected: the next start sees to it.
+    const auto step = spikebuster::hdr::ReadDisplay(monitor).hdrOn ? core::HdrStep::TurnOff : core::HdrStep::Release;
+    g_hdrKeeper.Done(step, step == core::HdrStep::Release || ChangeWindowsHdr(false, monitor));
     SaveHdrKeeper();
 }
 
@@ -12352,7 +12375,7 @@ void ToggleWindowsHdr() {
     if (spikebuster::hdr::ColorsBusy()) return;   // The last click's change is still under way.
     ReadHdrDisplay();   // It may have changed in Windows since.
     if (core::HdrSwitchFor(g_hdrDisplay, WindowsHdrOn() && PhosphorMakesHdr()).enabled) {
-        const bool on = !g_hdrDisplay.hdrOn, ok = ChangeWindowsHdr(on);
+        const bool on = !g_hdrDisplay.hdrOn, ok = ChangeWindowsHdr(on, HdrMonitor());
         if (ok) { g_hdrKeeper.Clicked(on, LimiterGameRunning() ? g_limiterPid : 0); SaveHdrKeeper(); }
         g_hdrSwitchMessage = ok ? L"" : L"Windows didn't allow it. Try Windows HDR settings.";
     }
