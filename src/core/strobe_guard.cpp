@@ -11,6 +11,7 @@ void StrobeGuard::Reset(double oneSecond) {
 }
 
 void StrobeGuard::Restart() {
+    m_checking = std::max(0.0, m_checking - m_clean);   // Leaving the game isn't the display's fault.
     m_proven = m_have = false;
     m_clean = m_suspect = m_newAt = 0;
     m_lookedAt = m_blind = m_inSecond = 0;
@@ -27,7 +28,7 @@ void StrobeGuard::TryAgain() {
 void StrobeGuard::Fault(StrobeFault what) {
     ++faults;
     last = what;
-    if (m_proven) { ++failures; m_checking = 0; }
+    if (m_proven) ++failures;
     m_proven = false;
     m_clean = m_suspect = 0;
 }
@@ -42,6 +43,7 @@ void StrobeGuard::Patience(double now, bool blind) {
     const double passed = m_lookedAt > 0 ? std::clamp(now - m_lookedAt, 0.0, 0.5 * m_second) : 0;
     m_lookedAt = now;
     if (m_proven || GaveUp()) {
+        m_checking = 0;
         m_blind = m_inSecond = 0;
         m_faultsBefore = faults;
         m_badSeconds = 0;

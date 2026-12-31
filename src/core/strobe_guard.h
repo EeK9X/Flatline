@@ -106,7 +106,7 @@ private:
     double m_newAt = 0;           // When the last new picture was seen, by the caller's clock.
     bool m_hopeless = false;
     double m_lookedAt = 0;        // The last look (0: none since the window came up).
-    double m_checking = 0;        // Time spent on this proof so far, over every Restart,
+    double m_checking = 0;        // Time spent on this proof so far, over every Restart (less the clean stretch it cut short),
     double m_blind = 0;           // and without numbers, in a row.
     double m_inSecond = 0;        // Of the second being judged: how much has passed,
     uint64_t m_faultsBefore = 0;  // and the faults before it.

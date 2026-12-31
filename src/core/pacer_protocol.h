@@ -328,7 +328,9 @@ struct PacerBlock {
 
     // 2.16 (DLL 2.16 and later), tests only (FLATLINE_TEST_HDR): 1: SDR to HDR takes the game's display for one in HDR.
     int32_t testHdrDisplay;
-    uint32_t reserved218;
+    // 2.17 (was reserved): the app counts it up when it changes motionMode. After a check that couldn't pass
+    // (MotionCheckEnded) only that starts a new one, however many other settings change.
+    uint32_t motionPicks;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -506,6 +508,9 @@ enum MotionError : int32_t {
     kMotionErrorNoStandby = 0x464C000C,   // No steady picture can wait behind each one.
     kMotionErrorMisses = 0x464C000D,      // It strobed and missed a refresh three times: off until the game restarts.
 };
+constexpr bool MotionCheckEnded(int32_t error) {
+    return error == kMotionErrorUnsteady || error == kMotionErrorNoTiming || error == kMotionErrorNoStandby || error == kMotionErrorMisses;
+}
 
 enum PacerUpscaler : uint32_t {
     kPacerUpscalerNone = 0,

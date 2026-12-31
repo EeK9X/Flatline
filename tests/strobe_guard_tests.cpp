@@ -434,6 +434,16 @@ TEST(ADisplayThatSettlesAfterALoadingScreenStillGetsItsTurn) {
     CHECK(d.guard.MayStrobe());
 }
 
+TEST(LeavingAndComingBackNeverUsesUpTheCheck) {
+    Display d;
+    for (int visit = 0; visit < 20; ++visit) {
+        d.Clean(visit % 2 ? 10 : StrobeGuard::kProofSeconds[0] + 1);   // Every other visit is too short to pass.
+        CHECK(!d.guard.GaveUp());
+        CHECK(d.guard.MayStrobe() == (visit % 2 == 0));
+        d.guard.Restart();
+    }
+}
+
 TEST(MissesThatWereBlinksArentForgottenByTurningItOffAndOn) {
     Display d;
     for (int i = 0; i < StrobeGuard::kMaxFailures; ++i) {

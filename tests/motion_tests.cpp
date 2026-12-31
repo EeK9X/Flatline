@@ -813,8 +813,10 @@ TEST(MotionSaysHowFarTheCheckIs) {
     CHECK(again.find(L"Your display missed a refresh") != std::wstring::npos);
     CHECK(again.find(L"after 5 minutes") != std::wstring::npos);
     p.last = StrobeFault::NoTiming;
-    CHECK(MotionStageOf(p) == MotionStage::NoTiming);
+    CHECK(MotionStageOf(p) == MotionStage::Checking);   // Every check starts without numbers: "Off" only once it has ended (2.17).
     p.state = StrobeProof::GaveUp;
+    CHECK(MotionStageOf(p) == MotionStage::NoTiming);
+    p.last = StrobeFault::Repeat;
     CHECK(MotionStageOf(p) == MotionStage::GaveUp);
     CHECK(MotionStageText(MotionStageOf(p), p) == MotionEndedText(kMotionErrorUnsteady));   // The check itself couldn't pass (2.17).
     p.failures = 3;
@@ -825,6 +827,7 @@ TEST(MotionSaysHowFarTheCheckIs) {
         CHECK((MotionEndedStatus(error).find(L"check again") != std::wstring::npos) == (error != kMotionErrorMisses));
     }
     CHECK(MotionEndedStatus(kMotionErrorSlow).empty());
+    CHECK(MotionCheckEnded(kMotionErrorNoStandby) && !MotionCheckEnded(kMotionErrorSlow) && !MotionCheckEnded(0));
     CHECK(MotionWaitLength(15) == L"15 seconds");
     CHECK(MotionWaitLength(120) == L"2 minutes");
     // Steady motion has nothing to check.

@@ -216,9 +216,9 @@ std::wstring MotionLockVerdict(bool locked, uint64_t pictures, uint64_t fast, ui
 MotionStage MotionStageOf(const MotionProof& p) {
     if (p.checkOnly) return MotionStage::NotAllowed;
     if (p.strobing) return MotionStage::Strobing;
-    if (p.state == StrobeProof::GaveUp) return MotionStage::GaveUp;
+    if (p.state == StrobeProof::GaveUp) return p.last == StrobeFault::NoTiming && p.failures < StrobeGuard::kMaxFailures ? MotionStage::NoTiming : MotionStage::GaveUp;
     if (p.state == StrobeProof::Proven) return p.standby ? MotionStage::Starting : MotionStage::NoStandby;
-    return p.last == StrobeFault::NoTiming && !p.clean ? MotionStage::NoTiming : MotionStage::Checking;
+    return MotionStage::Checking;
 }
 
 std::wstring MotionStageText(MotionStage stage, const MotionProof& p) {

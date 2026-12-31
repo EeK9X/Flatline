@@ -105,7 +105,7 @@ TEST(SaysWhenSteadyMotionIsTheBetterChoice) {
     CHECK(Has(tv, L"epilepsy"));
     CHECK(!Has(DisplayStrobeSetupText(DisplayStrobeKind::Backlight, 120, 240), L"Steady motion"));
     CHECK(Has(DisplayStrobeSetupText(DisplayStrobeKind::Pulsar, 360, 360), L"turn G-SYNC on"));
-    CHECK(Has(DisplayStrobeSetupText(DisplayStrobeKind::Pulsar, 360, 360), L"For 60 fps games, use ULMB2 60 Hz instead: turn G-SYNC off"));
+    CHECK(Has(DisplayStrobeSetupText(DisplayStrobeKind::Pulsar, 360, 360), L"For 60 fps games, use ULMB2 60 Hz instead"));
     CHECK(Has(DisplayStrobeSetupText(DisplayStrobeKind::Backlight, 120, 240), L"Turn G-SYNC, FreeSync or Adaptive Sync off"));
 }
 

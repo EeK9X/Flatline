@@ -89,7 +89,7 @@ std::wstring DisplayStrobeSetupText(DisplayStrobeKind kind, double hz, double to
         text = L"1. In the monitor's own menu, turn G-SYNC Pulsar on.\n"
                L"2. In the NVIDIA app, turn G-SYNC on for full screen and windowed mode.\n"
                L"3. Use the highest refresh rate" + now +
-               L"\n\nFor 60 fps games, use ULMB2 60 Hz instead: turn G-SYNC off, pick 60 Hz in Windows, turn ULMB2 60 Hz on in the monitor's menu and V-SYNC on in the game. It flickers more.";
+               L"\n\nFor 60 fps games, use ULMB2 60 Hz instead. The guide has the steps.";
         break;
     case DisplayStrobeKind::Backlight:
         text = L"1. Turn G-SYNC, FreeSync or Adaptive Sync off.\n"

@@ -11130,7 +11130,7 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     if (live.motionState == core::MotionState::Running && core::MotionStrobes(mode)) {
         const auto proof = MotionProofOf(live);
         const auto stage = core::MotionStageOf(proof);
-        if (!g_motionStartTold && now - g_motionCheckToldAt > 20000 && g_motionCheckToldAt && core::MotionStartsSoon(stage, proof)) {
+        if (!g_motionStartTold && now - g_motionCheckToldAt > 20000 && core::MotionStartsSoon(stage, proof)) {
             g_motionStartTold = true;
             ShowToast(std::wstring(MotionModeLabel(mode)) + L": the flashing starts in a few seconds. " + MotionKeysText() + L" turns it off.", monitor);
         }

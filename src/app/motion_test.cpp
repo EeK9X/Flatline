@@ -1262,6 +1262,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(ended() && block->motionError == core::kMotionErrorNoTiming, L"the check went on though the display reports no timing");
             need(!dark, L"it strobed without the proof");
         }
+        block->motionSequence = block->motionSequence + 1;   // Another setting changes: no new check.
         for (int i = 0; i < 30; ++i) {
             renderer->Draw(gray);
             worst = std::min(worst, renderer->Present(1));
