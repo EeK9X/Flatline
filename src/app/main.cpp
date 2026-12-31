@@ -584,7 +584,7 @@ int g_uiZoom = 100;                               // 1.36: size of everything in
 bool g_zoomFollowsWidth = true;                   // --osd-preview turns it off for pictures at fixed sizes.
 int g_sizingStartZoom = 100, g_sizingStartH = 0;  // Window drag: zoom and client height when it began.
 constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;   // Dragging the window stays within these; the text size slider may go down to 70% (MinUiZoom).
-constexpr int kBaseClientW = 434, kBaseClientH = 530;   // Default client size at 100%, in DIPs (2.15: 30 taller for rows of 32).
+constexpr int kBaseClientW = 460, kBaseClientH = 530;   // Default client size at 100%, in DIPs. The width fits the Overview's rows at every text size (small fonts round up).
 constexpr const auto& kTextSizes = spikebuster::core::kTextSizeStops;   // 1.76: the slider's 5 stops, 100% is the default (the middle).
 constexpr int kDefaultTextSizeStop = spikebuster::core::kDefaultTextSizeStop;
 int TextSizeStop(int percent) { return spikebuster::core::TextSizeStopFor(percent); }
@@ -4666,7 +4666,7 @@ int MinimumClientWidthAt100() {
     return width;
 }
 
-// Client width at 100%, in pixels at the window's DPI: 372 DIP, or wider when the
+// Client width at 100%, in pixels at the window's DPI: kBaseClientW, or wider when the
 // tab row or the Overview's fixed rows need it (a long shortcut name). 1.63: the
 // width at 100% counts at every text size, so the window at 125% is at least 125%
 // as wide as at 100% (with the short Alt+F shortcut the tab row sets the width,
