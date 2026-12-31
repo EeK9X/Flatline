@@ -13855,7 +13855,7 @@ void CreateSettingsControls(HWND window) {
         c.showBuiltIn = AddButton(p, kIdShowBuiltIn, L"See built-in list");
         c.browse = AddButton(p, kIdBrowseExe, L"Add app");
         c.allowLabel = AddLabel(p, kIdAllowLabel, L"Always treat as games");
-        c.allowHint = AddText(p, kIdAllowHint, L"One per line. Always measured, even if a list above has them.", true);
+        c.allowHint = AddText(p, kIdAllowHint, L"One per line. These are measured even if a list above has them.", true);
         c.allow = listField(kIdAllow, g_settings.alwaysGames);
         c.browseAllow = AddButton(p, kIdBrowseAllow, L"Add app");
         section(4);
@@ -14087,10 +14087,10 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.limiterStatus, L" ");
     AddTooltip(c.pause, L"Pause measuring and the overlay. Caps stay on.");
     AddTooltip(c.modes[0], OffTooltip());
-    AddTooltip(c.modes[1], L"Just under your top refresh rate (138 fps at 144 Hz), as NVIDIA Reflex does.");
+    AddTooltip(c.modes[1], L"Caps just below your refresh rate, like NVIDIA Reflex: 138 fps at 144 Hz.");
     AddTooltip(c.modes[2], L"Your own cap.");
-    AddTooltip(c.pacings[0], L"Most even motion, with a little more input lag. Best for slower games.");
-    AddTooltip(c.pacings[1], L"Fastest response, on any graphics card. Costs a few % fps when the GPU is maxed out.");
+    AddTooltip(c.pacings[0], L"Evens out movement best, but adds a little input lag. Good for slower games.");
+    AddTooltip(c.pacings[1], L"Quickest response on any graphics card. A maxed-out GPU loses a few percent of fps.");
     if (c.loadCap) {
         AddTooltip(c.loadCap, L"Lowers the cap when the game can't hold it, and raises it again when it can.");
         AddTooltip(c.loadCapLow, L"The lowest cap Flatline goes down to. G-SYNC Pulsar needs 90 fps or more.");
@@ -14101,12 +14101,12 @@ void CreateSettingsControls(HWND window) {
                                                       : L"Needs an NVIDIA graphics card. Flatline's own limiter works on any card.");
     AddTooltip(c.engines[2], L"Flatline sets no cap: set it in the game's own settings, and Flatline checks that it holds.");
     AddTooltip(c.aboutSupport, L"Opens ko-fi.com/eek9x in your browser.");
-    AddTooltip(c.aboutFeedback, L"Opens a new GitHub issue with your Flatline and Windows versions filled in. You decide what to send.");
+    AddTooltip(c.aboutFeedback, L"Starts a GitHub issue with your versions filled in. Nothing is sent until you submit it.");
     AddTooltip(c.notGame, L"No overlay, measuring or cap for this app.");
     AddTooltip(c.capSlider, L"Drag to set your own cap. Switches Limiter to Manual.");
     AddTooltip(c.capReadout, L"In Manual, click to type a cap.");
     AddTooltip(c.exportReport, L"Copy or save a text report.");
-    AddTooltip(c.motionRate, L"The rate the game runs at. Auto leaves it to the game.");
+    AddTooltip(c.motionRate, L"The game's frame rate. Auto lets the game decide.");
     AddTooltip(c.motionGain, L"Lower: sharper and dimmer. Higher: brighter, with more blur on bright areas. SDR games only.");
     AddTooltip(c.motionGamma, L"Match your TV's gamma, to keep SDR games free of bands.");
     AddTooltip(c.hdrFixBlack, L"Gives dark scenes that look gray the depth they have in SDR.");
@@ -14132,7 +14132,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.groupAll[static_cast<size_t>(core::OsdGroup::Gpu)], L"All except power and voltage.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::GpuPower)], L"Can cause stutter on some drivers.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::GpuVoltage)], L"Can cause stutter on some drivers.");
-    AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuTemp)], L"Motherboard sensor. Often not the CPU core temperature.");
+    AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuTemp)], L"Read from the motherboard, so it often differs from the CPU's core temperature.");
     {
         static std::wstring frameGenTip;
         frameGenTip = FrameGenTip();
@@ -14142,7 +14142,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.overlayLatencyInput, L"Only PC latency, input lag and click lag need this.");
     AddTooltip(c.tileTheme, L"Original: slate gray with a blue graph (Classic only). Mono: grays, with amber and red warnings only.");
     AddTooltip(c.hwTitle, L"Automatic: GPU and CPU in one column, model names in two, both in Tiles.");
-    AddTooltip(c.latencyShow[0], L"PC latency in Reflex games, else input lag while the mouse moves, else render lag.");
+    AddTooltip(c.latencyShow[0], L"PC latency in Reflex games. Otherwise input lag while you move the mouse, or render lag.");
     for (int i = 0; i < core::kLatencyMetricCount; ++i) {
         if (static_cast<core::LatencyMetric>(i) == core::LatencyMetric::Pc) {
             static std::wstring pcTip;
@@ -14173,7 +14173,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.powerAlertDelay, L"How long power must stay that high first.");
     AddTooltip(c.powerCapDelay, L"How long power must stay that high first.");
     AddTooltip(c.powerCloseDelay, L"How long power must stay that high before the countdown starts.");
-    AddTooltip(c.powerCountdown, L"A warning in the overlay before the game is asked to close. The overlay shortcut cancels it.");
+    AddTooltip(c.powerCountdown, L"The overlay warns you before closing the game. Press the overlay shortcut to cancel.");
     AddTooltip(c.powerOverlayAlert, L"Red line in the overlay while power is over the alert.");
     AddTooltip(c.powerAlert, L"Starts the alert and safeguards below. Reading power can cause stutter on some drivers.");
     AddTooltip(c.powerSound, L"Plays the Windows warning sound once when the alert starts.");
@@ -14181,37 +14181,37 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.powerClose, L"Asks the game to close. Unsaved progress may be lost.");
     AddTooltip(c.closeToTray, L"Closing the window keeps Flatline running next to the clock.");
     AddTooltip(c.startWithWindows, L"Opens Flatline in the tray when you sign in to Windows.");
-    AddTooltip(c.aboutAuto, L"Asks GitHub for a newer version once a day. Never installs by itself.");
+    AddTooltip(c.aboutAuto, L"Checks GitHub once a day, so GitHub sees your IP address. Never installs by itself.");
     AddTooltip(c.textSizeSlider, L"Sets the size of Flatline's text and window.");
     AddTooltip(c.resetWindowSize, L"Undoes dragging the window's edges.");
     AddTooltip(c.openProfiles, L"App settings and one file per game.");
-    AddTooltip(c.settingsCopy, L"Kept outside this folder, so your settings survive deleting it.");
+    AddTooltip(c.settingsCopy, L"A second copy elsewhere, in case you delete Flatline's folder.");
     AddTooltip(c.restoreSettings, L"Loads settings and per-game caps from a folder with Flatline.ini.");
     AddTooltip(c.uninstall, L"Removes Flatline and everything it wrote. Asks about your settings, reports and driver caps first.");
     AddTooltip(c.layouts[0], L"One list.");
     AddTooltip(c.layouts[1], L"GPU and CPU side by side.");
     for (HWND rate : c.rates) AddTooltip(rate, L"Fewer updates keep frame times flatter.");
-    AddTooltip(c.stutterLine, L"Frames above this yellow line take much longer than the ones before. They turn yellow without it, too.");
+    AddTooltip(c.stutterLine, L"Frames above this line took much longer than those before. They turn yellow either way.");
     AddTooltip(c.analyzerVerify, L"Compare with PresentMon for 60 s.");
     AddTooltip(c.analyzerExport, L"Save every frame to a CSV file.");
     AddTooltip(c.analyzerReset, L"Log this session and start a new one.");
     AddTooltip(c.hotkey, L"Works while a game is in front. Click, then press keys. Backspace clears.");
     AddTooltip(c.reportHotkey, L"Click, then press keys. Backspace clears.");
-    AddTooltip(c.inGameKeysOn, L"Changes this game's cap and pacing without leaving the game. Turning it off frees the keys.");
+    AddTooltip(c.inGameKeysOn, L"Change the cap and pacing while you play. Turn this off to free the keys.");
     const wchar_t* tips[]{L"Raises this game's cap by 1 fps. Hold to keep going.",
                           L"Lowers this game's cap by 1 fps. Hold to keep going.",
                           L"Turns this game's cap off, and back on at the same number.",
                           L"Switches this game's pacing."};
     for (size_t i = 0; i < std::size(kInGameKeys); ++i) AddTooltip(c.inGameKeys[i], tips[i]);
     AddTooltip(c.reportAction, L"What the report shortcut does.");
-    AddTooltip(c.notGameHotkey, L"Stops treating the app in front as a game, or undoes it. Backspace clears.");
+    AddTooltip(c.notGameHotkey, L"Marks the app in front as not a game, or back again. Backspace clears.");
     AddTooltip(c.antiCheatEngine, (L"What games with anti-cheat use. Driver cap: " + DriverCapText() + L" Game's own limiter: you set the cap in the game.").c_str());
     AddTooltip(c.renderScale, L"Used for the render size when the game doesn't report it.");
     AddTooltip(c.fpsSizes[1], L"Larger FPS number in one column.");
-    AddTooltip(c.compactRows, L"Pairs share a line when they fit.");
+    AddTooltip(c.compactRows, L"Puts two related readings on one line if they fit.");
     AddTooltip(c.cardsOnly, L"Hides the panel behind the cards.");
     AddTooltip(c.brandColors, L"GPU and CPU titles in the maker's color.");
-    AddTooltip(c.oledShift, L"Moves the overlay by 1 pixel every 3 minutes, so it doesn't stay on the same pixels.");
+    AddTooltip(c.oledShift, L"Shifts the overlay 1 pixel every 3 minutes to guard against burn-in.");
     for (HWND grip : c.groupGrips) AddTooltip(grip, L"Drag to move, or Alt+Up and Alt+Down.");
     AddTooltip(c.removeCaps, L"Restore every NVIDIA profile Flatline changed.");
     for (size_t i = 0; i < c.gsyncCombos.size(); ++i) {

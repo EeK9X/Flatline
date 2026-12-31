@@ -20,7 +20,7 @@ const std::array<GsyncTweak, kGsyncTweakCount>& GsyncTweaks() {
          L"How much of each long/short frame difference the driver evens out.",
          {{L"50% (NVIDIA default)", std::nullopt}, {L"25%", 25u}, {L"75%", 75u}, {L"100%", 100u}}},
         {GsyncTweakId::CursorRate, L"minVrrCursorFPS", 30, L"Cursor refresh rate",
-         L"How often the mouse moves while a game stalls. Fewer: less flicker on OLEDs, but a choppier cursor.",
+         L"How often the cursor redraws while a game stalls. Lower means less OLED flicker but a choppier cursor.",
          {{L"30 per second (NVIDIA default)", std::nullopt}, {L"10 per second", 10u}, {L"15 per second", 15u}, {L"20 per second", 20u},
           {L"60 per second", 60u}}},
     }};

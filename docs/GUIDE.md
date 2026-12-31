@@ -31,7 +31,7 @@ You can allow Flatline's limiter in one game anyway. Motion clarity and the HDR 
 
 All three hold the same cap. They wait at different moments.
 
-- **Smooth** holds each finished frame until it's due. Motion is at its most even, with a little more input lag. Best for slower games.
+- **Smooth** holds each finished frame until it's due. This evens out movement best, but adds a little input lag. Good for slower games.
 - **Low latency** waits before the game starts its next frame, so the frame uses newer input. It helps most when the graphics card is maxed out, and can cost a few percent of your fps there.
 - **NVIDIA** lets the NVIDIA driver do the waiting, with the least input lag. It needs an NVIDIA card and a 64-bit DirectX 11 or 12 game without NVIDIA Reflex. In other games the choice isn't there, and Flatline paces.
 
