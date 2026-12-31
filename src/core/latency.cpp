@@ -21,15 +21,15 @@ const wchar_t* LatencyMetricName(LatencyMetric metric) {
 const wchar_t* LatencyMetricTip(LatencyMetric metric) {
     switch (metric) {
     case LatencyMetric::Pc:
-        return L"Input to screen. Reflex games only.";
+        return L"Input to frame on screen. Reflex games only.";
     case LatencyMetric::Input:
         return L"Mouse/keyboard to screen. Move the mouse to measure.";
     case LatencyMetric::Click:
-        return L"Click to screen. Click a few times.";
+        return L"Mouse click to screen. Click a few times to measure.";
     case LatencyMetric::Render:
-        return L"Frame start to screen. Every game.";
+        return L"Game starts a frame to screen. Every game.";
     case LatencyMetric::Present:
-        return L"Frame finish to screen.";
+        return L"Game finishes a frame until the screen shows it.";
     default: return L"";
     }
 }
