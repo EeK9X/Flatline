@@ -157,3 +157,16 @@ TEST(WindowsHdrTriesAgainWhenWindowsRefuses) {
     run.Seconds(5);
     CHECK(!run.facts.on);
 }
+
+TEST(WindowsHdrGoesOffWhenFlatlineClosesRightAfterTurningItOn) {
+    HdrKeeper keeper;
+    HdrKeepFacts facts;
+    facts.game = 7;
+    facts.ready = facts.known = facts.supported = true;
+    facts.nowMs = 5000;
+    keeper.Done(keeper.Next(facts), true);
+    CHECK(keeper.Closing(true, false, 6000) == HdrStep::TurnOff);     // The display is still switching.
+    CHECK(keeper.Closing(false, false, 60000) == HdrStep::TurnOff);   // It couldn't be read.
+    CHECK(keeper.Closing(true, true, 60000) == HdrStep::TurnOff);
+    CHECK(keeper.Closing(true, false, 60000) == HdrStep::Release);    // Someone else turned it off.
+}

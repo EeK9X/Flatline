@@ -352,7 +352,9 @@ TEST(HdrFixIsOfferedWhereThereIsHdrToFix) {
     for (const auto signal : {HdrSignal::Hdr10, HdrSignal::Scrgb}) {
         game.signal = signal;
         CHECK(HdrFixOfferFor(display, game, false).enabled);
+        CHECK(HdrFixOfferFor(display, game, true).enabled);   // Make this game HDR stays out of a game with its own.
     }
+    game.madeBy = HdrMadeBy::Flatline;
     const auto made = HdrFixOfferFor(display, game, true);
     CHECK(!made.enabled && made.note.find(L"Make this game HDR") != std::wstring::npos);
     game.madeBy = HdrMadeBy::Phosphor;

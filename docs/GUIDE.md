@@ -119,7 +119,7 @@ Some monitors and TVs have their own version of this: G-SYNC Pulsar, a flashing 
 
 **Make this game HDR** shows an SDR game in HDR. It works on the finished picture, so any kind of game can use it, pixel art too. Restart the game after you turn it on.
 
-With *Brighter highlights*, the brightest parts go up to the value you set, and menus that stay on screen get brighter too, so a lower value is easier on an OLED. With highlights off, it only fixes the washed-out look Windows gives SDR games in HDR. **Colors** makes colors stronger than SDR can show; 100% leaves them as the game drew them.
+With *Brighter highlights*, the brightest parts go up to the value you set. Menus that stay on screen get brighter too, so a lower value is easier on an OLED. With highlights off, it only fixes the washed-out look Windows gives SDR games in HDR. **Colors** makes colors stronger than SDR can show; 100% leaves them as the game drew them.
 
 In the Experimental build, Windows HDR goes on by itself when the game starts and off when it closes. If HDR was on before the game, it stays on. If you turn it off while you play, it stays off until the next start.
 
@@ -130,7 +130,7 @@ Turn off RTX HDR and Windows Auto HDR for the same game.
 - *Deeper blacks* is for dark scenes that look gray on an OLED.
 - *Fit highlights to the display* is for games that send brighter highlights than your display can show. Set **Game's peak** to the number in the game's HDR menu. If it already fits your display, Flatline leaves the highlights alone.
 
-Both load into the game, which can get you banned online, so they don't work beside anti-cheat. Flatline warns you when it finds some, or when the game is closed and it can't look. The fixes work in DirectX 11, 12 and Vulkan games, Make this game HDR in DirectX 11 and 12.
+Both load into the game, which can get you banned online, so they don't work with anti-cheat. Flatline warns you when it finds anti-cheat, or can't check the game. The fixes work in DirectX 11, 12 and Vulkan games; Make this game HDR works in DirectX 11 and 12.
 
 **Import a ReShade preset** copies the settings of AdvancedAutoHDR or the RenoFX HDR Toolkit into the settings above. ReShade itself isn't needed, and the file is only read.
 

@@ -346,12 +346,15 @@ void CloseLocked(bool keepCap = false) {
 
 } // namespace
 
-std::wstring FindAntiCheat(DWORD processId) {
+std::wstring FindAntiCheat(DWORD processId, bool& checked) {
+    checked = false;
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
     if (!process) return {};
     const std::wstring exePath = ProcessPath(process);
     CloseHandle(process);
-    return AntiCheatIn(processId, exePath);
+    const auto modules = LoadedModules(processId);
+    checked = !exePath.empty() && !modules.empty();
+    return core::DetectAntiCheat(exePath, modules, NearbyEntries(exePath));
 }
 
 bool DllAvailable() {
@@ -703,7 +706,7 @@ HostStatus Status() {
             copy.hdrColorSpace = b->hdrColorSpace;
             copy.hdrFormat = b->hdrFormat;
             copy.hdrGuessed = b->hdrGuessed != 0;
-            copy.hdrDisplayOn = b->hdrDisplayOn != 0;
+            copy.hdrDisplayOn = b->hdrDisplayOn == 1;
             if (b->dllVersion >= 14200) copy.hdrFixState = b->hdrFixState;
             if (b->dllVersion >= 14300) { copy.sdrHdrState = b->sdrHdrState; copy.sdrHdrReason = b->sdrHdrReason; }
             if (b->dllVersion >= 21800) copy.sdrHdrSeen = b->sdrHdrSeen;

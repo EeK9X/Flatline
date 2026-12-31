@@ -267,7 +267,7 @@ HdrSwitch HdrSwitchFor(const HdrDisplayFacts& d, bool phosphorHdr) {
 
 std::wstring HdrFixIdleText(const HdrGameFacts& g) {
     if (g.madeBy == HdrMadeBy::Flatline) return L"Not needed: Make this game HDR already does this.";
-    if (g.madeBy == HdrMadeBy::Phosphor) return L"Not needed: Phosphor makes this game's HDR.";
+    if (g.madeBy == HdrMadeBy::Phosphor) return L"Not needed: Phosphor already makes this game's HDR.";
     const bool autoHdr = g.autoHdrForced || g.autoHdrGlobal;
     if (autoHdr || g.rtxHdr == 1)
         return std::wstring(autoHdr ? L"Windows Auto HDR" : L"RTX HDR") + L" makes this game's HDR, out of Flatline's reach. Turn it off and use Make this game HDR.";
@@ -275,10 +275,12 @@ std::wstring HdrFixIdleText(const HdrGameFacts& g) {
 }
 
 HdrFixOffer HdrFixOfferFor(const HdrDisplayFacts& d, const HdrGameFacts& g, bool madeHdr) {
-    if (madeHdr || g.madeBy == HdrMadeBy::Flatline) return {false, L"Not needed: Make this game HDR already does this."};
-    if (g.madeBy == HdrMadeBy::Phosphor) return {false, L"Not needed: Phosphor makes this game's HDR."};
+    const wchar_t* made = L"Not needed: Make this game HDR already does this.";
+    if (g.madeBy == HdrMadeBy::Flatline) return {false, made};
+    if (g.madeBy == HdrMadeBy::Phosphor) return {false, L"Not needed: Phosphor already makes this game's HDR."};
     const bool mod = g.tools.count(HdrTool::RenoDx) || g.tools.count(HdrTool::Luma) || g.tools.count(HdrTool::AutoHdrAddon) || g.tools.count(HdrTool::SpecialK);
     if (mod || g.signal == HdrSignal::Hdr10 || g.signal == HdrSignal::Scrgb) return {true, {}};
+    if (madeHdr) return {false, made};
     if (g.signal == HdrSignal::Sdr) return {false, L"This game sends SDR. If it has an HDR setting, turn that on first."};
     if (d.known && !d.hdrOn) return {false, L"Windows HDR is off, so this game has no HDR to fix."};
     return {true, {}};

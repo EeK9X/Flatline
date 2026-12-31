@@ -247,7 +247,8 @@ void SetSampleStatus(const HostStatus& status);
 #endif
 
 // The anti-cheat found in a game now (core::DetectAntiCheat), or empty. The check Attach() makes too.
-std::wstring FindAntiCheat(DWORD processId);
+// `checked`: false when Windows didn't let Flatline look into the game.
+std::wstring FindAntiCheat(DWORD processId, bool& checked);
 
 // Full paths of the modules loaded in a process (64- and 32-bit). Empty on failure.
 std::vector<std::wstring> ModulePaths(DWORD processId);

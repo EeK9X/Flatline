@@ -10833,15 +10833,19 @@ void SyncMotionControls();
 
 // 2.01: the anti-cheat in the limiter's game, also when nothing of Flatline's was meant to load there yet.
 // A game that isn't running is known by its name only.
-std::wstring AntiCheatHere() {
+// `checked`: false when Windows didn't let Flatline look into the game either.
+std::wstring AntiCheatHere(bool& checked) {
+    checked = false;
     if (!LimiterGameRunning()) return core::DetectAntiCheat(g_limiterExe, {}, {});
     const auto live = pc::Status();
-    return live.processId == g_limiterPid && !live.antiCheat.empty() ? live.antiCheat : pc::FindAntiCheat(g_limiterPid);
+    return live.processId == g_limiterPid && !live.antiCheat.empty() ? live.antiCheat : pc::FindAntiCheat(g_limiterPid, checked);
 }
 
-core::LoadAsk LoadAskHere(const std::wstring& antiCheat) {
+core::LoadAsk LoadAskHere(std::wstring& antiCheat) {
+    bool checked = false;
+    antiCheat = AntiCheatHere(checked);
     const auto rule = RuleFor(g_limiterExe);
-    return core::LoadAskFor(!antiCheat.empty(), rule.antiCheatOverride, LimiterGameRunning(), rule.loadTold);
+    return core::LoadAskFor(!antiCheat.empty(), rule.antiCheatOverride, checked, rule.loadTold);
 }
 
 // The texts of the question before `feature` loads into a game (also drawn by --osd-preview).
@@ -10855,7 +10859,8 @@ void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wst
         content = exe + L" uses " + found + L". You allowed Flatline's limiter there, but not this.\n\nIt loads into the game and changes its picture. Online, that can get you kicked or banned. Only use it offline.";
     } else {
         heading = feature + L" loads into the game";
-        content = exe + L" isn't running, so Flatline couldn't check it for anti-cheat."
+        content = (exe == g_limiterExe && LimiterGameRunning() ? L"Windows didn't let Flatline check " + exe + L" for anti-cheat."
+                                                               : exe + L" isn't running, so Flatline couldn't check it for anti-cheat.") +
                   L"\n\nSome online games kick or ban players for tools that load into them. Only use it offline.";
     }
 }
@@ -10863,7 +10868,8 @@ void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wst
 // Before a feature that loads into the limiter's game is turned on there. True when it may be: the caller then
 // saves loadTold with it.
 bool ConfirmLoad(const std::wstring& feature) {
-    const std::wstring exe = g_limiterExe, antiCheat = AntiCheatHere();
+    const std::wstring exe = g_limiterExe;
+    std::wstring antiCheat;
     const auto ask = LoadAskHere(antiCheat);
     if (ask == core::LoadAsk::None) return true;
     std::wstring heading, content;
@@ -10921,8 +10927,9 @@ bool InList(const std::wstring& list, const std::wstring& exe) {
 void SyncMotionFixedRefresh(bool chosen) {
     if (!LimiterHasGame()) return;
     const auto exe = core::LowerName(g_limiterExe);
+    bool checked = false;
     const bool want = MotionClarityAvailable() && MotionRuns(g_limiterExe) != core::MotionMode::Off &&
-                      (RuleFor(g_limiterExe).antiCheatOverride || AntiCheatHere().empty());   // 2.01: nothing for a game it can't run in.
+                      (RuleFor(g_limiterExe).antiCheatOverride || AntiCheatHere(checked).empty());   // 2.01: nothing for a game it can't run in.
     switch (core::MotionFixedActionFor(want, chosen, FlickerChecked(exe), InList(g_settings.motionFixedApps, exe), InList(g_settings.motionFixedOff, exe))) {
     case core::MotionFixedAction::Set:
         if (!g_gsync.nvidia) return;
@@ -10995,13 +11002,14 @@ void ToggleMotionInGame() {
         return;
     }
     if (!LimiterHasGame()) { ShowToast(L"Motion clarity: start a game first", monitor); return; }
+    std::wstring antiCheat;
     if (CurrentMotionMode() != core::MotionMode::Off) {
         SaveMotionRule([](core::GameRule& rule) { rule.motionMode = 0; });
         ShowToast(L"Motion clarity off", monitor);
     } else if (core::MotionStrobes(MotionLastMode()) && !g_settings.motionStrobeWarned) {
         ShowToast(L"Motion clarity: turn it on in Flatline's Motion tab first", monitor);
         return;
-    } else if (const auto ask = MotionLoads(MotionLastMode()) ? LoadAskHere(AntiCheatHere()) : core::LoadAsk::None; ask != core::LoadAsk::None) {
+    } else if (const auto ask = MotionLoads(MotionLastMode()) ? LoadAskHere(antiCheat) : core::LoadAsk::None; ask != core::LoadAsk::None) {
         // 2.01: no window over a running game; the Motion tab asks.
         ShowToast(ask == core::LoadAsk::Refuse ? L"Motion clarity can't be used here: this game has anti-cheat" : L"Motion clarity: turn it on in Flatline's Motion tab first", monitor);
         return;
@@ -11171,7 +11179,7 @@ std::wstring MotionHintText() {
         return L"Only in the Experimental build for now: Settings > About > Update channel.";
     if (!MotionClarityAvailable())
         return L"Motion clarity is off: turn it on above, then pick a mode.";
-    return L"For offline DirectX 11 and 12 games, borderless or windowed. Online, it can get you banned.";
+    return L"For DirectX 11 and 12 games, borderless or windowed. Online, it can get you banned.";
 }
 
 std::wstring MotionWarningText() {
@@ -11917,17 +11925,52 @@ HMONITOR HdrMonitor() {   // The game's display, or this window's.
     return g_settingsWindow ? MonitorFromWindow(g_settingsWindow, MONITOR_DEFAULTTOPRIMARY) : nullptr;
 }
 
-bool g_hdrUsed = false;   // 2.18: a game had one of the HDR features on, or Flatline turned Windows HDR on, since HDR was last off.
+std::wstring MonitorName(HMONITOR monitor) {
+    MONITORINFOEXW info{};
+    info.cbSize = sizeof(info);
+    return monitor && GetMonitorInfoW(monitor, &info) ? info.szDevice : std::wstring();
+}
+
+HMONITOR MonitorNamed(const std::wstring& name) {   // Null: it isn't connected now.
+    struct Find { const std::wstring& name; HMONITOR found; } find{name, nullptr};
+    if (!name.empty()) EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
+        auto& f = *reinterpret_cast<Find*>(data);
+        if (MonitorName(monitor) != f.name) return TRUE;
+        f.found = monitor;
+        return FALSE;
+    }, reinterpret_cast<LPARAM>(&find));
+    return find.found;
+}
+
+HMONITOR g_hdrDisplayMonitor = nullptr;   // The one g_hdrDisplay was read from.
+
+core::HdrDisplayFacts HdrFactsOf(HMONITOR monitor) {
+    return monitor == g_hdrDisplayMonitor && !g_hdrDisplayStale ? g_hdrDisplay : spikebuster::hdr::ReadDisplay(monitor);
+}
+
+// 2.18: the display a game's HDR features, or Flatline's Windows HDR, last ran on. Its colors can stay wrong when HDR
+// goes off there, here or in Windows (its settings, Win+Alt+B): core/color_management.h.
+std::wstring g_hdrUsed;
+bool g_hdrUsedOn = false;   // HDR was seen on there: it can take seconds to come on.
+
+void HdrUsedOn(HMONITOR monitor) {
+    const auto name = MonitorName(monitor);
+    if (name == g_hdrUsed) return;
+    g_hdrUsed = name;
+    g_hdrUsedOn = false;
+}
 
 void ReadHdrDisplay() {
-    const bool was = WindowsHdrOn();
-    g_hdrDisplay = spikebuster::hdr::ReadDisplay(HdrMonitor());
+    g_hdrDisplayMonitor = HdrMonitor();
+    g_hdrDisplay = spikebuster::hdr::ReadDisplay(g_hdrDisplayMonitor);
     g_hdrDisplayStale = false;
-    // 2.18: HDR went off, here or in Windows (its settings, Win+Alt+B): colors can stay wrong either way (core/color_management.h).
-    if (was && g_hdrDisplay.known && !g_hdrDisplay.hdrOn && g_hdrUsed) {
-        g_hdrUsed = false;
-        if (!spikebuster::hdr::ColorsBusy()) spikebuster::hdr::ReapplyColors(HdrMonitor());
-    }
+    const HMONITOR used = MonitorNamed(g_hdrUsed);
+    if (!used) return;
+    const auto facts = HdrFactsOf(used);
+    if (facts.known && facts.hdrOn) g_hdrUsedOn = true;
+    if (!facts.known || facts.hdrOn || !g_hdrUsedOn) return;
+    g_hdrUsed.clear();
+    if (!spikebuster::hdr::ColorsBusy()) spikebuster::hdr::ReapplyColors(used);
 }
 
 std::wstring HdrModLabel(const core::HdrMod& mod) {
@@ -12175,8 +12218,9 @@ std::wstring SdrHdrStatusText() {
     switch (live.sdrHdrState) {
     case core::kSdrHdrRunning: text = L"On: the game is in HDR."; break;
     case core::kSdrHdrWaiting:
-        if (live.sdrHdrSeen & 1) return L"It didn't take in this game. Save a report (Settings, Reports).";   // Flatline was there from the start.
-        return L"Restart the game to see it in HDR.";
+        if (live.sdrHdrSeen & 1) return L"It didn't work in this game. Save a report (Settings, Reports).";   // Flatline was there from the start.
+        // Stable doesn't join a game at its start, so a restart alone may not be enough there.
+        return kExperimentalBuild ? L"Restart the game to see it in HDR." : L"Restart the game or change its window mode once to see it in HDR.";
     case core::kSdrHdrNativeHdr:
         if (live.hdrMadeBy == core::HdrMadeBy::Phosphor) return L"Off: Phosphor's HDR switch already makes this game HDR. Turn one of them off.";   // 1.58
         return L"Off: the game has its own HDR on. Fix this game's HDR is for that.";
@@ -12282,19 +12326,7 @@ std::wstring g_hdrSwitchMessage;   // Windows refused; gone at the next click or
 // Experimental only until EeK has seen it on a real HDR display, as SdrHdrRequest::holdGame.
 DWORD g_hdrKeepGame = 0;          // The game it is kept for.
 std::wstring g_hdrKeepExe;
-std::wstring g_hdrKeepDisplay;    // Where HDR was last turned on: Flatline's own window can be on another display.
-
-HMONITOR KeptHdrMonitor() {   // Null: it isn't connected now.
-    struct Find { HMONITOR found; } find{};
-    EnumDisplayMonitors(nullptr, nullptr, [](HMONITOR monitor, HDC, LPRECT, LPARAM data) -> BOOL {
-        MONITORINFOEXW info{};
-        info.cbSize = sizeof(info);
-        if (!GetMonitorInfoW(monitor, &info) || g_hdrKeepDisplay != info.szDevice) return TRUE;
-        reinterpret_cast<Find*>(data)->found = monitor;
-        return FALSE;
-    }, reinterpret_cast<LPARAM>(&find));
-    return find.found;
-}
+std::wstring g_hdrKeepDisplay;    // Where it is kept: Flatline's own window can be on another display.
 
 void SaveHdrKeeper() {
     const std::wstring ours = g_hdrKeeper.Ours() ? g_hdrKeepDisplay : L"";
@@ -12305,13 +12337,8 @@ void SaveHdrKeeper() {
 
 bool ChangeWindowsHdr(bool on, HMONITOR monitor) {
     const bool ok = spikebuster::hdr::SetWindowsHdr(monitor, on);
-    if (on && ok) {
-        g_hdrUsed = true;
-        MONITORINFOEXW info{};
-        info.cbSize = sizeof(info);
-        if (GetMonitorInfoW(monitor, &info)) g_hdrKeepDisplay = info.szDevice;
-    }
-    if (!on && ok) g_hdrUsed = false;   // SetWindowsHdr sees to the colors.
+    if (on && ok) HdrUsedOn(monitor);
+    if (!on && ok && MonitorName(monitor) == g_hdrUsed) g_hdrUsed.clear();   // SetWindowsHdr sees to the colors.
     ReadHdrDisplay();
     g_hdrDisplayStale = ok;   // Windows may take a moment: read again at the next tick.
     return ok;
@@ -12320,6 +12347,22 @@ bool ChangeWindowsHdr(bool on, HMONITOR monitor) {
 // A game starts, before the limiter follows it.
 void NoteHdrStart(DWORD pid, const std::wstring& exe) {
     if (RuleFor(exe).sdrHdr) { g_hdrKeepGame = pid; g_hdrKeepExe = exe; }
+}
+
+// The display a game's largest window is on. Null while it has none.
+HMONITOR GameMonitor(DWORD pid) {
+    struct Find { DWORD pid; HWND window; LONGLONG area; } find{pid, nullptr, 0};
+    EnumWindows([](HWND window, LPARAM data) -> BOOL {
+        auto& f = *reinterpret_cast<Find*>(data);
+        DWORD owner = 0;
+        GetWindowThreadProcessId(window, &owner);
+        RECT r{};
+        if (owner != f.pid || !IsWindowVisible(window) || !GetWindowRect(window, &r)) return TRUE;
+        const LONGLONG area = static_cast<LONGLONG>(r.right - r.left) * (r.bottom - r.top);
+        if (area > f.area) { f.window = window; f.area = area; }
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&find));
+    return find.window ? MonitorFromWindow(find.window, MONITOR_DEFAULTTONEAREST) : nullptr;
 }
 
 void KeepWindowsHdr() {
@@ -12332,8 +12375,8 @@ void KeepWindowsHdr() {
     const bool ready = live.processId == g_hdrKeepGame && live.state == pc::HostState::Running && (live.sdrHdrSeen & 1) && live.sdrHdrState == core::kSdrHdrDisplaySdr;
     if (g_hdrDisplayStale) ReadHdrDisplay();
     // While HDR is Flatline's, its own display is read each time: a display can take seconds to change.
-    const HMONITOR monitor = g_hdrKeeper.Ours() ? KeptHdrMonitor() : HdrMonitor();
-    const auto display = !g_hdrKeeper.Ours() ? g_hdrDisplay : monitor ? spikebuster::hdr::ReadDisplay(monitor) : core::HdrDisplayFacts{};
+    const HMONITOR monitor = g_hdrKeeper.Ours() ? MonitorNamed(g_hdrKeepDisplay) : GameMonitor(g_hdrKeepGame);
+    const auto display = !monitor ? core::HdrDisplayFacts{} : g_hdrKeeper.Ours() ? spikebuster::hdr::ReadDisplay(monitor) : HdrFactsOf(monitor);
     core::HdrKeepFacts facts;
     facts.game = g_hdrKeepGame;
     facts.ready = ready;
@@ -12343,6 +12386,7 @@ void KeepWindowsHdr() {
     facts.nowMs = static_cast<int64_t>(GetTickCount64());
     const auto step = g_hdrKeeper.Next(facts);
     if (step == core::HdrStep::None) { SaveHdrKeeper(); return; }
+    if (step == core::HdrStep::TurnOn) g_hdrKeepDisplay = MonitorName(monitor);
     g_hdrKeeper.Done(step, step == core::HdrStep::Release || ChangeWindowsHdr(step == core::HdrStep::TurnOn, monitor));
     SaveHdrKeeper();
 }
@@ -12352,7 +12396,7 @@ void RestoreWindowsHdr() {
     g_hdrKeepDisplay = g_settings.windowsHdrOurs;
     g_hdrKeeper.Restore(!g_hdrKeepDisplay.empty());
     if (!g_hdrKeeper.Ours()) return;
-    g_hdrUsed = true;
+    g_hdrUsed = g_hdrKeepDisplay;
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) return;
     PROCESSENTRY32W entry{};
@@ -12363,9 +12407,10 @@ void RestoreWindowsHdr() {
 
 // Flatline closes: a game that still runs goes back to SDR with the display.
 void EndWindowsHdr() {
-    const HMONITOR monitor = g_hdrKeeper.Ours() ? KeptHdrMonitor() : nullptr;
+    const HMONITOR monitor = g_hdrKeeper.Ours() ? MonitorNamed(g_hdrKeepDisplay) : nullptr;
     if (!monitor) return;   // Not connected: the next start sees to it.
-    const auto step = spikebuster::hdr::ReadDisplay(monitor).hdrOn ? core::HdrStep::TurnOff : core::HdrStep::Release;
+    const auto display = spikebuster::hdr::ReadDisplay(monitor);
+    const auto step = g_hdrKeeper.Closing(display.known, display.hdrOn, static_cast<int64_t>(GetTickCount64()));
     g_hdrKeeper.Done(step, step == core::HdrStep::Release || ChangeWindowsHdr(false, monitor));
     SaveHdrKeeper();
 }
@@ -12375,8 +12420,14 @@ void ToggleWindowsHdr() {
     if (spikebuster::hdr::ColorsBusy()) return;   // The last click's change is still under way.
     ReadHdrDisplay();   // It may have changed in Windows since.
     if (core::HdrSwitchFor(g_hdrDisplay, WindowsHdrOn() && PhosphorMakesHdr()).enabled) {
-        const bool on = !g_hdrDisplay.hdrOn, ok = ChangeWindowsHdr(on, HdrMonitor());
-        if (ok) { g_hdrKeeper.Clicked(on, LimiterGameRunning() ? g_limiterPid : 0); SaveHdrKeeper(); }
+        const HMONITOR monitor = g_hdrDisplayMonitor;
+        const bool on = !g_hdrDisplay.hdrOn, ok = ChangeWindowsHdr(on, monitor);
+        // A click for another display than the one Flatline keeps in HDR changes nothing about that one.
+        if (const auto name = MonitorName(monitor); ok && (!g_hdrKeeper.Ours() || name == g_hdrKeepDisplay)) {
+            g_hdrKeepDisplay = name;
+            g_hdrKeeper.Clicked(on, LimiterGameRunning() ? g_limiterPid : 0);
+            SaveHdrKeeper();
+        }
         g_hdrSwitchMessage = ok ? L"" : L"Windows didn't allow it. Try Windows HDR settings.";
     }
     SyncHdrControls();
@@ -12556,8 +12607,8 @@ void HdrTick() {
     const bool showing = g_controls.hdrGame && AppShowing(kHdrTab);
     // 1.42: the fixes need Windows' SDR white for the black floor, read once per game or display change.
     const bool wanted = HdrFixWantedNow() || SdrHdrWantedNow();
-    if (g_hdrDisplayStale && (showing || wanted || g_hdrUsed)) ReadHdrDisplay();
-    if (wanted && WindowsHdrOn()) g_hdrUsed = true;
+    if (g_hdrDisplayStale && (showing || wanted || !g_hdrUsed.empty())) ReadHdrDisplay();
+    if (wanted && WindowsHdrOn()) { HdrUsedOn(g_hdrDisplayMonitor); g_hdrUsedOn = true; }
     KeepWindowsHdr();
     ApplyHdrFix();
     ApplySdrHdr();
@@ -15795,6 +15846,14 @@ int RunUninstall(bool fromSetup, bool silent) {
         std::wstring error;
         if (!RevertExperimentalFeatures(experimentalUndone, error)) problems += error + L"\n";
         if (flatline::othergpu::HasBackup()) needed.push_back(AmdBackupPath().filename().wstring());
+    }
+    // Windows HDR that Flatline turned on for a game and couldn't turn off (2.18).
+    if (const HMONITOR monitor = MonitorNamed(g_settings.windowsHdrOurs)) {
+        if (spikebuster::hdr::SetWindowsHdr(monitor, false)) {
+            spikebuster::hdr::FinishColors();
+            g_settings.windowsHdrOurs.clear();
+            SaveSettings();
+        } else problems += L"Windows HDR could not be turned off. Turn it off in Windows' display settings.\n";
     }
     // Vulkan/OpenGL present method (1.53): a system change, always put back.
     bool presentRestored = false;

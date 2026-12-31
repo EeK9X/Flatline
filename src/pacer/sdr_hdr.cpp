@@ -56,7 +56,7 @@ constexpr UINT kMaxBuffers = 16;
 
 bool g_atStart = false;   // The hooks were in before the game's first swap chain, or its device waited for them (AllowHold).
 
-// 2.18: the game's display is in HDR now. ReportHdr (pacer_dll.cpp) follows it once a second, from the game's first frame.
+// 2.18: the game's display is in HDR now, or nobody can tell. ReportHdr (pacer_dll.cpp) follows it once a second, from the game's first frame.
 // Only for a game joined as it started: elsewhere a swap chain is only converted while the display is in HDR.
 bool DisplayInHdr() {
     const core::PacerBlock* b = g_block;

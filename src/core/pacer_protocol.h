@@ -147,7 +147,7 @@ struct PacerBlock {
     int32_t hdrColorSpace;        // The game's last SetColorSpace1 (DXGI_COLOR_SPACE_TYPE), -1 = not seen.
     uint32_t hdrFormat;           // The swap chain's DXGI_FORMAT.
     int32_t hdrGuessed;           // 1: 10-bit with an unseen color space on an HDR display, assumed HDR10.
-    int32_t hdrDisplayOn;         // 1: Windows HDR is on for the display the game is on.
+    int32_t hdrDisplayOn;         // 1: Windows HDR is on for the display the game is on. -1 (2.18): can't tell.
     // 1.50 (was reserved; written by the app, read by DLL 1.50 and later): the
     // peak set in the game's HDR menu for the HDR fixes' highlight fit; 0 = the
     // game has no peak setting (10,000 nits).

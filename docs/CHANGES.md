@@ -7,16 +7,16 @@ Say what changed for people using Flatline, one short line each. "none" under St
 
 ## 2.18
 ### Stable
-- Fixed: a DirectX 12 game that was already running was called "not DirectX 11 or 12" by Make this game HDR. It works after a restart, and Flatline now says so
-- Fixed: colors stay right after Windows HDR goes off however it was turned off: in Windows, by another app or as a game closes
+- Fixed: Make this game HDR called DirectX 12 games that were already running "not DirectX 11 or 12". Flatline now says to restart the game, and then it works
+- Fixed: colors stay right however Windows HDR is turned off: in Windows, by another app or as a game closes
 - New Colors slider for Make this game HDR: stronger colors, past what SDR can show
-- Make this game HDR starts with Brighter highlights. With highlights off, a game hardly looked different. Games that already use it keep their setting
+- Make this game HDR now starts with Brighter highlights, because games hardly looked different without it. Games already using it keep their setting
 - Fix this game's HDR is gray in games with no HDR to fix
-- The warning about bans pops up only when Flatline finds anti-cheat, or can't check because the game is closed. A short note stays on the HDR and Motion tabs
-- Make this game HDR comes first on the HDR tab, with what it does in the game right under it, and buttons next to each other are equally wide
+- The ban warning pops up only when Flatline finds anti-cheat, or can't check because the game is closed. A short note stays on the HDR and Motion tabs
+- Make this game HDR is now first on the HDR tab, with what it's doing in the game right under it. Side-by-side buttons are equally wide
 
 ### Experimental
-- Make this game HDR turns Windows HDR on when the game starts and off when it closes. HDR that was on before the game stays on
+- Make this game HDR turns Windows HDR on when the game starts and off when it closes. If HDR was already on, it stays on
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
 - Includes everything in Stable 2.18
 

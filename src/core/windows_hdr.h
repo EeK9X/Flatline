@@ -23,6 +23,8 @@ public:
     HdrStep Next(const HdrKeepFacts& facts);
     // Windows did what Next asked, or refused.
     void Done(HdrStep step, bool ok);
+    // Flatline closes while HDR is its own. One that was asked for just now can still come on.
+    HdrStep Closing(bool known, bool on, int64_t nowMs) const { return known && !on && nowMs >= m_settledMs ? HdrStep::Release : HdrStep::TurnOff; }
     // The user turned Windows HDR on or off with Flatline's own switch while `running` (a process, 0: none) was the game.
     void Clicked(bool on, uint32_t running);
     // Flatline turned HDR on and hasn't turned it off yet. Saved, so a crash doesn't leave HDR on for good.
