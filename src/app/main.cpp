@@ -12226,11 +12226,8 @@ void ToggleHdrRule(bool core::GameRule::*on, const wchar_t* feature, void (*save
     save([=](core::GameRule& rule) { rule.*on = turnOn; rule.loadTold = rule.loadTold || turnOn; });
 }
 
-// The games SDR to HDR works in: Vulkan (2.21) needs Flatline in the game from its start, which only Experimental does.
+// Said wherever core::SdrHdrWorksIn is false.
 constexpr const wchar_t* kNotForSdrHdr = kExperimentalBuild ? L"Not available: this game isn't DirectX 11, 12 or Vulkan." : L"Not available: this game isn't DirectX 11 or 12.";
-bool SdrHdrApi(uint32_t api) {
-    return !api || api == core::kMotionApiD3D11 || api == core::kMotionApiD3D12 || (kExperimentalBuild && api == core::kMotionApiVulkan);
-}
 
 std::wstring SdrHdrStatusText() {
     if (!LimiterHasGame()) return L"Start a game to make it HDR.";
@@ -12246,7 +12243,7 @@ std::wstring SdrHdrStatusText() {
     switch (live.sdrHdrState) {
     case core::kSdrHdrRunning: text = L"On: the game is in HDR."; break;
     case core::kSdrHdrWaiting:
-        if (!SdrHdrApi(live.presentApi)) return kNotForSdrHdr;
+        if (!core::SdrHdrWorksIn(live.presentApi, kExperimentalBuild)) return kNotForSdrHdr;
         if (live.sdrHdrSeen & 1) return L"It didn't work in this game. Save a report (Settings, Reports).";   // Flatline was there from the start.
         // Stable doesn't join a game at its start, so a restart alone may not be enough there.
         return kExperimentalBuild ? L"Restart the game to see it in HDR." : L"Restart the game or change its window mode once to see it in HDR.";
@@ -12273,7 +12270,7 @@ std::wstring SdrHdrStatusText() {
             return live.sdrHdrSeen & 1 ? L"Starting…" : L"Restart the game to see it in HDR.";   // Joined at the start, it follows the display.
         return live.sdrHdrSeen & 1 ? L"Turn on Windows HDR above." : L"Turn on Windows HDR above, then restart the game.";
     case core::kSdrHdrFailed: return L"Flatline couldn't convert this game's picture, so it stays in SDR.";
-    default: return SdrHdrApi(live.presentApi) ? L"Starting…" : kNotForSdrHdr;
+    default: return core::SdrHdrWorksIn(live.presentApi, kExperimentalBuild) ? L"Starting…" : kNotForSdrHdr;
     }
     // Two conversions at once would stack.
     if (g_rtxHdr == 1) text += L" RTX HDR is also on for this game: turn one of them off.";

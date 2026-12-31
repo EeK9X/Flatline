@@ -1056,9 +1056,8 @@ VkResult VKAPI_CALL CreateSwapchainDetour(VkDevice device, const VkSwapchainCrea
 
 template <int N>
 void VKAPI_CALL DestroySwapchainDetour(VkDevice device, VkSwapchainKHR swapchain, const VkAllocationCallbacks* allocator) {
-    if (swapchain) ForgetSwapchain(swapchain);
+    if (swapchain) { ForgetSwapchain(swapchain); sdrhdr::vulkan::ForgetSwapchain(swapchain); }
     reinterpret_cast<PFN_vkDestroySwapchainKHR>(g_destroySwapchainSlots.original[N])(device, swapchain, allocator);
-    if (swapchain) sdrhdr::vulkan::ForgetSwapchain(swapchain);
 }
 
 template <int N>

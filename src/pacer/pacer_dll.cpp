@@ -867,6 +867,7 @@ VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* in
     // 2.21: SDR to HDR. What it makes already maps to the display, so the fixes leave it alone.
     if (t_depth == 1 && flatline::sdrhdr::vulkan::Present(queue, info, g_vkPresent[N], pace, result)) {
         if (grade) flatline::motion::WriteHdrFixState(core::kHdrFixMadeHdr);
+        if (motion) flatline::motion::NoteUnsupported(core::kMotionApiVulkan, core::kMotionErrorApi);
     } else {
         if (!((motion || grade) && flatline::motion::vulkan::Present(queue, info, g_vkPresent[N], result))) result = g_vkPresent[N](queue, info);
         if (pace) result = flatline::sdrhdr::vulkan::AfterPresent(info, result);

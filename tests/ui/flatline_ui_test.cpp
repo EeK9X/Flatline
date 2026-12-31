@@ -1261,6 +1261,7 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
         HWND window = WaitWindow(Pid(game), kHdrGameClass, 15000);
         if (DWORD code = 0; Contains(c.kind, L"vulkan") && WaitForSingleObject(game, 3000) == WAIT_OBJECT_0 && GetExitCodeProcess(game, &code) && code == 30) {
             Log(L"No Vulkan on this PC: the Vulkan games are not tested");
+            Check(GetEnvironmentVariableW(L"FLATLINE_TEST_NEEDS_VULKAN", nullptr, 0) == 0, L"SDR to HDR: this machine should have a Vulkan driver");
             CloseHandle(game);
             noVulkan = true;
             continue;

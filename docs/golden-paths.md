@@ -119,6 +119,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Unit: windows_hdr_tests. UI: SDR to HDR (Windows HDR).
     Vulkan games too (2.21, Experimental only): the picture on the screen, and a new one asked from a game that started before
     Windows HDR was on. UI: SDR to HDR (`--sdr-hdr vulkan`), where there is a Vulkan driver.
+    In APIs it doesn't work in, it says so instead of "Starting…" (bug fixed in 2.21). Unit: SdrHdrSaysWhichApisItWorksIn.
     Its Colors slider keeps brightness and grays (2.19). Unit: SdrHdrColorsMoveAwayFromGrayAndKeepTheRest.
     Fix this game's HDR is gray where there is no HDR to fix (2.19). Unit: HdrFixIsOfferedWhereThereIsHdrToFix. UI:
     `--other-gpu` run.

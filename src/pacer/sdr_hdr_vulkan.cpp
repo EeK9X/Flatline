@@ -34,7 +34,8 @@ PFN_vkGetPhysicalDeviceSurfaceFormatsKHR g_surfaceFormats = nullptr;
 PFN_vkGetPhysicalDeviceSurfaceFormats2KHR g_surfaceFormats2 = nullptr;
 PFN_vkGetPhysicalDeviceMemoryProperties g_memoryProperties = nullptr;
 PFN_vkGetPhysicalDeviceFormatProperties g_formatProperties = nullptr;
-std::atomic<bool> g_ready{false}, g_colorSpaces{false}, g_added{false};   // g_added: by Flatline, so the game doesn't know of them.
+std::atomic<bool> g_ready{false}, g_colorSpaces{false};
+std::atomic<bool> g_added{false}, g_asksItself{false};   // Added by Flatline, so the game doesn't know of them; never hidden from a game that asks for them.
 
 VkResult VKAPI_CALL CreateInstanceDetour(const VkInstanceCreateInfo* info, const VkAllocationCallbacks* allocator, VkInstance* instance) {
     if (OnHookThread()) return g_createInstance(info, allocator, instance);
@@ -44,6 +45,7 @@ VkResult VKAPI_CALL CreateInstanceDetour(const VkInstanceCreateInfo* info, const
         return false;
     };
     const bool theirs = asks(VK_EXT_SWAPCHAIN_COLOR_SPACE_EXTENSION_NAME);
+    if (theirs) g_asksItself = true;
     if (Wanted() && !theirs && asks(VK_KHR_SURFACE_EXTENSION_NAME) && g_instanceExtensions) {
         uint32_t count = 0;
         g_instanceExtensions(nullptr, &count, nullptr);
@@ -74,7 +76,7 @@ VkResult GiveList(const std::vector<T>& from, uint32_t* count, T* out, Copy copy
 }
 
 VkResult VKAPI_CALL SurfaceFormatsDetour(VkPhysicalDevice physical, VkSurfaceKHR surface, uint32_t* count, VkSurfaceFormatKHR* formats) {
-    if (!g_added || !count) return g_surfaceFormats(physical, surface, count, formats);
+    if (!g_added || g_asksItself || !count) return g_surfaceFormats(physical, surface, count, formats);
     uint32_t n = 0;
     VkResult r = g_surfaceFormats(physical, surface, &n, nullptr);
     if (r != VK_SUCCESS) return r;
@@ -87,7 +89,7 @@ VkResult VKAPI_CALL SurfaceFormatsDetour(VkPhysicalDevice physical, VkSurfaceKHR
 }
 
 VkResult VKAPI_CALL SurfaceFormats2Detour(VkPhysicalDevice physical, const VkPhysicalDeviceSurfaceInfo2KHR* info, uint32_t* count, VkSurfaceFormat2KHR* formats) {
-    if (!g_added || !count) return g_surfaceFormats2(physical, info, count, formats);
+    if (!g_added || g_asksItself || !count) return g_surfaceFormats2(physical, info, count, formats);
     uint32_t n = 0;
     VkResult r = g_surfaceFormats2(physical, info, &n, nullptr);
     if (r != VK_SUCCESS) return r;
@@ -224,6 +226,12 @@ public:
                 fn_.vkCreateFence(device_, &fence, nullptr, &image.fence) != VK_SUCCESS) return false;
         }
         return true;
+    }
+
+    // The swap chain is gone: its big pictures go as soon as the last frame is drawn. The rest is small and can wait.
+    void DropPictures() {
+        for (Image& i : images_)
+            if (i.fence && fn_.vkWaitForFences(device_, 1, &i.fence, VK_TRUE, 0) == VK_SUCCESS) { Free(i.standIn); i.standIn = {}; }
     }
 
     const auto& Images() const { return images_; }
@@ -444,6 +452,8 @@ private:
 struct Known {
     VkSwapchainKHR handle = VK_NULL_HANDLE;
     VkDevice device = VK_NULL_HANDLE;
+    VkPhysicalDevice physical = VK_NULL_HANDLE;
+    VkSurfaceKHR surface = VK_NULL_HANDLE;
     HWND window = nullptr;
     VkFormat format = VK_FORMAT_UNDEFINED;
     VkColorSpaceKHR colorSpace = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
@@ -462,9 +472,11 @@ std::vector<Known> g_known;
 // Of swap chains that went. The last present may still wait on their semaphores: freed seconds later, or with the device.
 struct Retired { VkDevice device; ULONGLONG at; std::shared_ptr<Chain> chain; };
 std::vector<Retired> g_retired;
-bool g_failed = false;        // Drawing or the driver failed: the game stays SDR.
+constexpr int kGiveUp = 3;
+int g_failures = 0;           // In a row: drawing, or the driver. A window that is just being resized can fail once. After three the game stays SDR.
 int g_asked = 0;              // Times the game was asked for a new swap chain. At most three: not every game listens.
 ULONGLONG g_askAt = 0;
+bool g_politely = false;      // Asked once already, the way a game may ignore.
 bool g_ask = false;           // This present should.
 
 bool Find(VkSwapchainKHR handle, Known& known) {
@@ -551,13 +563,17 @@ bool ReportSdr(const Known& k) {
     static int32_t tool = core::kSdrHdrReasonNone;
     if (const ULONGLONG now = GetTickCount64(); !checked || now - checked > 5000) { checked = now; tool = Tool(); }
     if (tool) { WriteState(core::kSdrHdrBlocked, tool); return false; }
-    if (g_failed) { WriteState(core::kSdrHdrFailed); return false; }
+    if (g_failures >= kGiveUp) { WriteState(core::kSdrHdrFailed); return false; }
     if (!g_colorSpaces || !AtStart()) { WriteState(core::kSdrHdrWaiting); return false; }
     const auto* b = Block();
     const bool hdr = b && b->hdrDisplayOn;
-    const bool ask = hdr && g_asked < 3;
+    const bool ask = hdr && g_asked < 3, now = ask && GetTickCount64() >= g_askAt;
     WriteState(!hdr || ask || GetTickCount64() < g_askAt ? core::kSdrHdrDisplaySdr : core::kSdrHdrWaiting);
-    return ask && GetTickCount64() >= g_askAt;
+    if (!now) return false;
+    if (Offered(k.physical, k.surface) || TestDisplay()) return true;
+    ++g_asked;   // A new one couldn't be HDR either. The driver may need a moment after Windows HDR came on.
+    g_askAt = GetTickCount64() + 4000;
+    return false;
 }
 
 } // namespace
@@ -582,7 +598,7 @@ void LetGameGo() { g_ready = true; }
 bool CreateSwapchain(const DeviceInfo& device, HWND window, PFN_vkCreateSwapchainKHR create, const VkSwapchainCreateInfoKHR& info,
                      const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain, bool& spent) {
     spent = false;
-    if (!Wanted() || !AtStart() || !g_colorSpaces || g_failed || !Possible(device, info) || Tool()) return false;
+    if (!Wanted() || !AtStart() || !g_colorSpaces || g_failures >= kGiveUp || !Possible(device, info) || Tool()) return false;
     SetDisplayState(window, true);
     if (!DisplayInHdr()) return false;   // Asked for again once Windows HDR is on (AfterPresent).
     const bool offered = Offered(device.physical, info.surface);
@@ -607,19 +623,20 @@ bool CreateSwapchain(const DeviceInfo& device, HWND window, PFN_vkCreateSwapchai
         r = create(device.device, &mine, allocator, swapchain);
     }
     spent = info.oldSwapchain != VK_NULL_HANDLE;   // Used up by the call, even a failed one.
-    if (r != VK_SUCCESS) { g_failed = true; return false; }
+    if (r != VK_SUCCESS) { ++g_failures; return false; }
     auto chain = std::make_shared<Chain>(device, fn, info.imageExtent);
     if (!chain->Init(*swapchain, info, plain, mine.imageFormat, !offered)) {
         chain.reset();
         fn.vkDestroySwapchainKHR(device.device, *swapchain, allocator);
         *swapchain = VK_NULL_HANDLE;
-        g_failed = true;
+        ++g_failures;
         return false;
     }
     NoteSwapchain(device, window, *swapchain, info);
     Lock lock;
     g_known.back().chain = std::move(chain);
     g_asked = 0;
+    g_politely = false;
     return true;
 }
 
@@ -627,6 +644,8 @@ void NoteSwapchain(const DeviceInfo& device, HWND window, VkSwapchainKHR swapcha
     Known k;
     k.handle = swapchain;
     k.device = device.device;
+    k.physical = device.physical;
+    k.surface = info.surface;
     k.window = window;
     k.format = info.imageFormat;
     k.colorSpace = info.imageColorSpace;
@@ -648,7 +667,12 @@ bool Images(VkSwapchainKHR swapchain, uint32_t* count, VkImage* images, VkResult
 
 void ForgetSwapchain(VkSwapchainKHR swapchain) {
     Lock lock;
-    for (Known& k : g_known) if (k.handle == swapchain && k.chain) g_retired.push_back({k.device, GetTickCount64(), std::move(k.chain)});
+    for (Retired& r : g_retired) r.chain->DropPictures();
+    for (Known& k : g_known) {
+        if (k.handle != swapchain || !k.chain) continue;
+        k.chain->DropPictures();
+        g_retired.push_back({k.device, GetTickCount64(), std::move(k.chain)});
+    }
     std::erase_if(g_known, [&](const Known& k) { return k.handle == swapchain; });
 }
 
@@ -672,7 +696,10 @@ bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR 
             converted = converted || known[i].chain;
         }
     }
-    if (primary && known[0].handle) { SetDisplayState(known[0].window, false); Report(known[0]); }
+    if (primary && known[0].handle) {
+        if (Wanted() || known[0].chain || known[0].colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) SetDisplayState(known[0].window, false);
+        Report(known[0]);
+    }
     if (primary && !known[0].chain) {
         if (!Wanted()) WriteState(core::kSdrHdrOff);
         else if (!known[0].handle) WriteState(core::kSdrHdrWaiting);   // Made before Flatline came.
@@ -694,6 +721,7 @@ bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR 
         done.push_back(known[i].chain->Drawn(index));
     }
     if (drawn) {
+        g_failures = 0;
         VkPresentInfoKHR mine = *info;
         mine.waitSemaphoreCount = static_cast<uint32_t>(done.size());
         mine.pWaitSemaphores = done.data();
@@ -704,10 +732,10 @@ bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR 
         if (primary && known[0].chain) WriteState(!Wanted() ? core::kSdrHdrOff : DisplayInHdr() ? core::kSdrHdrRunning : core::kSdrHdrDisplaySdr);
         return true;
     }
-    // It can't be drawn (a queue without graphics, or the driver refused): the game makes a new swap chain, which stays its
-    // own. It gets back what a present that failed this way leaves: its semaphores waited for, its fences signaled.
-    g_failed = true;
-    if (primary) WriteState(core::kSdrHdrFailed);
+    // It can't be drawn. The driver refused: the game makes a new swap chain. A queue without graphics: one that stays its own.
+    // It gets back what a present that failed this way leaves: its semaphores waited for, its fences signaled.
+    g_failures = on.flags & VK_QUEUE_GRAPHICS_BIT ? g_failures + 1 : kGiveUp;
+    if (primary && g_failures >= kGiveUp) WriteState(core::kSdrHdrFailed);
     if (on.queueSubmit) {
         if (!waited) done.assign(info->pWaitSemaphores, info->pWaitSemaphores + info->waitSemaphoreCount);
         const std::vector<VkPipelineStageFlags> stages(done.size(), VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
@@ -729,7 +757,9 @@ VkResult AfterPresent(const VkPresentInfoKHR* info, VkResult result) {
     if (!g_ask || result != VK_SUCCESS) return result;
     g_ask = false;
     g_askAt = GetTickCount64() + 4000;
-    result = ++g_asked == 1 ? VK_SUBOPTIMAL_KHR : VK_ERROR_OUT_OF_DATE_KHR;   // Politely first: some games close on the second.
+    ++g_asked;
+    result = g_politely ? VK_ERROR_OUT_OF_DATE_KHR : VK_SUBOPTIMAL_KHR;   // Some games close on the first.
+    g_politely = true;
     if (info->pResults) info->pResults[0] = result;
     return result;
 }

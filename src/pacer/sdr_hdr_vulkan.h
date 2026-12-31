@@ -31,7 +31,7 @@ bool CreateSwapchain(const DeviceInfo& device, HWND window, PFN_vkCreateSwapchai
 void NoteSwapchain(const DeviceInfo& device, HWND window, VkSwapchainKHR swapchain, const VkSwapchainCreateInfoKHR& info);
 // The stand-ins of a swap chain made HDR. False: not one of those.
 bool Images(VkSwapchainKHR swapchain, uint32_t* count, VkImage* images, VkResult& result);
-// After the swap chain went; before the device goes.
+// Before the swap chain goes: another thread may get the same handle for a new one right after. Before the device goes.
 void ForgetSwapchain(VkSwapchainKHR swapchain);
 void ForgetDevice(VkDevice device);
 
