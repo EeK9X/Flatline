@@ -250,7 +250,7 @@ private:
     void Capture(const core::RefreshPlan& plan, int missed);
     void WriteBlock(const core::RefreshPlan& plan);
     void Show();
-    void Hide(core::MotionState state);
+    void Hide(core::MotionState state, int32_t why = 0);
     void OpenOsd();
     bool MakeOsdDrawing();
     void TakeOsd();
@@ -558,7 +558,7 @@ void Presenter::Pump() {
     while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
 }
 
-void Presenter::Hide(core::MotionState state) {
+void Presenter::Hide(core::MotionState state, int32_t why) {
     if (m_shown) {
         ShowWindow(m_window, SW_HIDE);
         SetLayeredWindowAttributes(m_window, 0, 1, LWA_ALPHA);
@@ -571,7 +571,7 @@ void Presenter::Hide(core::MotionState state) {
         m_active = false;
         g_active.store(false);
     }
-    SetState(state);
+    SetState(state, why);
     if (auto* b = HostInfo().block) { b->motionHold = 0; b->motionOsdShown = 0; }   // Flatline shows its own overlay window again.
 }
 
@@ -1636,7 +1636,7 @@ void Presenter::Run() {
         }
         WriteBlock(plan);
     }
-    Hide(error ? (unsupported ? core::MotionState::Unsupported : core::MotionState::Failed) : core::MotionState::Off);
+    Hide(error ? (unsupported ? core::MotionState::Unsupported : core::MotionState::Failed) : core::MotionState::Off, error);
 }
 
 DWORD WINAPI ThreadMain(void*) {
