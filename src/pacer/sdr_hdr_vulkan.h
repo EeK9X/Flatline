@@ -38,6 +38,8 @@ void ForgetDevice(VkDevice device);
 // The game's present. True: it shows a swap chain made HDR, so it was drawn and presented here with `present`. `primary`:
 // the swap chain the app reports on.
 bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, bool primary, VkResult& result);
+// Something in this game presents with Vulkan.
+bool Presents();
 // After a primary one: asks the game for a new swap chain when Windows HDR came on since it was made.
 VkResult AfterPresent(const VkPresentInfoKHR* info, VkResult result);
 

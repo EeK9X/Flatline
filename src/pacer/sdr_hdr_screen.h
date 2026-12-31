@@ -14,8 +14,8 @@ struct IDirect3DSwapChain9;
 
 namespace flatline::sdrhdr::screen {
 
-// Before the game's present, on its thread, for its main window only. `window`: the present's own, or null.
-void PresentD3D9(IDirect3DDevice9* device, IDirect3DSwapChain9* swapChain, HWND window);
+// Before the game's present, on its thread, for its main window only. `window`, `source` and `dest`: the present's own, or null.
+void PresentD3D9(IDirect3DDevice9* device, IDirect3DSwapChain9* swapChain, HWND window, const RECT* source, const RECT* dest);
 void PresentOpenGl(HWND window);
 
 // Before a Reset, or as the game lets go of its device: frees what is Flatline's on it.

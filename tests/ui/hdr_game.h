@@ -20,7 +20,7 @@ constexpr wchar_t kHdrGameClass[] = L"FlatlineHdrGame";
 // How the game sets up its picture. Fna: as FNA and Unity games do on Direct3D 11 (Marvel Cosmic Invasion is one): a
 // device made only to look at the card first, a hidden window, three buffers, and a resize before the first frame.
 // OneThread: a device that promises to be used from one thread only.
-enum class HdrGameKind { Plain, Fna, Dx12, Vulkan, Dx10, OneThread, Dx9, OpenGl };
+enum class HdrGameKind { Plain, Fna, Dx12, Vulkan, Dx10, OneThread, Dx9, Dx9Fullscreen, OpenGl };
 
 inline int RunDx12HdrGame(HWND window, IDXGIFactory2* factory) {
     const HMODULE d3d12 = LoadLibraryW(L"d3d12.dll");
@@ -165,7 +165,8 @@ inline int RunDx10HdrGame(HWND window) {
     return 0;
 }
 
-inline int RunDx9HdrGame(HWND window) {
+// Shows only a part of its picture after a while. `fullscreen`: takes the display for itself, in the resolution it has.
+inline int RunDx9HdrGame(HWND window, bool fullscreen) {
     const HMODULE dll = LoadLibraryW(L"d3d9.dll");
     const auto create = dll ? reinterpret_cast<IDirect3D9*(WINAPI*)(UINT)>(reinterpret_cast<void*>(GetProcAddress(dll, "Direct3DCreate9"))) : nullptr;
     IDirect3D9* d3d = create ? create(D3D_SDK_VERSION) : nullptr;
@@ -178,24 +179,34 @@ inline int RunDx9HdrGame(HWND window) {
     params.BackBufferHeight = 180;
     params.hDeviceWindow = window;
     params.PresentationInterval = D3DPRESENT_INTERVAL_ONE;
+    if (fullscreen) {
+        params.Windowed = FALSE;
+        params.BackBufferWidth = static_cast<UINT>(GetSystemMetrics(SM_CXSCREEN));
+        params.BackBufferHeight = static_cast<UINT>(GetSystemMetrics(SM_CYSCREEN));
+        SetWindowTextW(window, L"typed");
+    }
     IDirect3DDevice9* device = nullptr;
     if (FAILED(d3d->CreateDevice(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window, D3DCREATE_SOFTWARE_VERTEXPROCESSING, &params, &device))) return 52;
-    const auto frame = [&](LONG width, LONG height) {
+    const auto frame = [&](LONG width, LONG height, const RECT* shown) {
+        device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(255, 0, 0), 1, 0);
+        const D3DRECT left{0, 0, width / 2, height};
         const D3DRECT right{width / 2, 0, width, height};
-        device->Clear(0, nullptr, D3DCLEAR_TARGET, D3DCOLOR_XRGB(128, 128, 128), 1, 0);
+        device->Clear(1, &left, D3DCLEAR_TARGET, D3DCOLOR_XRGB(128, 128, 128), 1, 0);
         device->Clear(1, &right, D3DCLEAR_TARGET, D3DCOLOR_XRGB(64, 64, 64), 1, 0);
-        return SUCCEEDED(device->Present(nullptr, nullptr, nullptr, nullptr));
+        return SUCCEEDED(device->Present(shown, nullptr, nullptr, nullptr));
     };
     const ULONGLONG start = GetTickCount64();
     MSG message{};
     bool resized = false;
     while (message.message != WM_QUIT && GetTickCount64() - start < 120000) {
         while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) && message.message != WM_QUIT) DispatchMessageW(&message);
-        if (!frame(static_cast<LONG>(params.BackBufferWidth), static_cast<LONG>(params.BackBufferHeight))) return 53;
-        if (!resized && GetTickCount64() - start > 2000) {   // A new resolution fails while anyone still holds video memory of the old one.
+        const RECT part{0, 0, 640, 360};
+        if (!(resized ? frame(part.right, part.bottom, &part) : frame(static_cast<LONG>(params.BackBufferWidth), static_cast<LONG>(params.BackBufferHeight), nullptr)) && !fullscreen) return 53;
+        if (!resized && !fullscreen && GetTickCount64() - start > 2000) {   // A new resolution fails while anyone still holds video memory of the old one.
             resized = true;
-            params.BackBufferWidth = 640;
-            params.BackBufferHeight = 360;
+            params.BackBufferWidth = 800;   // More than the part it shows; the rest is red.
+            params.BackBufferHeight = 450;
+            params.SwapEffect = D3DSWAPEFFECT_COPY;
             if (FAILED(device->Reset(&params))) return 54;
             SetWindowTextW(window, L"typed");
         }
@@ -261,10 +272,10 @@ inline int RunHdrGame(int loadMs, HdrGameKind kind = HdrGameKind::Plain) {
         SetForegroundWindow(own);
         return RunVulkanHdrGame(own);
     }
-    if (kind == HdrGameKind::Dx10 || kind == HdrGameKind::Dx9 || kind == HdrGameKind::OpenGl) {
+    if (kind == HdrGameKind::Dx10 || kind == HdrGameKind::Dx9 || kind == HdrGameKind::Dx9Fullscreen || kind == HdrGameKind::OpenGl) {
         HWND own = CreateWindowExW(WS_EX_TOPMOST, kHdrGameClass, L"starting", WS_POPUP | WS_VISIBLE, 40, 40, 640, 360, nullptr, nullptr, nullptr, nullptr);
         SetForegroundWindow(own);
-        return kind == HdrGameKind::Dx10 ? RunDx10HdrGame(own) : kind == HdrGameKind::Dx9 ? RunDx9HdrGame(own) : RunOpenGlHdrGame(own);
+        return kind == HdrGameKind::Dx10 ? RunDx10HdrGame(own) : kind == HdrGameKind::OpenGl ? RunOpenGlHdrGame(own) : RunDx9HdrGame(own, kind == HdrGameKind::Dx9Fullscreen);
     }
     const HMODULE d3d11 = LoadLibraryW(L"d3d11.dll"), dxgi = LoadLibraryW(L"dxgi.dll");
     using CreateFactory = HRESULT(WINAPI*)(REFIID, void**);

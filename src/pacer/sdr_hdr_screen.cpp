@@ -10,6 +10,7 @@
 
 #include "core/hdr.h"
 #include "pacer/motion_loop.h"
+#include "pacer/sdr_hdr_vulkan.h"
 
 namespace flatline::sdrhdr::screen {
 namespace {
@@ -28,6 +29,7 @@ constexpr int kGiveUp = 3;
 
 std::atomic<HWND> g_window{nullptr}, g_game{nullptr};
 std::atomic<ULONGLONG> g_shownAt{0};   // The last frame's time, 0: show nothing.
+std::atomic<uint64_t> g_part{0};       // The part of the game's window it goes to: left, top, width, height, 16 bits each. 0: all of it.
 HANDLE g_windowReady = nullptr;
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
@@ -50,6 +52,12 @@ void Follow(HWND window) {
     if (!show) {
         if (IsWindowVisible(window)) ShowWindow(window, SW_HIDE);
         return;
+    }
+    if (const uint64_t part = g_part) {
+        corner.x += static_cast<int16_t>(part >> 48);
+        corner.y += static_cast<int16_t>(part >> 32);
+        client.right = static_cast<uint16_t>(part >> 16);
+        client.bottom = static_cast<uint16_t>(part);
     }
     const HWND root = GetAncestor(game, GA_ROOT);
     const HWND above = GetWindow(root, GW_HWNDPREV);
@@ -116,8 +124,9 @@ public:
         return true;
     }
 
+    bool Open() const { return m_dev != nullptr; }
+
     void Close() {
-        g_shownAt = 0;
         const OwnCalls own;
         m_picture.reset();
         SafeRelease(m_upload); SafeRelease(m_swap); SafeRelease(m_ctx); SafeRelease(m_dev);
@@ -186,49 +195,69 @@ private:
 // Never destroyed as the game exits: Direct3D may be gone by then.
 Screen& TheScreen() { static Screen* const s_screen = new Screen; return *s_screen; }
 
-int g_failures = 0;   // In a row. After three the game stays SDR.
+std::atomic<int> g_failures{0};   // In a row, a second apart: a driver that restarts comes back. After three the game stays SDR.
+ULONGLONG g_retryAt = 0;
 
-// Whether this frame should be shown in HDR; says on the HDR tab why not.
-bool Start(HWND window, const wchar_t* api) {
+void NotShown() {
+    g_shownAt = 0;
+    auto* b = flatline::motion::HostInfo().block;
+    if (!b || b->hdrMadeBy != static_cast<int32_t>(core::HdrMadeBy::Flatline)) return;
+    b->hdrSignal = static_cast<int32_t>(core::HdrSignal::Sdr);
+    b->hdrMadeBy = static_cast<int32_t>(core::HdrMadeBy::Game);
+}
+
+void TurnOff() {
+    NotShown();
+    if (TheScreen().Open()) TheScreen().Close();
+    g_failures = 0;
+    g_retryAt = 0;
+    WriteState(core::kSdrHdrOff);
+}
+
+// DXVK or Zink draws it: the Vulkan part sees that game. Another tool's DLL looks the same, but then nothing presents with Vulkan.
+bool DrawnByVulkan(const wchar_t* api) {
+    static const ULONGLONG s_since = GetTickCount64();
+    return OnVulkan(api) && (vulkan::Presents() || GetTickCount64() - s_since < 3000);
+}
+
+// Whether this frame should be shown in HDR; says on the HDR tab why not. `cant`: why this picture can't be, or none.
+bool Start(HWND window, const wchar_t* api, int32_t cant) {
     core::PacerBlock* b = flatline::motion::HostInfo().block;
-    if (!b || !window || OnVulkan(api)) return false;   // DXVK and Zink: the Vulkan part sees that game.
-    const bool shown = g_shownAt != 0;
-    if (!Wanted()) {
-        if (shown) TheScreen().Close();
-        WriteState(core::kSdrHdrOff);
-        return false;
-    }
-    if (!AtStart()) { WriteState(core::kSdrHdrUnsupported, core::kSdrHdrReasonApi); return false; }
+    if (!b || !window || DrawnByVulkan(api)) return false;
     static ULONGLONG s_checked = 0;
     static int32_t s_tool = core::kSdrHdrReasonNone;
-    if (const ULONGLONG now = GetTickCount64(); !s_checked || now - s_checked > 5000) { s_checked = now; s_tool = ToolReason(); }
+    const ULONGLONG now = GetTickCount64();
+    if (!s_checked || now - s_checked > 5000) { s_checked = now; s_tool = ToolReason(); }
     FollowDisplay(window, false);
     b->sdrHdrSeen = 1;
     int32_t state = core::kSdrHdrRunning, reason = core::kSdrHdrReasonNone;
-    if (s_tool) { state = core::kSdrHdrBlocked; reason = s_tool; }
+    if (!AtStart()) { state = core::kSdrHdrUnsupported; reason = core::kSdrHdrReasonApi; }
+    else if (s_tool) { state = core::kSdrHdrBlocked; reason = s_tool; }
+    else if (cant) { state = core::kSdrHdrUnsupported; reason = cant; }
     else if (g_failures >= kGiveUp) state = core::kSdrHdrFailed;
-    else if (!DisplayInHdr()) state = core::kSdrHdrDisplaySdr;
-    if (state == core::kSdrHdrRunning) return true;
-    g_shownAt = 0;
+    else if (!DisplayInHdr()) state = core::kSdrHdrDisplaySdr;   // The app then turns Windows HDR on, so only for a picture that can be shown.
+    if (state == core::kSdrHdrRunning) return now >= g_retryAt;
+    NotShown();
     WriteState(state, reason);
     return false;
 }
 
 // After Start said yes.
 void Done(bool shown) {
-    g_failures = shown ? 0 : g_failures + 1;
-    if (!shown) { TheScreen().Close(); return; }
+    if (!shown) {
+        ++g_failures;
+        g_retryAt = GetTickCount64() + 1000;
+        NotShown();
+        TheScreen().Close();
+        return;
+    }
+    g_failures = 0;
     WriteState(core::kSdrHdrRunning);
     if (auto* b = flatline::motion::HostInfo().block) {
         b->hdrSignal = static_cast<int32_t>(core::HdrSignal::Scrgb);
         b->hdrGuessed = 0;
         b->hdrMadeBy = static_cast<int32_t>(core::HdrMadeBy::Flatline);
     }
-}
-
-void CantConvert(int32_t reason) {
-    g_shownAt = 0;
-    WriteState(core::kSdrHdrUnsupported, reason);
 }
 
 // ---------------------------------------------------------------------------
@@ -272,13 +301,14 @@ bool Ready9Locked(IDirect3DDevice9* device, const D3DSURFACE_DESC& back) {
     return ok;
 }
 
-bool Show9(IDirect3DDevice9* device, IDirect3DSurface9* back, const D3DSURFACE_DESC& desc, HWND window) {
+// `from`: the part of the back buffer the game shows, or null. `desc` has that part's size.
+bool Show9(IDirect3DDevice9* device, IDirect3DSurface9* back, const RECT* from, const D3DSURFACE_DESC& desc, HWND window) {
     AcquireSRWLockExclusive(&g_lock9);
     bool ok = Ready9Locked(device, desc);
     Grab9& g = g_grab9;
     if (ok) {
         const int now = g.next, before = 1 - now;
-        ok = SUCCEEDED(device->StretchRect(back, nullptr, g.copy, nullptr, D3DTEXF_NONE)) && SUCCEEDED(device->GetRenderTargetData(g.copy, g.read[now]));
+        ok = SUCCEEDED(device->StretchRect(back, from, g.copy, nullptr, D3DTEXF_NONE)) && SUCCEEDED(device->GetRenderTargetData(g.copy, g.read[now]));
         g.filled[now] = ok;
         g.next = before;
         D3DLOCKED_RECT rows{};
@@ -301,7 +331,7 @@ bool Show9(IDirect3DDevice9* device, IDirect3DSurface9* back, const D3DSURFACE_D
 namespace gl {
 constexpr unsigned kReadBuffer = 0x0C02, kPackSwapBytes = 0x0D00, kPackRowLength = 0x0D02, kPackSkipRows = 0x0D03, kPackSkipPixels = 0x0D04, kPackAlignment = 0x0D05,
                    kBack = 0x0405, kBgra = 0x80E1, kUnsignedByte = 0x1401, kPackBuffer = 0x88EB, kPackBufferBinding = 0x88ED, kReadFramebuffer = 0x8CA8,
-                   kReadFramebufferBinding = 0x8CAA, kStreamRead = 0x88E1, kReadOnly = 0x88B8;
+                   kReadFramebufferBinding = 0x8CAA, kStreamRead = 0x88E1, kBufferSize = 0x8764, kBufferUsage = 0x8765, kReadOnly = 0x88B8;
 
 void(WINAPI* getIntegerv)(unsigned, int*);
 void(WINAPI* pixelStorei)(unsigned, int);
@@ -312,6 +342,8 @@ void(WINAPI* genBuffers)(int, unsigned*);
 void(WINAPI* deleteBuffers)(int, const unsigned*);
 void(WINAPI* bindBuffer)(unsigned, unsigned);
 void(WINAPI* bufferData)(unsigned, ptrdiff_t, const void*, unsigned);
+unsigned char(WINAPI* isBuffer)(unsigned);
+void(WINAPI* getBufferParameteriv)(unsigned, unsigned, int*);
 void*(WINAPI* mapBuffer)(unsigned, unsigned);
 unsigned char(WINAPI* unmapBuffer)(unsigned);
 void(WINAPI* bindFramebuffer)(unsigned, unsigned);
@@ -325,17 +357,19 @@ bool Load() {
     const auto more = [&](const char* name, auto& fn) { fn = reinterpret_cast<std::remove_reference_t<decltype(fn)>>(reinterpret_cast<void*>(extension(name))); return fn != nullptr; };
     return extension && plain("glGetIntegerv", getIntegerv) && plain("glPixelStorei", pixelStorei) && plain("glReadBuffer", readBuffer) && plain("glReadPixels", readPixels) &&
            plain("wglGetCurrentContext", currentContext) && more("glGenBuffers", genBuffers) && more("glDeleteBuffers", deleteBuffers) && more("glBindBuffer", bindBuffer) &&
-           more("glBufferData", bufferData) && more("glMapBuffer", mapBuffer) && more("glUnmapBuffer", unmapBuffer) && more("glBindFramebuffer", bindFramebuffer);
+           more("glBufferData", bufferData) && more("glIsBuffer", isBuffer) &&
+           more("glGetBufferParameteriv", getBufferParameteriv) && more("glMapBuffer", mapBuffer) && more("glUnmapBuffer", unmapBuffer) && more("glBindFramebuffer", bindFramebuffer);
 }
 
 struct Grab {
     HGLRC context = nullptr;
-    bool usable = false;
     UINT width = 0, height = 0;
     unsigned buffers[2]{};
     bool filled[2]{};
     int next = 0;
-} g_grab;
+};
+Grab g_grabs[4];   // One for each context the game shows its window with: nearly always one.
+Grab* g_grab = nullptr;
 
 // What the reading changes, put back as it goes.
 struct Kept {
@@ -360,20 +394,54 @@ struct Kept {
 };
 
 bool Usable() {
-    Grab& g = g_grab;
-    if (g.context && currentContext && currentContext() == g.context) return g.usable;
-    g = {};   // The buffers of an earlier context went with it.
-    g.usable = Load();
-    g.context = currentContext ? currentContext() : nullptr;
-    return g.usable && g.context;
+    const HGLRC context = currentContext ? currentContext() : nullptr;
+    if (g_grab && context && g_grab->context == context) return true;
+    const HGLRC now = Load() ? currentContext() : nullptr;
+    if (!now) return false;
+    g_grab = nullptr;
+    for (Grab& g : g_grabs) if (g.context == now) g_grab = &g;
+    if (g_grab) return true;
+    static int s_next = 0;
+    g_grab = &g_grabs[s_next++ % std::size(g_grabs)];
+    *g_grab = {};   // The buffers of a context that is gone went with it.
+    g_grab->context = now;
+    g_failures = 0;
+    return true;
+}
+
+// Still Flatline's own. A new context can have an old one's handle, and then these names are nobody's, or the game's.
+// Leaves the last one bound.
+bool Ours(const Grab& g) {
+    for (const unsigned b : g.buffers) {
+        int size = 0, usage = 0;
+        if (!b || !isBuffer(b)) return false;
+        bindBuffer(kPackBuffer, b);
+        getBufferParameteriv(kPackBuffer, kBufferSize, &size);
+        getBufferParameteriv(kPackBuffer, kBufferUsage, &usage);
+        if (static_cast<UINT>(size) != g.width * g.height * 4 || usage != static_cast<int>(kStreamRead)) return false;
+    }
+    return true;
+}
+
+// The setting went off: only in the context that is current.
+void Forget() {
+    if (!g_grab || !g_grab->buffers[0] || currentContext() != g_grab->context) return;
+    int buffer = 0;
+    getIntegerv(kPackBufferBinding, &buffer);
+    const bool ours = Ours(*g_grab);
+    bindBuffer(kPackBuffer, static_cast<unsigned>(buffer));
+    if (ours) deleteBuffers(2, g_grab->buffers);
+    *g_grab = {};
+    g_grab = nullptr;
 }
 
 bool Show(HWND window, UINT width, UINT height) {
-    Grab& g = g_grab;
+    Grab& g = *g_grab;
     const Kept kept;
     const ptrdiff_t row = static_cast<ptrdiff_t>(width) * 4;
-    if (g.width != width || g.height != height) {
-        if (g.buffers[0]) deleteBuffers(2, g.buffers);
+    const bool ours = Ours(g);
+    if (!ours || g.width != width || g.height != height) {
+        if (ours) deleteBuffers(2, g.buffers);
         genBuffers(2, g.buffers);
         for (const unsigned b : g.buffers) { bindBuffer(kPackBuffer, b); bufferData(kPackBuffer, row * static_cast<ptrdiff_t>(height), nullptr, kStreamRead); }
         g.filled[0] = g.filled[1] = false;
@@ -396,43 +464,62 @@ bool Show(HWND window, UINT width, UINT height) {
 
 } // namespace
 
-void PresentD3D9(IDirect3DDevice9* device, IDirect3DSwapChain9* swapChain, HWND window) {
+void PresentD3D9(IDirect3DDevice9* device, IDirect3DSwapChain9* swapChain, HWND window, const RECT* source, const RECT* dest) {
     IDirect3DDevice9* held = nullptr;
     if (swapChain && SUCCEEDED(swapChain->GetDevice(&held))) device = held;
+    if (!Wanted()) {
+        ForgetD3D9(device);
+        TurnOff();
+        SafeRelease(held);
+        return;
+    }
     IDirect3DSwapChain9* chain = swapChain;
     if (chain) chain->AddRef();
     else if (!device || FAILED(device->GetSwapChain(0, &chain))) chain = nullptr;
-    if (!Wanted()) ForgetD3D9(device);
+    IDirect3DSurface9* back = nullptr;
     D3DPRESENT_PARAMETERS params{};
-    if (chain && SUCCEEDED(chain->GetPresentParameters(&params)) && Start(window ? window : params.hDeviceWindow, L"d3d9.dll")) {
-        IDirect3DSurface9* back = nullptr;
-        D3DSURFACE_DESC desc{};
-        if (!params.Windowed) {
-            CantConvert(core::kSdrHdrReasonFullscreen);
-        } else if (FAILED(chain->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &back)) || FAILED(back->GetDesc(&desc))) {
-            Done(false);
-        } else if (desc.Format != D3DFMT_X8R8G8B8 && desc.Format != D3DFMT_A8R8G8B8) {
-            CantConvert(core::kSdrHdrReasonFormat);
-        } else {
-            Done(Show9(device, back, desc, window ? window : params.hDeviceWindow));
+    D3DSURFACE_DESC desc{};
+    if (chain && SUCCEEDED(chain->GetPresentParameters(&params)) && SUCCEEDED(chain->GetBackBuffer(0, D3DBACKBUFFER_TYPE_MONO, &back)) && SUCCEEDED(back->GetDesc(&desc))) {
+        if (!window) window = params.hDeviceWindow;
+        const int32_t cant = !params.Windowed ? core::kSdrHdrReasonFullscreen
+                             : desc.Format != D3DFMT_X8R8G8B8 && desc.Format != D3DFMT_A8R8G8B8 ? core::kSdrHdrReasonFormat
+                                                                                                 : core::kSdrHdrReasonNone;
+        RECT from{0, 0, static_cast<LONG>(desc.Width), static_cast<LONG>(desc.Height)};
+        const RECT all = from;
+        const bool part = source && IntersectRect(&from, source, &all);
+        const bool nothing = (source && !part) || (dest && IsRectEmpty(dest));
+        if (Start(window, L"d3d9.dll", cant) && !nothing) {
+            desc.Width = static_cast<UINT>(from.right - from.left);
+            desc.Height = static_cast<UINT>(from.bottom - from.top);
+            g_part = dest ? static_cast<uint64_t>(static_cast<uint16_t>(dest->left)) << 48 | static_cast<uint64_t>(static_cast<uint16_t>(dest->top)) << 32 |
+                                static_cast<uint64_t>(static_cast<uint16_t>(dest->right - dest->left)) << 16 | static_cast<uint16_t>(dest->bottom - dest->top)
+                          : 0;
+            const bool shown = Show9(device, back, part ? &from : nullptr, desc, window);
+            if (shown || device->TestCooperativeLevel() == D3D_OK) Done(shown);   // A lost device comes back with the game's Reset.
+            else NotShown();
         }
-        SafeRelease(back);
     }
+    SafeRelease(back);
     SafeRelease(chain);
     SafeRelease(held);
 }
 
 void PresentOpenGl(HWND window) {
-    if (!Start(window, L"opengl32.dll")) return;
+    if (!Wanted()) {
+        gl::Forget();
+        TurnOff();
+        return;
+    }
     RECT client{};
     if (!GetClientRect(window, &client) || client.right <= 0 || client.bottom <= 0) return;   // Minimized.
-    if (!gl::Usable()) { CantConvert(core::kSdrHdrReasonFormat); return; }
+    if (!Start(window, L"opengl32.dll", gl::Usable() ? core::kSdrHdrReasonNone : core::kSdrHdrReasonFormat)) return;
     Done(gl::Show(window, static_cast<UINT>(client.right), static_cast<UINT>(client.bottom)));
 }
 
 ULONG D3D9Refs(IUnknown* device) { return device && g_device9 == device ? g_refs9.load() : 0; }
 
 void ForgetD3D9(IUnknown* device) {
+    if (device) g_failures = 0;
     if (!device || g_device9 != device) return;
     AcquireSRWLockExclusive(&g_lock9);
     if (g_grab9.device == device) Free9Locked();

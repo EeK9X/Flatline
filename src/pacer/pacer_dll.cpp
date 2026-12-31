@@ -778,10 +778,23 @@ void STDMETHODCALLTYPE HookExecuteCommandLists(ID3D12CommandQueue* queue, UINT c
     g_executeCommandLists(queue, count, lists);
 }
 
+// Wine shows Direct3D frames with OpenGL, on a thread of its own: not an OpenGL game.
+bool OnWineDirect3DThread() {
+    thread_local const bool s_is = [] {
+        const HMODULE wine = GetModuleHandleW(L"wined3d.dll"), ntdll = GetModuleHandleW(L"ntdll.dll");
+        using QueryFn = LONG(NTAPI*)(HANDLE, int, void*, ULONG, ULONG*);
+        const auto query = wine && ntdll ? reinterpret_cast<QueryFn>(reinterpret_cast<void*>(GetProcAddress(ntdll, "NtQueryInformationThread"))) : nullptr;
+        void* start = nullptr;
+        HMODULE from = nullptr;
+        return query && query(GetCurrentThread(), 9, &start, sizeof(start), nullptr) == 0 &&   // ThreadQuerySetWin32StartAddress
+               GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(start), &from) && from == wine;
+    }();
+    return s_is;
+}
+
 // OpenGL: the cap only. Motion clarity reports "not supported" here (1.60).
 BOOL WINAPI HookSwapBuffers(HDC dc) {
-    // Wine shows Direct3D frames with OpenGL, on a thread of its own and through gdi32: not an OpenGL game.
-    if (g_block && g_block->presentApi && g_block->presentApi != core::kMotionApiOpenGl && GetModuleHandleW(L"wined3d.dll")) return g_swapBuffers(dc);
+    if (OnWineDirect3DThread()) return g_swapBuffers(dc);
     NotePresentApi(core::kMotionApiOpenGl, _ReturnAddress());
     HWND window = WindowFromDC(dc);
     const bool pace = t_depth == 0 && IsPrimarySwapChain(window ? static_cast<void*>(window) : static_cast<void*>(dc));
@@ -817,7 +830,7 @@ HRESULT D3D9Paced(void* key, const wchar_t* api, const flatline::motion::d3d9::P
     // 1.60: motion clarity has no display-paced presenter on Direct3D 9 yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiD3D9, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
-    if (pace) flatline::sdrhdr::screen::PresentD3D9(call.device, call.swapChain, call.window);
+    if (pace) flatline::sdrhdr::screen::PresentD3D9(call.device, call.swapChain, call.window, call.source, call.dest);
     HRESULT hr = S_OK;
     if (call.swapPresent) hr = call.swapPresent(call.swapChain, call.source, call.dest, call.window, call.dirty, call.flags);
     else if (call.presentEx) hr = call.presentEx(static_cast<IDirect3DDevice9Ex*>(call.device), call.source, call.dest, call.window, call.dirty, call.flags);

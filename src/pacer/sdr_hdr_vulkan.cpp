@@ -35,6 +35,7 @@ PFN_vkGetPhysicalDeviceSurfaceFormats2KHR g_surfaceFormats2 = nullptr;
 PFN_vkGetPhysicalDeviceMemoryProperties g_memoryProperties = nullptr;
 PFN_vkGetPhysicalDeviceFormatProperties g_formatProperties = nullptr;
 std::atomic<bool> g_ready{false}, g_colorSpaces{false};
+std::atomic<bool> g_presents{false};
 std::atomic<bool> g_added{false}, g_asksItself{false};   // Added by Flatline, so the game doesn't know of them; never hidden from a game that asks for them.
 
 VkResult VKAPI_CALL CreateInstanceDetour(const VkInstanceCreateInfo* info, const VkAllocationCallbacks* allocator, VkInstance* instance) {
@@ -656,7 +657,10 @@ void ForgetDevice(VkDevice device) {
     std::erase_if(g_retired, [&](const Retired& r) { return r.device == device; });
 }
 
+bool Presents() { return g_presents; }
+
 bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, bool primary, VkResult& result) {
+    g_presents = true;
     g_ask = false;
     if (!info || !info->swapchainCount || !info->pSwapchains || !info->pImageIndices) return false;
     std::vector<Known> known(info->swapchainCount);

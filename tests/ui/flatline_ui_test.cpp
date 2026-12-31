@@ -1247,6 +1247,8 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
         fs::copy_file(self, folder / late, fs::copy_options::overwrite_existing, ec);
         std::ofstream(folder / L"Profiles" / L"Apps" / (std::string(late) + ".ini"), std::ios::binary) << "exe=" << late << "\nmode=off\n";
     }
+    fs::copy_file(self, folder / L"dx9full.exe", fs::copy_options::overwrite_existing, ec);
+    std::ofstream(folder / L"Profiles" / L"Apps" / L"dx9full.exe.ini", std::ios::binary) << "exe=dx9full.exe\nmode=off\nload-told=1\nsdr-hdr=1\n";
     HANDLE process = Start(exe, L"");
     HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
     Check(main != nullptr, L"SDR to HDR: Flatline opens");
@@ -1356,6 +1358,17 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
             ClickLater(main, kIdSdrHdrOn);
             Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && on(), L"Load question: once for each game");
         }
+        if (only.empty() || only == L"dx9") {   // No window of Flatline's can show over it, so Windows HDR stays off too.
+            HANDLE game = start(Case{L"dx9full.exe", "", 400, L"", L" dx9-full"});
+            // The report: the window doesn't draw while a game covers it.
+            const bool says = waitFor([&] { return Contains(ReportText(main), L"Set the game to borderless or windowed"); }, 20000);
+            Check(says, L"DirectX 9 in fullscreen: Flatline says what to do");
+            Pause(3000);
+            Check(!hdrOn(), L"DirectX 9 in fullscreen: Windows HDR stays off");
+            if (!says) Log(ReportText(main));
+            end(game);
+            Pause(3000);
+        }
         for (const wchar_t* name : {L"lateDx11.exe", L"lateDx12.exe", L"lateVulkan.exe"}) {
             const bool dx12 = Contains(name, L"Dx12"), vulkan = Contains(name, L"Vulkan");
             if ((!only.empty() && only != L"switch" && !(vulkan && only == L"vulkan")) || (vulkan && noVulkan)) continue;
@@ -1418,7 +1431,7 @@ int wmain(int argc, wchar_t** argv) {
     if (argc >= 3 && std::wstring(argv[1]) == L"--hdr-game")
     {
         const std::wstring kind = argc < 4 ? L"" : argv[3];
-        return RunHdrGame(_wtoi(argv[2]), kind == L"dx10" ? HdrGameKind::Dx10 : kind == L"dx9" ? HdrGameKind::Dx9 : kind == L"opengl" ? HdrGameKind::OpenGl : kind == L"dx12" ? HdrGameKind::Dx12 : kind == L"vulkan" ? HdrGameKind::Vulkan :
+        return RunHdrGame(_wtoi(argv[2]), kind == L"dx10" ? HdrGameKind::Dx10 : kind == L"dx9" ? HdrGameKind::Dx9 : kind == L"dx9-full" ? HdrGameKind::Dx9Fullscreen : kind == L"opengl" ? HdrGameKind::OpenGl : kind == L"dx12" ? HdrGameKind::Dx12 : kind == L"vulkan" ? HdrGameKind::Vulkan :
                                           kind == L"fna" ? HdrGameKind::Fna : kind == L"one-thread" ? HdrGameKind::OneThread : HdrGameKind::Plain);
     }
     if (argc == 2 && std::wstring(argv[1]) == L"--stand-in") return RunStandIn();
