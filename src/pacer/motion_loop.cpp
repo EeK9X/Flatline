@@ -45,9 +45,11 @@ Run g_run;
 void SetState(core::MotionState state, int32_t error) {
     auto* b = g_host.block;
     if (!b) return;
+    // Before the state: Flatline.exe says why as soon as it sees that one change.
+    if (state == core::MotionState::Failed || (state == core::MotionState::Unsupported && error)) b->motionError = error;
+    MemoryBarrier();
     b->motionState = static_cast<int32_t>(state);
     if (state != core::MotionState::Running) b->motionStrobing = 0;
-    if (state == core::MotionState::Failed || (state == core::MotionState::Unsupported && error)) b->motionError = error;
 }
 
 // 1.42 fixes for HDR games: their part of the shader's parameters (the app's

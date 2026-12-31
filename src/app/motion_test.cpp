@@ -1147,7 +1147,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         }
     }
     QueryPerformanceCounter(&end);
-    watch.Stop();
+    if (!game) watch.Stop();   // A game's screen is watched until the check has ended (below).
     const double seconds = ms(start, end) / 1000.0;
     const double runSeconds = running ? ms(runStart, end) / 1000.0 : 0;
     const double refreshHz = block->motionRefreshMilliHz / 1000.0;
@@ -1267,6 +1267,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             renderer->Draw(gray);
             worst = std::min(worst, renderer->Present(1));
         }
+        watch.Stop();
         need(worst >= 0, L"the game's present call failed after the check had ended");
         if (!land.timed) need(ended() && block->motionOverlayChain == 0, L"motion clarity came back by itself after the check had ended");
     }
