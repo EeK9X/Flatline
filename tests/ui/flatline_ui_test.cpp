@@ -1250,6 +1250,8 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
     }
     fs::copy_file(self, folder / L"dx9full.exe", fs::copy_options::overwrite_existing, ec);
     std::ofstream(folder / L"Profiles" / L"Apps" / L"dx9full.exe.ini", std::ios::binary) << "exe=dx9full.exe\nmode=off\nload-told=1\nsdr-hdr=1\n";
+    if (wchar_t opengl[MAX_PATH]{}; GetEnvironmentVariableW(L"FLATLINE_TEST_OPENGL", opengl, MAX_PATH))   // Mesa's, beside the test games.
+        for (const wchar_t* name : {L"opengl32.dll", L"libgallium_wgl.dll"}) fs::copy_file(fs::path(opengl) / name, folder / name, fs::copy_options::overwrite_existing, ec);
     HANDLE process = Start(exe, L"");
     HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
     Check(main != nullptr, L"SDR to HDR: Flatline opens");

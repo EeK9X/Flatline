@@ -436,7 +436,7 @@ jobs:
           if ($proc.ExitCode -ne 0) { Write-Error "$($proc.ExitCode) UI check(s) failed in the Experimental edition"; exit 1 }
           $env:FLATLINE_TEST_NEEDS_DRIVERS = "1"
           # OpenGL has no driver here either: Mesa's, beside the test games.
-          Copy-Item drivers/mesa/x64/opengl32.dll, drivers/mesa/x64/libgallium_wgl.dll $bin/ -ErrorAction Stop
+          $env:FLATLINE_TEST_OPENGL = Join-Path $PWD "drivers/mesa/x64"
           $env:GALLIUM_DRIVER = "llvmpipe"
           # SDR to HDR (2.16): small games, joined as they start, their picture read off the screen.
           $out = Join-Path $PWD "ui-test-experimental-sdr-hdr"
