@@ -88,7 +88,8 @@ std::wstring DisplayStrobeSetupText(DisplayStrobeKind kind, double hz, double to
     case DisplayStrobeKind::Pulsar:
         text = L"1. In the monitor's own menu, turn G-SYNC Pulsar on.\n"
                L"2. In the NVIDIA app, turn G-SYNC on for full screen and windowed mode.\n"
-               L"3. Use the highest refresh rate" + now;
+               L"3. Use the highest refresh rate" + now +
+               L"\n\nFor 60 fps games, use ULMB2 60 Hz instead. The guide has the steps.";
         break;
     case DisplayStrobeKind::Backlight:
         text = L"1. Turn G-SYNC, FreeSync or Adaptive Sync off.\n"
@@ -123,6 +124,8 @@ std::wstring DisplayStrobeRateNote(const DisplayStrobe& strobe, double hz) {
 std::wstring PulsarStatusText(double fps, double hz) {
     if (fps <= 0) return L"Ready.";
     const std::wstring draws = L"The game draws " + Whole(fps) + L" fps. ";
+    if (fps <= kUlmb60Fps)
+        return draws + L"Pulsar turns off below " + std::to_wstring(kPulsarLowFps) + L". For 60 fps games, the guide has a way: ULMB2 60 Hz.";
     if (fps < kPulsarLowFps)
         return draws + L"Pulsar turns off below " + std::to_wstring(kPulsarLowFps) + L". Lower the game's settings to stay above it.";
     if (hz > 0 && fps > hz * 0.985)

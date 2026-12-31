@@ -10823,6 +10823,9 @@ void SyncMotionDisplay() {
     SwitchMotionDisplay(pid, exe);
 }
 
+// How long the first check of the display takes at least ("15 seconds").
+std::wstring FirstStrobeCheck() { return core::MotionWaitLength(static_cast<uint32_t>(core::StrobeGuard::kProofSeconds[0])); }
+
 // First time on: what flickers and who shouldn't use it. True when accepted. Nothing strobes without it (core::MotionStrobeAllowed).
 bool ConfirmMotionFlicker(core::MotionMode mode) {
     // 1.34: the display type is asked once too (LCDs get the image-retention guard).
@@ -10837,7 +10840,7 @@ bool ConfirmMotionFlicker(core::MotionMode mode) {
     if (warn) {
         content = L"The screen flashes " + MotionFlashesText(mode) + L" times a second and looks dimmer. "
                   L"Don't use this if you have photosensitive epilepsy, or if flicker makes you unwell.\n\n"
-                  L"It starts by itself after 2 minutes without a missed refresh.";
+                  L"It starts by itself after " + FirstStrobeCheck() + L" without a missed refresh.";
         if (!keys.empty()) content += L" " + keys + L" turns it off.";
         content += L"\n\nWhat kind of display is this?";
     } else {
@@ -11149,18 +11152,19 @@ DWORD g_motionToldPid = 0;
 int32_t g_motionToldState = 0;
 ULONGLONG g_motionPausedSince = 0;   // 1.84: when the presenter paused (0: not paused).
 bool g_motionPauseTold = false;
-bool g_motionStartTold = false, g_motionEndTold = false;   // 1.98: once per game run.
+bool g_motionStartTold = false;      // 1.98: once per game run.
+ULONGLONG g_motionCheckToldAt = 0;   // When the notice of the check came up.
 core::MotionProof MotionProofOf(const pc::HostStatus& live);
 
 // The longest notice there is, with the two that can follow it (NoticeAloneCheck).
 std::wstring MotionStrobeNotice(core::MotionMode mode) {
-    return std::wstring(MotionModeLabel(mode)) + L": checking your display. The flashing starts by itself after 2 minutes without a missed refresh.";
+    return std::wstring(MotionModeLabel(mode)) + L": checking your display. The flashing starts by itself after " + FirstStrobeCheck() + L" without a missed refresh.";
 }
 
 void MotionNoticeTick(const pc::HostStatus& live) {
     const auto mode = CurrentMotionMode();
     if (!LimiterGameRunning() || mode == core::MotionMode::Off || live.state != pc::HostState::Running || live.processId != g_limiterPid) return;
-    if (g_motionToldPid != g_limiterPid) { g_motionToldPid = g_limiterPid; g_motionToldState = 0; g_motionPausedSince = 0; g_motionPauseTold = g_motionStartTold = g_motionEndTold = false; }
+    if (g_motionToldPid != g_limiterPid) { g_motionToldPid = g_limiterPid; g_motionToldState = 0; g_motionPausedSince = 0; g_motionPauseTold = g_motionStartTold = false; }
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
     const auto state = static_cast<int32_t>(live.motionState);
     // 1.84: a pause it didn't choose is told once per game run (core::MotionPauseWorthTelling).
@@ -11171,16 +11175,13 @@ void MotionNoticeTick(const pc::HostStatus& live) {
         g_motionPauseTold = true;
         ShowToast(L"Motion clarity paused: the game stopped showing frames. It comes back by itself.", monitor);
     }
-    // 1.98: just before the first strobing, and when it has ended for this game.
+    // 1.98: just before the first strobing. Not where the notice of the check has only just said so.
     if (live.motionState == core::MotionState::Running && core::MotionStrobes(mode)) {
         const auto proof = MotionProofOf(live);
         const auto stage = core::MotionStageOf(proof);
-        if (!g_motionStartTold && core::MotionStartsSoon(stage, proof)) {
+        if (!g_motionStartTold && now - g_motionCheckToldAt > 20000 && core::MotionStartsSoon(stage, proof)) {
             g_motionStartTold = true;
             ShowToast(std::wstring(MotionModeLabel(mode)) + L": the flashing starts in a few seconds. " + MotionKeysText() + L" turns it off.", monitor);
-        } else if (!g_motionEndTold && stage == core::MotionStage::GaveUp) {
-            g_motionEndTold = true;
-            ShowToast(std::wstring(MotionModeLabel(mode)) + L": off until the game restarts, your display missed a refresh three times.", monitor);
         }
     }
     const auto notice = core::MotionNoticeFor(state, g_motionToldState);
@@ -11188,13 +11189,17 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     g_motionToldState = state;
     const std::wstring restart = core::MotionNeedsGameRestart(GsyncAppAtStart(), FlickerChecked(core::LowerName(g_limiterExe))) ? core::kMotionRestartNotice : L"";
     const std::wstring off = L" " + MotionKeysText() + L" turns it off.";
-    if (notice == core::MotionNotice::Showing && core::MotionStrobes(mode))
+    if (notice == core::MotionNotice::Showing && core::MotionStrobes(mode)) {
+        g_motionCheckToldAt = now;
         ShowToast(MotionStrobeNotice(mode) + restart + off, monitor);
+    }
     else if (notice == core::MotionNotice::Showing)
         ShowToast(L"Motion clarity is on for this game: " + MotionChoiceText(mode, CurrentMotionRate()) + L"." + restart + off, monitor);
     else if (notice == core::MotionNotice::Checking)
         // 1.85 (EeK): it measures while you play; no report to save.
         ShowToast(std::wstring(MotionModeLabel(mode)) + L": check only. Accept the flicker warning on Flatline's Motion tab to use it." + restart + off, monitor);
+    else if (const auto ended = core::MotionEndedText(live.motionError); !ended.empty())
+        ShowToast(std::wstring(MotionModeLabel(mode)) + L": " + ended, monitor);
     else
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
 }
@@ -11286,6 +11291,7 @@ std::wstring MotionApiName(uint32_t api) {
 
 // Why motion clarity can't run in this game, and what to do.
 std::wstring MotionUnsupportedText(uint32_t api, int32_t error) {
+    if (const auto ended = core::MotionEndedStatus(error); !ended.empty()) return ended;
     const std::wstring name = api ? MotionApiName(api) : std::wstring(L"This game's graphics");
     switch (error) {
     case core::kMotionErrorLateLoad:

@@ -272,7 +272,14 @@ double DisplayPacedMotion::Publish(int slot, uint64_t fence, double arrival) {
     lastWait = 0;
     m_lastGated = false;
     m_lastTarget = 0;
-    if (m_paceGame && m_haveAnchor && m_refresh > 0 && arrival - m_anchorWake < 4.0 * cycle) {
+    if (m_paceGame && !m_timeGame) {
+        // A little under a cycle, so that a game with a limiter of its own at the same rate isn't held twice.
+        const double due = m_lastRelease + 0.99 * cycle;
+        if (m_lastRelease > 0 && due > arrival) {
+            release = std::min(due, arrival + cycle);
+            lastWait = release - arrival;
+        }
+    } else if (m_paceGame && m_haveAnchor && m_refresh > 0 && arrival - m_anchorWake < 4.0 * cycle) {
         // The first cycle this frame can still make, and the one that shows it
         // (a frame waiting ahead of it goes first).
         const double guard = kAssignGuardMs * m_second / 1000.0;

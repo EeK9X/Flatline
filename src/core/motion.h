@@ -128,7 +128,7 @@ enum class MotionStage {
     Strobing,
     NoTiming,     // The display reports no timing, so nothing can be proven.
     NoStandby,    // No steady picture can wait behind each one here (core::StandbyCheck, or the display holds each picture).
-    GaveUp,       // Three misses: no strobing until the game restarts.
+    GaveUp,       // Three misses, or (2.17) a check that can't pass. The presenter then ends (kMotionErrorUnsteady ...).
 };
 struct MotionProof {
     bool checkOnly = false, strobing = false, standby = false;
@@ -145,6 +145,12 @@ constexpr bool MotionStartsSoon(MotionStage stage, const MotionProof& proof) {
 }
 // The Motion tab's status before and between strobing; empty while it strobes.
 std::wstring MotionStageText(MotionStage stage, const MotionProof& proof);
+// "15 seconds", "2 minutes".
+std::wstring MotionWaitLength(uint32_t seconds);
+// 2.17: why black frames or CRT beam turned itself off (kMotionErrorUnsteady and the three after it) and what to
+// use instead, for the notice in the game and, with how to try again, for the Motion tab. Empty for any other reason.
+std::wstring MotionEndedText(int32_t error);
+std::wstring MotionEndedStatus(int32_t error);
 
 // 1.80: G-SYNC must stay off while Flatline's motion clarity window is up. EeK's
 // reports: 1.76, an opaque flip-model window over the whole screen went to the

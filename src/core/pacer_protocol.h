@@ -328,7 +328,9 @@ struct PacerBlock {
 
     // 2.16 (DLL 2.16 and later), tests only (FLATLINE_TEST_HDR): 1: SDR to HDR takes the game's display for one in HDR.
     int32_t testHdrDisplay;
-    uint32_t reserved218;
+    // 2.17 (was reserved): the app counts it up when it changes motionMode. After a check that couldn't pass
+    // (MotionCheckEnded) only that starts a new one, however many other settings change.
+    uint32_t motionPicks;
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -500,7 +502,15 @@ enum MotionError : int32_t {
     kMotionErrorFullscreen = 0x464C0007,  // Exclusive fullscreen: Flatline's window can't show over it. Use borderless or windowed.
     kMotionErrorSharing = 0x464C0008,     // The graphics driver can't share the game's frames with Flatline's presenter.
     kMotionErrorSlow = 0x464C0009,        // Steady motion: the graphics card can't draw the pictures in time beside the game.
+    // 2.17, black frames and CRT beam: the check of the display ended without a result to strobe on (core::StrobeGuard).
+    kMotionErrorUnsteady = 0x464C000A,    // Refreshes keep getting missed or change their length.
+    kMotionErrorNoTiming = 0x464C000B,    // The display doesn't report when it shows each picture.
+    kMotionErrorNoStandby = 0x464C000C,   // No steady picture can wait behind each one.
+    kMotionErrorMisses = 0x464C000D,      // It strobed and missed a refresh three times: off until the game restarts.
 };
+constexpr bool MotionCheckEnded(int32_t error) {
+    return error == kMotionErrorUnsteady || error == kMotionErrorNoTiming || error == kMotionErrorNoStandby || error == kMotionErrorMisses;
+}
 
 enum PacerUpscaler : uint32_t {
     kPacerUpscalerNone = 0,
