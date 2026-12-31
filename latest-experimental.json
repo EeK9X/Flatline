@@ -1,7 +1,7 @@
 {
-  "version": "2.19.607",
-  "zip": "Flatline-2.19.607-experimental-portable.zip",
-  "sha256": "16c72a7206350cb11764570c87ca42bb49d477343d1bccc3ab29a934bcb8c1ae",
+  "version": "2.20.631",
+  "zip": "Flatline-2.20.631-experimental-portable.zip",
+  "sha256": "89337bb7c6a472687985a54e12b1790d942648e0803e1daa4d36f3ff5273a827",
   "channel": "experimental",
-  "notes": "- Make this game HDR turns Windows HDR on when the game starts and off when it closes. If HDR was already on, it stays on\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.19"
+  "notes": "- The Overview has a new Auto pacing switch, on by default. It uses Smooth, or Low latency in games that max out your graphics card. If you had picked Low latency or NVIDIA, games Flatline already knows keep your pick\n- Pacing and Method now highlight what's actually in use, for example when anti-cheat moves the cap to the driver\n- New Pacing item for the overlay, found under Frames\n- NVIDIA pacing now works in 32-bit games and in DirectX 9 and 10. If the driver can't hold the cap, Flatline paces the game itself\n- Low latency now reduces lag from a maxed-out graphics card in all graphics APIs except OpenGL older than 3.2\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.19"
 }
