@@ -194,3 +194,11 @@ TEST(SdrHdrColorsMoveAwayFromGrayAndKeepTheRest) {
     CHECK(red[0] > 1.0 && red[1] < 0.0);   // Past BT.709's red, as scRGB writes it.
     for (double v : red) CHECK(std::isfinite(v));
 }
+
+// 2.21: games in another API were told "Starting…" for good.
+TEST(SdrHdrSaysWhichApisItWorksIn) {
+    for (bool atStart : {false, true}) {
+        for (uint32_t api : {kMotionApiNone, kMotionApiD3D11, kMotionApiD3D12}) CHECK(SdrHdrWorksIn(api, atStart));
+        for (uint32_t api : {kMotionApiD3D9, kMotionApiD3D10, kMotionApiVulkan, kMotionApiOpenGl}) CHECK(SdrHdrWorksIn(api, atStart) == atStart);
+    }
+}

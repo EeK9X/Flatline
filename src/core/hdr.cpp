@@ -551,4 +551,11 @@ std::vector<HdrMod> EngineHdrMods(GameEngine engine) {
     return {mod};
 }
 
+bool IsVulkanOrOpenGlDriver(std::wstring_view fileName) {
+    std::wstring name(fileName);
+    for (auto& c : name) if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c - L'A' + L'a');
+    for (const std::wstring_view prefix : {L"nvoglv", L"atio", L"amdvlk", L"igvk", L"vulkan_"}) if (name.starts_with(prefix)) return true;
+    return name.starts_with(L"ig") && name.find(L"icd") != std::wstring::npos;   // Intel's OpenGL: ig9icd64.dll.
+}
+
 } // namespace spikebuster::core

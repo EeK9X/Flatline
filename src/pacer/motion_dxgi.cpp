@@ -130,7 +130,7 @@ public:
         const D3D_FEATURE_LEVEL level = m_dev->GetFeatureLevel();
         if (level < D3D_FEATURE_LEVEL_10_0) { hr = E_NOTIMPL; return false; }
         D3D_FEATURE_LEVEL chosen{};
-        if (FAILED(hr = m_dev1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), &chosen, &m_state))) return false;
+        if (FAILED(hr = m_dev1->CreateDeviceContextState(ContextStateFlags(m_dev), &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), &chosen, &m_state))) return false;
         ID3DBlob* vs = nullptr;
         ID3DBlob* ps = nullptr;
         if (FAILED(hr = CompileMotionShader("VS", "vs_4_0", &vs)) || FAILED(hr = CompileMotionShader("PS", "ps_4_0", &ps))) { SafeRelease(vs); SafeRelease(ps); return false; }

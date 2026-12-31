@@ -26,6 +26,8 @@
 // pushed to full brightness on bright screens.
 #pragma once
 
+#include "core/pacer_protocol.h"
+
 namespace spikebuster::core {
 
 constexpr int kSdrHdrDefaultPeakNits = 500;
@@ -64,5 +66,11 @@ double SdrHdrBudgetNits(bool limit, double fullFrameNits, double paperNits, doub
 
 // The peak the slider allows: 200 nits up to the display's peak.
 int SdrHdrPeakFor(int chosenNits, int displayPeakNits);
+
+// The graphics APIs (MotionApi, 0: no frame yet) SDR to HDR works in: DirectX 11 and 12, and every one where Flatline joins
+// a game at its start, which the Experimental build does (2.21).
+constexpr bool SdrHdrWorksIn(uint32_t api, bool joinsAtStart) {
+    return joinsAtStart || api == kMotionApiNone || api == kMotionApiD3D11 || api == kMotionApiD3D12;
+}
 
 } // namespace spikebuster::core

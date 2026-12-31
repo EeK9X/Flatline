@@ -3,7 +3,7 @@
 //
 //   flatline_ui_test.exe <folder with Flatline.exe and FlatlinePacer.dll> <version> <output folder>
 //   flatline_ui_test.exe <folder> <version> <output folder> --random <seed> <seconds>   (random-click run only)
-//   flatline_ui_test.exe <folder> <version> <output folder> --sdr-hdr [switch]   (SDR to HDR only, Experimental edition; switch: only Windows HDR on and off with a game)
+//   flatline_ui_test.exe <folder> <version> <output folder> --sdr-hdr [switch|vulkan]   (SDR to HDR only, Experimental edition; switch: only Windows HDR on and off with a game; vulkan: only the Vulkan games)
 //   flatline_ui_test.exe <folder> <version> <output folder> --other-gpu <fake_gpu_driver.dll>   (AMD and Intel cards only)
 //
 // Checks: the first-start question and its answer on disk, nothing written outside the folder, the version in the
@@ -1215,7 +1215,7 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
 // SDR to HDR from start to end (2.16), with a game that starts as real ones do (hdr_game.h) and a stand-in for the
 // display's HDR. The picture is read off the screen, so it shows what the game's 128 and 64 gray became: in scRGB with
 // SDR white at 200 nits they are brighter than in SDR.
-void SdrHdrRun(const fs::path& exe, bool onlySwitch) {
+void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
     const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
     const fs::path folder = exe.parent_path(), hdr = folder / L"test-hdr.txt";
     std::error_code ec;
@@ -1227,12 +1227,16 @@ void SdrHdrRun(const fs::path& exe, bool onlySwitch) {
     std::ofstream(folder / L"Profiles" / L"Flatline.ini", std::ios::binary) << "liveConsent=1\nexp.motion.on=1\n";
     struct Case { const wchar_t* game; const char* rule; int loadMs; const wchar_t* what; const wchar_t* kind = L""; };
     const std::vector<Case> cases{{L"hdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts quickly"},
-                            {L"slowhdrgame.exe", "sdr-hdr=1\n", 4000, L"a game that takes 4 seconds"},
+                            {L"slowhdrgame.exe", "sdr-hdr=1\n", 4000, L"a game that takes 4 seconds", L" one-thread"},
                             {L"sdrgame.exe", "sdr-hdr=0\n", 400, L"a game with SDR to HDR off"},
                             {L"steadysdrgame.exe", "sdr-hdr=0\nmotion=steady-motion\n", 1500, L"a game with Steady motion only"},
                             {L"steadyhdrgame.exe", "sdr-hdr=1\nmotion=steady-motion\n", 1500, L"a game with Steady motion too"},
                             {L"fnahdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts as FNA games do", L" fna"},
-                            {L"dx12hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 12 game", L" dx12"}};
+                            {L"dx12hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 12 game", L" dx12"},
+                            {L"dx10hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 10 game", L" dx10"},
+                            {L"dx9hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 9 game", L" dx9"},
+                            {L"openglhdrgame.exe", "sdr-hdr=1\n", 400, L"an OpenGL game", L" opengl"},
+                            {L"vulkanhdrgame.exe", "sdr-hdr=1\n", 400, L"a Vulkan game", L" vulkan"}};
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     for (const auto& c : cases) {
@@ -1240,23 +1244,37 @@ void SdrHdrRun(const fs::path& exe, bool onlySwitch) {
         std::ofstream(folder / L"Profiles" / L"Apps" / (std::wstring(c.game) + L".ini"), std::ios::binary)
             << "exe=" << fs::path(c.game).string() << "\nmode=off\nload-told=1\n" << c.rule;
     }
-    for (const char* late : {"closedgame.exe", "lateDx11.exe", "lateDx12.exe"}) {   // A saved game: Flatline follows it in a small window too.
+    for (const char* late : {"closedgame.exe", "lateDx11.exe", "lateDx12.exe", "lateVulkan.exe"}) {   // A saved game: Flatline follows it in a small window too.
         fs::copy_file(self, folder / late, fs::copy_options::overwrite_existing, ec);
         std::ofstream(folder / L"Profiles" / L"Apps" / (std::string(late) + ".ini"), std::ios::binary) << "exe=" << late << "\nmode=off\n";
     }
+    fs::copy_file(self, folder / L"dx9full.exe", fs::copy_options::overwrite_existing, ec);
+    std::ofstream(folder / L"Profiles" / L"Apps" / L"dx9full.exe.ini", std::ios::binary) << "exe=dx9full.exe\nmode=off\nload-told=1\nsdr-hdr=1\n";
+    if (wchar_t opengl[MAX_PATH]{}; GetEnvironmentVariableW(L"FLATLINE_TEST_OPENGL", opengl, MAX_PATH))   // Mesa's, beside the test games.
+        for (const wchar_t* name : {L"opengl32.dll", L"libgallium_wgl.dll"}) fs::copy_file(fs::path(opengl) / name, folder / name, fs::copy_options::overwrite_existing, ec);
     HANDLE process = Start(exe, L"");
     HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
     Check(main != nullptr, L"SDR to HDR: Flatline opens");
     Pause(3000);
     if (HWND note = WaitWindow(Pid(process), L"Flatline.Dialog", 500)) Press(note, IDOK);
+    bool noVulkan = false;
     bool steadyRuns = false;   // Steady motion runs on this machine, without SDR to HDR.
     for (const auto& c : cases) {
-        if (!main || onlySwitch) break;
+        if (!main || only == L"switch") break;
+        if (!only.empty() && !Contains(c.kind, only)) continue;
         const std::wstring name = L"SDR to HDR, " + std::wstring(c.what) + L": ";
         const bool on = std::string(c.rule).starts_with("sdr-hdr=1");
         HANDLE game = Start(folder / c.game, L"--hdr-game " + std::to_wstring(c.loadMs) + c.kind);
         if (wine) PostMessageW(main, kGameStartMessage, Pid(game), 0);   // Wine doesn't report program starts.
         HWND window = WaitWindow(Pid(game), kHdrGameClass, 15000);
+        const bool vulkan = Contains(c.kind, L"vulkan");
+        if (DWORD code = 0; (vulkan || Contains(c.kind, L"opengl")) && WaitForSingleObject(game, 3000) == WAIT_OBJECT_0 && GetExitCodeProcess(game, &code) && code == 30) {
+            Log(std::wstring(L"No driver on this PC for ") + c.what + L": not tested");
+            Check(GetEnvironmentVariableW(L"FLATLINE_TEST_NEEDS_DRIVERS", nullptr, 0) == 0, name + L"this machine should have a driver");
+            CloseHandle(game);
+            noVulkan |= vulkan;
+            continue;
+        }
         Check(window != nullptr, name + L"the game runs");
         std::wstring status;
         for (int i = 0; window && i < 80 && status != L"On: the game is in HDR."; ++i) {
@@ -1276,7 +1294,8 @@ void SdrHdrRun(const fs::path& exe, bool onlySwitch) {
         const int half = GetRValue(GetPixel(screen, 140, 140)), dark = GetRValue(GetPixel(screen, 540, 140));
         ReleaseDC(nullptr, screen);
         // Wine shows scRGB without Windows' sRGB curve.
-        const int wantHalf = !on ? 128 : wine ? 140 : 195, wantDark = !on ? 64 : wine ? 30 : 97;
+        const bool linear = wine && !Contains(c.kind, L"vulkan");   // There Flatline's own picture is sRGB in the test.
+        const int wantHalf = !on ? 128 : linear ? 140 : 195, wantDark = !on ? 64 : linear ? 30 : 97;
         Check(std::abs(half - wantHalf) <= 6 && std::abs(dark - wantDark) <= 6,
               name + L"the screen shows " + std::to_wstring(half) + L" and " + std::to_wstring(dark) + L", should be " + std::to_wstring(wantHalf) + L" and " + std::to_wstring(wantDark));
         if (Contains(c.game, L"steady")) {
@@ -1320,7 +1339,7 @@ void SdrHdrRun(const fs::path& exe, bool onlySwitch) {
         std::ofstream(colors, std::ios::trunc) << "1";
         Click(main, kIdTabFirst, 500);
         Click(main, kIdTabFirst + kHdrTab, 1000);   // Reads the display again.
-        {   // A game that closed can't be checked for anti-cheat, so there the question comes, once.
+        if (only != L"vulkan") {   // A game that closed can't be checked for anti-cheat, so there the question comes, once.
             const Case closed{L"closedgame.exe", "", 400, L""};
             const fs::path rules = folder / L"Profiles" / L"Apps" / L"closedgame.exe.ini";
             HANDLE game = start(closed);
@@ -1342,10 +1361,22 @@ void SdrHdrRun(const fs::path& exe, bool onlySwitch) {
             ClickLater(main, kIdSdrHdrOn);
             Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && on(), L"Load question: once for each game");
         }
-        for (const wchar_t* name : {L"lateDx11.exe", L"lateDx12.exe"}) {
-            const bool dx12 = Contains(name, L"Dx12");
-            const Case late{name, "", 400, L"", dx12 ? L" dx12" : L""};
-            const std::wstring what = dx12 ? L"Windows HDR, DirectX 12: " : L"Windows HDR, DirectX 11: ";
+        if (only.empty() || only == L"dx9") {   // No window of Flatline's can show over it, so Windows HDR stays off too.
+            HANDLE game = start(Case{L"dx9full.exe", "", 400, L"", L" dx9-full"});
+            // The report: the window doesn't draw while a game covers it.
+            const bool says = waitFor([&] { return Contains(ReportText(main), L"Set the game to borderless or windowed"); }, 20000);
+            Check(says, L"DirectX 9 in fullscreen: Flatline says what to do");
+            Pause(3000);
+            Check(!hdrOn(), L"DirectX 9 in fullscreen: Windows HDR stays off");
+            if (!says) Log(ReportText(main));
+            end(game);
+            Pause(3000);
+        }
+        for (const wchar_t* name : {L"lateDx11.exe", L"lateDx12.exe", L"lateVulkan.exe"}) {
+            const bool dx12 = Contains(name, L"Dx12"), vulkan = Contains(name, L"Vulkan");
+            if ((!only.empty() && only != L"switch" && !(vulkan && only == L"vulkan")) || (vulkan && noVulkan)) continue;
+            const Case late{name, "", 400, L"", dx12 ? L" dx12" : vulkan ? L" vulkan" : L""};
+            const std::wstring api = dx12 ? L"dx12" : vulkan ? L"vulkan" : L"dx11", what = L"Windows HDR, " + api + L": ";
             std::ofstream(colors, std::ios::trunc) << "1";
             HANDLE game = start(late);
             Check(shows(), what + L"the tab shows the game");
@@ -1359,14 +1390,27 @@ void SdrHdrRun(const fs::path& exe, bool onlySwitch) {
             else Check(restart, what + L"in a game that runs already, it asks for a restart (" + status() + L")");
             if (!restart && !wine) Log(ReportText(main));
             Check(!hdrOn(), what + L"it stays off until the restart");
-            Shot(main, dx12 ? L"hdr-restart-dx12" : L"hdr-restart-dx11");
+            Shot(main, L"hdr-restart-" + api);
             end(game);
             Pause(4500);
             game = start(late);
             Check(waitFor(hdrOn, 15000), what + L"it goes on with the restarted game");
-            const bool running = waitFor([&] { return status() == L"On: the game is in HDR."; }, 10000);
+            const auto runs = [&] {
+                return waitFor([&, n = 0]() mutable {
+                    if (wine && n++ % 25 == 0) if (HWND window = FindWindowW(kHdrGameClass, nullptr)) ToFront(window);   // Flatline follows the game in front.
+                    return status() == L"On: the game is in HDR.";
+                }, 10000);
+            };
+            bool running = runs();
+            for (int i = 0; i < 3 && !running && wine && vulkan; ++i) {   // Wine's X11 code (XFlush in PeekMessage) sometimes hangs a Vulkan program for good.
+                Log(L"Wine: the Vulkan game hangs, started again");
+                end(game);
+                Pause(4500);
+                game = start(late);
+                running = runs();
+            }
             Check(running, what + L"the game is in HDR (" + status() + L")");
-            Shot(main, dx12 ? L"hdr-on-dx12" : L"hdr-on-dx11");
+            Shot(main, L"hdr-on-" + api);
             Check(Contains(ReportText(main), L"Turned on by Flatline"), what + L"the report says who turned it on");
             if (dx12) {   // Flatline closes unexpectedly: the next start sees to it.
                 Kill(process);
@@ -1388,7 +1432,11 @@ void SdrHdrRun(const fs::path& exe, bool onlySwitch) {
 
 int wmain(int argc, wchar_t** argv) {
     if (argc >= 3 && std::wstring(argv[1]) == L"--hdr-game")
-        return RunHdrGame(_wtoi(argv[2]), argc < 4 ? HdrGameKind::Plain : std::wstring(argv[3]) == L"dx12" ? HdrGameKind::Dx12 : HdrGameKind::Fna);
+    {
+        const std::wstring kind = argc < 4 ? L"" : argv[3];
+        return RunHdrGame(_wtoi(argv[2]), kind == L"dx10" ? HdrGameKind::Dx10 : kind == L"dx9" ? HdrGameKind::Dx9 : kind == L"dx9-full" ? HdrGameKind::Dx9Fullscreen : kind == L"opengl" ? HdrGameKind::OpenGl : kind == L"dx12" ? HdrGameKind::Dx12 : kind == L"vulkan" ? HdrGameKind::Vulkan :
+                                          kind == L"fna" ? HdrGameKind::Fna : kind == L"one-thread" ? HdrGameKind::OneThread : HdrGameKind::Plain);
+    }
     if (argc == 2 && std::wstring(argv[1]) == L"--stand-in") return RunStandIn();
     if (argc < 4) {
         std::fwprintf(stderr, L"usage: flatline_ui_test <folder with Flatline.exe> <version> <output folder>\n");
@@ -1426,7 +1474,7 @@ int wmain(int argc, wchar_t** argv) {
 
     // flatline_ui_test <folder> <version> <output> --sdr-hdr: only SDR to HDR, in small games of its own.
     if (argc >= 5 && std::wstring(argv[4]) == L"--sdr-hdr") {
-        SdrHdrRun(exe, argc >= 6 && std::wstring(argv[5]) == L"switch");
+        SdrHdrRun(exe, argc >= 6 ? argv[5] : L"");
         Log(std::to_wstring(g_passed) + L" passed, " + std::to_wstring(g_failed) + L" failed");
         return g_failed;
     }

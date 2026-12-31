@@ -1,9 +1,12 @@
 #include "pacer/sdr_hdr.h"
+#include "pacer/sdr_hdr_shared.h"
 
+#include <d3d10_1.h>
 #include <d3d11_1.h>
 #include <d3d12.h>
 #include <d3dcompiler.h>
 #include <dxgi1_6.h>
+#include <intrin.h>
 #include <psapi.h>
 
 #include <algorithm>
@@ -31,6 +34,7 @@ core::PacerBlock* g_block = nullptr;
 bool g_factoryHooked = false;
 bool g_d3d12Hooked = false, g_d3d12Tried = false;
 bool g_d3d11Hooked = false, g_d3d11Tried = false;
+bool g_d3d10Hooked = false, g_d3d10Tried = false;   // 2.21: only in a game joined at its start.
 // 1.81: another tool wraps new swap chains (ReShade, Luma): Install's throwaway ones would be wrapped too.
 bool g_wrapped = false;
 thread_local int t_depth = 0;     // Inside a hooked creation or resize (DXGI may call its own hooked functions).
@@ -56,6 +60,8 @@ constexpr UINT kMaxBuffers = 16;
 
 bool g_atStart = false;   // The hooks were in before the game's first swap chain, or its device waited for them (AllowHold).
 
+} // namespace
+
 // 2.19: the game's display is in HDR now, or nobody can tell. ReportHdr (pacer_dll.cpp) follows it once a second, from the game's first frame.
 // Only for a game joined as it started: elsewhere a swap chain is only converted while the display is in HDR.
 bool DisplayInHdr() {
@@ -63,12 +69,46 @@ bool DisplayInHdr() {
     return !g_atStart || !b || b->testHdrDisplay || b->hdrDisplayOn;
 }
 
-void WriteState(int32_t state, int32_t reason = core::kSdrHdrReasonNone) {
+namespace {
+
+// Whether the window's display is in HDR, for PacerBlock::hdrDisplayOn. Asks Windows again only when a display changed.
+int32_t DisplayState(HWND window) {
+    static IDXGIFactory1* factory = nullptr;
+    static HMONITOR monitor = nullptr;
+    static int32_t state = -1;
+    if (g_block && g_block->testHdrDisplay) return 1;
+    if (!window) return -1;
+    const HMONITOR on = MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST);
+    if (factory && on == monitor && factory->IsCurrent()) return state;
+    if (factory) factory->Release();
+    factory = flatline::motion::NewDxgiFactory();
+    monitor = on;
+    bool hdr = false;
+    state = factory && flatline::motion::PeakNitsForWindow(window, &hdr, nullptr, factory) > 0 ? (hdr ? 1 : 0) : -1;
+    return state;
+}
+
+} // namespace
+
+void FollowDisplay(HWND window, bool now) {
+    static ULONGLONG checked = 0;
+    const ULONGLONG ms = GetTickCount64();
+    auto* b = g_block;
+    if (!b || (!now && ms - checked < 1000)) return;
+    checked = ms;
+    if (const int32_t state = DisplayState(window); b->hdrDisplayOn != state) b->hdrDisplayOn = state;
+}
+
+void WriteState(int32_t state, int32_t reason) {
     core::PacerBlock* b = g_block;
     if (!b) return;
     if (b->sdrHdrState != state) b->sdrHdrState = state;
     if (b->sdrHdrReason != reason) b->sdrHdrReason = reason;
 }
+
+bool AtStart() { return g_atStart; }
+
+namespace {
 
 // The 8-bit SDR formats a swap chain is converted from, and their typeless family. The _SRGB ones (2.19) are older
 // Direct3D 11 games' bitblt swap chains; the flip model doesn't take them, its 16-bit float buffers don't care.
@@ -231,11 +271,6 @@ float4 Expand(float4 pos : SV_Position) : SV_Target {
 }
 )";
 
-struct Constants {
-    float paper, peak, budget, srgb, width, height, first, colors, vivid, unused[3];
-};
-static_assert(sizeof(Constants) == 48, "12 constants");
-
 using CompileFn = HRESULT(WINAPI*)(LPCVOID, SIZE_T, LPCSTR, const D3D_SHADER_MACRO*, ID3DInclude*, LPCSTR, LPCSTR, UINT, UINT, ID3DBlob**, ID3DBlob**);
 
 struct Blobs { ID3DBlob* vs = nullptr; ID3DBlob* scene = nullptr; ID3DBlob* expand = nullptr; bool tried = false; };
@@ -262,6 +297,8 @@ const Blobs* Shaders(bool sm5) {
     return b.vs && b.scene && b.expand ? &b : nullptr;
 }
 
+} // namespace
+
 // What a Draw reads from the app's settings.
 Constants ConstantsNow(UINT width, UINT height, bool first) {
     const core::PacerBlock* b = g_block;
@@ -285,6 +322,8 @@ Constants ConstantsNow(UINT width, UINT height, bool first) {
     return k;
 }
 
+namespace {
+
 // Stand-in buffers report the game's format. They are typeless (so the game can
 // make _SRGB views of them, as it can of real swap chain buffers): the hooks on
 // GetDesc put the game's format back for them and leave every other texture alone.
@@ -294,12 +333,15 @@ using D3D12GetDescFn = D3D12_RESOURCE_DESC*(STDMETHODCALLTYPE*)(void* self, D3D1
 using D3D12GetDesc1Fn = void*(STDMETHODCALLTYPE*)(void* self, void* out);                                // D3D12_RESOURCE_DESC1 starts the same.
 using D3D11GetDescFn = void(STDMETHODCALLTYPE*)(void* self, D3D11_TEXTURE2D_DESC* out);                 // So does D3D11_TEXTURE2D_DESC1.
 constexpr int kD3D12GetDesc = 10, kD3D12GetDesc1 = 16;   // ID3D12Resource::GetDesc, ID3D12Resource2::GetDesc1.
+using D3D10GetDescFn = void(STDMETHODCALLTYPE*)(void* self, D3D10_TEXTURE2D_DESC* out);
+constexpr int kD3D10GetDesc = 12;                        // ID3D10Texture2D::GetDesc.
 constexpr int kD3D11GetDesc = 10, kD3D11GetDesc1 = 11;   // ID3D11Texture2D::GetDesc, ID3D11Texture2D1::GetDesc1.
 constexpr GUID kIidD3D12Resource2{0xbe36ec3b, 0xea85, 0x4aeb, {0xa4, 0x5a, 0xe9, 0xd7, 0x64, 0x04, 0xa4, 0x95}};
 constexpr GUID kIidTexture2D1{0x51218251, 0x1e33, 0x4617, {0x9c, 0xcb, 0x4d, 0x3a, 0x43, 0x67, 0xe7, 0xbb}};
 D3D12GetDescFn g_d3d12GetDesc{};
 D3D12GetDesc1Fn g_d3d12GetDesc1{};
 D3D11GetDescFn g_d3d11GetDesc{}, g_d3d11GetDesc1{};
+D3D10GetDescFn g_d3d10GetDesc{};
 
 SRWLOCK g_lock = SRWLOCK_INIT;   // Chains.
 
@@ -325,6 +367,11 @@ void STDMETHODCALLTYPE HookD3D11GetDesc(void* self, D3D11_TEXTURE2D_DESC* out) {
 }
 void STDMETHODCALLTYPE HookD3D11GetDesc1(void* self, D3D11_TEXTURE2D_DESC* out) {
     g_d3d11GetDesc1(self, out);
+    if (const DXGI_FORMAT format = out ? StandInFormat(self) : DXGI_FORMAT_UNKNOWN; format != DXGI_FORMAT_UNKNOWN) out->Format = format;
+}
+
+void STDMETHODCALLTYPE HookD3D10GetDesc(void* self, D3D10_TEXTURE2D_DESC* out) {
+    g_d3d10GetDesc(self, out);
     if (const DXGI_FORMAT format = out ? StandInFormat(self) : DXGI_FORMAT_UNKNOWN; format != DXGI_FORMAT_UNKNOWN) out->Format = format;
 }
 
@@ -358,6 +405,10 @@ using D3D12CreateSrvFn = void(STDMETHODCALLTYPE*)(ID3D12Device*, ID3D12Resource*
 using D3D11CreateRtvFn = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, ID3D11Resource*, const D3D11_RENDER_TARGET_VIEW_DESC*, ID3D11RenderTargetView**);
 using D3D11CreateSrvFn = HRESULT(STDMETHODCALLTYPE*)(ID3D11Device*, ID3D11Resource*, const D3D11_SHADER_RESOURCE_VIEW_DESC*, ID3D11ShaderResourceView**);
 
+using D3D10CreateRtvFn = HRESULT(STDMETHODCALLTYPE*)(ID3D10Device*, ID3D10Resource*, const D3D10_RENDER_TARGET_VIEW_DESC*, ID3D10RenderTargetView**);
+using D3D10CreateSrvFn = HRESULT(STDMETHODCALLTYPE*)(ID3D10Device*, ID3D10Resource*, const D3D10_SHADER_RESOURCE_VIEW_DESC*, ID3D10ShaderResourceView**);
+using D3D10CreateSrv1Fn = HRESULT(STDMETHODCALLTYPE*)(ID3D10Device1*, ID3D10Resource*, const D3D10_SHADER_RESOURCE_VIEW_DESC1*, ID3D10ShaderResourceView1**);
+
 constexpr int kSlots = 2;
 GetBufferFn g_getBuffer[kSlots]{};
 ResizeBuffersFn g_resizeBuffers[kSlots]{};
@@ -378,6 +429,9 @@ D3D12CreateRtvFn g_d3d12CreateRtv{};
 D3D12CreateSrvFn g_d3d12CreateSrv{};
 D3D11CreateRtvFn g_d3d11CreateRtv{};
 D3D11CreateSrvFn g_d3d11CreateSrv{};
+D3D10CreateRtvFn g_d3d10CreateRtv{};
+D3D10CreateSrvFn g_d3d10CreateSrv{};
+D3D10CreateSrv1Fn g_d3d10CreateSrv1{};
 
 // The slot whose function `object`'s vtable entry `index` is (-1: not hooked).
 int SlotOf(void* object, int index, void* const* targets) {
@@ -719,25 +773,29 @@ private:
 // ---------------------------------------------------------------------------
 // Direct3D 11: one stand-in (a Direct3D 11 game only draws into buffer 0),
 // drawn on the immediate context in Flatline's own device context state, so
-// the game's state is untouched.
+// the game's state is untouched. A Direct3D 10 game's device (2.21) is the same
+// one underneath: it draws as Direct3D 11 while that state is in.
 // ---------------------------------------------------------------------------
 
 class D3D11Chain final : public Chain {
 public:
-    bool Init(IDXGISwapChain* chain, ID3D11Device* device, DXGI_FORMAT gameFormat, UINT bufferUsage) {
+    // `device10`: the same device, for a Direct3D 10 game; else null.
+    bool Init(IDXGISwapChain* chain, ID3D11Device* device, ID3D10Device* device10, DXGI_FORMAT gameFormat, UINT bufferUsage) {
         swapChain = chain;
         typed = gameFormat;
         m_usage = bufferUsage;
         if (!Typeless8Bit(typed, typeless)) return false;
         m_dev = device;
         m_dev->AddRef();
+        m_dev10 = device10;
+        if (m_dev10) m_dev10->AddRef();
         if (FAILED(m_dev->QueryInterface(__uuidof(ID3D11Device1), reinterpret_cast<void**>(&m_dev1))) || !m_dev1) return false;
         m_dev->GetImmediateContext(&m_ctx);
         if (!m_ctx || FAILED(m_ctx->QueryInterface(__uuidof(ID3D11DeviceContext1), reinterpret_cast<void**>(&m_ctx1))) || !m_ctx1) return false;
         const D3D_FEATURE_LEVEL level = m_dev->GetFeatureLevel();
         if (level < D3D_FEATURE_LEVEL_10_0) return false;
         D3D_FEATURE_LEVEL chosen{};
-        if (FAILED(m_dev1->CreateDeviceContextState(0, &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), &chosen, &m_state))) return false;
+        if (FAILED(m_dev1->CreateDeviceContextState(ContextStateFlags(m_dev), &level, 1, D3D11_SDK_VERSION, __uuidof(ID3D11Device), &chosen, &m_state))) return false;
         const Blobs* blobs = Shaders(false);
         if (!blobs) return false;
         if (FAILED(m_dev->CreateVertexShader(blobs->vs->GetBufferPointer(), blobs->vs->GetBufferSize(), nullptr, &m_vs)) ||
@@ -755,8 +813,8 @@ public:
         tex.BindFlags = D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE;
         for (int i = 0; i < 2; ++i) {
             if (FAILED(m_dev->CreateTexture2D(&tex, nullptr, &m_amount[i])) ||
-                FAILED(g_d3d11CreateRtv(m_dev, m_amount[i], nullptr, &m_amountRtv[i])) ||
-                FAILED(g_d3d11CreateSrv(m_dev, m_amount[i], nullptr, &m_amountSrv[i]))) return false;
+                FAILED(m_dev->CreateRenderTargetView(m_amount[i], nullptr, &m_amountRtv[i])) ||
+                FAILED(m_dev->CreateShaderResourceView(m_amount[i], nullptr, &m_amountSrv[i]))) return false;
         }
         return MakeStandIns();
     }
@@ -765,7 +823,7 @@ public:
         DropStandIns();
         for (int i = 0; i < 2; ++i) { SafeRelease(m_amountSrv[i]); SafeRelease(m_amountRtv[i]); SafeRelease(m_amount[i]); }
         SafeRelease(m_cb); SafeRelease(m_expand); SafeRelease(m_scene); SafeRelease(m_vs); SafeRelease(m_state);
-        SafeRelease(m_ctx1); SafeRelease(m_ctx); SafeRelease(m_dev1); SafeRelease(m_dev);
+        SafeRelease(m_ctx1); SafeRelease(m_ctx); SafeRelease(m_dev1); SafeRelease(m_dev10); SafeRelease(m_dev);
     }
 
     bool MakeStandIns() override {
@@ -783,7 +841,9 @@ public:
         view.Format = Plain(typed);
         view.ViewDimension = D3D11_SRV_DIMENSION_TEXTURE2D;
         view.Texture2D.MipLevels = 1;
-        if (FAILED(g_d3d11CreateSrv(m_dev, m_standIn, &view, &m_standInSrv))) { DropStandIns(); return false; }
+        if (FAILED(m_dev->CreateShaderResourceView(m_standIn, &view, &m_standInSrv))) { DropStandIns(); return false; }
+        if (m_dev10 && FAILED(m_standIn->QueryInterface(__uuidof(ID3D10Texture2D), reinterpret_cast<void**>(&m_standIn10)))) { m_standIn10 = nullptr; DropStandIns(); return false; }
+        m_held = Held();
         AcquireSRWLockExclusive(&g_lock);
         m_ready = true;
         ReleaseSRWLockExclusive(&g_lock);
@@ -798,24 +858,24 @@ public:
         // Our own context state binds nothing between frames; a flush lets D3D11
         // destroy the released views now, so the resize that follows can succeed.
         // (Never ClearState here: the game's state is the one in use.)
-        if (m_ctx) m_ctx->Flush();
+        Flush();
         AcquireSRWLockExclusive(&g_lock);
         m_ready = false;
         ReleaseSRWLockExclusive(&g_lock);
         SafeRelease(m_standInSrv);
+        SafeRelease(m_standIn10);
         SafeRelease(m_standIn);
     }
 
     bool StandInsInUse() const override {
         if (!m_standIn) return false;
-        const auto held = [this] { m_standIn->AddRef(); return m_standIn->Release() > 2; };   // Flatline holds it twice: itself and its view.
-        if (!held()) return false;
-        m_ctx->Flush();   // 2.19: a view the game let go of just now may still be waiting to be destroyed.
-        return held();
+        if (Held() <= m_held) return false;
+        Flush();   // 2.19: a view the game let go of just now may still be waiting to be destroyed.
+        return Held() > m_held;
     }
 
     IUnknown* StandIn(UINT index) const override { return index == 0 && m_ready ? m_standIn : nullptr; }
-    bool IsStandIn(const void* resource) const override { return m_ready && resource == m_standIn; }
+    bool IsStandIn(const void* resource) const override { return m_ready && (resource == m_standIn || resource == m_standIn10); }
 
     void Draw() override {
         if (!m_ready) return;
@@ -827,7 +887,7 @@ public:
             D3D11_RENDER_TARGET_VIEW_DESC rtv{};
             rtv.Format = kHdrFormat;
             rtv.ViewDimension = D3D11_RTV_DIMENSION_TEXTURE2D;
-            if (FAILED(g_d3d11CreateRtv(m_dev, real, &rtv, &m_realRtv))) { m_realRtv = nullptr; real->Release(); return; }
+            if (FAILED(m_dev->CreateRenderTargetView(real, &rtv, &m_realRtv))) { m_realRtv = nullptr; real->Release(); return; }
             m_real = real;
             m_real->AddRef();
         }
@@ -869,9 +929,16 @@ public:
     }
 
 private:
+    ULONG Held() const { m_standIn->AddRef(); return m_standIn->Release(); }
+    void Flush() const {
+        if (m_dev10) m_dev10->Flush();   // The Direct3D 11 one does nothing there.
+        else if (m_ctx) m_ctx->Flush();
+    }
+
     UINT m_usage = 0;
     bool m_ready = false;
     ID3D11Device* m_dev = nullptr;
+    ID3D10Device* m_dev10 = nullptr;
     ID3D11Device1* m_dev1 = nullptr;
     ID3D11DeviceContext* m_ctx = nullptr;
     ID3D11DeviceContext1* m_ctx1 = nullptr;
@@ -884,9 +951,22 @@ private:
     ID3D11RenderTargetView* m_amountRtv[2]{};
     ID3D11ShaderResourceView* m_amountSrv[2]{};
     ID3D11Texture2D* m_standIn = nullptr;
+    ID3D10Texture2D* m_standIn10 = nullptr;   // The same texture, as a Direct3D 10 game sees it.
+    ULONG m_held = 0;                         // References to it that are Flatline's.
     ID3D11ShaderResourceView* m_standInSrv = nullptr;
     ID3D11Texture2D* m_real = nullptr;
     ID3D11RenderTargetView* m_realRtv = nullptr;
+};
+
+class OwnPicture11 final : public OwnPicture {
+public:
+    ~OwnPicture11() override { m_chain->Release(); }
+    bool Init(IDXGISwapChain* swapChain, ID3D11Device* device) { return m_chain->Init(swapChain, device, nullptr, DXGI_FORMAT_B8G8R8A8_UNORM, 0); }
+    ID3D11Texture2D* Input() const override { return static_cast<ID3D11Texture2D*>(m_chain->StandIn(0)); }
+    void Draw() override { m_chain->Draw(); }
+
+private:
+    D3D11Chain* m_chain = new D3D11Chain();
 };
 
 // Under g_lock (shared or exclusive).
@@ -950,6 +1030,15 @@ private:
     Chain* m_chain;
 };
 
+} // namespace
+
+std::unique_ptr<OwnPicture> OwnPicture::Make(IDXGISwapChain* swapChain, ID3D11Device* device) {
+    auto picture = std::make_unique<OwnPicture11>();
+    if (!picture->Init(swapChain, device)) return nullptr;
+    SetSwapChainColorSpace(swapChain, DXGI_COLOR_SPACE_RGB_FULL_G10_NONE_P709);
+    return picture;
+}
+
 // A Direct3D DLL from the game's folder that runs on Vulkan (DXVK, vkd3d-proton).
 // ReShade, Special K and other proxies with the same file name aren't one:
 // they pass the calls on to Windows' own DLL and don't need Vulkan.
@@ -962,8 +1051,7 @@ bool OnVulkan(const wchar_t* name) {
     return n && GetModuleFileNameW(module, path, MAX_PATH) && _wcsnicmp(path, system, n) != 0;
 }
 
-// Why SDR to HDR must stay off in this game, or kSdrHdrReasonNone.
-int32_t BlockedReason(bool d3d12) {
+int32_t ToolReason() {
     if (GetModuleHandleW(L"sl.dlss_g.dll") || GetModuleHandleW(L"nvngx_dlssg.dll")) return core::kSdrHdrReasonFrameGeneration;
     HMODULE modules[1024];
     DWORD needed = 0;
@@ -979,8 +1067,16 @@ int32_t BlockedReason(bool d3d12) {
             return *tool == core::HdrTool::SpecialK ? core::kSdrHdrReasonSpecialK : core::kSdrHdrReasonHdrMod;
         }
     }
+    return core::kSdrHdrReasonNone;
+}
+
+namespace {
+
+// Why SDR to HDR must stay off in this game, or kSdrHdrReasonNone.
+int32_t BlockedReason(bool d3d12) {
+    if (const int32_t tool = ToolReason()) return tool;
     if (d3d12 && OnVulkan(L"d3d12.dll")) return core::kSdrHdrReasonVkd3d;
-    if (!d3d12 && OnVulkan(L"d3d11.dll")) return core::kSdrHdrReasonDxvk;
+    if (!d3d12 && (OnVulkan(L"d3d11.dll") || OnVulkan(L"d3d10core.dll"))) return core::kSdrHdrReasonDxvk;
     return core::kSdrHdrReasonNone;
 }
 
@@ -996,12 +1092,20 @@ bool DisplayHdr(IUnknown* factoryUnknown, HWND window) {
     return hdr;
 }
 
-// The device a new swap chain is for: a Direct3D 12 queue or a Direct3D 11 device (held).
+// The device a new swap chain is for: a Direct3D 12 queue or a Direct3D 11 device, also a Direct3D 10 game's (held).
 struct Target {
     ID3D12CommandQueue* queue = nullptr;
     ID3D11Device* device = nullptr;
-    ~Target() { SafeRelease(queue); SafeRelease(device); }
+    ID3D10Device* device10 = nullptr;
+    ~Target() { SafeRelease(queue); SafeRelease(device); SafeRelease(device10); }
 };
+
+// The game's Direct3D 10 device (held), where SDR to HDR works in it: a game joined at its start.
+ID3D10Device* Direct3D10Device(IUnknown* device) {
+    ID3D10Device* d3d10 = nullptr;
+    if (!g_atStart || FAILED(device->QueryInterface(__uuidof(ID3D10Device), reinterpret_cast<void**>(&d3d10)))) return nullptr;
+    return d3d10;
+}
 
 struct Shape {
     DXGI_FORMAT format;
@@ -1010,6 +1114,19 @@ struct Shape {
     UINT flags;
     DXGI_SWAP_EFFECT effect;
 };
+
+// A Vulkan or OpenGL driver called. Looked up once per call site.
+bool DriverCalled(void* caller) {
+    thread_local void* s_caller = nullptr;
+    thread_local bool s_driver = false;
+    if (caller == s_caller) return s_driver;
+    HMODULE module = nullptr;
+    wchar_t path[MAX_PATH]{};
+    s_driver = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(caller), &module) &&
+               GetModuleFileNameW(module, path, MAX_PATH) && core::IsVulkanOrOpenGlDriver(std::wstring_view(path).substr(std::wstring_view(path).find_last_of(L'\\') + 1));
+    s_caller = caller;
+    return s_driver;
+}
 
 // Whether to make a new swap chain HDR.
 bool ShouldConvert(IUnknown* device, const Shape& shape, IUnknown* factory, HWND window, Target& target) {
@@ -1022,7 +1139,9 @@ bool ShouldConvert(IUnknown* device, const Shape& shape, IUnknown* factory, HWND
     } else {
         target.queue = nullptr;
         target.device = Direct3D11Device(device);
-        if (target.device && !g_d3d11Hooked) { WriteState(core::kSdrHdrFailed); return false; }
+        if (!target.device && (target.device10 = Direct3D10Device(device)) != nullptr &&
+            FAILED(device->QueryInterface(__uuidof(ID3D11Device), reinterpret_cast<void**>(&target.device)))) target.device = nullptr;
+        if (target.device && !(target.device10 ? g_d3d10Hooked : g_d3d11Hooked)) { WriteState(core::kSdrHdrFailed); return false; }
         if (!target.device || target.device->GetFeatureLevel() < D3D_FEATURE_LEVEL_10_0) {
             SafeRelease(target.device);
             WriteState(core::kSdrHdrUnsupported, core::kSdrHdrReasonApi);
@@ -1059,7 +1178,7 @@ bool Convert(IDXGISwapChain* swapChain, Target& target, DXGI_FORMAT gameFormat, 
     } else if (target.device) {
         auto* c = new D3D11Chain();
         chain = c;
-        ok = c->Init(swapChain, target.device, gameFormat, usage);
+        ok = c->Init(swapChain, target.device, target.device10, gameFormat, usage);
     }
     if (chain) {
         chain->gameEffect = gameEffect;
@@ -1101,7 +1220,7 @@ bool Convert(IDXGISwapChain* swapChain, Target& target, DXGI_FORMAT gameFormat, 
 
 HRESULT STDMETHODCALLTYPE HookCreateSwapChain(IDXGIFactory* factory, IUnknown* device, DXGI_SWAP_CHAIN_DESC* desc, IDXGISwapChain** out) {
     Target target;
-    if (!desc || !out || !ShouldConvert(device, {desc->BufferDesc.Format, desc->SampleDesc.Count, FALSE, desc->Flags, desc->SwapEffect}, factory, desc->OutputWindow, target))
+    if (!desc || !out || DriverCalled(_ReturnAddress()) || !ShouldConvert(device, {desc->BufferDesc.Format, desc->SampleDesc.Count, FALSE, desc->Flags, desc->SwapEffect}, factory, desc->OutputWindow, target))
         return g_createSwapChain(factory, device, desc, out);
     DXGI_SWAP_CHAIN_DESC hdr = *desc;
     hdr.BufferDesc.Format = kHdrFormat;
@@ -1118,7 +1237,7 @@ HRESULT STDMETHODCALLTYPE HookCreateSwapChain(IDXGIFactory* factory, IUnknown* d
 HRESULT STDMETHODCALLTYPE HookCreateForHwnd(IDXGIFactory2* factory, IUnknown* device, HWND window, const DXGI_SWAP_CHAIN_DESC1* desc,
                                             const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fullscreen, IDXGIOutput* restrict, IDXGISwapChain1** out) {
     Target target;
-    if (!desc || !out || !ShouldConvert(device, {desc->Format, desc->SampleDesc.Count, desc->Stereo, desc->Flags, desc->SwapEffect}, factory, window, target))
+    if (!desc || !out || DriverCalled(_ReturnAddress()) || !ShouldConvert(device, {desc->Format, desc->SampleDesc.Count, desc->Stereo, desc->Flags, desc->SwapEffect}, factory, window, target))
         return g_createForHwnd(factory, device, window, desc, fullscreen, restrict, out);
     DXGI_SWAP_CHAIN_DESC1 hdr = *desc;
     hdr.Format = kHdrFormat;
@@ -1136,7 +1255,7 @@ HRESULT STDMETHODCALLTYPE HookCreateForHwnd(IDXGIFactory2* factory, IUnknown* de
 HRESULT STDMETHODCALLTYPE HookCreateForCoreWindow(IDXGIFactory2* factory, IUnknown* device, IUnknown* window, const DXGI_SWAP_CHAIN_DESC1* desc,
                                                   IDXGIOutput* restrict, IDXGISwapChain1** out) {
     Target target;
-    if (!desc || !out || !ShouldConvert(device, {desc->Format, desc->SampleDesc.Count, desc->Stereo, desc->Flags, desc->SwapEffect}, factory, nullptr, target))
+    if (!desc || !out || DriverCalled(_ReturnAddress()) || !ShouldConvert(device, {desc->Format, desc->SampleDesc.Count, desc->Stereo, desc->Flags, desc->SwapEffect}, factory, nullptr, target))
         return g_createForCoreWindow(factory, device, window, desc, restrict, out);
     DXGI_SWAP_CHAIN_DESC1 hdr = *desc;
     hdr.Format = kHdrFormat;   // CoreWindow swap chains are always flip model.
@@ -1344,6 +1463,44 @@ HRESULT STDMETHODCALLTYPE HookD3D11CreateSrv(ID3D11Device* device, ID3D11Resourc
     return g_d3d11CreateSrv(device, resource, desc, out);
 }
 
+HRESULT STDMETHODCALLTYPE HookD3D10CreateRtv(ID3D10Device* device, ID3D10Resource* resource, const D3D10_RENDER_TARGET_VIEW_DESC* desc, ID3D10RenderTargetView** out) {
+    if (!desc && resource) {
+        if (const DXGI_FORMAT format = StandInFormat(resource); format != DXGI_FORMAT_UNKNOWN) {
+            D3D10_RENDER_TARGET_VIEW_DESC typed{};
+            typed.Format = format;
+            typed.ViewDimension = D3D10_RTV_DIMENSION_TEXTURE2D;
+            return g_d3d10CreateRtv(device, resource, &typed, out);
+        }
+    }
+    return g_d3d10CreateRtv(device, resource, desc, out);
+}
+
+HRESULT STDMETHODCALLTYPE HookD3D10CreateSrv(ID3D10Device* device, ID3D10Resource* resource, const D3D10_SHADER_RESOURCE_VIEW_DESC* desc, ID3D10ShaderResourceView** out) {
+    if (!desc && resource) {
+        if (const DXGI_FORMAT format = StandInFormat(resource); format != DXGI_FORMAT_UNKNOWN) {
+            D3D10_SHADER_RESOURCE_VIEW_DESC typed{};
+            typed.Format = format;
+            typed.ViewDimension = D3D10_SRV_DIMENSION_TEXTURE2D;
+            typed.Texture2D.MipLevels = 1;
+            return g_d3d10CreateSrv(device, resource, &typed, out);
+        }
+    }
+    return g_d3d10CreateSrv(device, resource, desc, out);
+}
+
+HRESULT STDMETHODCALLTYPE HookD3D10CreateSrv1(ID3D10Device1* device, ID3D10Resource* resource, const D3D10_SHADER_RESOURCE_VIEW_DESC1* desc, ID3D10ShaderResourceView1** out) {
+    if (!desc && resource) {
+        if (const DXGI_FORMAT format = StandInFormat(resource); format != DXGI_FORMAT_UNKNOWN) {
+            D3D10_SHADER_RESOURCE_VIEW_DESC1 typed{};
+            typed.Format = format;
+            typed.ViewDimension = D3D10_1_SRV_DIMENSION_TEXTURE2D;
+            typed.Texture2D.MipLevels = 1;
+            return g_d3d10CreateSrv1(device, resource, &typed, out);
+        }
+    }
+    return g_d3d10CreateSrv1(device, resource, desc, out);
+}
+
 #define FLATLINE_SLOTS(name) {reinterpret_cast<void*>(&name<0>), reinterpret_cast<void*>(&name<1>)}
 void* const kGetBufferDetours[kSlots] FLATLINE_SLOTS(HookGetBuffer);
 void* const kGetDescDetours[kSlots] FLATLINE_SLOTS(HookGetDesc);
@@ -1495,6 +1652,48 @@ bool InstallD3D11(AddHookFn addHook, CreateFactoryFn createFactory, HWND window)
     return ok;
 }
 
+// Direct3D 10's functions, likewise.
+bool InstallD3D10(AddHookFn addHook, CreateFactoryFn createFactory, HWND window) {
+    ID3D10Device* device{};
+    for (const D3D10_DRIVER_TYPE type : {D3D10_DRIVER_TYPE_HARDWARE, D3D10_DRIVER_TYPE_WARP}) {
+        if (device) break;
+        if (const HMODULE d3d10 = GetModuleHandleW(L"d3d10.dll")) {
+            const auto create = reinterpret_cast<decltype(&D3D10CreateDevice)>(reinterpret_cast<void*>(GetProcAddress(d3d10, "D3D10CreateDevice")));
+            if (!create || FAILED(create(nullptr, type, nullptr, 0, D3D10_SDK_VERSION, &device))) device = nullptr;
+        } else if (const HMODULE d3d101 = GetModuleHandleW(L"d3d10_1.dll")) {
+            const auto create = reinterpret_cast<decltype(&D3D10CreateDevice1)>(reinterpret_cast<void*>(GetProcAddress(d3d101, "D3D10CreateDevice1")));
+            ID3D10Device1* device1{};
+            if (create && SUCCEEDED(create(nullptr, type, nullptr, 0, D3D10_FEATURE_LEVEL_10_0, D3D10_1_SDK_VERSION, &device1))) device = device1;
+        }
+    }
+    if (!device) return false;
+    IDXGIFactory2* factory{};
+    IDXGISwapChain1* swapChain{};
+    ID3D10Texture2D* texture{};
+    ID3D10Device1* device1{};
+    const DXGI_SWAP_CHAIN_DESC1 desc = ProbeDesc();
+    D3D10_TEXTURE2D_DESC tiny{};
+    tiny.Width = 4; tiny.Height = 4; tiny.MipLevels = 1; tiny.ArraySize = 1;
+    tiny.Format = DXGI_FORMAT_R8G8B8A8_UNORM; tiny.SampleDesc.Count = 1; tiny.BindFlags = D3D10_BIND_SHADER_RESOURCE;
+    void** d = VTable(device);
+    const bool ok = SUCCEEDED(createFactory(__uuidof(IDXGIFactory2), reinterpret_cast<void**>(&factory))) && factory &&
+                    SUCCEEDED(factory->CreateSwapChainForHwnd(device, window, &desc, nullptr, nullptr, &swapChain)) && swapChain &&
+                    SUCCEEDED(device->CreateTexture2D(&tiny, nullptr, &texture)) && texture &&
+                    HookSwapChain(addHook, swapChain) &&
+                    addHook(VTable(texture)[kD3D10GetDesc], reinterpret_cast<void*>(&HookD3D10GetDesc), reinterpret_cast<void**>(&g_d3d10GetDesc)) &&
+                    addHook(d[75], reinterpret_cast<void*>(&HookD3D10CreateSrv), reinterpret_cast<void**>(&g_d3d10CreateSrv)) &&
+                    addHook(d[76], reinterpret_cast<void*>(&HookD3D10CreateRtv), reinterpret_cast<void**>(&g_d3d10CreateRtv)) &&
+                    (FAILED(device->QueryInterface(__uuidof(ID3D10Device1), reinterpret_cast<void**>(&device1))) ||
+                     addHook(VTable(device1)[98], reinterpret_cast<void*>(&HookD3D10CreateSrv1), reinterpret_cast<void**>(&g_d3d10CreateSrv1))) &&
+                    HookFactory(addHook, factory);
+    SafeRelease(device1);
+    SafeRelease(texture);
+    SafeRelease(swapChain);
+    SafeRelease(factory);
+    device->Release();
+    return ok;
+}
+
 // ---------------------------------------------------------------------------
 // 2.16: a game can make its device and its only swap chain within half a second, and putting the hooks above in takes
 // about as long. So the game's first device waits for them. These hooks go in as Direct3D is loaded, before the game
@@ -1502,24 +1701,52 @@ bool InstallD3D11(AddHookFn addHook, CreateFactoryFn createFactory, HWND window)
 // ---------------------------------------------------------------------------
 
 bool g_mayHold = false;
-std::atomic<bool> g_ready11{false}, g_ready12{false};   // Install's hooks for that API are in, or can't be.
-std::atomic<bool> g_held11{false}, g_held12{false};
+std::atomic<bool> g_ready10{false}, g_ready11{false}, g_ready12{false};   // Install's hooks for that API are in, or can't be.
 DWORD g_hookThread = 0;                                 // Flatline's own devices never wait.
 constexpr ULONGLONG kGateMs = 3000;                     // A game is never held longer than this, all its calls together.
 std::atomic<ULONGLONG> g_gateEnds{0};
 
+} // namespace
+
+bool OnHookThread() { return GetCurrentThreadId() == g_hookThread; }
+
 void WaitForHooks(const std::atomic<bool>& ready) {
-    if (ready || !Wanted() || GetCurrentThreadId() == g_hookThread) return;
+    if (ready || !Wanted() || OnHookThread() || t_depth > 0) return;   // Flatline's own devices don't need them.
     ULONGLONG ends = 0;
     const ULONGLONG now = GetTickCount64();
     if (g_gateEnds.compare_exchange_strong(ends, now + kGateMs)) ends = now + kGateMs;
     while (!ready && GetTickCount64() < ends) Sleep(2);
 }
 
+namespace {
+
 using D3D12CreateDeviceFn = HRESULT(WINAPI*)(IUnknown*, D3D_FEATURE_LEVEL, REFIID, void**);
 PFN_D3D11_CREATE_DEVICE g_d3d11CreateDevice{};
 PFN_D3D11_CREATE_DEVICE_AND_SWAP_CHAIN g_d3d11CreateDeviceAndSwapChain{};
 D3D12CreateDeviceFn g_d3d12CreateDevice{};
+decltype(&D3D10CreateDevice) g_d3d10CreateDevice{};
+decltype(&D3D10CreateDeviceAndSwapChain) g_d3d10CreateDeviceAndSwapChain{};
+decltype(&D3D10CreateDevice1) g_d3d10CreateDevice1{};
+decltype(&D3D10CreateDeviceAndSwapChain1) g_d3d10CreateDeviceAndSwapChain1{};
+
+HRESULT WINAPI HookD3D10CreateDevice(IDXGIAdapter* adapter, D3D10_DRIVER_TYPE type, HMODULE software, UINT flags, UINT sdk, ID3D10Device** device) {
+    WaitForHooks(g_ready10);
+    return g_d3d10CreateDevice(adapter, type, software, flags, sdk, device);
+}
+HRESULT WINAPI HookD3D10CreateDeviceAndSwapChain(IDXGIAdapter* adapter, D3D10_DRIVER_TYPE type, HMODULE software, UINT flags, UINT sdk,
+                                                 DXGI_SWAP_CHAIN_DESC* desc, IDXGISwapChain** swapChain, ID3D10Device** device) {
+    WaitForHooks(g_ready10);
+    return g_d3d10CreateDeviceAndSwapChain(adapter, type, software, flags, sdk, desc, swapChain, device);
+}
+HRESULT WINAPI HookD3D10CreateDevice1(IDXGIAdapter* adapter, D3D10_DRIVER_TYPE type, HMODULE software, UINT flags, D3D10_FEATURE_LEVEL1 level, UINT sdk, ID3D10Device1** device) {
+    WaitForHooks(g_ready10);
+    return g_d3d10CreateDevice1(adapter, type, software, flags, level, sdk, device);
+}
+HRESULT WINAPI HookD3D10CreateDeviceAndSwapChain1(IDXGIAdapter* adapter, D3D10_DRIVER_TYPE type, HMODULE software, UINT flags, D3D10_FEATURE_LEVEL1 level, UINT sdk,
+                                                  DXGI_SWAP_CHAIN_DESC* desc, IDXGISwapChain** swapChain, ID3D10Device1** device) {
+    WaitForHooks(g_ready10);
+    return g_d3d10CreateDeviceAndSwapChain1(adapter, type, software, flags, level, sdk, desc, swapChain, device);
+}
 
 HRESULT WINAPI HookD3D11CreateDevice(IDXGIAdapter* adapter, D3D_DRIVER_TYPE type, HMODULE software, UINT flags, const D3D_FEATURE_LEVEL* levels, UINT count,
                                      UINT sdk, ID3D11Device** device, D3D_FEATURE_LEVEL* level, ID3D11DeviceContext** context) {
@@ -1539,6 +1766,21 @@ HRESULT WINAPI HookD3D12CreateDevice(IUnknown* adapter, D3D_FEATURE_LEVEL level,
     return g_d3d12CreateDevice(adapter, level, riid, device);
 }
 
+// What makes a device, by DLL.
+struct Gate { const wchar_t* dll; const char* name; void* detour; void** original; const std::atomic<bool>& ready; std::atomic<bool> held{false}; };
+template <class Fn> Gate MakeGate(const wchar_t* dll, const char* name, Fn* detour, Fn*& original, const std::atomic<bool>& ready) {
+    return {dll, name, reinterpret_cast<void*>(detour), reinterpret_cast<void**>(&original), ready};
+}
+Gate g_gates[]{
+    MakeGate(L"d3d10.dll", "D3D10CreateDevice", &HookD3D10CreateDevice, g_d3d10CreateDevice, g_ready10),
+    MakeGate(L"d3d10.dll", "D3D10CreateDeviceAndSwapChain", &HookD3D10CreateDeviceAndSwapChain, g_d3d10CreateDeviceAndSwapChain, g_ready10),
+    MakeGate(L"d3d10_1.dll", "D3D10CreateDevice1", &HookD3D10CreateDevice1, g_d3d10CreateDevice1, g_ready10),
+    MakeGate(L"d3d10_1.dll", "D3D10CreateDeviceAndSwapChain1", &HookD3D10CreateDeviceAndSwapChain1, g_d3d10CreateDeviceAndSwapChain1, g_ready10),
+    MakeGate(L"d3d11.dll", "D3D11CreateDevice", &HookD3D11CreateDevice, g_d3d11CreateDevice, g_ready11),
+    MakeGate(L"d3d11.dll", "D3D11CreateDeviceAndSwapChain", &HookD3D11CreateDeviceAndSwapChain, g_d3d11CreateDeviceAndSwapChain, g_ready11),
+    MakeGate(L"d3d12.dll", "D3D12CreateDevice", &HookD3D12CreateDevice, g_d3d12CreateDevice, g_ready12),
+};
+
 } // namespace
 
 void Init(core::PacerBlock* block) {
@@ -1548,19 +1790,14 @@ void Init(core::PacerBlock* block) {
 
 void AllowHold() { g_mayHold = g_atStart = true; }
 
-void HoldGame(AddHookFn hookNow, HMODULE d3d11, HMODULE d3d12) {
+void HoldGame(AddHookFn hookNow, const wchar_t* dll, HMODULE module) {
     if (!g_mayHold || !Wanted()) return;
-    const auto hook = [hookNow](HMODULE module, const char* name, auto* detour, auto& original) {
-        hookNow(reinterpret_cast<void*>(GetProcAddress(module, name)), reinterpret_cast<void*>(detour), reinterpret_cast<void**>(&original));
-    };
-    if (d3d11 && !g_ready11 && !g_held11.exchange(true)) {
-        hook(d3d11, "D3D11CreateDevice", &HookD3D11CreateDevice, g_d3d11CreateDevice);
-        hook(d3d11, "D3D11CreateDeviceAndSwapChain", &HookD3D11CreateDeviceAndSwapChain, g_d3d11CreateDeviceAndSwapChain);
-    }
-    if (d3d12 && !g_ready12 && !g_held12.exchange(true)) hook(d3d12, "D3D12CreateDevice", &HookD3D12CreateDevice, g_d3d12CreateDevice);
+    for (Gate& g : g_gates)
+        if (_wcsicmp(g.dll, dll) == 0 && !g.ready && !g.held.exchange(true)) hookNow(reinterpret_cast<void*>(GetProcAddress(module, g.name)), g.detour, g.original);
 }
 
 void LetGameGo() {
+    g_ready10 = g_d3d10Tried || g_wrapped;
     g_ready11 = g_d3d11Tried || g_wrapped;
     g_ready12 = g_d3d12Tried || g_wrapped;
 }
@@ -1570,10 +1807,14 @@ bool Wanted() {
     return b && b->sdrHdrOn != 0;
 }
 
+namespace {
+bool Want10() { return g_atStart && !g_d3d10Tried && (GetModuleHandleW(L"d3d10.dll") || GetModuleHandleW(L"d3d10_1.dll")); }
+} // namespace
+
 bool Installed() {
     if (g_wrapped) return true;
     if (!GetModuleHandleW(L"dxgi.dll")) return true;   // Nothing to hook yet.
-    return (g_d3d12Tried || !GetModuleHandleW(L"d3d12.dll")) && (g_d3d11Tried || !GetModuleHandleW(L"d3d11.dll"));
+    return (g_d3d12Tried || !GetModuleHandleW(L"d3d12.dll")) && (g_d3d11Tried || !GetModuleHandleW(L"d3d11.dll")) && !Want10();
 }
 
 bool Install(AddHookFn addHook) {
@@ -1582,7 +1823,8 @@ bool Install(AddHookFn addHook) {
     if (!createFactory) return false;
     const bool want12 = !g_d3d12Tried && GetModuleHandleW(L"d3d12.dll");
     const bool want11 = !g_d3d11Tried && GetModuleHandleW(L"d3d11.dll");
-    if (!want12 && !want11) return false;
+    const bool want10 = Want10();
+    if (!want12 && !want11 && !want10) return false;
     if (g_block && g_block->dxgiJoin != core::kDxgiJoinProbe) {   // Decided as DXGI was hooked (pacer_dll.cpp, HookGraphics).
         g_wrapped = true;
         WriteState(core::kSdrHdrBlocked, core::kSdrHdrReasonWrapper);
@@ -1594,14 +1836,16 @@ bool Install(AddHookFn addHook) {
     ++t_depth;   // The probe swap chains are never converted.
     if (want12) { g_d3d12Tried = true; g_d3d12Hooked = InstallD3D12(addHook, createFactory, window); added = added || g_d3d12Hooked; }
     if (want11) { g_d3d11Tried = true; g_d3d11Hooked = InstallD3D11(addHook, createFactory, window); added = added || g_d3d11Hooked; }
+    if (want10) { g_d3d10Tried = true; g_d3d10Hooked = InstallD3D10(addHook, createFactory, window); added = added || g_d3d10Hooked; }
     --t_depth;
     DestroyWindow(window);
-    if (!g_d3d12Hooked && !g_d3d11Hooked) WriteState(core::kSdrHdrFailed);
+    if (!g_d3d12Hooked && !g_d3d11Hooked && !g_d3d10Hooked) WriteState(core::kSdrHdrFailed);
     return added;
 }
 
-void BeforePresent(IDXGISwapChain* swapChain) {
-    if (!g_d3d12Hooked && !g_d3d11Hooked) {
+void BeforePresent(IDXGISwapChain* swapChain, void* caller) {
+    if (DriverCalled(caller)) return;
+    if (!g_d3d12Hooked && !g_d3d11Hooked && !g_d3d10Hooked) {
         if (g_wrapped && Wanted()) WriteState(core::kSdrHdrBlocked, core::kSdrHdrReasonWrapper);
         else if (g_block && g_block->sdrHdrState != core::kSdrHdrOff && !Wanted()) WriteState(core::kSdrHdrOff);
         return;
@@ -1612,7 +1856,7 @@ void BeforePresent(IDXGISwapChain* swapChain) {
         return;
     }
     if (!Wanted()) { WriteState(core::kSdrHdrOff); return; }
-    // Not converted: Direct3D 10 says so; others wait for a new or resized swap
+    // Not converted: Direct3D 10 in a game that already ran says so; others wait for a new or resized swap
     // chain (unless the creation already said why).
     static void* s_checked = nullptr;
     static bool s_supported = false;
@@ -1622,7 +1866,8 @@ void BeforePresent(IDXGISwapChain* swapChain) {
         // 2.19: a Direct3D 12 swap chain gives out its device, not its queue: DirectX 12 games that ran already were told
         // that SDR to HDR doesn't work in them.
         s_supported = (SUCCEEDED(swapChain->GetDevice(__uuidof(ID3D12Device), reinterpret_cast<void**>(&device))) && device) ||
-                      (device = Direct3D11Device(swapChain)) != nullptr;
+                      (device = Direct3D11Device(swapChain)) != nullptr ||
+                      (g_atStart && SUCCEEDED(swapChain->GetDevice(kIidD3D10Device, reinterpret_cast<void**>(&device))) && device);
         SafeRelease(device);
     }
     if (!s_supported) { WriteState(core::kSdrHdrUnsupported, core::kSdrHdrReasonApi); return; }

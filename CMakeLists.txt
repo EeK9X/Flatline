@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 2.20 LANGUAGES C CXX)
+project(Flatline VERSION 2.21 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -127,6 +127,8 @@ if(WIN32)
         src/pacer/gpu_fence.cpp
         src/pacer/color_space.cpp
         src/pacer/sdr_hdr.cpp
+        src/pacer/sdr_hdr_vulkan.cpp
+        src/pacer/sdr_hdr_screen.cpp
         src/pacer/dxgi_join.cpp
         src/core/hdr.cpp
         src/core/hdr_fix.cpp
@@ -299,6 +301,7 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
 
     # UI test (tests/ui): drives the real Flatline.exe from a fresh portable folder. Not shipped.
     add_executable(flatline_ui_test tests/ui/flatline_ui_test.cpp)
+    target_include_directories(flatline_ui_test PRIVATE third_party/vulkan/include)
     target_compile_definitions(flatline_ui_test PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
     target_compile_options(flatline_ui_test PRIVATE /W4 /WX /EHsc /utf-8 /permissive-)
     target_link_libraries(flatline_ui_test PRIVATE dwmapi shell32 ole32 oleaut32 user32 gdi32)

@@ -5,6 +5,17 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.21
+### Stable
+none
+
+### Experimental
+- Make this game HDR now works in DirectX 9, DirectX 10, OpenGL and Vulkan games too, so in every graphics API. Start Flatline before the game
+- In DirectX 9 and OpenGL, it needs borderless or windowed mode, not exclusive fullscreen, adds one frame of lag and can stop G-SYNC from working
+- Fixed: Make this game HDR and motion clarity didn't work in DirectX 11 games that use DirectX from one thread only
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.19
+
 ## 2.20
 ### Stable
 none

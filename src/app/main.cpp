@@ -12313,6 +12313,9 @@ void ToggleHdrRule(bool core::GameRule::*on, const wchar_t* feature, void (*save
     save([=](core::GameRule& rule) { rule.*on = turnOn; rule.loadTold = rule.loadTold || turnOn; });
 }
 
+// Said wherever core::SdrHdrWorksIn is false.
+constexpr const wchar_t* kNotForSdrHdr = L"Not available: this game isn't DirectX 11 or 12.";
+
 std::wstring SdrHdrStatusText() {
     if (!LimiterHasGame()) return L"Start a game to make it HDR.";
     const auto rule = RuleFor(g_limiterExe);
@@ -12327,6 +12330,7 @@ std::wstring SdrHdrStatusText() {
     switch (live.sdrHdrState) {
     case core::kSdrHdrRunning: text = L"On: the game is in HDR."; break;
     case core::kSdrHdrWaiting:
+        if (!core::SdrHdrWorksIn(live.presentApi, kExperimentalBuild)) return kNotForSdrHdr;
         if (live.sdrHdrSeen & 1) return L"It didn't work in this game. Save a report (Settings, Reports).";   // Flatline was there from the start.
         // Stable doesn't join a game at its start, so a restart alone may not be enough there.
         return kExperimentalBuild ? L"Restart the game to see it in HDR." : L"Restart the game or change its window mode once to see it in HDR.";
@@ -12334,7 +12338,8 @@ std::wstring SdrHdrStatusText() {
         if (live.hdrMadeBy == core::HdrMadeBy::Phosphor) return L"Off: Phosphor's HDR switch already makes this game HDR. Turn one of them off.";   // 1.58
         return L"Off: the game has its own HDR on. Fix this game's HDR is for that.";
     case core::kSdrHdrUnsupported:
-        if (live.sdrHdrReason == core::kSdrHdrReasonApi) return L"Not available: this game isn't DirectX 11 or 12.";
+        if (live.sdrHdrReason == core::kSdrHdrReasonApi) return kExperimentalBuild ? L"Restart the game to see it in HDR." : kNotForSdrHdr;
+        if (live.sdrHdrReason == core::kSdrHdrReasonFullscreen) return L"Set the game to borderless or windowed to get HDR.";
         return L"Not available: this game's picture format can't be converted.";
     case core::kSdrHdrBlocked:
         switch (live.sdrHdrReason) {
@@ -12353,7 +12358,7 @@ std::wstring SdrHdrStatusText() {
             return live.sdrHdrSeen & 1 ? L"Starting…" : L"Restart the game to see it in HDR.";   // Joined at the start, it follows the display.
         return live.sdrHdrSeen & 1 ? L"Turn on Windows HDR above." : L"Turn on Windows HDR above, then restart the game.";
     case core::kSdrHdrFailed: return L"Flatline couldn't convert this game's picture, so it stays in SDR.";
-    default: return L"Starting…";
+    default: return core::SdrHdrWorksIn(live.presentApi, kExperimentalBuild) ? L"Starting…" : kNotForSdrHdr;
     }
     // Two conversions at once would stack.
     if (g_rtxHdr == 1) text += L" RTX HDR is also on for this game: turn one of them off.";
@@ -14356,7 +14361,7 @@ void CreateSettingsControls(HWND window) {
         c.hdrFixStatus = AddText(p, kIdHdrFixStatus, L"", false);
         // 1.43: SDR to HDR.
         c.sdrHdrHeader = AddButton(p, kIdSdrHdrHeader, L"SDR games in HDR");
-        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, L"For DirectX 11 and 12 games. Online, it can get you banned.", true);
+        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, kExperimentalBuild ? L"Online, it can get you banned." : L"For DirectX 11 and 12 games. Online, it can get you banned.", true);
         c.sdrHdrOn = AddButton(p, kIdSdrHdrOn, L"Make this game HDR");
         c.sdrHdrHighlightsLabel = AddLabel(p, kIdSdrHdrHighlightsLabel, L"Highlights");
         c.sdrHdrHighlights = AddCombo(p, kIdSdrHdrHighlights);

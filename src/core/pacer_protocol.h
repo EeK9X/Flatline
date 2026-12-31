@@ -377,6 +377,7 @@ enum SdrHdrReason : int32_t {
     kSdrHdrReasonDxvk = 8,             // Direct3D 11 on Vulkan (DXVK).
     kSdrHdrReasonPhosphor = 9,         // 1.58: Phosphor's HDR switch makes this swap chain HDR.
     kSdrHdrReasonWrapper = 10,         // 1.81: ReShade (or another tool) wraps new swap chains: no throwaway one is made to set up.
+    kSdrHdrReasonFullscreen = 11,      // 2.21: a DirectX 9 game in exclusive fullscreen: no other window can show over it.
 };
 
 // What FlatlinePacer.dll does with the HDR fixes (PacerBlock::hdrFixState).

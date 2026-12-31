@@ -45,11 +45,13 @@
 #include "pacer/color_space.h"
 #include "pacer/d3d_device.h"
 #include "pacer/sdr_hdr.h"
+#include "pacer/sdr_hdr_vulkan.h"
 #include "pacer/gpu_fence.h"
 #include "pacer/nv_sleep.h"
 #include "pacer/motion_dxgi.h"
 #include "pacer/motion_presenter.h"
 #include "pacer/motion_d3d9.h"
+#include "pacer/sdr_hdr_screen.h"
 #include "pacer/motion_vulkan.h"
 #include "pacer/dxgi_join.h"
 
@@ -723,7 +725,7 @@ template <int N>
 HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags) {
     if (flatline::motion::presenter::OnThread()) return g_present[N](swapChain, syncInterval, flags);   // 1.60: Flatline's own swap chain.
     if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
-    if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);   // 1.43: SDR to HDR first.
+    if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain, _ReturnAddress());   // 1.43: SDR to HDR first.
     const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimaryDxgiSwapChain(swapChain);
     ++t_depth;
     const bool motion = pace && flatline::motion::Enabled();
@@ -745,7 +747,7 @@ template <int N>
 HRESULT STDMETHODCALLTYPE HookPresent1(IDXGISwapChain1* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters) {
     if (flatline::motion::presenter::OnThread()) return g_present1[N](swapChain, syncInterval, flags, parameters);
     if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
-    if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);
+    if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain, _ReturnAddress());
     const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimaryDxgiSwapChain(swapChain);
     ++t_depth;
     const bool motion = pace && flatline::motion::Enabled();
@@ -785,8 +787,23 @@ void STDMETHODCALLTYPE HookExecuteCommandLists(ID3D12CommandQueue* queue, UINT c
     g_executeCommandLists(queue, count, lists);
 }
 
+// Wine shows Direct3D frames with OpenGL, on a thread of its own: not an OpenGL game.
+bool OnWineDirect3DThread() {
+    thread_local const bool s_is = [] {
+        const HMODULE wine = GetModuleHandleW(L"wined3d.dll"), ntdll = GetModuleHandleW(L"ntdll.dll");
+        using QueryFn = LONG(NTAPI*)(HANDLE, int, void*, ULONG, ULONG*);
+        const auto query = wine && ntdll ? reinterpret_cast<QueryFn>(reinterpret_cast<void*>(GetProcAddress(ntdll, "NtQueryInformationThread"))) : nullptr;
+        void* start = nullptr;
+        HMODULE from = nullptr;
+        return query && query(GetCurrentThread(), 9, &start, sizeof(start), nullptr) == 0 &&   // ThreadQuerySetWin32StartAddress
+               GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(start), &from) && from == wine;
+    }();
+    return s_is;
+}
+
 // OpenGL: the cap only. Motion clarity reports "not supported" here (1.60).
 BOOL WINAPI HookSwapBuffers(HDC dc) {
+    if (OnWineDirect3DThread()) return g_swapBuffers(dc);
     NotePresentApi(core::kMotionApiOpenGl, _ReturnAddress());
     HWND window = WindowFromDC(dc);
     const bool pace = t_depth == 0 && IsPrimarySwapChain(window ? static_cast<void*>(window) : static_cast<void*>(dc));
@@ -799,6 +816,7 @@ BOOL WINAPI HookSwapBuffers(HDC dc) {
     // 1.60: motion clarity has no display-paced presenter on OpenGL yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiOpenGl, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
+    if (pace) flatline::sdrhdr::screen::PresentOpenGl(window);
     const BOOL ok = g_swapBuffers(dc);
     if (capWaits) Pace(L"OpenGL SwapBuffers", false);
     --t_depth;
@@ -821,6 +839,7 @@ HRESULT D3D9Paced(void* key, const wchar_t* api, const flatline::motion::d3d9::P
     // 1.60: motion clarity has no display-paced presenter on Direct3D 9 yet.
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiD3D9, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
+    if (pace) flatline::sdrhdr::screen::PresentD3D9(call.device, call.swapChain, call.window, call.source, call.dest);
     HRESULT hr = S_OK;
     if (call.swapPresent) hr = call.swapPresent(call.swapChain, call.source, call.dest, call.window, call.dirty, call.flags);
     else if (call.presentEx) hr = call.presentEx(static_cast<IDirect3DDevice9Ex*>(call.device), call.source, call.dest, call.window, call.dirty, call.flags);
@@ -872,8 +891,14 @@ VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* in
     VkResult result = VK_SUCCESS;
     const bool grade = pace && !motion && flatline::motion::HdrFixWanted();   // 1.42: fixes for HDR games.
     if (pace && !motion) flatline::motion::EndMotion();
-    if (!((motion || grade) && flatline::motion::vulkan::Present(queue, info, g_vkPresent[N], result)))
-        result = g_vkPresent[N](queue, info);
+    // 2.21: SDR to HDR. What it makes already maps to the display, so the fixes leave it alone.
+    if (t_depth == 1 && flatline::sdrhdr::vulkan::Present(queue, info, g_vkPresent[N], pace, result)) {
+        if (grade) flatline::motion::WriteHdrFixState(core::kHdrFixMadeHdr);
+        if (motion) flatline::motion::NoteUnsupported(core::kMotionApiVulkan, core::kMotionErrorApi);
+    } else {
+        if (!((motion || grade) && flatline::motion::vulkan::Present(queue, info, g_vkPresent[N], result))) result = g_vkPresent[N](queue, info);
+        if (pace) result = flatline::sdrhdr::vulkan::AfterPresent(info, result);
+    }
     if (capWaits) Pace(L"Vulkan QueuePresent", false);
     --t_depth;
     return result;
@@ -1614,9 +1639,12 @@ bool IsDll(const LdrString* name, const wchar_t* dll) {
     return name && name->buffer && name->length / sizeof(wchar_t) == length && _wcsnicmp(name->buffer, dll, length) == 0;
 }
 
+constexpr const wchar_t* kDirect3DDlls[]{L"d3d10.dll", L"d3d10_1.dll", L"d3d11.dll", L"d3d12.dll"};
+
 bool IsWatchedDll(const LdrString* name) {
-    for (const wchar_t* candidate : {L"_nvngx.dll", L"nvngx.dll", L"libxess.dll", L"vulkan-1.dll", L"d3d9.dll", L"opengl32.dll", L"dxgi.dll", L"d3d11.dll", L"d3d12.dll"})
+    for (const wchar_t* candidate : {L"_nvngx.dll", L"nvngx.dll", L"libxess.dll", L"vulkan-1.dll", L"d3d9.dll", L"opengl32.dll", L"dxgi.dll"})
         if (IsDll(name, candidate)) return true;
+    for (const wchar_t* candidate : kDirect3DDlls) if (IsDll(name, candidate)) return true;
     return false;
 }
 
@@ -1624,16 +1652,19 @@ bool IsWatchedDll(const LdrString* name) {
 VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*) {
     if (reason != 1 || !data || !IsWatchedDll(data->baseName) || !g_loadEvent) return;
     const auto module = static_cast<HMODULE>(data->base);
-    if (IsDll(data->baseName, L"d3d11.dll")) flatline::sdrhdr::HoldGame(&HookNow, module, nullptr);
-    if (IsDll(data->baseName, L"d3d12.dll")) flatline::sdrhdr::HoldGame(&HookNow, nullptr, module);
+    for (const wchar_t* dll : kDirect3DDlls) if (IsDll(data->baseName, dll)) flatline::sdrhdr::HoldGame(&HookNow, dll, module);
+    if (IsDll(data->baseName, L"vulkan-1.dll")) flatline::sdrhdr::vulkan::HoldGame(module, &HookNow);
     SetEvent(g_loadEvent);
 }
 
 // Hooks each graphics API whose DLL is loaded and isn't hooked yet.
 void HookGraphics() {
     if (!g_hooksReady) return;
-    flatline::sdrhdr::HoldGame(&HookNow, GetModuleHandleW(L"d3d11.dll"), GetModuleHandleW(L"d3d12.dll"));   // Loaded before Flatline came.
-    struct Go { ~Go() { flatline::sdrhdr::LetGameGo(); } } go;   // However this ends.
+    for (const wchar_t* dll : kDirect3DDlls)   // Loaded before Flatline came.
+        if (const HMODULE module = GetModuleHandleW(dll)) flatline::sdrhdr::HoldGame(&HookNow, dll, module);
+    const HMODULE vulkan = GetModuleHandleW(L"vulkan-1.dll");   // One that loads from here on is for the next round.
+    flatline::sdrhdr::vulkan::HoldGame(vulkan, &HookNow);
+    struct Go { bool vulkan; ~Go() { flatline::sdrhdr::LetGameGo(); if (vulkan) flatline::sdrhdr::vulkan::LetGameGo(); } } go{vulkan != nullptr};   // However this ends.
     uint32_t added = 0;
     if (!(g_apis & core::kPacerApiDxgi) && GetModuleHandleW(L"dxgi.dll")) {
         wchar_t wrapper[32]{};

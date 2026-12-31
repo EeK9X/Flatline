@@ -7,7 +7,7 @@
 // that part. So ask here, not with GetDevice(ID3D11Device): a device seen before that is
 // marked, and stays Direct3D 11 (2.16: Steady motion didn't run together with SDR to HDR).
 
-#include <d3d11.h>
+#include <d3d11_1.h>
 #include <dxgi.h>
 
 namespace flatline {
@@ -42,6 +42,11 @@ inline ID3D11Device* Direct3D11Device(IDXGISwapChain* swapChain) {
     ID3D11Device* d3d11 = Direct3D11Device(device);
     device->Release();
     return d3d11;
+}
+
+// Flags for a CreateDeviceContextState on `device`: one made for a single thread wants its states made so too, or the call fails.
+inline UINT ContextStateFlags(ID3D11Device* device) {
+    return (device->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED) ? static_cast<UINT>(D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED) : 0u;
 }
 
 } // namespace flatline
