@@ -715,7 +715,7 @@ template <int N>
 HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags) {
     if (flatline::motion::presenter::OnThread()) return g_present[N](swapChain, syncInterval, flags);   // 1.60: Flatline's own swap chain.
     if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
-    if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);   // 1.43: SDR to HDR first.
+    if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain, _ReturnAddress());   // 1.43: SDR to HDR first.
     const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimaryDxgiSwapChain(swapChain);
     ++t_depth;
     const bool motion = pace && flatline::motion::Enabled();
@@ -737,7 +737,7 @@ template <int N>
 HRESULT STDMETHODCALLTYPE HookPresent1(IDXGISwapChain1* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters) {
     if (flatline::motion::presenter::OnThread()) return g_present1[N](swapChain, syncInterval, flags, parameters);
     if ((flags & DXGI_PRESENT_TEST) == 0) NotePresentApi(DxgiApi(swapChain), _ReturnAddress());
-    if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain);
+    if (t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0) flatline::sdrhdr::BeforePresent(swapChain, _ReturnAddress());
     const bool pace = t_depth == 0 && (flags & DXGI_PRESENT_TEST) == 0 && IsPrimaryDxgiSwapChain(swapChain);
     ++t_depth;
     const bool motion = pace && flatline::motion::Enabled();

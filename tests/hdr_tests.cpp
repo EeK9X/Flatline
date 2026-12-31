@@ -372,3 +372,8 @@ TEST(HdrFixIsOfferedWhereThereIsHdrToFix) {
     display.hdrOn = false;
     CHECK(!HdrFixOfferFor(display, game, false).enabled);
 }
+
+TEST(SdrHdrLeavesTheDriversOwnSwapChainAlone) {
+    for (const wchar_t* driver : {L"nvoglv64.dll", L"NVOGLV32.DLL", L"atioglxx.dll", L"amdvlk64.dll", L"igvk64.dll", L"ig9icd64.dll", L"vulkan_lvp.dll"}) CHECK(IsVulkanOrOpenGlDriver(driver));
+    for (const wchar_t* other : {L"game.exe", L"d3d11.dll", L"dxgi.dll", L"vulkan-1.dll", L"nvwgf2umx.dll", L"igd10iumd64.dll", L"ignite.exe", L""}) CHECK(!IsVulkanOrOpenGlDriver(other));
+}

@@ -48,7 +48,8 @@ bool Install(AddHookFn addHook);
 
 // Before the game's Present (not for DXGI_PRESENT_TEST): draws the HDR frame
 // of a converted swap chain into its current back buffer, and reports the state.
-void BeforePresent(IDXGISwapChain* swapChain);
+// `caller`: who called Present. Nothing for a Vulkan or OpenGL driver's own swap chain.
+void BeforePresent(IDXGISwapChain* swapChain, void* caller);
 
 // The swap chain's real buffers and description, for motion clarity and the
 // HDR status (the game sees the stand-ins and its own format).

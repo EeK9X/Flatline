@@ -188,4 +188,8 @@ GameEngine DetectGameEngine(const std::wstring& exeName, const std::vector<std::
 // list names. Empty for Unknown. Links go to the list's section.
 std::vector<HdrMod> EngineHdrMods(GameEngine engine);
 
+// 2.21: a graphics card's Vulkan or OpenGL driver, by file name. NVIDIA's shows games through a DXGI swap chain of its own,
+// which holds a finished picture, no game's Direct3D: SDR to HDR leaves it alone.
+bool IsVulkanOrOpenGlDriver(std::wstring_view fileName);
+
 } // namespace spikebuster::core

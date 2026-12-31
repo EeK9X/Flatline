@@ -6,6 +6,7 @@
 #include <d3d12.h>
 #include <d3dcompiler.h>
 #include <dxgi1_6.h>
+#include <intrin.h>
 #include <psapi.h>
 
 #include <algorithm>
@@ -1066,6 +1067,19 @@ struct Shape {
     DXGI_SWAP_EFFECT effect;
 };
 
+// A Vulkan or OpenGL driver called. Looked up once per call site.
+bool DriverCalled(void* caller) {
+    thread_local void* s_caller = nullptr;
+    thread_local bool s_driver = false;
+    if (caller == s_caller) return s_driver;
+    HMODULE module = nullptr;
+    wchar_t path[MAX_PATH]{};
+    s_driver = GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, static_cast<LPCWSTR>(caller), &module) &&
+               GetModuleFileNameW(module, path, MAX_PATH) && core::IsVulkanOrOpenGlDriver(std::wstring_view(path).substr(std::wstring_view(path).find_last_of(L'\\') + 1));
+    s_caller = caller;
+    return s_driver;
+}
+
 // Whether to make a new swap chain HDR.
 bool ShouldConvert(IUnknown* device, const Shape& shape, IUnknown* factory, HWND window, Target& target) {
     if (t_depth > 0 || !Wanted() || !device) return false;
@@ -1158,7 +1172,7 @@ bool Convert(IDXGISwapChain* swapChain, Target& target, DXGI_FORMAT gameFormat, 
 
 HRESULT STDMETHODCALLTYPE HookCreateSwapChain(IDXGIFactory* factory, IUnknown* device, DXGI_SWAP_CHAIN_DESC* desc, IDXGISwapChain** out) {
     Target target;
-    if (!desc || !out || !ShouldConvert(device, {desc->BufferDesc.Format, desc->SampleDesc.Count, FALSE, desc->Flags, desc->SwapEffect}, factory, desc->OutputWindow, target))
+    if (!desc || !out || DriverCalled(_ReturnAddress()) || !ShouldConvert(device, {desc->BufferDesc.Format, desc->SampleDesc.Count, FALSE, desc->Flags, desc->SwapEffect}, factory, desc->OutputWindow, target))
         return g_createSwapChain(factory, device, desc, out);
     DXGI_SWAP_CHAIN_DESC hdr = *desc;
     hdr.BufferDesc.Format = kHdrFormat;
@@ -1175,7 +1189,7 @@ HRESULT STDMETHODCALLTYPE HookCreateSwapChain(IDXGIFactory* factory, IUnknown* d
 HRESULT STDMETHODCALLTYPE HookCreateForHwnd(IDXGIFactory2* factory, IUnknown* device, HWND window, const DXGI_SWAP_CHAIN_DESC1* desc,
                                             const DXGI_SWAP_CHAIN_FULLSCREEN_DESC* fullscreen, IDXGIOutput* restrict, IDXGISwapChain1** out) {
     Target target;
-    if (!desc || !out || !ShouldConvert(device, {desc->Format, desc->SampleDesc.Count, desc->Stereo, desc->Flags, desc->SwapEffect}, factory, window, target))
+    if (!desc || !out || DriverCalled(_ReturnAddress()) || !ShouldConvert(device, {desc->Format, desc->SampleDesc.Count, desc->Stereo, desc->Flags, desc->SwapEffect}, factory, window, target))
         return g_createForHwnd(factory, device, window, desc, fullscreen, restrict, out);
     DXGI_SWAP_CHAIN_DESC1 hdr = *desc;
     hdr.Format = kHdrFormat;
@@ -1193,7 +1207,7 @@ HRESULT STDMETHODCALLTYPE HookCreateForHwnd(IDXGIFactory2* factory, IUnknown* de
 HRESULT STDMETHODCALLTYPE HookCreateForCoreWindow(IDXGIFactory2* factory, IUnknown* device, IUnknown* window, const DXGI_SWAP_CHAIN_DESC1* desc,
                                                   IDXGIOutput* restrict, IDXGISwapChain1** out) {
     Target target;
-    if (!desc || !out || !ShouldConvert(device, {desc->Format, desc->SampleDesc.Count, desc->Stereo, desc->Flags, desc->SwapEffect}, factory, nullptr, target))
+    if (!desc || !out || DriverCalled(_ReturnAddress()) || !ShouldConvert(device, {desc->Format, desc->SampleDesc.Count, desc->Stereo, desc->Flags, desc->SwapEffect}, factory, nullptr, target))
         return g_createForCoreWindow(factory, device, window, desc, restrict, out);
     DXGI_SWAP_CHAIN_DESC1 hdr = *desc;
     hdr.Format = kHdrFormat;   // CoreWindow swap chains are always flip model.
@@ -1781,7 +1795,8 @@ bool Install(AddHookFn addHook) {
     return added;
 }
 
-void BeforePresent(IDXGISwapChain* swapChain) {
+void BeforePresent(IDXGISwapChain* swapChain, void* caller) {
+    if (DriverCalled(caller)) return;
     if (!g_d3d12Hooked && !g_d3d11Hooked && !g_d3d10Hooked) {
         if (g_wrapped && Wanted()) WriteState(core::kSdrHdrBlocked, core::kSdrHdrReasonWrapper);
         else if (g_block && g_block->sdrHdrState != core::kSdrHdrOff && !Wanted()) WriteState(core::kSdrHdrOff);
