@@ -213,6 +213,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     itself. It also stops when Flatline is gone (1.98). Unit: OnlyTheExperimentalBuildMayStrobeAndOnlyAfterTheWarning,
     ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs, StrobingStopsWhenFlatlineIsGone. Self-test: `--motion-selftest` (game and
     ease runs). UI: `--other-gpu`, Experimental build (Motion checks). The check passing: only on a real display.
+76. The check of Black frames and CRT beam never slows the game, and ends in seconds with a reason where it can't pass (bugs
+    fixed in 2.17, Experimental only). Unit: TheSteadyPictureInWaitingNeverTakesARefreshOfItsOwn,
+    CheckingTheDisplayNeverSlowsTheGame, ACheckThatCantPassEndsInSeconds. Self-test: `--motion-selftest` (game runs).
 47. A display that strobes by itself (Experimental): its mode is in the list only after the test picture showed that it
     flashes, saved for that display model. The game then gets a picture of its own for every flash, never a dark one; with
     G-SYNC Pulsar it is left alone and the tab says when it is out of Pulsar's range (1.99). Unit: display_strobe_tests,

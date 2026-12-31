@@ -216,23 +216,42 @@ std::wstring MotionLockVerdict(bool locked, uint64_t pictures, uint64_t fast, ui
 MotionStage MotionStageOf(const MotionProof& p) {
     if (p.checkOnly) return MotionStage::NotAllowed;
     if (p.strobing) return MotionStage::Strobing;
-    if (p.state == StrobeProof::GaveUp) return MotionStage::GaveUp;
+    if (p.state == StrobeProof::GaveUp) return p.last == StrobeFault::NoTiming && p.failures < StrobeGuard::kMaxFailures ? MotionStage::NoTiming : MotionStage::GaveUp;
     if (p.state == StrobeProof::Proven) return p.standby ? MotionStage::Starting : MotionStage::NoStandby;
-    return p.last == StrobeFault::NoTiming && !p.clean ? MotionStage::NoTiming : MotionStage::Checking;
+    return MotionStage::Checking;
 }
 
 std::wstring MotionStageText(MotionStage stage, const MotionProof& p) {
     switch (stage) {
     case MotionStage::Checking:
         return std::wstring(p.failures ? L"Your display missed a refresh, so it is checked again" : L"Checking your display") +
-               L": flashing starts after " + std::to_wstring((p.needed + 59) / 60) + L" minutes without a missed refresh (" + std::to_wstring(p.clean) + L" of " +
+               L": flashing starts after " + MotionWaitLength(p.needed) + L" without a missed refresh (" + std::to_wstring(p.clean) + L" of " +
                std::to_wstring(p.needed) + L" s).";
     case MotionStage::Starting: return L"The check has passed. It starts now.";
-    case MotionStage::NoTiming: return L"Not possible on this display: it doesn't report when it shows each picture.";
-    case MotionStage::NoStandby: return L"Not possible on this display: Flatline can't keep a normal picture ready in case the PC stops for a moment.";
-    case MotionStage::GaveUp: return L"Off until the game restarts: your display missed a refresh three times.";
+    case MotionStage::NoTiming: return MotionEndedText(kMotionErrorNoTiming);
+    case MotionStage::NoStandby: return MotionEndedText(kMotionErrorNoStandby);
+    case MotionStage::GaveUp: return MotionEndedText(p.failures >= StrobeGuard::kMaxFailures ? kMotionErrorMisses : kMotionErrorUnsteady);
     default: return {};
     }
+}
+
+std::wstring MotionWaitLength(uint32_t seconds) {
+    return seconds < 120 ? std::to_wstring(seconds) + L" seconds" : std::to_wstring((seconds + 59) / 60) + L" minutes";
+}
+
+std::wstring MotionEndedText(int32_t error) {
+    switch (error) {
+    case kMotionErrorUnsteady: return L"Off: your display keeps missing refreshes, so it would flicker. Steady motion works without flashing.";
+    case kMotionErrorNoTiming: return L"Off: this display doesn't report when it shows each picture. Steady motion works without that.";
+    case kMotionErrorNoStandby: return L"Off: Flatline can't keep a normal picture ready here in case the PC stops for a moment. Try Steady motion.";
+    case kMotionErrorMisses: return L"Off until the game restarts: your display missed a refresh three times. Try Steady motion.";
+    default: return {};
+    }
+}
+
+std::wstring MotionEndedStatus(int32_t error) {
+    const auto text = MotionEndedText(error);
+    return text.empty() || error == kMotionErrorMisses ? text : text + L" To check again, pick Off, then the mode.";
 }
 
 std::wstring PresentModeVrrText(const std::wstring& ownModel, const std::wstring& gameModel) {
@@ -267,7 +286,7 @@ std::wstring MotionProofText(const MotionReport& r) {
     std::wstring out = L"Proof that strobing would be safe here: ";
     switch (static_cast<StrobeProof>(r.proofState)) {
         case StrobeProof::Proven: out += L"stands, " + std::to_wstring(r.proofClean) + L" s without a miss"; break;
-        case StrobeProof::GaveUp: out += L"given up until the game restarts"; break;
+        case StrobeProof::GaveUp: out += r.proofFailures >= StrobeGuard::kMaxFailures ? L"given up until the game restarts" : L"given up, the check couldn't pass"; break;
         default: out += std::to_wstring(r.proofClean) + L" of " + std::to_wstring(r.proofNeeded) + L" s without a miss"; break;
     }
     out += L"; reached " + std::to_wstring(r.proofs) + (r.proofs == 1 ? L" time" : L" times") + L", then lost " + std::to_wstring(r.proofFailures);

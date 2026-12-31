@@ -18,6 +18,11 @@
 // third such failure ends it for the rest of the game: a display that keeps
 // slipping can show three blinks in one game and no more.
 //
+// 2.17: the check itself ends too. On the first real TV that ran it, it failed 33
+// times a second and still said "checking" after 508 seconds. A display that fails
+// all the time is given up on after 5 seconds, any other after a few times the
+// proof's length (kPatience).
+//
 // Fed with the raw numbers of DXGI frame statistics, once per picture. The
 // simulation in tests/strobe_sim.h runs this class. No Windows headers.
 #pragma once
@@ -51,9 +56,16 @@ struct DisplayLook {
 
 class StrobeGuard {
 public:
-    // Clean seconds the proof takes: at first, after one failure, after two.
+    // Clean seconds the proof takes: at first, after one failure, after two. Until 2.16 120, 300 and 600.
+    // The length decides how often a display that slips now and then gets to strobe at all: with one slip a
+    // minute the first proof passes 78 times in 100, not 14. What keeps it safe doesn't depend on it: the
+    // first miss ends the strobing, and the third ends it for the game (docs/MOTION_CLARITY.md, 2.17).
     static constexpr int kMaxFailures = 3;
-    static constexpr double kProofSeconds[kMaxFailures] = {120, 300, 600};
+    static constexpr double kProofSeconds[kMaxFailures] = {15, 60, 120};
+    // When the check is hopeless: this many seconds in a row with kBadFaults failed checks each, or this many
+    // times the proof's length (a minute at least) without reaching it, or no numbers from the display for kBlindSeconds.
+    static constexpr int kBadSeconds = 5, kBadFaults = 3;
+    static constexpr double kPatience = 3, kLeastPatience = 60, kBlindSeconds = 8;
     static constexpr double kPeriodTolerance = 0.05;  // Of a refresh: 5% more light on one refresh can't be seen as a flash.
     static constexpr int kBlindRefreshes = 3;         // No numbers, or no new picture, for this long: a failure.
 
@@ -63,11 +75,15 @@ public:
     // The window was hidden or shown, or the display mode changed: the proof
     // starts over. Not a failure, as nothing was strobing across it.
     void Restart();
+    // Motion clarity was turned off and on: a check that was given up as hopeless may try again
+    // (nothing strobed). Failures stay: they were blinks.
+    void TryAgain();
     // Once per picture, before it is drawn. `period`: core::RefreshClock's.
     void Look(const DisplayLook& look, double period);
 
     bool MayStrobe() const { return m_proven; }
-    bool GaveUp() const { return failures >= kMaxFailures; }
+    bool Hopeless() const { return m_hopeless; }   // Given up on before the proof was reached.
+    bool GaveUp() const { return failures >= kMaxFailures || m_hopeless; }
     StrobeProof State() const { return m_proven ? StrobeProof::Proven : GaveUp() ? StrobeProof::GaveUp : StrobeProof::Checking; }
     double ProofNeeded() const { return kProofSeconds[failures < kMaxFailures ? failures : kMaxFailures - 1]; }   // Seconds.
     double CleanSeconds() const { return m_clean / m_second; }
@@ -79,6 +95,8 @@ public:
 
 private:
     void Fault(StrobeFault what);
+    void Check(const DisplayLook& look, double period);
+    void Patience(double now, bool blind);
     double m_second = 0;          // In the caller's unit; 0 until Reset.
     bool m_proven = false;
     bool m_have = false;
@@ -86,6 +104,13 @@ private:
     double m_clean = 0;           // Checked time since the last fault.
     double m_suspect = 0;         // A refresh off by this much; the next one tells a real one from a late time stamp.
     double m_newAt = 0;           // When the last new picture was seen, by the caller's clock.
+    bool m_hopeless = false;
+    double m_lookedAt = 0;        // The last look (0: none since the window came up).
+    double m_checking = 0;        // Time spent on this proof so far, over every Restart (less the clean stretch it cut short),
+    double m_blind = 0;           // and without numbers, in a row.
+    double m_inSecond = 0;        // Of the second being judged: how much has passed,
+    uint64_t m_faultsBefore = 0;  // and the faults before it.
+    int m_badSeconds = 0;         // Bad ones in a row.
     int32_t m_behind = 0;         // Refreshes from the last picture's to the newest one: the same at every look, or one had no new picture.
 };
 
@@ -129,6 +154,7 @@ public:
         return m_on;
     }
     bool On() const { return m_on; }
+    bool AtRest() const { return !m_on && m_at <= 0; }   // As the game draws it.
     // The light of a steady picture, `gain` being the strobing's: even steps to the eye.
     double SteadyGain(double gain) const { return gain > 0 ? std::pow(gain, m_at) : gain; }
 
