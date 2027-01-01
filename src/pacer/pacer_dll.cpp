@@ -201,6 +201,7 @@ struct FrameSource {
     IDirect3DDevice9* d3d9 = nullptr;
     IDirect3DSwapChain9* d3d9Chain = nullptr;
     VkQueue vulkan = VK_NULL_HANDLE;
+    VkSwapchainKHR vulkanChain = VK_NULL_HANDLE;
     bool openGl = false;
 };
 
@@ -379,7 +380,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
         // Low latency, after Present: when may the game start its next frame?
         ReleaseSRWLockExclusive(&g_lock);
         // 1.57: the NVIDIA driver paces instead (core/driver_pacing.h).
-        // It holds the game inside NvAPI_D3D_Sleep, so Flatline's own waits stand aside.
+        // It holds the game inside AfterPresent, so Flatline's own waits stand aside.
         {
             const auto request = static_cast<core::DriverPacingRequest>(block->driverPacing);
             const uint32_t intervalUs = g_driverRamp.Step(core::DriverIntervalUs(milliFps), ramp != 0);
@@ -454,6 +455,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
     // 1.57: the device for NVIDIA driver pacing. Also while its mode is still on, to turn it off on the right one.
     if ((lowLatency && block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On)) || flatline::nvsleep::Active()) {
         if (swapChain) flatline::nvsleep::NoteSwapChain(swapChain);
+        else if (source.vulkanChain) flatline::nvsleep::NoteVulkan(source.vulkanChain);
         else if (source.d3d9) flatline::nvsleep::NoteDeviceD3D9(source.d3d9);
         else if (IDirect3DDevice9* device = nullptr; source.d3d9Chain && SUCCEEDED(source.d3d9Chain->GetDevice(&device)) && device) {
             flatline::nvsleep::NoteDeviceD3D9(device);
@@ -462,7 +464,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
         else flatline::nvsleep::Forget();
     }
     if (lowLatency && flatline::nvsleep::Active()) {
-        // The driver caps the rate (it waited in NvAPI_D3D_Sleep at the frame's start): no wait here.
+        // The driver caps the rate (it waited at the frame's start): no wait here.
         const int64_t now = Qpc();
         if (g_lastRelease > 0) block->lastIntervalUs = TicksToUs(static_cast<double>(now - g_lastRelease));
         g_lastRelease = now;
@@ -887,7 +889,7 @@ VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* in
     const bool motion = pace && flatline::motion::Enabled();
     const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
     if (pace) CountPresent();
-    if (capWaits) Pace(L"Vulkan QueuePresent", true, {.vulkan = queue});
+    if (capWaits) Pace(L"Vulkan QueuePresent", true, {.vulkan = queue, .vulkanChain = info && info->swapchainCount && info->pSwapchains ? info->pSwapchains[0] : VK_NULL_HANDLE});
     VkResult result = VK_SUCCESS;
     const bool grade = pace && !motion && flatline::motion::HdrFixWanted();   // 1.42: fixes for HDR games.
     if (pace && !motion) flatline::motion::EndMotion();
@@ -1653,7 +1655,11 @@ VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*
     if (reason != 1 || !data || !IsWatchedDll(data->baseName) || !g_loadEvent) return;
     const auto module = static_cast<HMODULE>(data->base);
     for (const wchar_t* dll : kDirect3DDlls) if (IsDll(data->baseName, dll)) flatline::sdrhdr::HoldGame(&HookNow, dll, module);
-    if (IsDll(data->baseName, L"vulkan-1.dll")) flatline::sdrhdr::vulkan::HoldGame(module, &HookNow);
+    if (IsDll(data->baseName, L"vulkan-1.dll")) {
+        flatline::sdrhdr::vulkan::HoldGame(module, &HookNow);
+        // 2.22: NVIDIA pacing has to see the game make its device, so these don't wait for the watcher.
+        if (g_block && g_block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On)) flatline::motion::vulkan::Install(module, &HookNow, &VkHookPresent);
+    }
     SetEvent(g_loadEvent);
 }
 
@@ -1768,13 +1774,18 @@ void CreateBlock() {
         ZeroMemory(g_block, sizeof(core::PacerBlock));
         g_block->pacingPoint = static_cast<int32_t>(core::PacingPoint::Smooth);
         g_block->ramp = 1;
-        swprintf(name, std::size(name), L"%ls%lu", core::kPacerHdrPrefix, GetCurrentProcessId());
-        const HANDLE hdr = OpenEventW(SYNCHRONIZE, FALSE, name);
-        if (hdr || GetLastError() == ERROR_ACCESS_DENIED) {   // It is the elevated app's: being there says it.
+        const auto asked = [&](const wchar_t* prefix) {
+            swprintf(name, std::size(name), L"%ls%lu", prefix, GetCurrentProcessId());
+            const HANDLE event = OpenEventW(SYNCHRONIZE, FALSE, name);
+            const bool there = event || GetLastError() == ERROR_ACCESS_DENIED;   // It is the elevated app's: being there says it.
+            if (event) CloseHandle(event);
+            return there;
+        };
+        if (asked(core::kPacerHdrPrefix)) {
             g_block->sdrHdrOn = 1;
             flatline::sdrhdr::AllowHold();
         }
-        if (hdr) CloseHandle(hdr);
+        if (asked(core::kPacerNvidiaPrefix)) g_block->driverPacing = static_cast<int32_t>(core::DriverPacingRequest::On);
     }
     g_block->protocol = core::kPacerProtocol;
     g_block->dllVersion = FLATLINE_VERSION_MAJOR * 10000 + FLATLINE_VERSION_MINOR * 100;

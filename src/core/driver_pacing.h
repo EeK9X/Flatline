@@ -8,9 +8,9 @@
 // (the start of its next frame). The driver then holds the game just long
 // enough that its frames don't wait in line for the GPU, and caps the rate.
 //
-// Direct3D 9 to 12 on NVIDIA only. NVIDIA names Direct3D 11 and 12; in 9 and 10 the driver may refuse,
-// or accept and hold nothing (DriverCapCheck), and then Flatline paces. NVIDIA has a separate interface
-// for Vulkan, which Flatline doesn't use yet, and none for OpenGL.
+// Direct3D 9 to 12 and Vulkan on NVIDIA only. NVIDIA names Direct3D 11 and 12; in 9 and 10 the driver may refuse,
+// or accept and hold nothing (DriverCapCheck), and then Flatline paces. Vulkan (2.22) has the same thing as a device
+// extension, VK_NV_low_latency2, which has to be turned on as the game makes its device. OpenGL has none.
 // Games with NVIDIA Reflex of their own are left alone: their Reflex is better
 // (it knows where the game reads input). Nothing is stored: the driver forgets
 // the setting when the game closes, and turning it off resets it at once.
@@ -19,6 +19,8 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
+#include <vector>
 
 #include "core/pacer_protocol.h"
 #include "core/reflex.h"
@@ -35,7 +37,7 @@ constexpr PacingPoint PointOf(int pacing) { return pacing == kPacingSmooth ? Pac
 // What the app asks the DLL to do (PacerBlock::driverPacing).
 enum class DriverPacingRequest : int32_t {
     Off = 0,         // Flatline paces; if the DLL turned the driver's mode on, it turns it off again.
-    On = 1,          // The driver paces (Low latency with a cap).
+    On = 1,          // The driver paces, while there is a cap.
     LeaveAlone = 2,  // The game has its own Reflex: don't touch the driver's mode at all.
 };
 
@@ -44,13 +46,15 @@ enum class DriverPacingState : int32_t {
     Off = 0,           // Not asked, or not Low latency.
     Active = 1,        // The NVIDIA driver paces this game.
     NotNvidia = 2,     // No NVIDIA driver (NvAPI didn't start).
-    NotSupported = 3,  // Not Direct3D 9 to 12: Flatline paces.
+    NotSupported = 3,  // Not Direct3D 9 to 12 or Vulkan: Flatline paces.
     GameReflex = 4,    // The game uses NVIDIA Reflex itself: left alone, Flatline paces.
     Failed = 5,        // The driver refused the setting or doesn't hold the cap: Flatline paces.
+    LateLoad = 6,      // Vulkan (2.22): the game made its device before Flatline could turn the extension on.
 };
 
-// The request for the current game with this pacing. `capFps`: the live cap (0: no cap).
-DriverPacingRequest DriverPacingFor(int pacing, double capFps, ReflexSupport reflex);
+// The request for the current game with this pacing. Not about the cap: without one the DLL leaves the driver's mode off,
+// and a Vulkan game's device is made before there is one.
+DriverPacingRequest DriverPacingFor(int pacing, ReflexSupport reflex);
 
 // Whether NVIDIA can be picked for the game (2.11). What isn't known yet (no game running, files
 // still being read) counts as fine: Flatline paces itself wherever the driver turns out not to.
@@ -96,6 +100,43 @@ private:
     int m_frames = 0;
     double m_sumUs = 0, m_sumWantedUs = 0;
 };
+
+// The driver's mode on one device (Direct3D) or swap chain (Vulkan): on, its interval, off, or given up on.
+class DriverMode {
+public:
+    struct Driver {
+        virtual bool SetMode(bool on, uint32_t intervalUs) = 0;
+        virtual bool GameSleeps() = 0;   // The game drives the driver's sleep itself (its own Reflex).
+    protected:
+        ~Driver() = default;
+    };
+    // Once per frame, after Present. True: the driver paces, so let it hold the game now.
+    bool OnFrame(Driver& driver, DriverPacingRequest request, uint32_t intervalUs, double frameUs, DriverPacingState& state);
+    void TurnOff(Driver* driver);              // nullptr: what it was set on is gone.
+    enum class Hold { LetGo, Late, Refused };  // How the driver's hold on the game ended: as it should, never in time, not at all.
+    // A frame that takes long (loading, shaders) can be late too, so only kLateInARow of those turn the mode off for good.
+    void Held(Driver& driver, Hold hold);
+    static constexpr int kLateInARow = 3;
+    void Forget(Driver* driver);               // Off, and ready for another device.
+    bool Active() const { return m_on; }
+
+private:
+    void GiveUp(Driver& driver);               // Off, and not tried again.
+    DriverCapCheck m_check;
+    int m_late = 0;
+    bool m_on = false;
+    bool m_gameSleeps = false;
+    bool m_failed = false;
+    uint32_t m_appliedUs = 0;
+};
+
+// What Flatline adds to a Vulkan game's device so the driver can pace it (2.22).
+struct VulkanPacingPlan {
+    DriverPacingState state = DriverPacingState::Failed;   // Active: possible, with these extensions added.
+    std::vector<const char*> add;
+};
+// `game`: the extensions the game turns on. `offered`: the graphics card's.
+VulkanPacingPlan PlanVulkanPacing(const std::vector<std::string_view>& game, const std::vector<std::string_view>& offered, bool nvidiaCard);
 
 // One line for the limiter tooltip and the report, or nullptr for Off.
 const wchar_t* DriverPacingText(DriverPacingState state);

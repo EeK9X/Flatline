@@ -24,6 +24,8 @@
 #include "pacer/gpu_fence.h"
 #include "pacer/motion_loop.h"
 #include "pacer/motion_spirv.h"
+#include "pacer/nv_sleep.h"
+#include "pacer/nv_sleep_vulkan.h"
 #include "pacer/sdr_hdr.h"
 #include "pacer/sdr_hdr_vulkan.h"
 
@@ -34,6 +36,7 @@ namespace {
 
 namespace core = spikebuster::core;
 
+HMODULE g_loader = nullptr;
 HookFn g_hook = nullptr;
 HookPresentFn g_hookPresent = nullptr;
 SRWLOCK g_lock = SRWLOCK_INIT;
@@ -1010,10 +1013,11 @@ VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, c
     if (g_surfaceCapabilities && g_surfaceCapabilities(d->physical, info->surface, &caps) == VK_SUCCESS) {
         wanted.imageUsage |= caps.supportedUsageFlags & (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     }
-    VkResult r = original(device, &wanted, allocator, swapchain);
+    VkResult r = nvsleep::vulkan::CreateSwapchain(original, device, wanted, allocator, swapchain);   // 2.22: one the NVIDIA driver can pace, where asked for.
     if (r != VK_SUCCESS) {
-        wanted = *info;
-        r = original(device, info, allocator, swapchain);
+        game.oldSwapchain = wanted.oldSwapchain;
+        wanted = game;
+        r = nvsleep::vulkan::CreateSwapchain(original, device, wanted, allocator, swapchain);
     }
     if (r == VK_SUCCESS && swapchain) {
         Lock lock;
@@ -1056,7 +1060,7 @@ VkResult VKAPI_CALL CreateSwapchainDetour(VkDevice device, const VkSwapchainCrea
 
 template <int N>
 void VKAPI_CALL DestroySwapchainDetour(VkDevice device, VkSwapchainKHR swapchain, const VkAllocationCallbacks* allocator) {
-    if (swapchain) { ForgetSwapchain(swapchain); sdrhdr::vulkan::ForgetSwapchain(swapchain); }
+    if (swapchain) { nvsleep::ForgetVulkan(swapchain); ForgetSwapchain(swapchain); sdrhdr::vulkan::ForgetSwapchain(swapchain); }
     reinterpret_cast<PFN_vkDestroySwapchainKHR>(g_destroySwapchainSlots.original[N])(device, swapchain, allocator);
 }
 
@@ -1069,7 +1073,7 @@ VkResult VKAPI_CALL SwapchainImagesDetour(VkDevice device, VkSwapchainKHR swapch
 
 template <int N>
 void VKAPI_CALL DestroyDeviceDetour(VkDevice device, const VkAllocationCallbacks* allocator) {
-    if (device) { ForgetDevice(device); sdrhdr::vulkan::ForgetDevice(device); }
+    if (device) { ForgetDevice(device); sdrhdr::vulkan::ForgetDevice(device); nvsleep::vulkan::ForgetDevice(device); }
     reinterpret_cast<PFN_vkDestroyDevice>(g_destroyDeviceSlots.original[N])(device, allocator);
 }
 
@@ -1081,7 +1085,10 @@ void* const kSwapchainImagesDetours[kSlots] FLATLINE_VK_DETOURS(SwapchainImagesD
 #undef FLATLINE_VK_DETOURS
 
 VkResult VKAPI_CALL CreateDeviceDetour(VkPhysicalDevice physical, const VkDeviceCreateInfo* info, const VkAllocationCallbacks* allocator, VkDevice* device) {
-    const VkResult r = g_createDevice(physical, info, allocator, device);
+    // 2.22: with the extension NVIDIA pacing needs, where it was picked for this game.
+    const auto* block = HostInfo().block;
+    const bool nvidia = block && block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On);
+    const VkResult r = nvsleep::vulkan::CreateDevice(g_loader, nvidia, g_createDevice, physical, info, allocator, device);
     Step(kVkStepCreateDevice);
     if (r != VK_SUCCESS || !device || !*device || !info || !g_getDeviceProcAddr) return r;
     auto d = std::make_unique<Device>();
@@ -1148,6 +1155,7 @@ void VKAPI_CALL DestroySurfaceDetour(VkInstance instance, VkSurfaceKHR surface, 
 bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent) {
     if (!loader || !hook) return false;
     Step(kVkStepInstall);
+    g_loader = loader;
     g_hook = hook;
     g_hookPresent = hookPresent;
     g_getDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(GetProcAddress(loader, "vkGetDeviceProcAddr"));

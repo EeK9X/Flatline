@@ -37,7 +37,7 @@ Auto starts with Smooth. If a game stays below its cap for a while, Auto tries L
 
 - **Smooth** holds each finished frame until it's due. This gives the most even motion, with a little more input lag. Best for slower games.
 - **Low latency** waits before the game starts its next frame, so that frame uses newer input. It helps most when the graphics card is maxed out, but can cost a few percent of your fps then. Its help with a maxed-out card doesn't work in OpenGL older than 3.2, and a Vulkan game may need a restart for it.
-- **NVIDIA** has the NVIDIA driver do the waiting, which gives the least input lag. You need an NVIDIA card and a DirectX game without NVIDIA Reflex. The choice is gray in OpenGL and Vulkan games. DirectX 9 and 10 support is new and depends on the driver. If the driver can't hold the cap, Flatline paces the game.
+- **NVIDIA** has the NVIDIA driver do the waiting, which gives the least input lag. You need an NVIDIA card and a DirectX 9 to 12 or Vulkan game. If the game has its own NVIDIA Reflex, use that instead. After picking NVIDIA for a Vulkan game, restart the game once with Flatline running. The choice is gray in OpenGL games because NVIDIA offers nothing for them. DirectX 9 and 10 support depends on the driver. If the driver is too old or can't hold the cap, Flatline paces the game.
 
 ## Overlay
 

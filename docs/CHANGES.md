@@ -5,6 +5,15 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.22
+### Stable
+none
+
+### Experimental
+- NVIDIA pacing now works in Vulkan games: pick it on the Overview, under Pacing, and restart the game once. Tested only with a stand-in driver so far, not on a real NVIDIA card
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.19
+
 ## 2.21
 ### Stable
 none

@@ -260,10 +260,12 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Self-test: `--latency-selftest` (Direct3D 9, old OpenGL), `tools/wine-loadcap.sh` (Vulkan, OpenGL; in the session,
     the runner has no driver for them): run it when `src/pacer/gpu_fence.cpp` or the load-based cap changes.
 36. NVIDIA is the third choice under Pacing, saved for each game, and shown only where it can work: Flatline's limiter, an
-    NVIDIA card, and a DirectX game (32-bit too) without its own Reflex. A driver that refuses the game or doesn't hold the
-    cap hands it back to Flatline. It never moves another row. The check box from
+    NVIDIA card, and a DirectX or Vulkan game (32-bit too) without its own Reflex. A Vulkan game Flatline joined late is
+    asked to restart, and joined as it starts from then on (2.22). A driver that refuses the game or doesn't
+    hold the cap hands it back to Flatline. It never moves another row. The check box from
     before 2.11 carries over (2.11). Unit: driver_pacing_tests, moved_settings_tests. UI: Experimental section (Overview
-    checks); Close (saved settings carry over).
+    checks); Close (saved settings carry over). Vulkan, with a stand-in driver: `tools/wine-vulkan-pacing.sh`, in the
+    session. The lag saved on a real NVIDIA card: EeK's PC.
 78. Auto pacing is a switch above the Pacing buttons, on by default. It uses Smooth, goes to Low latency when a game
     stays below its cap because the graphics card is maxed out, remembers that game, and never picks NVIDIA. The button in
     use is highlighted, under Method too when anti-cheat moves the cap away from Flatline. Clicking a button turns Auto off

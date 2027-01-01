@@ -30,6 +30,7 @@ bool g_allowAntiCheat = false;
 bool g_earlyMotionSet = false;
 MotionRequest g_earlyMotion;
 SdrHdrRequest g_sdrHdr;   // 1.43: for the attached game, written when its DLL answers.
+core::DriverPacingRequest g_driverPacing = core::DriverPacingRequest::Off;   // Likewise (2.22): a Vulkan game's device is made for it.
 
 void SetSdrHdrLocked(core::PacerBlock* b, DWORD processId) {
     if (!b || b->dllVersion < 14300) return;
@@ -242,6 +243,7 @@ bool LoadDll(DWORD processId, bool wow64, const std::filesystem::path& dll, std:
 }
 
 void SetMotionLocked(const MotionRequest& request);
+void SetDriverPacingLocked();
 
 void Finish(uint64_t generation, HostState state, std::wstring reason, std::wstring antiCheat, HANDLE mapping, core::PacerBlock* block) {
     std::lock_guard lock(g_mutex);
@@ -257,6 +259,7 @@ void Finish(uint64_t generation, HostState state, std::wstring reason, std::wstr
     g_block = block;
     if (block && g_earlyMotionSet) SetMotionLocked(g_earlyMotion);
     SetSdrHdrLocked(block, g_status.processId);
+    SetDriverPacingLocked();
     g_earlyMotionSet = false;
 }
 
@@ -285,14 +288,17 @@ void Worker(uint64_t generation, DWORD processId, bool allowAntiCheat, bool earl
         const auto dll = DllPath(wow64);
         std::error_code ec;
         if (!std::filesystem::exists(dll, ec)) { Finish(generation, HostState::Failed, dll.filename().wstring() + L" is missing. Keep it next to Flatline.exe.", {}, nullptr, nullptr); return; }
-        HANDLE hdr = nullptr;
+        HANDLE hdr = nullptr, nvidia = nullptr;
         {
             std::lock_guard lock(g_mutex);
-            if (generation == g_generation && g_sdrHdr.on && g_sdrHdr.holdGame) hdr = CreateEventW(nullptr, TRUE, FALSE, (std::wstring(core::kPacerHdrPrefix) + std::to_wstring(processId)).c_str());
+            const auto ask = [&](const wchar_t* prefix) { return CreateEventW(nullptr, TRUE, FALSE, (std::wstring(prefix) + std::to_wstring(processId)).c_str()); };
+            if (generation == g_generation && g_sdrHdr.on && g_sdrHdr.holdGame) hdr = ask(core::kPacerHdrPrefix);
+            if (generation == g_generation && g_driverPacing == core::DriverPacingRequest::On) nvidia = ask(core::kPacerNvidiaPrefix);
         }
         std::wstring error;
         const bool loaded = LoadDll(processId, wow64, dll, error);
         if (hdr) CloseHandle(hdr);
+        if (nvidia) CloseHandle(nvidia);
         if (!loaded) { Finish(generation, HostState::Failed, error, {}, nullptr, nullptr); return; }
         for (int i = 0; i < 40 && !OpenBlock(processId, mapping, block); ++i) Sleep(50);
         if (!block) { Finish(generation, HostState::Failed, L"The limiter loaded but didn't answer.", {}, nullptr, nullptr); return; }
@@ -374,6 +380,7 @@ void Attach(DWORD processId, bool allowAntiCheat, const MotionRequest* starting)
     g_earlyMotionSet = starting != nullptr;
     if (starting) g_earlyMotion = *starting;
     g_sdrHdr = SdrHdrRequest{};
+    g_driverPacing = core::DriverPacingRequest::Off;
     const uint64_t generation = ++g_generation;
     std::thread(Worker, generation, processId, allowAntiCheat, starting != nullptr).detach();
 }
@@ -446,10 +453,17 @@ void SetGpuCut(bool on) {
 
 void SetDriverPacing(core::DriverPacingRequest request) {
     std::lock_guard lock(g_mutex);
+    g_driverPacing = request;
+    SetDriverPacingLocked();
+}
+
+namespace {
+void SetDriverPacingLocked() {
     if (!g_block || g_block->dllVersion < 15700) return;
-    const auto value = static_cast<int32_t>(request);
+    const auto value = static_cast<int32_t>(g_driverPacing);
     if (g_block->driverPacing != value) g_block->driverPacing = value;
 }
+} // namespace
 
 void SetMotion(const MotionRequest& request) {
     std::lock_guard lock(g_mutex);

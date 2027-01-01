@@ -12,6 +12,7 @@
 #include "core/hdr.h"
 #include "pacer/motion_loop.h"
 #include "pacer/motion_spirv.h"
+#include "pacer/nv_sleep_vulkan.h"
 #include "pacer/sdr_hdr_shared.h"
 
 namespace flatline::sdrhdr::vulkan {
@@ -595,7 +596,7 @@ bool CreateSwapchain(const DeviceInfo& device, HWND window, PFN_vkCreateSwapchai
     VkResult r = VK_SUCCESS;
     {
         OwnCalls own;   // A driver may make a DXGI swap chain in here.
-        r = create(device.device, &mine, allocator, swapchain);
+        r = nvsleep::vulkan::CreateSwapchain(create, device.device, mine, allocator, swapchain);   // 2.22: one the NVIDIA driver can pace, where asked for.
     }
     spent = info.oldSwapchain != VK_NULL_HANDLE;   // Used up by the call, even a failed one.
     if (r != VK_SUCCESS) { ++g_failures; return false; }
