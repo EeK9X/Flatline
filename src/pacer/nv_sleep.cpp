@@ -143,9 +143,9 @@ bool AfterPresent(DriverPacingRequest request, uint32_t intervalUs, double frame
         nvapi::Sleep(device);
         if (hold) device->Release();
     } else if (swapchain) {
-        const auto hold = vulkan::Sleep(swapchain, std::max(100u, intervalUs / 1000 * 2));
+        const auto how = vulkan::Sleep(swapchain, std::max(100u, intervalUs / 1000 * 2));
         AcquireSRWLockExclusive(&g_lock);
-        if (g_vulkan == swapchain) g_mode.Held(g_driver, hold);
+        if (g_vulkan == swapchain) g_mode.Held(g_driver, how);
         ReleaseSRWLockExclusive(&g_lock);
     }
     return sleep;

@@ -7,6 +7,9 @@
 // All calls come from the game's present thread, after Present returns.
 #pragma once
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <d3d9.h>
 #include <dxgi.h>
