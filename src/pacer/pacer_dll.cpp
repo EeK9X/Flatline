@@ -644,10 +644,8 @@ uint32_t DxgiApi(IDXGISwapChain* swapChain) {
     // A DXGI swap chain belongs to Direct3D 10, 11 or 12. Some Direct3D 12 runtimes (WARP)
     // don't hand out the queue through GetDevice, so 12 is what's left.
     uint32_t api = core::kMotionApiD3D12;
-    IUnknown* device = nullptr;
-    if ((device = flatline::Direct3D11Device(swapChain)) != nullptr) api = core::kMotionApiD3D11;
-    else if (SUCCEEDED(swapChain->GetDevice(flatline::kIidD3D10Device, reinterpret_cast<void**>(&device))) && device) api = core::kMotionApiD3D10;
-    if (device) device->Release();
+    if (ID3D11Device* device = flatline::Direct3D11Device(swapChain)) { device->Release(); api = core::kMotionApiD3D11; }
+    else if (flatline::Direct3D10(swapChain)) api = core::kMotionApiD3D10;
     return api;   // Asked on every present (a QueryInterface): a freed swap chain's address can come back as another API's.
 }
 

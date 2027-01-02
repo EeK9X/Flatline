@@ -6401,6 +6401,7 @@ void ResetLimiterState() {
 }
 
 namespace pc = spikebuster::pacer;
+bool MotionCantRunHere(const pc::HostStatus& live);
 bool LiveChosen();
 bool UsingLive();
 bool UsingGameLimiter();
@@ -7224,11 +7225,18 @@ void LimiterStep() {
     SyncMotionDisplay();
     const auto live = pc::Status();
     // 1.83: sets fixed refresh for a game that starts with motion clarity on; undoes it where that is off (Stable
-    // build). 2.01: only once the game was checked for anti-cheat, which keeps motion clarity out.
+    // build). 2.01: only once the game was checked for anti-cheat, which keeps motion clarity out. 2.23: and once the
+    // game has shown whether motion clarity can run in it. Again when that changes.
     static DWORD synced = 0;
-    if (LimiterGameRunning() && synced != g_limiterPid &&
-        (!motionWanted || (live.processId == g_limiterPid && live.state != pc::HostState::Idle && live.state != pc::HostState::Checking))) {
+    static bool syncedCant = false;
+    const bool cantRun = motionWanted && MotionCantRunHere(live);
+    const bool told = live.processId == g_limiterPid && live.state != pc::HostState::Idle && live.state != pc::HostState::Checking &&
+                      (live.state != pc::HostState::Running || cantRun || live.motionState != core::MotionState::Off);
+    // Turned off and on again between two steps, before the game answered: set where it can't run.
+    const bool stale = cantRun && InList(g_settings.motionFixedApps, core::LowerName(g_limiterExe));
+    if (LimiterGameRunning() && (synced != g_limiterPid || syncedCant != cantRun || stale) && (!motionWanted || told)) {
         synced = g_limiterPid;
+        syncedCant = cantRun;
         SyncMotionFixedRefresh(false);
     }
     // Tell the user once per game when anti-cheat is found.
@@ -7245,6 +7253,7 @@ void LimiterStep() {
         // renders: it uses an API the limiter doesn't hook (DirectDraw, DirectX 8 or older).
         if (!g_liveReadySince) { g_liveReadySince = now; g_livePresentsAtReady = live.presents; }
         else if (!g_liveUnsupported && live.dxgiJoin != core::kDxgiJoinWaiting && live.presents == g_livePresentsAtReady && g_limiterRecentFps > 10 && now - g_liveReadySince >= 4000) g_liveUnsupported = true;
+        else if (live.presents != g_livePresentsAtReady) g_liveUnsupported = false;   // An intro or launcher drew with another API first.
         // 1.81: a DirectX 10-12 game whose swap chains are wrapped (ReShade, Luma): join it as it starts from now on.
         const bool dxgiGame = live.presentApi == core::kMotionApiD3D10 || live.presentApi == core::kMotionApiD3D11 || live.presentApi == core::kMotionApiD3D12;
         const bool wrapped = DxgiJoinMissed(live) || (live.dxgiJoin == core::kDxgiJoinFound && dxgiGame);
@@ -11035,11 +11044,18 @@ bool InList(const std::wstring& list, const std::wstring& exe) {
     return std::find(items.begin(), items.end(), exe) != items.end();
 }
 
+// 2.23: G-SYNC isn't given up for nothing.
+bool MotionCantRunHere(const pc::HostStatus& live) {
+    return live.processId == g_limiterPid &&
+           (live.state == pc::HostState::Failed ||
+            (live.state == pc::HostState::Running && (g_liveUnsupported || core::MotionCantRunInGame(live.motionState, live.motionError))));
+}
+
 void SyncMotionFixedRefresh(bool chosen) {
     if (!LimiterHasGame()) return;
     const auto exe = core::LowerName(g_limiterExe);
     bool checked = false;
-    const bool want = MotionClarityAvailable() && MotionRuns(g_limiterExe) != core::MotionMode::Off &&
+    const bool want = MotionClarityAvailable() && MotionRuns(g_limiterExe) != core::MotionMode::Off && !MotionCantRunHere(pc::Status()) &&
                       (RuleFor(g_limiterExe).antiCheatOverride || AntiCheatHere(checked).empty());   // 2.01: nothing for a game it can't run in.
     switch (core::MotionFixedActionFor(want, chosen, FlickerChecked(exe), InList(g_settings.motionFixedApps, exe), InList(g_settings.motionFixedOff, exe))) {
     case core::MotionFixedAction::Set:
@@ -11362,6 +11378,7 @@ std::wstring HexError(int32_t error) {
 std::wstring MotionApiName(uint32_t api) {
     switch (api) {
     case core::kMotionApiD3D9: return L"DirectX 9";
+    case core::kMotionApiD3D10: return L"DirectX 10";
     case core::kMotionApiD3D11: return L"DirectX 11";
     case core::kMotionApiD3D12: return L"DirectX 12";
     case core::kMotionApiVulkan: return L"Vulkan";
@@ -11373,13 +11390,13 @@ std::wstring MotionApiName(uint32_t api) {
 // Why motion clarity can't run in this game, and what to do.
 std::wstring MotionUnsupportedText(uint32_t api, int32_t error) {
     if (const auto ended = core::MotionEndedStatus(error); !ended.empty()) return ended;
-    const std::wstring name = api ? MotionApiName(api) : std::wstring(L"This game's graphics");
+    const std::wstring name = MotionApiName(api);
     switch (error) {
     case core::kMotionErrorLateLoad:
     case core::kMotionErrorSwapUsage: return L"Restart the game with Flatline already running.";
     case core::kMotionErrorNoVsync: return L"Restart the game: its display was set up without V-SYNC.";
     case core::kMotionErrorQueue: return L"Not supported in this Vulkan game. The game runs as usual.";
-    case core::kMotionErrorFormat: return L"Not supported in this " + name + L" game's display format. The game runs as usual.";
+    case core::kMotionErrorFormat: return L"Not supported in this " + (api ? name + L" game" : std::wstring(L"game")) + L"'s display format. The game runs as usual.";
     // 1.60 (the display-paced presenter):
     case core::kMotionErrorApi:
         return (api ? L"Not supported in " + name + L" games yet." : std::wstring(L"Not supported in this game yet.")) + L" It works in DirectX 11 and 12 games.";
@@ -11479,7 +11496,7 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     if (r.game && MotionRuns(g_limiterExe) != core::MotionMode::Off) {
         const auto exe = core::LowerName(g_limiterExe);
         r.fixedRefresh = core::MotionFixedRefreshText(g_gsync.nvidia, FlickerChecked(exe), InList(g_settings.motionFixedApps, exe),
-                                                      GsyncAppAtStart());
+                                                      MotionCantRunHere(live), GsyncAppAtStart());
     }
     return core::MotionReportText(r);
 }
@@ -11616,7 +11633,7 @@ void SyncMotionControls() {
         const auto exe = core::LowerName(g_limiterExe);
         const bool fixed = game && FlickerChecked(exe);
         SetTextIfChanged(c.motionDriver, game ? core::MotionDriverText(g_gsync.nvidia, mode != core::MotionMode::Off, fixed, InList(g_settings.motionFixedApps, exe),
-                                                                       core::MotionNeedsGameRestart(GsyncAppAtStart(), fixed))
+                                                                       MotionCantRunHere(pc::Status()), GsyncAppAtStart())
                                               : std::wstring());
         if (PulsarHere()) SetTextIfChanged(c.motionDriver, core::PulsarDriverText(g_gsync.nvidia, fixed));
         const auto on = MotionGamesOn();

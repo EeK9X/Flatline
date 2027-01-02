@@ -58,6 +58,8 @@ public:
     // Load-based cap self-test: OpenGL blends each box over the last. Cleared boxes that
     // cover each other cost a driver nothing: it draws only the last.
     bool blend = false;
+    // DXGI only: presents with DO_NOT_WAIT, and sends a refused frame again, as some games do (2.23).
+    bool noWait = false;
 
 protected:
     // Renderers without GDI surfaces: puts the text strip (top-down BGRA rows) on the frame.
