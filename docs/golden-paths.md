@@ -217,6 +217,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Unit: steady_motion_tests, SteadyMotionRunsAtTheDisplaysOwnRate. The shaders against the same math
     on the processor: steady_gpu_test (Windows). Self-test: `--motion-selftest` (mode 4 runs, from the pictures on the
     screen). UI: Experimental section (Motion checks). A real graphics card and game: reports from users.
+88. With Phosphor's filter in the same game, Steady motion moves the picture from before the filter and tells Phosphor to
+    filter Flatline's window instead, with Flatline's overlay on top. Phosphor's HDR can switch that window too (2.26,
+    needs a Phosphor with the same change). Self-test: `--motion-selftest` (phosphor runs).
 25. Motion clarity on for a game sets fixed refresh in its NVIDIA profile, and off takes it out (1.80).
     Unit: MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile. UI: Close, drag-size not kept
     (motionFixedApps saved). The driver change itself: EeK's report (no NVIDIA card on CI).

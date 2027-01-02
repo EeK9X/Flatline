@@ -84,6 +84,7 @@ public:
     HRESULT hr = S_OK;
     uint32_t api = 0;
     AdapterId adapter;
+    bool unfiltered = false;   // 2.26: the last frame copied is sure to be without Phosphor's filter (pacer/phosphor_link.h).
 };
 
 struct GameFrame {

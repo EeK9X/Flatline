@@ -37,6 +37,7 @@
 #include "../core/osd_share.h"
 #include "../core/pacer_protocol.h"
 #include "../core/refresh_pacing.h"
+#include "../pacer/phosphor_link.h"
 #include "themed_dialog.h"
 
 namespace flatline::motiontest {
@@ -189,10 +190,16 @@ public:
     long Present(int interval) override {
         if (!swapChain) return E_FAIL;
         HRESULT hr = S_OK;
+        if (offer) swapChain->SetPrivateDataInterface(phosphor::kUnfilteredPicture, unfiltered);
         while ((hr = swapChain->Present(static_cast<UINT>(interval), noWait ? DXGI_PRESENT_DO_NOT_WAIT : 0)) == DXGI_ERROR_WAS_STILL_DRAWING) { ++refused; Sleep(1); }
+        if (offer) swapChain->SetPrivateDataInterface(phosphor::kUnfilteredPicture, nullptr);
         return hr;
     }
     IDXGISwapChain1* swapChain = nullptr;
+    // 2.26, self-test: as Phosphor does. `filter`: each frame is painted over once it is drawn, and a copy from before that
+    // is kept. `offer`: that copy is there for Flatline during the present.
+    bool filter = false, offer = false;
+    IUnknown* unfiltered = nullptr;   // Not a reference of its own.
     // Waits for the display's next refresh.
     void WaitRefresh() {
         IDXGIOutput* output = nullptr;
@@ -240,7 +247,7 @@ public:
         if (buffer) { device_->CreateRenderTargetView(buffer, nullptr, &rtv_); buffer->Release(); }
         return rtv_ != nullptr;
     }
-    ~Renderer11() override { SafeRelease(rtv_); SafeRelease(swapChain); SafeRelease(context_); SafeRelease(device_); }
+    ~Renderer11() override { SafeRelease(copy_); SafeRelease(rtv_); SafeRelease(swapChain); SafeRelease(context_); SafeRelease(device_); }
     bool Draw(const std::vector<Layer>& layers) override {
         const float bg[4]{kBackground.r, kBackground.g, kBackground.b, 1};
         context_->ClearRenderTargetView(rtv_, bg);
@@ -248,6 +255,22 @@ public:
             if (layer.rects.empty()) continue;
             const float c[4]{layer.color.r * scale_, layer.color.g * scale_, layer.color.b * scale_, 1};
             context_->ClearView(rtv_, c, layer.rects.data(), static_cast<UINT>(layer.rects.size()));
+        }
+        if (filter) {
+            ID3D11Texture2D* back = nullptr;
+            swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back));
+            if (!copy_) {
+                D3D11_TEXTURE2D_DESC desc{};
+                back->GetDesc(&desc);
+                desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                desc.MiscFlags = 0;
+                device_->CreateTexture2D(&desc, nullptr, &copy_);
+                unfiltered = copy_;
+            }
+            if (copy_) context_->CopyResource(copy_, back);
+            back->Release();
+            const float over[4]{1, 1, 1, 1};
+            context_->ClearRenderTargetView(rtv_, over);
         }
         return true;
     }
@@ -264,6 +287,7 @@ private:
     ID3D11Device* device_ = nullptr;
     ID3D11DeviceContext1* context_ = nullptr;
     ID3D11RenderTargetView* rtv_ = nullptr;
+    ID3D11Texture2D* copy_ = nullptr;   // `unfiltered`.
     IDXGISurface1* surface_ = nullptr;
     bool gdi_ = false;
     float scale_ = 1.0f;   // HDR self-test: bars at 10 x 80 nits.
@@ -328,6 +352,11 @@ private:
 
 class Renderer12 : public RendererDxgi {
 public:
+    long Present(int interval) override {
+        const long hr = RendererDxgi::Present(interval);
+        if (filter) queue_->Signal(fence_, ++fenceValue_);   // Flatline's copy of `unfiltered` came in between: Wait is for that too.
+        return hr;
+    }
     bool Init(HWND window, bool warp, bool hdr) {
         motionApi = core::kMotionApiD3D12;
         scale_ = hdr ? 10.0f : 1.0f;
@@ -380,6 +409,7 @@ public:
     }
     ~Renderer12() override {
         Wait();
+        SafeRelease(copy_);
         for (auto*& b : buffers_) SafeRelease(b);
         SafeRelease(list_); SafeRelease(allocator_); SafeRelease(fence_); SafeRelease(heap_);
         SafeRelease(swapChain3_); SafeRelease(swapChain); SafeRelease(queue_); SafeRelease(device_);
@@ -406,6 +436,26 @@ public:
             if (layer.rects.empty()) continue;
             const float c[4]{layer.color.r * scale_, layer.color.g * scale_, layer.color.b * scale_, 1};
             list_->ClearRenderTargetView(Rtv(index), c, static_cast<UINT>(layer.rects.size()), layer.rects.data());
+        }
+        if (filter) {
+            if (!copy_) {
+#if defined(_MSC_VER) || !defined(_WIN32)
+                D3D12_RESOURCE_DESC desc = buffers_[index]->GetDesc();
+#else
+                D3D12_RESOURCE_DESC desc{};
+                buffers_[index]->GetDesc(&desc);
+#endif
+                desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+                D3D12_HEAP_PROPERTIES heap{};
+                heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+                device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), reinterpret_cast<void**>(&copy_));
+                unfiltered = copy_;
+            }
+            barrier(D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            if (copy_) list_->CopyResource(copy_, buffers_[index]);   // Its state goes up for the copy and back to common after it by itself.
+            barrier(D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            const float over[4]{1, 1, 1, 1};
+            list_->ClearRenderTargetView(Rtv(index), over, 0, nullptr);
         }
         barrier(D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PRESENT);
         list_->Close();
@@ -440,6 +490,7 @@ private:
     UINT rtvSize_ = 0;
     float scale_ = 1.0f;   // HDR self-test: bars at 10 x 80 nits.
     ID3D12Resource* buffers_[kBuffers]{};
+    ID3D12Resource* copy_ = nullptr;   // `unfiltered`.
     ID3D12CommandAllocator* allocator_ = nullptr;
     ID3D12GraphicsCommandList* list_ = nullptr;
     ID3D12Fence* fence_ = nullptr;
@@ -985,7 +1036,27 @@ enum Variant {
     kWaits = 17,       // 2.00: steady motion on a display that waits for pictures (G-SYNC or VRR), as core::SteadyPace has to handle it.
     kNoWait = 18,      // 2.23: a game that presents with DO_NOT_WAIT. Mode 0: the fixes for HDR games, in an HDR game like that.
     kFlatSplit = 19,   // 2.24: split screen over the even gray picture: the left half stays as it is, the right half strobes.
+    kPhosphor = 20,    // 2.26: a game with Phosphor's filter on, which hands Flatline the picture without it (pacer/phosphor_link.h).
 };
+
+// 2.26: counts what Phosphor's HDR waits for, as Phosphor sees it.
+using ResizeBuffersFn = HRESULT(STDMETHODCALLTYPE*)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT);
+ResizeBuffersFn g_realResizeBuffers{};
+std::atomic<int> g_resizes{0};
+HRESULT STDMETHODCALLTYPE CountResizeBuffers(IDXGISwapChain* swapChain, UINT count, UINT width, UINT height, DXGI_FORMAT format, UINT flags) {
+    ++g_resizes;
+    return g_realResizeBuffers(swapChain, count, width, height, format, flags);
+}
+
+bool ReplaceTableEntry(void* object, int slot, void* with, void** original) {
+    void** table = *static_cast<void***>(object);
+    DWORD old = 0;
+    if (!VirtualProtect(&table[slot], sizeof(void*), PAGE_READWRITE, &old)) return false;
+    *original = table[slot];
+    table[slot] = with;
+    VirtualProtect(&table[slot], sizeof(void*), old, &old);
+    return true;
+}
 
 // 1.89: what the screen itself shows at one point, from Windows' own picture of the desktop.
 struct ScreenWatch {
@@ -1069,6 +1140,16 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         return 10;
     }
     renderer->noWait = variant == kNoWait;
+    RendererDxgi* const filtered = variant == kPhosphor ? static_cast<RendererDxgi*>(renderer.get()) : nullptr;
+    if (filtered) filtered->filter = filtered->offer = true;
+    int saidUnfiltered = -1, saidFiltered = -1, resizes = -1, overlayUnder = -1;
+    // What Flatline's swap chain tells Phosphor about its pictures.
+    const auto says = [&] {
+        DWORD value = 0;
+        UINT size = sizeof(value);
+        auto* chain = reinterpret_cast<IDXGISwapChain*>(static_cast<uintptr_t>(block->motionOverlayChain));
+        return chain && SUCCEEDED(chain->GetPrivateData(phosphor::kPictureHasNoFilter, &size, &value)) ? static_cast<int>(value) : 0;
+    };
     double x = 0;
     if (fixes) {
         block->hdrFixOn = 1;
@@ -1137,10 +1218,10 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     auto ranEnough = [&] {
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
-        return freeze ? ms(start, now) > 7000.0 : game ? runFrames >= 160 || ms(start, now) > 20000.0 : (running && runFrames >= 60) || ms(start, now) > 8000.0;
+        return freeze ? ms(start, now) > 7000.0 : filtered ? runFrames >= 130 || ms(start, now) > 20000.0 : game ? runFrames >= 160 || ms(start, now) > 20000.0 : (running && runFrames >= 60) || ms(start, now) > 8000.0;
     };
     // Steady motion: a part of the picture where nothing moves, on the screen itself, from before the presenter's first picture to after its last.
-    const bool still = steady && supported && !hdr;
+    const bool still = steady && supported && !hdr && !filtered;
     ScreenWatch watch;
     bool checkedFirst = false, strobed = false;   // kGame.
     if (freeze) {
@@ -1191,6 +1272,19 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             POINT middle{w / 2, h / 2};
             ClientToScreen(window, &middle);
             watch.Start(middle);
+        }
+        if (filtered && running && block->motionOverlayChain) {
+            if (runFrames == 79) {   // All pictures are saved by now. Phosphor's HDR has just been turned on.
+                ReplaceTableEntry(reinterpret_cast<void*>(static_cast<uintptr_t>(block->motionOverlayChain)), 13, reinterpret_cast<void*>(&CountResizeBuffers), reinterpret_cast<void**>(&g_realResizeBuffers));
+                PostMessageW(FindWindowW(L"FlatlineMotionPresenter", nullptr), WM_SIZE, SIZE_RESTORED, MAKELPARAM(w, h));
+            }
+            if (runFrames == 99) {   // And now the filter stops coming with a picture from before it.
+                resizes = g_resizes;
+                saidUnfiltered = says();
+                overlayUnder = block->motionOsdShown != 0;
+                filtered->offer = false;
+            }
+            if (runFrames == 129) saidFiltered = says();
         }
         if (running) ++runFrames;
         else if (core::MotionPresenterShows(static_cast<core::MotionState>(block->motionState)) && block->motionSubframes >= 8) {
@@ -1446,6 +1540,14 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             if (!steady) need(runPictures > 0 && runFast * 2 > runPictures, L"pictures the display didn't hold weren't counted");   // Steady motion never leaves it to the display.
             need(endOwnWaits > 0, L"the presenter never waited for the refresh itself");
             need(endOwnPace == 1, L"the presenter didn't take over the pace on a display that doesn't hold it");
+        }
+        if (filtered) {
+            // The pictures are the game's own (CheckSteady sees them move), not the painted ones.
+            out << L"\nsaidUnfiltered=" << saidUnfiltered << L"\nsaidFiltered=" << saidFiltered << L"\nresizes=" << resizes << L"\noverlayUnder=" << overlayUnder;
+            need(overlayUnder == 0, L"Flatline's overlay was drawn where Phosphor's filter goes over it");
+            need(saidUnfiltered == 1, L"Phosphor wasn't told that the pictures have no filter");
+            need(saidFiltered == 0, L"Phosphor was told that filtered pictures have no filter");
+            need(resizes == 1, L"Flatline's window didn't make its buffers again once when Phosphor's HDR asked for it");
         }
         if (still) {
             std::vector<int> levels;
@@ -2089,16 +2191,6 @@ HRESULT STDMETHODCALLTYPE ProbeCountCreateForHwnd(IDXGIFactory2* factory, IUnkno
     InterlockedIncrement(&g_probeCreates);
     return g_probeRealCreateForHwnd(factory, device, window, desc, fullscreen, output, out);
 }
-
-bool ReplaceTableEntry(void* object, int slot, void* with, void** original) {
-    void** table = *static_cast<void***>(object);
-    DWORD old = 0;
-    if (!VirtualProtect(&table[slot], sizeof(void*), PAGE_READWRITE, &old)) return false;
-    *original = table[slot];
-    table[slot] = with;
-    VirtualProtect(&table[slot], sizeof(void*), old, &old);
-    return true;
-}
 } // namespace
 
 int RunProbeSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
@@ -2236,8 +2328,9 @@ int RunSelfTest(const std::wstring& commandLine) {
                      {L"d3d11", 0, kNoWait}, {L"d3d12", 0, kNoWait}, {L"d3d11", 1, kNoWait}, {L"d3d11", 4, kNoWait}, {L"d3d12", 4, kNoWait}, {L"d3d10", 1, kPlain},   // 2.23.
                      {L"vulkan", 1, kPlain}, {L"vulkan", 2, kPlain}, {L"vulkan", 4, kPlain}, {L"vulkan", 1, kCheck}, {L"vulkan", 1, kStalls},   // 2.24.
                      {L"d3d11", 1, kFlatSplit}, {L"d3d11", 2, kFlatSplit}, {L"d3d12", 1, kFlatSplit},   // 2.24.
+                     {L"d3d11", 4, kPhosphor}, {L"d3d12", 4, kPhosphor},   // 2.26.
                      {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
-    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits", L"-no-wait", L"-flat-split"};
+    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits", L"-no-wait", L"-flat-split", L"-phosphor"};
     // Optional second argument: only these APIs ("d3d11,d3d12").
     const std::wstring only = args.size() > 1 ? L"," + args[1] + L"," : std::wstring();
     std::wofstream summary(folder / L"results.txt");
