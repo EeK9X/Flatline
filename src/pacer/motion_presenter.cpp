@@ -1976,14 +1976,6 @@ bool GiveUp(uint32_t api, int32_t error, bool unsupported, core::MotionStep step
     return false;
 }
 
-HRESULT CallPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters, PresentFn present, Present1Fn present1) {
-    if (present1) {
-        DXGI_PRESENT_PARAMETERS none{};
-        return present1(static_cast<IDXGISwapChain1*>(swapChain), syncInterval, flags, parameters ? parameters : &none);
-    }
-    return present(swapChain, syncInterval, flags);
-}
-
 } // namespace
 
 bool OnThread() { return t_presenter; }
@@ -2049,6 +2041,9 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
             auto* grabber = new Grabber11();
             if (grabber->Init(swapChain)) created = grabber;
             else { hr = grabber->hr; api = grabber->api; delete grabber; }
+        } else if (Direct3D10(swapChain)) {
+            api = core::kMotionApiD3D10;   // No engine for it yet: the Motion tab names the right API (2.23).
+            hr = E_NOINTERFACE;
         } else {
             auto* grabber = new Grabber12();
             if (grabber->Init(swapChain)) created = grabber;
@@ -2180,7 +2175,7 @@ bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI
         result = CallPresent(swapChain, syncInterval, flags, parameters, present, present1);
         return true;
     }
-    UINT own = flags & ~static_cast<UINT>(DXGI_PRESENT_DO_NOT_WAIT);
+    UINT own = flags;
     if ((desc.Flags & DXGI_SWAP_CHAIN_FLAG_ALLOW_TEARING) && desc.Windowed) own |= DXGI_PRESENT_ALLOW_TEARING;
     result = CallPresent(swapChain, 0, own, parameters, present, present1);
 

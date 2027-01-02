@@ -175,7 +175,8 @@ constexpr MotionFixedAction MotionFixedActionFor(bool want, bool chosen, bool fi
 // 1.84: the Motion tab's line on what Flatline changed in the NVIDIA driver for the game
 // in front (EeK: it must say exactly what it changes). `on`: motion clarity on for it;
 // `fixed`: Fixed Refresh in its profile; `byMotion`: set by motion clarity. Empty without NVIDIA.
-std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool needsRestart);
+// `cantRun` (2.23): motion clarity can't run in this game, so its G-SYNC is left alone.
+std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool cantRun, int64_t gsyncAppAtStart);
 // 1.84: the games with motion clarity on, "game.exe (Black frames), other.exe (CRT beam)"
 // in name order; "none" when there are none.
 std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstring>>& gameAndMode);
@@ -190,7 +191,7 @@ constexpr bool MotionPauseWorthTelling(int32_t wait, uint64_t pausedMs) {
 }
 // The report's line: `fixed` set in the game's profile now (or asked for), `byMotion` set by
 // Flatline for motion clarity (else from "Apps that flicker").
-std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, int64_t gsyncAppAtStart);
+std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, bool cantRun, int64_t gsyncAppAtStart);
 
 enum class MotionNotice { None, Showing, CantRun, Checking };
 

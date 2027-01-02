@@ -10,7 +10,7 @@ All code here is vendored unmodified, except the PresentMon fixes listed below a
 | `PresentMon/IntelPresentMon/PresentMonAPI2/PresentMonAPI.h` | same | v2.6.1 | MIT | Enum definitions referenced by CommonUtilities |
 | `cereal` | https://github.com/USCiLab/cereal | v1.3.2 | BSD-3-Clause | Required by PresentMon's logging headers |
 | `nvapi` (headers, `amd64/nvapi64.lib`, `x86/nvapi.lib`) | https://github.com/NVIDIA/nvapi | main 70d337d (nvapi.h dated 2026-09-02) | MIT | Per-game NVIDIA driver frame-rate cap (driver settings API) and NVIDIA pacing (`NvAPI_D3D_SetSleepMode`) |
-| `minhook` (include, src, LICENSE) | https://github.com/TsudaKageyu/minhook | master 8af6b4a (2026-09-08) | BSD-2-Clause | Function hooks in FlatlinePacer.dll, the opt-in live frame limiter |
+| `minhook` (include, src, LICENSE) | https://github.com/TsudaKageyu/minhook | master d1d72bc (2027-01-01) | BSD-2-Clause | Function hooks in FlatlinePacer.dll, the opt-in live frame limiter |
 | `vulkan` (C headers only) | https://github.com/KhronosGroup/Vulkan-Headers | main 88487f6 (2026-11-06) | Apache-2.0 OR MIT | Vulkan types for the in-game limiter's vkQueuePresentKHR hook (vulkan-1.dll is loaded at run time) |
 | `capframex` (license only) | https://github.com/CXWorld/CapFrameX | v1.9.2 (acd2613) | MIT | The OLED pixel orbit (`core::PixelOrbitOffset`) is ported from `OsdPixelOrbit.cs` |
 | `crt-beam-simulator` (license only) | https://github.com/blurbusters/crt-beam-simulator | main (2024-2025) | MIT | The Motion tab's CRT beam mode: the beam and phosphor formula is rewritten in `src/pacer/motion_shader.h` for Flatline's subframe schedule (`core/motion.h`) |
