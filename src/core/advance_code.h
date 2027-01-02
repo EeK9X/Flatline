@@ -179,8 +179,8 @@ float4 RefineCell(int2 cell) {
 }
 )
 
-// Needs: RawFlow(int2) (RefineCell's result), CellsWide, CellsHigh, Follow()
-// (FollowShare's result).
+// Needs: RawFlow(int2) (RefineCell's result), PastCell(int2) (SettleCell's result for frame n - 1), CellsWide,
+// CellsHigh, Follow() (FollowShare's result).
 // A cell is trusted when its match is good for how much detail it has.
 FL_CODE(kAdvanceSettleCode,
 
@@ -195,6 +195,30 @@ float FollowShare() {
         if (MatchTrust(RawFlow(cell)) < 0.2f) lost += 1.0f;
     }
     return saturate(3.0f - 6.0f * lost / 336.0f);
+}
+
+// How much of a motion to carry on past frame n, 0 to 1. Pixel art takes steps: a sprite's arm moves up by one big
+// pixel and stays there, text scrolls by one every other frame. Carried on, it is past its place until the next
+// frame puts it back, and that is a judder. So: nothing of what stood still a frame ago, a little more with each
+// frame it goes on, and of 2 pixels, then 1, then 2 only the 1. A motion that just changes a lot (the camera turns) counts at once.
+float CarryFrom(float speed, float4 past) {
+    float was = length(float2(past.x, past.y));
+    if (was < 0.15f * speed) return past.z > 1.5f ? 1.0f : 0.0f;
+    if (was < 0.45f * speed) return 1.0f;
+    return min((min(past.z, 1.0f) * was + 0.15f * speed) / speed, 1.0f);
+}
+
+// By what was there in the frame before, and right around it: the edge of a thing moves into cells that were
+// plain background. Where something that stands still just uncovered a part of what moves, all of that was something
+// else: what was at this cell itself is asked as well. Stored beside the motion; 2: nothing is known (a cut).
+float CarryShare(int2 cell, float2 v) {
+    if (Follow() < 0.01f) return 2.0f;
+    float speed = length(v);
+    if (speed < 0.02f) return 0.0f;
+    int2 from = int2(floor(float2(float(cell.x), float(cell.y)) + 0.5f - v * 0.25f));
+    float carry = CarryFrom(speed, PastCell(cell));
+    FL_LOOP for (int i = 0; i < 9; ++i) carry = max(carry, CarryFrom(speed, PastCell(from + int2(i % 3 - 1, i / 3 - 1))));
+    return carry;
 }
 
 float4 SettleCell(int2 cell) {
@@ -224,18 +248,16 @@ float4 SettleCell(int2 cell) {
     }
     float2 sumV = float2(0.0f, 0.0f);
     float weight = 0.0f;
-    float trust = 0.0f;
     FL_LOOP for (int m = 0; m < 25; ++m) {
         float4 b = RawFlow(cell + int2(m % 5 - 2, m / 5 - 2));
         if (abs(b.x - middle.x) + abs(b.y - middle.y) < 0.6f) {
             float w = 0.01f + MatchTrust(b) * b.w;
             sumV += float2(b.x, b.y) * w;
             weight += w;
-            trust = max(trust, MatchTrust(b));
         }
     }
     float2 v = (weight > 0.0f ? sumV / weight : middle) * Follow();
-    return float4(v.x, v.y, trust, own.w);
+    return float4(v.x, v.y, CarryShare(cell, v), own.w);
 }
 )
 
@@ -264,7 +286,7 @@ float TornShare() {
 
 // Needs: Flow(int2) (SettleCell's result), CellsWide, CellsHigh.
 // Up to three motions that arrive at a cell, the nearest first. Returned one at a
-// time (`rank` 0..2): xy the motion, z how far from the cell it lands (cells), w its trust.
+// time (`rank` 0..2): xy the motion, z how far from the cell it lands (cells), w how much of it to carry on (CarryShare).
 FL_CODE(kAdvanceLandCode,
 
 struct Landing { float4 a; float4 b; float4 c; };
@@ -283,10 +305,11 @@ Landing LandCell(int2 cell, float advance) {
         FL_LOOP for (int x = -14; x <= 14; ++x) {
             float4 f = Flow(cell + int2(x, y));
             float2 v = float2(f.x, f.y);
-            float2 d = abs(float2(float(x), float(y)) + v * (advance * 0.25f));
+            float carry = min(f.z, 1.0f);
+            float2 d = abs(float2(float(x), float(y)) + v * (advance * carry * 0.25f));
             float gap = max(d.x, d.y);
             if (gap < 2.5f) {
-                float4 e = float4(v.x, v.y, gap, f.z);
+                float4 e = float4(v.x, v.y, gap, carry);
                 if (SameMotion(v, float2(out3.a.x, out3.a.y)) || out3.a.z > 90.0f) {
                     if (gap < out3.a.z) out3.a = e;
                 } else if (SameMotion(v, float2(out3.b.x, out3.b.y)) || out3.b.z > 90.0f) {
@@ -298,7 +321,7 @@ Landing LandCell(int2 cell, float advance) {
         }
     }
     if (out3.b.z < out3.a.z) { float4 t = out3.a; out3.a = out3.b; out3.b = t; }
-    if (out3.a.z > 90.0f) { float4 own = Flow(cell); out3.a = float4(own.x, own.y, 1.0f, own.z); }
+    if (out3.a.z > 90.0f) { float4 own = Flow(cell); out3.a = float4(own.x, own.y, 1.0f, min(own.z, 1.0f)); }
     return out3;
 }
 )
@@ -367,32 +390,34 @@ float Misfit(float2 at, float2 v) {
     return sum / 6.0f;
 }
 
-// Which of the motions that arrive at `at` carries the pixel shown there.
-float2 PickMotion(float2 at, float advance, int2 cell) {
+// Which of the motions that arrive at `at` carries the pixel shown there, and (z) how much of it to carry on.
+float3 PickMotion(float2 at, float advance, int2 cell) {
     float4 a = Flow1(cell);
     float4 b = Flow2(cell);
     float4 c = Flow3(cell);
     float2 va = float2(a.x, a.y);
-    if (b.z > 90.0f) return va;
+    float3 outA = float3(a.x, a.y, a.w);
+    float3 outB = float3(b.x, b.y, b.w);
+    if (b.z > 90.0f) return outA;
     float2 vb = float2(b.x, b.y);
-    float2 xa = at - va * (advance * scale);
-    float2 xb = at - vb * (advance * scale);
+    float2 xa = at - va * (advance * a.w * scale);
+    float2 xb = at - vb * (advance * b.w * scale);
     float aa = Misfit(xa, va * scale);
     float ab = Misfit(xa, vb * scale);
     float ba = Misfit(xb, va * scale);
     float bb = Misfit(xb, vb * scale);
     if (c.z < 90.0f) {
         float2 vc = float2(c.x, c.y);
-        float2 xc = at - vc * (advance * scale);
+        float2 xc = at - vc * (advance * c.w * scale);
         float cc = Misfit(xc, vc * scale);
-        if (cc + 0.004f < min(aa, bb) && cc < Misfit(xc, va * scale) && cc < Misfit(xc, vb * scale)) return vc;
+        if (cc + 0.004f < min(aa, bb) && cc < Misfit(xc, va * scale) && cc < Misfit(xc, vb * scale)) return float3(c.x, c.y, c.w);
     }
     bool isA = aa <= ab + 0.002f && aa < 0.2f;
     bool isB = bb <= ba + 0.002f && bb < 0.2f;
-    if (isA && !isB) return va;
-    if (isB && !isA) return vb;
+    if (isA && !isB) return outA;
+    if (isB && !isA) return outB;
     // Both arrive, or neither does: the one with detail to go by. A plain part fits any motion.
-    return ab - aa >= ba - bb ? va : vb;
+    return ab - aa >= ba - bb ? outA : outB;
 }
 
 float3 ShowPixel(int2 pixel, float advance) {
@@ -411,12 +436,15 @@ float3 ShowPixel(int2 pixel, float advance) {
     float2 hi = max(max(v00, float2(f10.x, f10.y)), max(float2(f01.x, f01.y), float2(f11.x, f11.y)));
     float2 spread = hi - lo;
     float2 v = lerp(lerp(v00, float2(f10.x, f10.y), t.x), lerp(float2(f01.x, f01.y), float2(f11.x, f11.y), t.x), t.y);
+    float carry = lerp(lerp(f00.w, f10.w, t.x), lerp(f01.w, f11.w, t.x), t.y);
     bool plain = one && spread.x + spread.y < 1.0f + 0.04f * (abs(v.x) + abs(v.y));
     if (!plain) {
-        v = PickMotion(at, advance, int2(floor(at / (4.0f * scale))));
+        float3 picked = PickMotion(at, advance, int2(floor(at / (4.0f * scale))));
+        v = float2(picked.x, picked.y);
+        carry = picked.z;
     }
     float2 move = v * scale;
-    float2 from = at - move * advance;
+    float2 from = at - move * (advance * carry);
     float3 color = Fine(from, false);
     // A pixel that stays put covers this one in frame n: the frame before shows it.
     if (Still(int2(floor(from))) > 0.7f) {
@@ -453,14 +481,14 @@ float StillPixel(int2 pixel) {
     FL_LOOP for (int k = 0; k < 9; k += 2) {
         float4 f = Flow(cell + int2((k % 3 - 1) * 2, (k / 3 - 1) * 2));
         float speed = abs(f.x) + abs(f.y);
-        if (speed > 0.5f && misfit > 0.06f) {
+        if (speed > 0.1f && misfit > 0.06f) {
             moving = max(moving, speed);
             misfit = min(misfit, WorstMisfit(at, float2(f.x, f.y) * scale));
         }
     }
     // Sure once enough of the moving picture went past (12 pixels of the small copy): a plain
     // part of it looks the same for a while too.
-    if (moving > 0.5f && misfit > 0.06f) return min(was + min(moving, 2.0f) * 0.125f, 1.0f);
-    return was > 0.5f ? was : 0.0f;
+    if (moving > 0.1f && misfit > 0.06f) return min(was + clamp(moving, 0.5f, 2.0f) * 0.125f, 1.0f);
+    return was > 0.5f ? was : max(was - 0.02f, 0.0f);
 }
 )

@@ -62,6 +62,9 @@ inline float2 min(float2 a, float2 b) { return {min(a.x, b.x), min(a.y, b.y)}; }
 inline float2 max(float2 a, float2 b) { return {max(a.x, b.x), max(a.y, b.y)}; }
 inline float3 min(float3 a, float3 b) { return {min(a.x, b.x), min(a.y, b.y), min(a.z, b.z)}; }
 inline float3 max(float3 a, float3 b) { return {max(a.x, b.x), max(a.y, b.y), max(a.z, b.z)}; }
+inline float length(float2 a) { return std::sqrt(a.x * a.x + a.y * a.y); }
+inline float lerp(float a, float b, float t) { return a + (b - a) * t; }
+inline float clamp(float a, float lo, float hi) { return min(max(a, lo), hi); }
 inline float saturate(float a) { return min(max(a, 0.0f), 1.0f); }
 inline float3 sqrt(float3 a) { return {std::sqrt(a.x), std::sqrt(a.y), std::sqrt(a.z)}; }
 inline float3 pow(float3 a, float3 b) { return {std::pow(a.x, b.x), std::pow(a.y, b.y), std::pow(a.z, b.z)}; }
@@ -128,7 +131,7 @@ public:
         const bool first = m_before.px.empty() || m_before.width != m_now.width || m_before.height != m_now.height;
         if (first) { m_before = m_now; m_grayBefore = m_grayNow; }
         const int cw = (m_grayNow[0].width + 3) / 4, ch = (m_grayNow[0].height + 3) / 4;
-        if (first) { m_pastFlow.Size(cw, ch); m_wasStill = Plane{m_now.width, m_now.height, std::vector<float>(m_now.px.size())}; }
+        if (first) { m_pastFlow.Size(cw, ch); for (float4& c : m_pastFlow.px) c.z = 2; m_wasStill = Plane{m_now.width, m_now.height, std::vector<float>(m_now.px.size())}; }
         for (int level = kLevels - 1; level >= 0; --level) {
             Field out;
             out.Size((m_grayNow[level].width + 3) / 4, (m_grayNow[level].height + 3) / 4);
@@ -145,6 +148,7 @@ public:
         m_follow = FollowShare();
         m_flow.Size(cw, ch);
         Rows(ch, [&](int y) { for (int x = 0; x < cw; ++x) m_flow.px[static_cast<size_t>(y) * cw + x] = SettleCell(int2(x, y)); });
+        if (first) for (float4& c : m_flow.px) c = float4(0, 0, 2, 0);   // As SteadyDrawing::Compare: nothing is known yet.
         m_torn = TornShare();
         m_asIs = afterHitch && m_torn > spikebuster::core::kTornMost;
         m_still = Plane{m_now.width, m_now.height, std::vector<float>(m_now.px.size())};
@@ -182,6 +186,7 @@ private:
     }
     float2 ParentFlow(int2 c) const { const auto& f = m_raw.Clamped(c.x, c.y); return {f.x, f.y}; }
     float2 PastFlow(float2 c) const { const auto& f = m_pastFlow.Clamped(static_cast<int>(c.x), static_cast<int>(c.y)); return {f.x, f.y}; }
+    float4 PastCell(int2 c) const { return m_pastFlow.Clamped(c.x, c.y); }
     float4 RawFlow(int2 c) const { return m_raw.Clamped(c.x, c.y); }
     float4 Flow(int2 c) const { return m_flow.Clamped(c.x, c.y); }
     float4 Flow1(int2 c) const { return m_land[0].Clamped(c.x, c.y); }

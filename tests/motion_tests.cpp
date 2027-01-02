@@ -827,6 +827,11 @@ TEST(MotionSaysHowFarTheCheckIs) {
         CHECK((MotionEndedStatus(error).find(L"check again") != std::wstring::npos) == (error != kMotionErrorMisses));
     }
     CHECK(MotionEndedStatus(kMotionErrorSlow).empty());
+    // With G-SYNC still on until the game restarts, the notice says so: no check passes before that.
+    CHECK(MotionEndedNotice(kMotionErrorUnsteady, true).find(L"restart the game once") != std::wstring::npos);
+    CHECK(MotionEndedNotice(kMotionErrorUnsteady, false) == MotionEndedText(kMotionErrorUnsteady));
+    CHECK(MotionEndedNotice(kMotionErrorNoTiming, true) == MotionEndedText(kMotionErrorNoTiming));
+    CHECK(MotionEndedNotice(kMotionErrorSlow, true).empty());
     CHECK(MotionCheckEnded(kMotionErrorNoStandby) && !MotionCheckEnded(kMotionErrorSlow) && !MotionCheckEnded(0));
     CHECK(MotionWaitLength(15) == L"15 seconds");
     CHECK(MotionWaitLength(120) == L"2 minutes");

@@ -304,7 +304,8 @@ void SteadyDrawing::Compare(ID3D11Texture2D* frame) {
     m_alone = m_frames == 0;
     if (m_alone) {
         const float nothing[4]{};
-        m_ctx->ClearUnorderedAccessViewFloat(m_flow[0].write, nothing);
+        const float unknown[4]{0, 0, 2, 0};   // CarryShare.
+        m_ctx->ClearUnorderedAccessViewFloat(m_flow[0].write, unknown);
         m_ctx->ClearUnorderedAccessViewFloat(m_stay[0].write, nothing);
     }
     SteadyConstants c = Constants();

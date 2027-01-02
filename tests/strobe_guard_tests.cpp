@@ -420,14 +420,14 @@ TEST(SimSteadyPictureInWaitingCoversMostFreezes) {
     CHECK(covered >= 20);   // Not none: the docs say so too.
 }
 
-TEST(ACheckThatCantPassEndsInSeconds) {
+TEST(ACheckThatCantPassEndsInHalfAMinute) {
     // EeK's 2.16 report: 33 missed refreshes a second, "checking" for 508 seconds.
     Display d;
     int refreshes = 0;
     while (!d.guard.GaveUp() && refreshes < 120 * 60) d.Next(++refreshes % 3 ? 1 : 0);
     CHECK(d.guard.Hopeless());
     CHECK(d.guard.failures == 0);   // Nothing strobed.
-    CHECK(refreshes <= 120 * (StrobeGuard::kBadSeconds + 1));
+    CHECK(refreshes <= 120 * (StrobeGuard::kSettleSeconds + StrobeGuard::kBadSeconds + 1));
     CHECK(d.guard.State() == StrobeProof::GaveUp);
     d.Clean(600);
     CHECK(!d.guard.MayStrobe());    // Off is off, until the user turns it on again.
@@ -465,6 +465,24 @@ TEST(ADisplayThatSettlesAfterALoadingScreenStillGetsItsTurn) {
     CHECK(d.guard.MayStrobe());
 }
 
+TEST(PickingAModeInARunningGameDoesntEndTheCheck) {
+    // EeK, 2.17 to 2.23: the change itself makes the game and the display stumble, and the check gave up after 5 seconds of that.
+    for (int rough : {6, 12, 20}) {
+        Display d;
+        for (int i = 0; i < rough * 120; ++i) d.Next(i % 4 ? 1 : 0);   // 30 misses a second.
+        CHECK(!d.guard.GaveUp());
+        CHECK(!d.guard.MayStrobe());
+        d.Clean(StrobeGuard::kProofSeconds[0] - 1);
+        CHECK(!d.guard.MayStrobe());    // The whole proof, from the last miss on.
+        d.Clean(2);
+        CHECK(d.guard.MayStrobe());
+        // Another mode picked: it may all happen again.
+        d.guard.TryAgain();
+        for (int i = 0; i < rough * 120; ++i) d.Next(i % 4 ? 1 : 0);
+        CHECK(!d.guard.GaveUp());
+    }
+}
+
 TEST(LeavingAndComingBackNeverUsesUpTheCheck) {
     Display d;
     for (int visit = 0; visit < 20; ++visit) {
@@ -492,7 +510,7 @@ TEST(MissesThatWereBlinksArentForgottenByTurningItOffAndOn) {
 TEST(SimDisplaysSeenOnRealPcsAreGivenUpOn) {
     for (double slips : {33.0, 4.2}) {
         Scenario s;
-        s.seconds = 30;
+        s.seconds = 62;
         s.slipsPerSecond = slips;
         Each(s, [](const Result& r) { CHECK(r.gaveUp); CHECK(r.failures == 0); });
     }

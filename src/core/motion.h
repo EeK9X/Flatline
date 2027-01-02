@@ -183,6 +183,9 @@ std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstr
 // Added to motion clarity's in-game notice while MotionNeedsGameRestart.
 // 1.84: it names the driver change (EeK: say exactly what it changes).
 constexpr const wchar_t* kMotionRestartNotice = L" Flatline turned G-SYNC off for this game in the NVIDIA driver (Fixed Refresh): restart the game once so it applies.";
+// The in-game notice when the check ended. G-SYNC still on until the restart changes the length of the
+// refreshes, so no check can pass before it (empty: another reason, MotionEndedText).
+std::wstring MotionEndedNotice(int32_t error, bool needsRestart);
 // 1.84: a pause worth a notice: the game stopped drawing, or its window is hidden or has no
 // size, for 3 s or more (not another window in front: that is the player's own doing).
 constexpr bool MotionPauseWorthTelling(int32_t wait, uint64_t pausedMs) {

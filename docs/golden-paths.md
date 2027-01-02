@@ -207,6 +207,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     time for it (1.97). A frame whose motion is unclear after a hitch is shown as the game drew it (1.99).
     It keeps the full rate where G-SYNC or VRR waits for pictures, also after a late one, and moves every frame of a pan
     over pixel art on (2.00). Unit: steady_pace_tests, SteadyMotionKeepsUpWithPansOverPixelArt, SteadyMotionTellsAHitchByTheClock.
+    Single steps of pixel art (a menu's highlight, a sprite's arm, scrolling text) stay where the game drew them, and text
+    stays inside its box (2.27). Unit: SteadyMotionLeavesStepsWhereTheyAre, SteadyMotionKeepsScrollingTextInItsBox.
     Self-test: the `waits` runs.
     Unit: steady_motion_tests, SteadyMotionRunsAtTheDisplaysOwnRate. The shaders against the same math
     on the processor: steady_gpu_test (Windows). Self-test: `--motion-selftest` (mode 4 runs, from the pictures on the
@@ -232,9 +234,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     itself. It also stops when Flatline is gone (1.98). Unit: OnlyTheExperimentalBuildMayStrobeAndOnlyAfterTheWarning,
     ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs, StrobingStopsWhenFlatlineIsGone. Self-test: `--motion-selftest` (game and
     ease runs). UI: `--other-gpu`, Experimental build (Motion checks). The check passing: only on a real display.
-76. The check of Black frames and CRT beam never slows the game, and ends in seconds with a reason where it can't pass (bugs
-    fixed in 2.17, Experimental only). Unit: TheSteadyPictureInWaitingNeverTakesARefreshOfItsOwn,
-    CheckingTheDisplayNeverSlowsTheGame, ACheckThatCantPassEndsInSeconds. Self-test: `--motion-selftest` (game runs).
+76. The check of Black frames and CRT beam never slows the game, and ends within half a minute with a reason where it can't
+    pass (bugs fixed in 2.17, Experimental only). The stumble after picking a mode in a running game doesn't end it. Unit: TheSteadyPictureInWaitingNeverTakesARefreshOfItsOwn,
+    CheckingTheDisplayNeverSlowsTheGame, ACheckThatCantPassEndsInHalfAMinute,
+    PickingAModeInARunningGameDoesntEndTheCheck. Self-test: `--motion-selftest` (game runs).
 47. A display that strobes by itself (Experimental): its mode is in the list only after the test picture showed that it
     flashes, saved for that display model. The game then gets a picture of its own for every flash, never a dark one; with
     G-SYNC Pulsar it is left alone and the tab says when it is out of Pulsar's range (1.99). Unit: display_strobe_tests,

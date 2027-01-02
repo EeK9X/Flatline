@@ -249,6 +249,10 @@ std::wstring MotionEndedText(int32_t error) {
     }
 }
 
+std::wstring MotionEndedNotice(int32_t error, bool needsRestart) {
+    return MotionEndedText(error) + (needsRestart && (error == kMotionErrorUnsteady || error == kMotionErrorMisses) ? kMotionRestartNotice : L"");
+}
+
 std::wstring MotionEndedStatus(int32_t error) {
     const auto text = MotionEndedText(error);
     return text.empty() || error == kMotionErrorMisses ? text : text + L" To check again, pick Off, then the mode.";

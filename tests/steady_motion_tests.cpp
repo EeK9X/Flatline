@@ -353,6 +353,52 @@ TEST(SteadyMotionKeepsUpWithPansOverPixelArt) {
     CHECK(least > 1);
 }
 
+TEST(SteadyMotionLeavesStepsWhereTheyAre) {
+    // Pixel art stays where a step put it. 2.23 carried every step on and took it back with the next frame: a flash
+    // around the highlight, and text and sprites that judder.
+    const auto wrong = [](const PixelMenu& scene, int from, int frames) {
+        Advance advance;
+        advance.smallHeight = PixelMenu::kHigh;
+        int most = 0;
+        for (int f = from; f < from + frames; ++f) {
+            const Picture now = scene.Draw(f);
+            advance.Frame(now);
+            if (f < from + 4) continue;
+            for (float part : {0.4f, 0.8f}) most = std::max(most, WrongPixels(advance.Show(part), now, Whole(now)));
+        }
+        return most;
+    };
+    const int highlight = wrong({PixelMenu::Highlight}, 14, 10), fighter = wrong({PixelMenu::Fighter}, 2, 24);
+    const int text = wrong({PixelMenu::Text, 0.5}, 0, 16), slow = wrong({PixelMenu::Text, 0.25}, 0, 16);
+    printf("  a menu's highlight %d pixels off at most, a sprite's arm %d, scrolling text %d and %d\n", highlight, fighter, text, slow);
+    CHECK(highlight < 150);
+    CHECK(fighter < 50);
+    CHECK(text < 500);   // Of 260,000, 20,000 of them letters.
+    CHECK(slow < 500);
+}
+
+TEST(SteadyMotionKeepsScrollingTextInItsBox) {
+    // Text that glides is moved on, but not over the rim of its box: the letters would come and go there.
+    for (double speed : {0.25, 0.5}) {
+        const PixelMenu scene{PixelMenu::Text, speed, true};
+        Advance advance;
+        advance.smallHeight = PixelMenu::kHigh;
+        constexpr Box kAbove{PixelMenu::kText.left, PixelMenu::kText.top - 8, PixelMenu::kText.right, PixelMenu::kText.top};
+        constexpr Box kBelow{PixelMenu::kText.left, PixelMenu::kText.bottom, PixelMenu::kText.right, PixelMenu::kText.bottom + 8};
+        int most = 0;
+        for (int f = 0; f < 50; ++f) {
+            const Picture now = scene.Draw(f);
+            advance.Frame(now);
+            if (f < 36) continue;   // It takes about half a second to know the rim.
+            const Picture shown = advance.Show(0.8f);
+            most = std::max({most, WrongPixels(shown, now, kAbove), WrongPixels(shown, now, kBelow)});
+            CHECK(!Same(shown, now, PixelMenu::kText));   // The text itself is moved on.
+        }
+        printf("  text at %.2f big pixels a frame: %d pixels of the rim off at most\n", speed, most);
+        CHECK(most < 20);
+    }
+}
+
 TEST(SteadyMotionKeepsUpWithCameraFlicks) {
     // The camera turns faster, or back, from one frame to the next: that must not pass for a torn picture.
     const struct { float before, after; } flicks[]{{200, 900}, {900, 200}, {-400, 400}, {600, -300}, {120, 240}, {300, 1500}, {1200, -1200}};
