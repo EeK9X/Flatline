@@ -65,6 +65,7 @@ const wchar_t* CpuTempToolName(CpuTempTool tool) {
     case CpuTempTool::Aida64: return L"AIDA64";
     case CpuTempTool::LibreHardwareMonitor: return L"Libre Hardware Monitor";
     case CpuTempTool::GpuZ: return L"GPU-Z";
+    case CpuTempTool::PawnIo: return L"PawnIO";
     default: return L"";
     }
 }

@@ -37,6 +37,9 @@ done < <(find third_party -maxdepth 2 -type f \( -iname 'LICENSE*' -o -name 'THI
 grep -qF "2018-2026 DevTechProfile" THIRD-PARTY-NOTICES.txt || missing="${missing}CapFrameX"
 report "THIRD-PARTY-NOTICES.txt names every vendored license" "$missing"
 
+# PawnIO's two signed modules are the official release's files, byte for byte (issue 96).
+report "PawnIO modules are the official files" "$(cd third_party/pawnio-modules && sha256sum -c SHA256SUMS 2>&1 | grep -v ': OK$'; ls *.bin | grep -vxE 'AMDFamily17\.bin|IntelMSR\.bin')"
+
 # Every Guide link in the app opens a section that docs/GUIDE.md has (2.11).
 missing=""
 for anchor in $(grep -oE '#[a-z0-9-]+"' src/core/guide.h | tr -d '#"'); do

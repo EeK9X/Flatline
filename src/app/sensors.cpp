@@ -1,6 +1,7 @@
 #include "sensors.h"
 
 #include "cpu_temp_reader.h"
+#include "pawnio_device.h"
 
 #include <nvapi.h>
 #include <pdh.h>
@@ -300,13 +301,19 @@ void Worker() {
     while (!g_stop) {
         const Request request = g_request;
         g_changed = false;
+        if (!request.cpuTemp || !request.cpuTempDriver) ClosePawnIo();
         if (request.gpu || request.gpuPower || request.gpuVoltage || request.cpu || request.cpuTemp) {
             lock.unlock();
             Values v;
             if (request.gpu || request.gpuPower || request.gpuVoltage) ReadGpu(request, v);
             if (request.cpu) ReadCpu(v);
             if (request.cpuTemp) {
-                const auto reading = request.cpuTempTools ? ReadCpuTemp() : CpuTempReading{};
+                CpuTempReading reading;
+                if (request.cpuTempDriver) {
+                    reading = {core::CpuTempTool::PawnIo, ReadPawnIoCpuTemp()};
+                    v.pawnIo = PawnIoReadingState();
+                }
+                if (reading.celsius <= 0) reading = request.cpuTempTools ? ReadCpuTemp() : CpuTempReading{};
                 v.cpuTempTool = reading.tool;
                 v.cpuTempC = reading.celsius > 0 ? static_cast<int>(std::lround(reading.celsius)) : ReadThermalZone();
                 v.cpuTempRead = true;
@@ -317,12 +324,13 @@ void Worker() {
             g_latest = std::move(v);
             g_wake.wait_for(lock, std::chrono::milliseconds(1000), [] { return g_stop || g_changed; });
         } else {
-            g_wake.wait(lock);   // Nothing shown: sleep until the overlay asks for readings.
+            g_wake.wait(lock, [] { return g_stop || g_changed; });   // Nothing shown: sleep until the overlay asks for readings.
         }
     }
     lock.unlock();
     CloseGpu();
     CloseCpu();
+    ClosePawnIo();
 }
 
 } // namespace
@@ -348,7 +356,7 @@ void SetRequest(const Request& request) {
     {
         std::lock_guard lock(g_mutex);
         const bool before = g_request.gpu || g_request.gpuPower || g_request.gpuVoltage || g_request.cpu || g_request.cpuTemp;
-        wake = !before || g_request.cpuTemp != request.cpuTemp || g_request.cpuTempTools != request.cpuTempTools || g_request.gpuPower != request.gpuPower || g_request.gpuVoltage != request.gpuVoltage;
+        wake = !before || g_request.cpuTemp != request.cpuTemp || g_request.cpuTempTools != request.cpuTempTools || g_request.cpuTempDriver != request.cpuTempDriver || g_request.gpuPower != request.gpuPower || g_request.gpuVoltage != request.gpuVoltage;
         g_request = request;
         g_changed = g_changed || wake;
     }
