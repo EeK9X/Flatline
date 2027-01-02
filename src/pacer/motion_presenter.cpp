@@ -335,7 +335,7 @@ private:
     int64_t m_freezeAt = 0;
     // Self-test (kCaptureWaits): when the display would be done with the last picture, and the signal before that.
     bool m_testWaits = false;
-    double m_testDone = 0, m_testSignal = 0;
+    double m_testDone = 0, m_testSignal = 0, m_testShown = 0;   // m_testShown: when the last picture went up.
     int m_surplus = 0;          // Presents beyond one per refresh since the last look, by the display's own count.
     // 1.68: where each picture landed (measure only). The vblank before, and when each present was called, by its present count.
     uint64_t m_lastSyncCount = 0;
@@ -1314,8 +1314,10 @@ void Presenter::Capture(const core::RefreshPlan& plan, int missed) {
     if (!m_captureLog) return;
     // Read by core::ParseCaptureLog: picture, step of the scan, new cycle, new game frame,
     // held steady, refreshes the display repeated before it, saved picture's number, when its turn began (ms).
+    // The made-up display of m_testWaits knows when the picture before went up; the turn begins by the clock after a late one.
+    const double began = m_testWaits && m_testShown > 0 ? m_testShown : static_cast<double>(m_wake);
     fprintf(m_captureLog, "%llu %.3f %d %d %d %d %d %.3f\n", static_cast<unsigned long long>(m_picture), plan.windowStart, plan.newCycle ? 1 : 0,
-            plan.latched ? 1 : 0, plan.hold ? 1 : 0, missed, saved, static_cast<double>(m_wake) * 1000.0 / static_cast<double>(HostInfo().qpcFrequency));
+            plan.latched ? 1 : 0, plan.hold ? 1 : 0, missed, saved, began * 1000.0 / static_cast<double>(HostInfo().qpcFrequency));
     fflush(m_captureLog);
     ++m_captureLines;
 }
@@ -1577,6 +1579,7 @@ void Presenter::Run() {
             m_pace.Handed(static_cast<double>(presentAt));
             if (m_testWaits) {   // Ready in time: up when the one before is done. Too late: up at once.
                 const bool inTime = ready <= m_testDone;
+                m_testShown = inTime ? m_testDone : ready;
                 m_testSignal = inTime ? m_testDone : ready + m_clock.period;
                 m_testDone = inTime ? m_testDone + m_clock.period : m_testSignal;
             }
