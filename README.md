@@ -15,15 +15,15 @@ Flatline at 4K, Dark theme, with sample data (made-up game and values). Click a 
 
 <table>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="400" alt="Overview tab: FPS 138, 1% low 132, frame time 7.2 ms, a flat frame-time graph, the limiter on Recommended with Flatline's method, and Smooth, Low latency and NVIDIA pacing"></a><br><b>Overview</b>: live FPS, 1% low and frame time for the game in front, and a frame limit you set for each game.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" width="400" alt="Overview tab: FPS 138, 1% low 132, frame time 7.2 ms, a flat frame-time graph, the limiter on Recommended with Flatline's method, and automatic pacing"></a><br><b>Overview</b>: live FPS, 1% low and frame time for the game in front, and a frame limit you set for each game.</td>
 <td width="50%" valign="top"><a href="docs/screenshots/analyzer.png"><img src="docs/screenshots/analyzer.png" width="400" alt="Analyzer tab: frame-time graph with display and present lines, and a table of frame metrics for the last 10 seconds and the whole session"></a><br><b>Analyzer</b>: a frame-time graph and every figure of the session: dropped frames, 1% lows, display rate, flatness, spikes and LFC.</td>
 </tr>
 <tr>
 <td width="50%" valign="top"><a href="docs/screenshots/overlay.png"><img src="docs/screenshots/overlay.png" width="400" alt="Overlay tab: the overlay's switch, position, margin, style, colors, text size, background and presets"></a><br><b>Overlay</b>: choose what the in-game overlay shows, where it sits and how often it updates.</td>
-<td width="50%" valign="top"><a href="docs/screenshots/gsync.png"><img src="docs/screenshots/gsync.png" width="400" alt="G-SYNC tab: frame doubling, frame smoothing and cursor refresh rate settings for an NVIDIA GeForce RTX 4090"></a><br><b>G-SYNC</b>: NVIDIA driver settings that reduce G-SYNC flicker on OLED screens, backed up first and undone with one click.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/gsync.png"><img src="docs/screenshots/gsync.png" width="400" alt="G-SYNC tab: frame doubling, frame smoothing and cursor refresh rate settings, and Flicker fix with a switch for each app"></a><br><b>G-SYNC</b>: NVIDIA driver settings that reduce G-SYNC flicker on OLED screens, backed up first and undone with one click.</td>
 </tr>
 <tr>
-<td width="50%" valign="top"><a href="docs/screenshots/hdr.png"><img src="docs/screenshots/hdr.png" width="400" alt="HDR tab: the Windows HDR switch, the display's brightness values, and an SDR game shown in HDR with its highlight settings"></a><br><b>HDR</b>: show SDR games in HDR, or fix a game's HDR that looks gray or loses highlights.</td>
+<td width="50%" valign="top"><a href="docs/screenshots/hdr.png"><img src="docs/screenshots/hdr.png" width="400" alt="HDR tab: the Windows HDR switch, calibration, and an SDR game shown in HDR with its highlight settings"></a><br><b>HDR</b>: show SDR games in HDR, or fix a game's HDR that looks gray or loses highlights.</td>
 <td width="50%" valign="top"><a href="docs/screenshots/settings.png"><img src="docs/screenshots/settings.png" width="400" alt="Settings tab with the General section open: theme, text size, tray, startup and settings copy, and the other sections collapsed"></a><br><b>Settings</b>: everything else in sections you open as needed, such as your screen's VRR range.</td>
 </tr>
 </table>

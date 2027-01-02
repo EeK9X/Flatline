@@ -17417,6 +17417,7 @@ void HoverEraseCheck(const std::wstring& folder, DWORD style) {
 }
 
 void FillPreviewData() {
+    g_presentMethod = static_cast<int>(core::PresentMethod::Auto);
     g_osdPreviewMode = true;
     g_monitoring = true;
     g_gameForeground = true;
