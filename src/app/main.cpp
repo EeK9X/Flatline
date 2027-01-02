@@ -7491,8 +7491,8 @@ void OnGameStart(DWORD pid) {
     request.sdrHdr = SdrHdrRequestFor(exe);
     if (RuleFor(exe).pacing == core::kPacingNvidia && NvidiaDriverHere()) request.driverPacing = core::DriverPacingRequest::On;   // 2.22: before its Vulkan device.
     // 2.26: before a Vulkan game's swap chain and a DirectX 9 game's device. Once the game runs, the limiter decides (ApplyGpuCut).
-    request.wholeFrames = kExperimentalBuild && RuleFor(exe).hideTearing && !ExpOn(kExpTearLine) && request.motion.mode == core::MotionMode::Off &&
-                          request.driverPacing == core::DriverPacingRequest::Off;
+    request.wholeFrames = kExperimentalBuild && liveAtStart && RuleFor(exe).hideTearing && !RuleFor(exe).loadCap && !ExpOn(kExpTearLine) &&
+                          request.motion.mode == core::MotionMode::Off && request.driverPacing == core::DriverPacingRequest::Off;
     // 60 fps at 120 Hz: switch the display before the game sets up its own.
     if (request.motion.mode != core::MotionMode::Off) SwitchMotionDisplayAtStart(pid, exe);
     pc::Attach(pid, RuleFor(exe).antiCheatOverride, &request);

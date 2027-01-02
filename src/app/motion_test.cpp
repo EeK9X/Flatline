@@ -1920,6 +1920,9 @@ int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine
     const double tps = static_cast<double>(freq.QuadPart), period = tps / 50;
     auto qpc = [] { LARGE_INTEGER now{}; QueryPerformanceCounter(&now); return static_cast<double>(now.QuadPart); };
     struct Seen { double fps = 0, beforeMs = 0; };   // The median frame, and how long before its blank the game was let go.
+    int remade = 0, burst = 0;   // 2.26: the frames in the 0.4 s after a new swap chain.
+    double remadeAt = 0;
+    int sinceRemade = 0;
     auto run = [&](double length) {
         std::vector<double> gaps, before;
         double last = 0;
@@ -1930,6 +1933,8 @@ int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine
             const double now = qpc();
             if (last > 0) gaps.push_back(now - last);
             last = now;
+            if (renderer->remade != remade) { remade = renderer->remade; remadeAt = now; sinceRemade = 0; }
+            if (remade && now - remadeAt < 0.4 * tps) burst = std::max(burst, ++sinceRemade);
             const double blank = (std::floor(now / period) + 1080.0 / 1125) * period - now;
             before.push_back((blank > period / 2 ? blank - period : blank) * 1000 / tps);
         }
@@ -1990,6 +1995,8 @@ int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine
             << L"\nframes=" << block->tearFrames << L"\nrepeats=" << block->tearRepeats << L"\ndrains=" << block->tearDrains << L"\n";
         need(checked, L"it didn't look at the display first");
         out << L"remade=" << asked << L" then " << renderer->remade << L"\n";
+        out << L"burst=" << burst << L"\n";
+        need(burst < 30, L"the cap let go after the game's new swap chain");
         need(!vulkan || (once && asked == (fromStart || named ? 0 : 1) && renderer->remade == (named ? 0 : asked + 1)), L"the game wasn't asked for a new swap chain once each way");
         need(steady, L"it didn't start on a display that keeps its own time");
         need(about(every.fps, 50), L"the game didn't get every refresh");

@@ -43,10 +43,17 @@ Can D3D9(IDirect3DDevice9* device, IDirect3DSwapChain9* chain) {
     if (!chain && device && SUCCEEDED(device->GetSwapChain(0, &own))) chain = own;
     D3DPRESENT_PARAMETERS now{};
     const bool known = chain && SUCCEEDED(chain->GetPresentParameters(&now));
-    if (own) own->Release();
+    const struct Done { IDirect3DSwapChain9* own; ~Done() { if (own) own->Release(); } } done{own};
     if (!known) return Can::No;
     if (now.Windowed || now.PresentationInterval != D3DPRESENT_INTERVAL_IMMEDIATE) return Can::Yes;
-    return g_d3d9Refused ? Can::No : Can::FromTheStart;
+    if (g_d3d9Refused) return Can::No;
+    // One for several displays is left alone (D3D9Parameters), at every start.
+    IDirect3DDevice9* owner = nullptr;
+    if (!device && SUCCEEDED(chain->GetDevice(&owner))) device = owner;
+    D3DDEVICE_CREATION_PARAMETERS made{};
+    const bool group = !device || FAILED(device->GetCreationParameters(&made)) || (made.BehaviorFlags & D3DCREATE_ADAPTERGROUP_DEVICE);
+    if (owner) owner->Release();
+    return group ? Can::No : Can::FromTheStart;
 }
 
 presentmode::Chains& VulkanChains() {

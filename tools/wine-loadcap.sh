@@ -5,7 +5,7 @@
 #
 #   tools/wine-loadcap.sh [apis] [folder] [tearhide] [32]    default: vulkan,opengl  build-wine/loadcap
 #   With "tearhide" only Hide tearing's (about 30 seconds each; also d3d11,d3d10,d3d9,d3d9ex); without it, the other two.
-#   With 32 as a 32-bit game. Needs g++-mingw-w64-i686 and the :i386 packages of wine32 and the two Mesa drivers.
+#   With 32 as a 32-bit game. Needs g++-mingw-w64-i686, g++-multilib and the :i386 packages of wine32 and the two Mesa drivers.
 #
 # Needs: x86_64-w64-mingw32-g++, wine, Xvfb, mesa-vulkan-drivers, libgl1-mesa-dri. Takes about 5 minutes.
 # Exit code 0: every run passed, none was skipped.
@@ -49,6 +49,6 @@ timeout 900 env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$HOME" DISPLAY="$DISP
 code=$?
 cat "$out/results.txt"
 # Each game's frames: with the refresh while Hide tearing wants whole ones, then as the game asked.
-if [ "$driver" ] && { grep -v " presents=0 " "$log" | grep -vE " shown=(0\.)?2\.0 " || [ "$(grep -cv " presents=0 " "$log")" -lt 3 ]; }; then echo "FAIL: whole frames in Vulkan"; exit 1; fi
+if [ "$driver" ] && { ! [ -s "$log" ] || grep -v " presents=0 " "$log" | grep -vE " shown=(0\.)?2\.0 " || [ "$(grep -cv " presents=0 " "$log")" -lt 3 ]; }; then echo "FAIL: whole frames in Vulkan"; exit 1; fi
 grep -q "skipped=" "$out/results.txt" && { echo "FAIL: an API was skipped"; exit 1; }
 exit $code

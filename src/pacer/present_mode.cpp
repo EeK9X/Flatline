@@ -20,6 +20,7 @@ size_t SizeOf(VkStructureType type) {
     case VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_SCALING_CREATE_INFO_EXT: return sizeof(VkSwapchainPresentScalingCreateInfoEXT);
     case VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV: return sizeof(VkSwapchainLatencyCreateInfoNV);
     case VK_STRUCTURE_TYPE_SWAPCHAIN_DISPLAY_NATIVE_HDR_CREATE_INFO_AMD: return sizeof(VkSwapchainDisplayNativeHdrCreateInfoAMD);
+    case VK_STRUCTURE_TYPE_LATENCY_SUBMISSION_PRESENT_ID_NV: return sizeof(VkLatencySubmissionPresentIdNV);
     case VK_STRUCTURE_TYPE_PRESENT_ID_KHR: return sizeof(VkPresentIdKHR);
     case VK_STRUCTURE_TYPE_PRESENT_ID_2_KHR: return sizeof(VkPresentId2KHR);
     case VK_STRUCTURE_TYPE_DISPLAY_PRESENT_INFO_KHR: return sizeof(VkDisplayPresentInfoKHR);
@@ -128,9 +129,21 @@ Chains::Can Chains::Whole(VkSwapchainKHR chain) const {
     return c->wanted || Shared(c->game) ? Can::No : Can::FromTheStart;
 }
 
+// Its presents can't be changed: the game's own mode from here on (Can::No).
+void Chains::LeaveAlone(Chain& c) {
+    if (!c.switches) return;
+    c.made = c.game;
+    c.switches = false;
+    c.wanted = true;
+}
+
 const VkPresentInfoKHR* Chains::Present(const VkPresentInfoKHR* game, bool whole, Presenting& presenting) {
-    if (!game || game->swapchainCount != 1 || !game->pSwapchains) return game;
+    if (!game || !game->pSwapchains) return game;
     const std::lock_guard hold(m_lock);
+    if (game->swapchainCount != 1) {   // Several windows at once: their modes are left to the game.
+        for (uint32_t i = 0; i < game->swapchainCount; ++i) if (Chain* const c = Find(game->pSwapchains[i])) LeaveAlone(*c);
+        return game;
+    }
     Chain* const c = Find(game->pSwapchains[0]);
     if (!c || (!c->switches && !c->stripped)) return game;
     const auto* named = FindIn<VkSwapchainPresentModeInfoEXT>(game->pNext, kMode);
@@ -145,10 +158,8 @@ const VkPresentInfoKHR* Chains::Present(const VkPresentInfoKHR* game, bool whole
     const VkPresentModeKHR now = whole ? VK_PRESENT_MODE_FIFO_KHR : c->game;
     // The game's own present does it: it names this mode, or names none and the one in force stays.
     if ((named ? c->game : c->made) == now) { c->made = now; return game; }
-    if (!Without(game->pNext, kMode, presenting.copies, rest)) {   // Left as it is from here on (Can::No).
-        c->made = c->game;
-        c->switches = false;
-        c->wanted = true;
+    if (!Without(game->pNext, kMode, presenting.copies, rest)) {
+        LeaveAlone(*c);
         return game;
     }
     presenting.now = now;

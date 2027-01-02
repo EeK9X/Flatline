@@ -186,3 +186,22 @@ TEST(SomethingFlatlineDoesNotKnowBeforeTheListIsLeftAlone) {
     chains.Made(Handle(1), making, false);
     CHECK(chains.Whole(Handle(1)) == Chains::Can::No);
 }
+
+TEST(SeveralWindowsInOnePresentAreLeftToTheGame) {
+    Chains chains;
+    const Modes modes({kNow, kFifo});
+    for (int i = 1; i <= 2; ++i) {
+        Chains::Making making;
+        Chains::Plan(Game(kNow, &modes.info), true, making);
+        chains.Made(Handle(i), making, false);
+    }
+    const VkSwapchainKHR both[]{Handle(1), Handle(2)};
+    VkPresentInfoKHR info{};
+    info.sType = VK_STRUCTURE_TYPE_PRESENT_INFO_KHR;
+    info.swapchainCount = 2;
+    info.pSwapchains = both;
+    Chains::Presenting p;
+    CHECK(chains.Present(&info, true, p) == &info);
+    CHECK(chains.Whole(Handle(1)) == Chains::Can::No && chains.Whole(Handle(2)) == Chains::Can::No);
+    CHECK(!chains.AskForNew(Handle(1), true, 100'000));
+}

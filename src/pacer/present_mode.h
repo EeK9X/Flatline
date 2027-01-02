@@ -79,6 +79,7 @@ private:
         Ask ask;
     };
     Chain* Find(VkSwapchainKHR chain);
+    static void LeaveAlone(Chain& c);
 
     mutable std::mutex m_lock;
     std::vector<Chain> m_chains;
