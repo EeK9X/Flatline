@@ -40,7 +40,7 @@ report "THIRD-PARTY-NOTICES.txt names every vendored license" "$missing"
 # Every Guide link in the app opens a section that docs/GUIDE.md has (2.11).
 missing=""
 for anchor in $(grep -oE '#[a-z0-9-]+"' src/core/guide.h | tr -d '#"'); do
-  grep -E '^## ' docs/GUIDE.md | sed 's/^## //' | tr 'A-Z ' 'a-z-' | grep -qx "$anchor" || missing="$missing$anchor"$'\n'
+  grep -E '^##+ ' docs/GUIDE.md | sed 's/^##* //' | tr 'A-Z ' 'a-z-' | grep -qx "$anchor" || missing="$missing$anchor"$'\n'
 done
 grep -qE '#[a-z0-9-]+"' src/core/guide.h || missing="no links found in src/core/guide.h"
 report "every Guide link has its section" "$missing"

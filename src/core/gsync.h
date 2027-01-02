@@ -109,7 +109,9 @@ enum class PresentMethod { Native = 0, Layered = 1, Auto = 2 };
 const wchar_t* PresentMethodName(int value);
 // Status line for the G-SYNC tab: the value now, and the suggestion unless it is
 // already Prefer layered. value < 0: not read (no NVIDIA driver or no answer).
-std::wstring PresentMethodStatus(int value);
+// Frame doubling's tooltip: where it starts on this display. `split`: the driver's value now.
+std::wstring FrameDoublingTip(double hz, double minHz, uint32_t split);
+std::wstring PresentMethodStatus(int value);   // Empty where the switch says it all.
 // Why Prefer layered is the better choice, for the tooltip.
 const wchar_t* PresentMethodTip();
 

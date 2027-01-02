@@ -39,11 +39,11 @@ double TotalLight(double n, double tube, double ratio, double gain, int frames, 
 } // namespace
 
 TEST(SplitScreenSaysWhatItsRightHalfShows) {
-    CHECK(MotionSplitLabel(MotionMode::Steady, false, 0) == L"Steady motion");
-    CHECK(MotionSplitLabel(MotionMode::Steady, true, 0) == L"Steady motion");   // It needs no permission to strobe, and Flatline gives it none.
-    CHECK(MotionSplitLabel(MotionMode::CrtBeam, false, 0) == L"CRT beam");
+    CHECK(MotionSplitLabel(MotionMode::Steady, false, 0) == L"Steady Motion");
+    CHECK(MotionSplitLabel(MotionMode::Steady, true, 0) == L"Steady Motion");   // It needs no permission to strobe, and Flatline gives it none.
+    CHECK(MotionSplitLabel(MotionMode::CrtBeam, false, 0) == L"CRT Beam");
     CHECK(MotionSplitLabel(MotionMode::CrtBeam, false, 12) == L"Display check: 12 s left");   // Both halves look the same until it ends.
-    CHECK(MotionSplitLabel(MotionMode::BlackFrames, true, 0) == L"Black frames · check only");
+    CHECK(MotionSplitLabel(MotionMode::BlackFrames, true, 0) == L"Black Frames · check only");
 }
 
 TEST(MotionRatesAt144Hz) {
@@ -89,13 +89,13 @@ TEST(SteadyMotionRunsAtTheDisplaysOwnRate) {
     }
     CHECK(MotionRates(MotionMode::Steady, 0).empty());
     CHECK_EQ(MotionRateLabel(MotionMode::Steady, MotionRates(MotionMode::Steady, 143.99)[0]), std::wstring(L"144 pictures a second"));
-    CHECK_EQ(MotionOsdRowFor(MotionMode::Steady, 143990, true, static_cast<int32_t>(MotionState::Running)).text, std::wstring(L"Steady motion · on"));
+    CHECK_EQ(MotionOsdRowFor(MotionMode::Steady, 143990, true, static_cast<int32_t>(MotionState::Running)).text, std::wstring(L"Steady Motion · on"));
 }
 
 TEST(SteadyMotionIsInTheReportAndTheProfile) {
     MotionReport r;
     r.setting = r.game = r.loaded = r.steady = true;
-    r.choice = L"Steady motion";
+    r.choice = L"Steady Motion";
     r.dllVersion = kMotionSteadyDll;
     r.state = static_cast<int32_t>(MotionState::Running);
     r.checkOnly = true;   // The build may not strobe: that is not about this mode.
@@ -114,7 +114,7 @@ TEST(SteadyMotionIsInTheReportAndTheProfile) {
     CHECK(paced.find(L"slips in about 1480 s") != std::wstring::npos);
     CHECK(paced.find(L"7900 pictures (99.9 s); 79.1 pictures a second") != std::wstring::npos);
     r.steady = false;
-    CHECK(MotionReportText(r).find(L"  Steady motion:") == std::wstring::npos);
+    CHECK(MotionReportText(r).find(L"  Steady Motion:") == std::wstring::npos);
     CHECK(SteadyCostText(0, 0).empty());
 
     GameRule rule;
@@ -630,7 +630,7 @@ MotionReport ReadyReport() {
     MotionReport r;
     r.setting = true;
     r.game = true;
-    r.choice = L"CRT beam, 60 fps \u00B7 display at 120 Hz";
+    r.choice = L"CRT Beam, 60 fps \u00B7 display at 120 Hz";
     r.display = L"switched to 120 Hz from 144 Hz";
     r.loaded = true;
     r.dllVersion = kMotionReasonsDll;
@@ -650,7 +650,7 @@ TEST(MotionReportAlwaysSaysTheSettingAndTheGame) {
     CHECK(MotionReportText(none) == L"Motion clarity (experimental): setting on, this game: off, Flatline's limiter is not in the game\n");
     auto r = ReadyReport();
     const auto text = MotionReportText(r);
-    CHECK(Has(text, L"setting on, this game: CRT beam, 60 fps \u00B7 display at 120 Hz, display switched to 120 Hz from 144 Hz, state: ready, not showing\n"));
+    CHECK(Has(text, L"setting on, this game: CRT Beam, 60 fps \u00B7 display at 120 Hz, display switched to 120 Hz from 144 Hz, state: ready, not showing\n"));
     CHECK(Has(text, L"Setup: no step failed. For a first picture: shared images no, own swap chain no, game frame no, copy finished no (no shared fence)\n"));
     CHECK(Has(text, L"Window shown 0 times, frames handed over 0, pictures 0, game frames 0"));
     CHECK(Has(text, L"DirectX 11, refresh 120 Hz, 2 refreshes each, display timing not reported"));
@@ -759,27 +759,27 @@ TEST(MotionOverlayRowSaysTheModeTheRateAndWhetherItShows) {
     // No mode picked for the game: no row.
     CHECK(MotionOsdRowFor(MotionMode::Off, 60000, true, running).text.empty());
     auto row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, true, running);
-    CHECK_EQ(row.text, std::wstring(L"CRT beam · 60 fps"));
+    CHECK_EQ(row.text, std::wstring(L"CRT Beam · 60 fps"));
     CHECK(row.tone == MotionOsdTone::Showing);
     row = MotionOsdRowFor(MotionMode::BlackFrames, 71995, true, running);
-    CHECK_EQ(row.text, std::wstring(L"Black frames · 72 fps"));
+    CHECK_EQ(row.text, std::wstring(L"Black Frames · 72 fps"));
     // Picked, but not showing: the row says so instead of looking like it works.
     row = MotionOsdRowFor(MotionMode::BlackFrames, 60000, true, paused);
-    CHECK_EQ(row.text, std::wstring(L"Black frames · not showing"));
+    CHECK_EQ(row.text, std::wstring(L"Black Frames · not showing"));
     CHECK(row.tone == MotionOsdTone::Waiting);
     row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, true, off);
-    CHECK_EQ(row.text, std::wstring(L"CRT beam · not showing"));
+    CHECK_EQ(row.text, std::wstring(L"CRT Beam · not showing"));
     CHECK(row.tone == MotionOsdTone::Waiting);
     row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, false, running);   // Another game's status: not this game's.
-    CHECK_EQ(row.text, std::wstring(L"CRT beam · starting"));
+    CHECK_EQ(row.text, std::wstring(L"CRT Beam · starting"));
     CHECK(row.tone == MotionOsdTone::Waiting);
     for (const auto state : {unsupported, failed}) {
         row = MotionOsdRowFor(MotionMode::CrtBeam, 60000, true, state);
-        CHECK_EQ(row.text, std::wstring(L"CRT beam · can't run"));
+        CHECK_EQ(row.text, std::wstring(L"CRT Beam · can't run"));
         CHECK(row.tone == MotionOsdTone::CantRun);
     }
     row = MotionOsdRowFor(MotionMode::BlackFrames, 0, true, running);   // A 60 Hz display.
-    CHECK_EQ(row.text, std::wstring(L"Black frames · display too slow"));
+    CHECK_EQ(row.text, std::wstring(L"Black Frames · display too slow"));
     CHECK(row.tone == MotionOsdTone::CantRun);
 }
 
@@ -788,7 +788,7 @@ TEST(MotionCheckOnlyReadsAsCheckOnlyEverywhere) {
     // 1.64: the state has its own words, so nothing reads as "showing" while only measuring.
     CHECK(MotionStateName(checking).find(L"check only") != std::wstring::npos);
     const auto row = MotionOsdRowFor(MotionMode::BlackFrames, 60000, true, checking);
-    CHECK_EQ(row.text, std::wstring(L"Black frames · check only"));
+    CHECK_EQ(row.text, std::wstring(L"Black Frames · check only"));
     CHECK(MotionNoticeFor(checking, 0) == MotionNotice::Checking);
     CHECK(MotionNoticeFor(checking, checking) == MotionNotice::None);
 }
@@ -804,7 +804,7 @@ TEST(MotionSaysHowFarTheCheckIs) {
     p.clean = 45;
     CHECK(MotionStageText(MotionStageOf(p), p) == L"Checking your display: flashing starts after 2 minutes without a missed refresh (45 of 120 s).");
     const auto running = static_cast<int32_t>(MotionState::Running);
-    CHECK_EQ(MotionOsdRowFor(MotionMode::BlackFrames, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Black frames · checking"));
+    CHECK_EQ(MotionOsdRowFor(MotionMode::BlackFrames, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Black Frames · checking"));
     // The notice before it starts, only near the end of the check.
     CHECK(!MotionStartsSoon(MotionStageOf(p), p));
     p.clean = 112;
@@ -816,7 +816,7 @@ TEST(MotionSaysHowFarTheCheckIs) {
     CHECK(MotionStageOf(p) == MotionStage::NoStandby);
     p.strobing = true;
     CHECK(MotionStageOf(p) == MotionStage::Strobing);
-    CHECK_EQ(MotionOsdRowFor(MotionMode::BlackFrames, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Black frames · 72 fps"));
+    CHECK_EQ(MotionOsdRowFor(MotionMode::BlackFrames, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Black Frames · 72 fps"));
     p.strobing = false; p.state = StrobeProof::Checking; p.failures = 1; p.last = StrobeFault::Repeat; p.clean = 0; p.needed = 300;
     const auto again = MotionStageText(MotionStageOf(p), p);   // The next check takes longer.
     CHECK(again.find(L"Your display missed a refresh") != std::wstring::npos);
@@ -832,7 +832,7 @@ TEST(MotionSaysHowFarTheCheckIs) {
     CHECK(MotionStageText(MotionStageOf(p), p).find(L"until the game restarts") != std::wstring::npos);
     // Each reason names what to use instead, and only the last one can't be tried again.
     for (int32_t error : {kMotionErrorUnsteady, kMotionErrorNoTiming, kMotionErrorNoStandby, kMotionErrorMisses}) {
-        CHECK(MotionEndedText(error).find(L"Steady motion") != std::wstring::npos);
+        CHECK(MotionEndedText(error).find(L"Steady Motion") != std::wstring::npos);
         CHECK((MotionEndedStatus(error).find(L"check again") != std::wstring::npos) == (error != kMotionErrorMisses));
     }
     CHECK(MotionEndedStatus(kMotionErrorSlow).empty());
@@ -845,7 +845,7 @@ TEST(MotionSaysHowFarTheCheckIs) {
     CHECK(MotionWaitLength(15) == L"15 seconds");
     CHECK(MotionWaitLength(120) == L"2 minutes");
     // Steady motion has nothing to check.
-    CHECK_EQ(MotionOsdRowFor(MotionMode::Steady, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Steady motion · on"));
+    CHECK_EQ(MotionOsdRowFor(MotionMode::Steady, 72000, true, running, MotionStageOf(p)).text, std::wstring(L"Steady Motion · on"));
 }
 
 TEST(MotionPresenterShowsWhileItStrobesOrChecks) {
@@ -869,7 +869,7 @@ TEST(MotionLockVerdictNamesWhatTheFirstRealPcDid) {
 
 TEST(MotionReportHasTheLockCheckLines) {
     MotionReport r;
-    r.setting = true; r.game = true; r.choice = L"Black frames, 60 fps · display at 120 Hz"; r.loaded = true;
+    r.setting = true; r.game = true; r.choice = L"Black Frames, 60 fps · display at 120 Hz"; r.loaded = true;
     r.dllVersion = kMotionLockDll;
     r.state = static_cast<int32_t>(MotionState::Checking);
     r.api = L"DirectX 11"; r.refreshHz = 120; r.ratio = 2;
@@ -890,7 +890,7 @@ TEST(MotionReportHasTheLockCheckLines) {
 TEST(MotionReportHasTheLandingLines) {
     // 1.68: the numbers of the 1.66 check run on the first real PC, picture by picture.
     MotionReport r;
-    r.setting = true; r.game = true; r.choice = L"Black frames, 60 fps · display at 120 Hz"; r.loaded = true;
+    r.setting = true; r.game = true; r.choice = L"Black Frames, 60 fps · display at 120 Hz"; r.loaded = true;
     r.dllVersion = kMotionLandingDll;
     r.state = static_cast<int32_t>(MotionState::Checking);
     r.refreshHz = 120; r.ratio = 2; r.checkOnly = true; r.pictures = 17510;
@@ -941,7 +941,7 @@ TEST(DriverSyncTextNamesTheControlPanelSettings) {
 TEST(MotionReportJudgesRefreshesAndCountsWouldBeBlinks) {
     // 1.72: the period line tells noise from real changes; the blink line adds them up.
     MotionReport r;
-    r.setting = true; r.game = true; r.choice = L"Black frames, 60 fps · display at 120 Hz"; r.loaded = true;
+    r.setting = true; r.game = true; r.choice = L"Black Frames, 60 fps · display at 120 Hz"; r.loaded = true;
     r.dllVersion = kMotionPeriodDll;
     r.state = static_cast<int32_t>(MotionState::Checking);
     r.refreshHz = 120; r.ratio = 2; r.checkOnly = true; r.pictures = 51909;
@@ -967,7 +967,7 @@ TEST(MotionReportJudgesRefreshesAndCountsWouldBeBlinks) {
 TEST(MotionReportTellsLeftOutRefreshesAndHowWindowsShowsThePictures) {
     // 1.75: whole-refresh gaps are refreshes left out at a fixed rate; the present modes say whether G-SYNC could act.
     MotionReport r;
-    r.setting = true; r.game = true; r.choice = L"Black frames, 60 fps · display at 120 Hz"; r.loaded = true;
+    r.setting = true; r.game = true; r.choice = L"Black Frames, 60 fps · display at 120 Hz"; r.loaded = true;
     r.dllVersion = kMotionWholeDll;
     r.state = static_cast<int32_t>(MotionState::Checking);
     r.refreshHz = 120; r.ratio = 2; r.checkOnly = true; r.pictures = 63146; r.landPictures = 63113;
@@ -997,7 +997,7 @@ TEST(MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile) {
     // 1.83 (EeK's 1.81 report): motion clarity on since before 1.80, never turned on again: set when the game starts.
     CHECK(MotionFixedActionFor(true, false, false, false, false) == MotionFixedAction::Set);
     CHECK(MotionFixedActionFor(true, true, false, false, false) == MotionFixedAction::Set);    // Turned on now.
-    CHECK(MotionFixedActionFor(true, false, false, false, true) == MotionFixedAction::None);   // Unchecked in Apps that flicker: stays off...
+    CHECK(MotionFixedActionFor(true, false, false, false, true) == MotionFixedAction::None);   // Turned off in Flicker fix: stays off...
     CHECK(MotionFixedActionFor(true, true, false, false, true) == MotionFixedAction::Set);     // ...until turned on again.
     CHECK(MotionFixedActionFor(true, false, true, false, false) == MotionFixedAction::None);   // Already set (also by the user).
     CHECK(MotionFixedActionFor(false, false, true, true, false) == MotionFixedAction::Clear);  // Off: Flatline's own setting goes.
@@ -1010,7 +1010,7 @@ TEST(MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile) {
     CHECK(MotionFixedRefreshText(true, false, false, false, 0).find(L"not set in this game's NVIDIA profile, so G-SYNC can set the refresh") != std::wstring::npos);
     CHECK(MotionFixedRefreshText(true, true, true, false, 0) ==
           L"Fixed refresh: set in this game's NVIDIA profile for motion clarity; the game started before that, so G-SYNC runs until it is restarted");
-    CHECK(MotionFixedRefreshText(true, true, false, false, 4) == L"Fixed refresh: set in this game's NVIDIA profile (from Apps that flicker); on since the game started");
+    CHECK(MotionFixedRefreshText(true, true, false, false, 4) == L"Fixed refresh: set in this game's NVIDIA profile (from Flicker fix); on since the game started");
     MotionReport r;
     r.setting = true; r.game = true; r.loaded = true; r.dllVersion = kMotionLatchDll;
     r.state = static_cast<int32_t>(MotionState::Checking); r.refreshHz = 120; r.checkOnly = true;
@@ -1034,9 +1034,6 @@ TEST(GsyncStaysOnWhereMotionClarityCantRun) {
     // The last reason stays in the block while it runs.
     CHECK(!MotionCantRunInGame(MotionState::Running, kMotionErrorApi));
     CHECK(!MotionCantRunInGame(MotionState::Off, kMotionErrorApi));
-    CHECK(MotionDriverText(true, true, false, false, true, 0) == L"Flatline leaves G-SYNC on in this game.");
-    CHECK(MotionDriverText(true, true, false, false, true, 4) == L"Flatline leaves G-SYNC on in this game. Restart the game to get G-SYNC back.");
-    CHECK(MotionDriverText(true, true, true, false, true, 4).find(L"Apps that flicker") != std::wstring::npos);   // The user's own choice stays.
     CHECK(MotionFixedRefreshText(true, false, false, true, 4) ==
           L"Fixed refresh: not set in this game's NVIDIA profile. Motion clarity can't run in this game, so G-SYNC stays on");
 }
@@ -1070,20 +1067,6 @@ TEST(MotionTellsAPauseOnlyWhenItLastsAndIsntThePlayers) {
     CHECK(!MotionPauseWorthTelling(static_cast<int32_t>(MotionWait::Starting), 60000));
 }
 
-TEST(MotionTabSaysWhatFlatlineChangedInTheDriver) {
-    // 1.84 (EeK): motion clarity must say exactly what it changes, and where.
-    const auto set = MotionDriverText(true, true, true, true, false, 0);
-    CHECK(set.find(L"G-SYNC is off in this game's NVIDIA profile (Monitor Technology: Fixed Refresh)") != std::wstring::npos);
-    CHECK(set.find(L"It comes back when you pick Off.") != std::wstring::npos);
-    CHECK(set.find(L"Restart the game once") != std::wstring::npos);
-    CHECK(MotionDriverText(true, true, true, true, false, 4).find(L"Restart") == std::wstring::npos);
-    CHECK(MotionDriverText(true, true, true, false, false, 4).find(L"from G-SYNC > Apps that flicker") != std::wstring::npos);
-    CHECK(MotionDriverText(true, true, false, false, false, 0).find(L"G-SYNC is still on for this game") != std::wstring::npos);
-    CHECK(MotionDriverText(true, false, false, false, false, 0).find(L"Turns G-SYNC off in this game's NVIDIA profile, and back on when you pick Off.") != std::wstring::npos);
-    CHECK(MotionDriverText(false, true, false, false, false, -1).empty());   // No NVIDIA: nothing to say.
-    CHECK(MotionGamesText({}) == L"none");
-    CHECK(MotionGamesText({{L"screamer.exe", L"CRT beam"}, {L"game.exe", L"Black frames"}}) == L"game.exe (Black frames), screamer.exe (CRT beam)");
-}
 
 TEST(MotionReportTellsWhereTheProofStands) {
     // 1.89: core::StrobeGuard's answer, for the report.

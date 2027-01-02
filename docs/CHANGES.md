@@ -5,6 +5,42 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.25
+### Stable
+- A tidier window: explanations moved into tooltips, so point at a setting to read about it. Warnings and things you need to act on stay on screen
+- "Learn more" links appear only where a tooltip isn't enough, and the Guide link is in Settings > About
+- Switches no longer have the word "On" or "Off" beside them. Screen readers still say it
+- "Not a game" is now called "Ignore"
+- In Settings > Detection, "Ignored apps" and "Never ignored" are lists of check boxes instead of text boxes. Your lists are kept
+- "Apps that flicker" on the G-SYNC tab is now "Flicker fix", with a switch for each app. Your apps are kept
+- "Prefer layered on DXGI swapchain" is now a switch
+- Features that load into the game show one short line: "Warning: may trigger anti-cheat in online games"
+- HDR tab: shorter names, such as Brighter and Peak
+- New: press Alt+O in a game to open Flatline over it, and again to go back. Change or clear it in Settings > Shortcuts
+- Fixed: buttons, check boxes and switches flickered when the pointer moved over them
+- Fixed: "Fix this game's HDR" did nothing in some DirectX 11 and 12 games
+- Fixed: starting a game with "Make this game HDR" on now turns Windows HDR on, instead of asking you to restart every time
+
+### Experimental
+- Motion tab: the running game has its own switch beside its name, replacing the switch for all games. Games where motion clarity was off stay off
+- Motion tab: your other games are in a list with a switch each. Sort it by last played, name or date added, and show all games, or only those on or off
+- Click a game in that list to change its settings without starting it
+- Motion tab: display type, gamma, Split screen and strobing are now under Display settings
+- The Alt+M shortcut moved to Settings > Shortcuts
+- A tidier window: explanations moved into tooltips, so point at a setting to read about it. Warnings and things you need to act on stay on screen
+- "Learn more" links appear only where a tooltip isn't enough, and the Guide link is in Settings > About
+- Switches no longer have the word "On" or "Off" beside them. Screen readers still say it
+- "Not a game" is now called "Ignore"
+- In Settings > Detection, "Ignored apps" and "Never ignored" are lists of check boxes instead of text boxes. Your lists are kept
+- "Apps that flicker" on the G-SYNC tab is now "Flicker fix", with a switch for each app. Your apps are kept
+- "Prefer layered on DXGI swapchain" is now a switch
+- Features that load into the game show one short line: "Warning: may trigger anti-cheat in online games"
+- HDR tab: shorter names, such as Brighter and Peak
+- Lower the cap is now a switch, and its fps box shows only while it is on
+- Radeon Chill cap is now a switch (AMD cards, still not tried on a real one)
+- Still being tested, off by default: Lower the cap and Hide tearing (Overview, under Pacing); CPU temperature (Overlay tab); Radeon Chill cap and Flicker fix, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.25
+
 ## 2.24
 ### Stable
 none
@@ -25,7 +61,6 @@ none
 - Fixed: with Steady motion, menu highlights, scrolling text and parts of pixel art characters juddered when moving up or down
 - Fixed: the display check of Black frames and CRT beam could end early because of a stumble right after you pick a mode. A failing check takes about half a minute
 - Fixed: starting a game with "Make this game HDR" on now turns Windows HDR on, instead of asking you to restart every time
-- Switches no longer have the word "On" or "Off" beside them. Screen readers still say it
 - Fixed: buttons, check boxes and switches flickered when the pointer moved over them
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
 - Includes everything in Stable 2.19

@@ -41,7 +41,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     OsdGroupsListEveryItemOnce. Self-test: `--osd-preview` pictures.
 14. Shortcuts: Alt+F and Alt+M stay free for other apps while no game is in front; the report shortcut
     (Ctrl+Alt+D) works everywhere. UI: Experimental section (shortcut checks). Unit: shortcut_tests.
-15. Apps that flicker: apps you set stay checked after a restart, and Remove takes one off the list
+15. Flicker fix: apps you set stay on after a restart, and Remove takes one off the list
     (bugs EeK hit in 1.65 and 1.66). UI: Close, drag-size not kept.
 16. When ReShade or another tool wraps a game's swap chains, Flatline makes no test swap chain of its own and
     joins the game's next one (the Luma crash, 1.81). Unit: game_join_tests. Self-test: `--probe-selftest`.
@@ -79,7 +79,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 53. When Flatline closes, every game it capped runs free again, also the ones in the background; until then those keep their
     cap (bug fixed in 2.05). Test: pacer_host_test (Windows, or under Wine).
 54. Going back to Stable turns motion clarity off and takes its fixed refresh out of every game, and leaves the apps the user
-    checked in Apps that flicker (bug fixed in 2.05). Unit: MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile.
+    turned on in Flicker fix (bug fixed in 2.05). Unit: MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile.
     UI: Settings that come back after a restart (Stable build). The driver change itself: EeK's PC (no NVIDIA card on CI).
 
 55. Starting Flatline again from the same folder shows the one that is open and ends, so two never write over each other's
@@ -114,7 +114,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     After it goes off, "Automatically manage color for apps" is switched off and on again if it was on, and is never left
     off (bug fixed in 2.16). Unit: color_management_tests. UI: Every tab (HDR switch).
     "Make this game HDR" keeps its request while a game starts, and is in the game before it sets up its picture, however
-    fast it is (bugs fixed in 2.16, Experimental only). The screen shows the HDR picture and the report says so, and Steady motion runs with it. UI:
+    fast it is (bugs fixed in 2.16, Experimental only). The screen shows the HDR picture and the report says so, and Steady Motion runs with it. UI:
     SDR to HDR (small DirectX 11 and 12 games, on a test display). A real HDR display: EeK's PC.
     Turned on while a DirectX 11 or 12 game runs, it asks for a restart (bug fixed in 2.19). Windows HDR then goes on with the
     game and off when it closes, after a crash of Flatline too; HDR that was on before stays on (2.19, Experimental only).
@@ -131,16 +131,19 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Its Colors slider keeps brightness and grays (2.19). Unit: SdrHdrColorsMoveAwayFromGrayAndKeepTheRest.
     Fix this game's HDR is gray where there is no HDR to fix (2.19). Unit: HdrFixIsOfferedWhereThereIsHdrToFix. UI:
     `--other-gpu` run.
-66. Each Guide link opens its own section of docs/GUIDE.md, and the section exists (2.11). UI: Every tab (Guide links). Lint:
-    every Guide link has its section.
+66. Each Learn more link, and the Guide link in About, opens its own section of docs/GUIDE.md, and the section exists (2.11). UI: Every tab (Learn more links). Lint:
+    every link has its section.
 67. The download's THIRD-PARTY-NOTICES.txt has the license of everything Flatline includes, and an update removes the seven
     files it replaces (2.11). Lint: THIRD-PARTY-NOTICES.txt names every vendored license.
 68. With a mod that turns FSR into DLSS (OptiScaler), the quality shown is the one that fits the resolution, "Latest" shows as a
     preset, and the report says what the game and the driver ask for (2.12). Unit:
     DlssModeFollowsTheSizeWhenAModTurnsFsrIntoDlss. The driver's per-game preset, read by the game's full path: no NVIDIA
     card on CI.
-69. Not a game, the check box beside the game's name, stops measuring the app and saves it. The app stays on the Overview until
-    a game is measured, so another click undoes it (2.13). UI: `--other-gpu` run (Not a game).
+86. Ignored apps and Never ignored (Settings > Detection) have a row with a check box per app; an unchecked one is off the list at
+    once and can be put back until the section closes (2.25). Unit: game_filter_tests. UI: Settings that come back after a restart.
+87. "Learn more" starts 12 DIP after its text and is centered on its capitals at every size (2.25). UI: Every tab (Learn more).
+69. Ignore, the check box beside the game's name, stops measuring the app and saves it. The app stays on the Overview until
+    a game is measured, so another click undoes it (2.13). UI: `--other-gpu` run (Ignore).
 70. The overlay's switch is the first setting on the Overlay tab, Export report is in Settings > Reports, and the Overview ends in two
     equal buttons (2.13). UI: Overview and Overlay rows.
 72. On every tab and in every Settings section, buttons, lists and fields are 32 px tall and at least 8 px apart, rows start at the same left
@@ -205,7 +208,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Self-test: `--motion-selftest` (fails the build).
     Strobing at any game frame rate (1.97, behind the same check) keeps its own time and never holds the game.
     Unit: StrobingKeepsItsOwnTimeAtAnyFrameRate, StrobedPicturesAreMovedOnToo. Self-test: the any-rate runs.
-45. Steady motion (Experimental, off until picked for a game) shows a new picture on every refresh, moved on to where things
+45. Steady Motion (Experimental, off until picked for a game) shows a new picture on every refresh, moved on to where things
     are by then, whatever the game's frame rate. It never darkens or pulses, shows still pictures, cuts and a frame's own
     refresh exactly as the game drew them, holds no frame back, and stops with a message when the graphics card has no
     time for it (1.97). A frame whose motion is unclear after a hitch is shown as the game drew it (1.99).
@@ -229,15 +232,18 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Straight on the graphics card: reports from users.
 26. In-game shortcuts (off by default): on, they show 4 free keys, are saved, and stay free while
     no game is in front (1.81). Unit: ingame_keys_tests. UI: Experimental section (Shortcuts checks).
-27. The Motion tab names the game in front, what Flatline changed for it in the driver, and the games it is on
-    in (1.84). Unit: MotionTabSaysWhatFlatlineChangedInTheDriver. UI: Experimental section (Motion checks).
+27. The Motion tab starts with the running game, its switch and one short status line; the rest is in tooltips (2.25).
+    Unit: MotionStatusLineAndItsTooltip. UI: MotionGamesRun.
+85. Motion clarity is on or off per game only. Every game it was on in stays in a list, sorted and filtered as chosen, with a
+    switch each; off keeps its mode, and games stay off where the old switch for all games was off (2.25).
+    Unit: motion_list_tests. UI: MotionGamesRun.
 28. The overlay never costs motion clarity a refresh: it is raised only when something covers it, and drawn inside
     motion clarity's picture when it fits (1.84, 1.85). Unit: OsdIsRaisedOnlyWhenSomethingCoversIt,
     OsdIsDrawnInsideMotionClarityOnlyWhenItFits, OsdShareHandsOverWholePicturesOnly.
     Nothing strobes without the display's own proof, and one miss ends it with the next picture (1.89). A frozen PC
     shows a steady picture, and strobing starts gently.
     Unit: strobe_guard_tests. Self-test: `--motion-selftest` (freeze and ease runs).
-46. Black frames and CRT beam can strobe in the Experimental build only, after their flicker warning is accepted. The game keeps
+46. Black Frames and CRT Beam can strobe in the Experimental build only, after their flicker warning is accepted. The game keeps
     its own brightness until the display has passed the check; then the picture dims over two seconds and the strobing starts by
     itself. It also stops when Flatline is gone (1.98). Unit: OnlyTheExperimentalBuildMayStrobeAndOnlyAfterTheWarning,
     ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs, StrobingStopsWhenFlatlineIsGone. Self-test: `--motion-selftest` (game and
@@ -245,7 +251,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 84. Split screen (Motion tab, Experimental) shows a line and what each half shows; during the display check the time left. The left
     half keeps the game's own frames while the right half strobes or is moved on (2.24). Unit: SplitScreenSaysWhatItsRightHalfShows,
     steady_gpu_test (Windows). Self-test: `--motion-selftest` (split and flat-split runs).
-76. The check of Black frames and CRT beam never slows the game, and ends within half a minute with a reason where it can't
+76. The check of Black Frames and CRT Beam never slows the game, and ends within half a minute with a reason where it can't
     pass (bugs fixed in 2.17, Experimental only). The stumble after picking a mode in a running game doesn't end it. Unit: TheSteadyPictureInWaitingNeverTakesARefreshOfItsOwn,
     CheckingTheDisplayNeverSlowsTheGame, ACheckThatCantPassEndsInHalfAMinute,
     PickingAModeInARunningGameDoesntEndTheCheck,

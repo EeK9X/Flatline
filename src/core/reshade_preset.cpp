@@ -226,7 +226,7 @@ void SetSdrHdr(PresetImport& out, double peakNits, bool srgb) {
     out.sdrHdrSrgb = srgb;
     out.changes = true;
     out.applied.push_back(L"Make this game HDR: on");
-    out.applied.push_back(L"Peak highlights: " + Nits(out.sdrHdrPeakNits));
+    out.applied.push_back(L"Peak: " + Nits(out.sdrHdrPeakNits));
     out.applied.push_back(std::wstring(L"Lighter shadows (sRGB curve): ") + OnOff(srgb));
 }
 
@@ -257,7 +257,7 @@ void ImportPumbo(const Reader& r, PresetImport& out) {
     // 1.51: "By luminance and max channel" (6) and "By max channel" (5) match Bright colors.
     const int method = r.Int("AUTO_HDR_METHOD");
     out.sdrHdrHighlights = method == 5 || method == 6 ? 2 : 1;
-    out.applied.push_back(std::wstring(L"Highlights: ") + (out.sdrHdrHighlights == 2 ? L"Highlights and colors" : L"Brighter highlights"));
+    out.applied.push_back(std::wstring(L"Highlights: ") + (out.sdrHdrHighlights == 2 ? L"Brighter with colors" : L"Brighter"));
     if (in == 3) out.skipped.push_back(L"Input color space gamma 2.4 (Flatline uses gamma 2.2)");
     AddUnused(out, r.Unused({"IN_COLOR_SPACE", "OUT_COLOR_SPACE", "AUTO_HDR_METHOD", "AUTO_HDR_MAX_NITS"}));
 }

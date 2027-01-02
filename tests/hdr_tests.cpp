@@ -302,9 +302,9 @@ TEST(HdrSummaryNamesWhoMadeTheHdr) {
     game.name = L"MARVEL Cosmic Invasion";
     game.signal = HdrSignal::Scrgb;
     game.madeBy = HdrMadeBy::Phosphor;
-    CHECK(HdrGameSummary(game) == L"Output: HDR, made by Phosphor");
+    CHECK(HdrGameSummary(game) == L"Output: HDR, converted by Phosphor");
     game.madeBy = HdrMadeBy::Flatline;
-    CHECK(HdrGameSummary(game).find(L"made by Flatline") != std::wstring::npos);
+    CHECK(HdrGameSummary(game).find(L"converted by Flatline") != std::wstring::npos);
 }
 
 // 2.11: the Windows HDR switch.

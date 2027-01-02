@@ -51,36 +51,37 @@ constexpr UINT kPressMessage = WM_APP + 0x3A1;
 constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3, kUnboxedMessage = WM_APP + 0x3A4;
 constexpr int kIdTabFirst = 1001, kIdPageFirst = 1011, kTabCount = 7;
 constexpr int kSettingsTab = 6;
-constexpr int kHdrTab = 5, kIdHdrFixOn = 1982, kIdSdrHdrOn = 2102, kIdSdrHdrStatus = 2109, kIdHdrGameHeader = 1955;   // 1.42, 1.43
-constexpr int kIdExclusions = 1415, kIdAllow = 1673;   // Never and Always treat as games
+constexpr int kHdrTab = 5, kIdHdrFixOn = 1982, kIdSdrHdrOn = 2102, kIdSdrHdrStatus = 2109, kIdHdrGameHeader = 1955, kIdHdrGame = 1956;   // 1.42, 1.43
+constexpr const wchar_t* kInHdr = L"HDR, converted by Flatline";   // The HDR tab, under the game's name.
+constexpr int kIdExclusions = 1415, kIdAllow = 1673;   // Ignored apps and Never ignored
 constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8, kSectionCount = 9;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
 constexpr int kIdAboutText = 1650, kIdUpdate = 1651, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
 constexpr int kIdGameName = 1100, kIdShowOverlay = 1105, kIdShowOverlayLabel = 1725, kIdScreenHeader = 1610, kIdLookHeader = 1233, kIdItemsHeader = 1211, kIdExport = 1106, kIdLimiterStatus = 1111, kIdNotGame = 1128, kIdFindConflicts = 1190, kIdCornerLabel = 1200, kIdCornerFirst = 1220, kIdPresetFirst = 1285, kIdDesignFirst = 1601, kIdStutterLine = 1707, kIdGroupFirst = 1280, kGroupCount = 5, kIdOverlayMore = 1709, kIdLayoutFirst = 1226, kIdHdrMore = 2125, kIdLatencyShowFirst = 1790;   // Overview and Overlay
 constexpr int kReportsSection = 4;
-constexpr int kIdExpHint = 2140, kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
+constexpr int kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
 constexpr int kIdResetWindowSize = 1860;
-constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
-constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1759, kIdMotionStrobeLine = 1760, kIdMotionStrobeSetup = 1761;   // 1.84: per game, first.
+constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1743;
+constexpr int kIdMotionGame = 1732, kIdMotionTitle = 1754, kIdMotionBack = 1755, kIdMotionDisplayHeader = 1757, kIdMotionGamesHeader = 1758, kIdMotionSort = 1759, kIdMotionList = 1760, kIdMotionStrobeLine = 1762, kIdMotionStrobeSetup = 1763;   // 1.84: per game, first.
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
 constexpr int kIdOsdItemCpuTemp = 1240 + 30, kIdCpuTempNote = 1239, kIdCpuSource = 1687;   // main.cpp kIdItemFirst + OsdItem::CpuTemp, and its note (2.24)
 constexpr int kIdOsdItemRealFps = 1240 + 35;                 // main.cpp kIdItemFirst + OsdItem::RealFps (2.02)
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34, kIdOsdItemGraph = 1240 + 3, kIdOsdItemLatency = 1240 + 31;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
-constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748, kIdOpenHotkey = 1685;         // The overlay and motion clarity shortcut fields.
-constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
+constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1747, kIdOpenHotkey = 1685;         // The overlay and motion clarity shortcut fields.
+constexpr int kShortcutsSection = 1, kDetectionSection = 3, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
 constexpr int kIdEngineFirst = 1125;   // Method: Flatline, Driver, Game.
 constexpr int kIdPacingFirst = 1475;   // Smooth, Low latency, NVIDIA (2.11).
 constexpr int kIdAboutSource = 2220, kIdAboutCreditsToggle = 2221, kIdAboutCredits = 1659, kIdAboutNotices = 2222;   // 2.11
 constexpr int kIdHdrDisplayHeader = 1951;   // 2.15: a title that closes its group
-constexpr int kIdHdrSwitch = 2230, kIdGuideFirst = 2240;   // 2.11: Windows HDR; the Guide links (limiter, G-SYNC, motion, HDR, experimental)
+constexpr int kIdHdrSwitch = 2230, kIdGuideFirst = 2240;   // 2.11: Windows HDR; the Guide link in About, then Learn more (motion, strobing, HDR)
 constexpr int kIdLoadCap = 2200, kIdLoadCapLow = 2201;   // 1.90: the load-based cap on the Overview, Experimental build only
 constexpr int kIdHideTearing = 2260, kIdTearWay = 2262, kIdTearLineLabel = 2263, kIdTearLine = 2264;   // 2.24: Hide tearing, the same
-constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
+constexpr int kIdExpMotion = 2180;   // 1.60: the game's switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
-constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
+constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Flicker fix (Xbox app, Edge, Chrome, Discord first)
 constexpr int kIdGsyncStatus = 1621, kIdGsyncRestart = 1622, kIdFlickerHeader = 1870, kIdFlickerHint = 1871, kIdAmdCapHeader = 2210, kIdAmdCap = 2211, kIdAmdCapHint = 2212;   // 1.93: AMD and Intel cards
 constexpr int kBaseClientW = 372;     // default client width at 100%, DIPs
 const wchar_t* kTabNames[kTabCount] = {L"overview", L"overlay", L"analyzer", L"gsync", L"motion", L"hdr", L"settings"};
@@ -187,6 +188,13 @@ std::wstring Text(HWND hwnd) {
     GetWindowTextW(hwnd, s.data(), n + 1);
     s.resize(static_cast<size_t>(n));
     return s;
+}
+
+// The keys in a shortcut's field: GetWindowText doesn't read another program's text fields.
+std::wstring Keys(HWND field) {
+    wchar_t text[100]{};
+    if (field) SendMessageW(field, WM_GETTEXT, std::size(text), reinterpret_cast<LPARAM>(text));
+    return text;
 }
 
 // The chosen row of a drop-down list (Windows gives no window text for another process's combo box).
@@ -640,6 +648,7 @@ std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<
         }
     for (const auto* a : starts) {
         const LONG indent = a->r.left - pageLeft;
+        if (a->id >= kIdFlickerAppFirst && a->id < kIdFlickerAppFirst + 24) continue;   // In the box of Flicker fix.
         if (indent > px(7) && indent < px(40) && std::abs(indent - px(24)) > 1) problems.push_back(std::to_wstring(indent) + L" px indent: " + name(*a));
     }
     // Lists and fields that end a few pixels apart.
@@ -777,6 +786,122 @@ void MouseAt(POINT screen, DWORD flags, DWORD data = 0) {
     INPUT i{};
     i.type = INPUT_MOUSE; i.mi.dwFlags = flags; i.mi.mouseData = data;
     SendInput(1, &i, sizeof(INPUT));
+}
+
+// The rows of a list: each app or game with its state, as a screen reader gets it.
+std::wstring Row(HWND list, int row) {
+    wchar_t text[300]{};
+    const LRESULT length = SendMessageW(list, LB_GETTEXTLEN, static_cast<WPARAM>(row), 0);
+    if (length > 0 && length < static_cast<LRESULT>(std::size(text))) SendMessageW(list, LB_GETTEXT, static_cast<WPARAM>(row), reinterpret_cast<LPARAM>(text));
+    return text;
+}
+std::vector<std::wstring> ListRows(HWND list) {
+    std::vector<std::wstring> rows;
+    for (LRESULT i = 0, count = list ? SendMessageW(list, LB_GETCOUNT, 0, 0) : 0; i < count; ++i) rows.push_back(Row(list, static_cast<int>(i)));
+    return rows;
+}
+void PressRow(HWND list, int row, WORD key) {
+    SendMessageW(list, LB_SETCURSEL, static_cast<WPARAM>(row), 0);
+    PostMessageW(list, WM_KEYDOWN, key, 1);
+    Pause(1200);
+}
+
+// 2.25 (EeK): "Learn more" starts 12 DIP after its text or switch, and its capitals are at the height of that text's.
+// Measured on the picture. Gives one line per miss.
+std::vector<std::wstring> LearnMoreProblems(HWND main, HWND page, UINT dpi, int& seen) {
+    LayoutPage p{page, {}};
+    EnumChildWindows(page, CollectLayout, reinterpret_cast<LPARAM>(&p));
+    int w = 0, h = 0;
+    const auto pixels = Capture(main, w, h);
+    RECT window{}, visible{};
+    GetWindowRect(main, &window);
+    GetWindowRect(page, &visible);
+    std::vector<std::wstring> problems;
+    const auto onPicture = [&](int id) { RECT r{}; GetWindowRect(Control(main, id), &r); OffsetRect(&r, -window.left, -window.top); return r; };
+    const auto drawn = [&](LONG x, LONG y, uint32_t empty) {
+        const uint32_t c = pixels[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
+        int off = 0;
+        for (int shift : {0, 8, 16}) off += std::abs(static_cast<int>((c >> shift) & 255) - static_cast<int>((empty >> shift) & 255));
+        return off > 90;
+    };
+    for (const auto& link : p.items) {
+        if (link.label != L"Learn more" || pixels.empty()) continue;
+        const LayoutItem* before = nullptr;
+        for (const auto& b : p.items)
+            if (&b != &link && !b.boxed && b.r.left < link.r.left && std::min(b.r.bottom, link.r.bottom) - std::max(b.r.top, link.r.top) > (link.r.bottom - link.r.top) / 2) before = &b;
+        if (!before) continue;   // On a line of its own.
+        const RECT l = onPicture(link.id), b = onPicture(before->id);
+        if (std::min(l.top, b.top) + window.top < visible.top || std::max(l.bottom, b.bottom) + window.top > visible.bottom || l.left < 1 || l.right > w) continue;
+        ++seen;
+        const uint32_t empty = pixels[static_cast<size_t>(l.top) * static_cast<size_t>(w) + static_cast<size_t>(l.left - 1)];
+        const auto column = [&](LONG x, const RECT& r) { for (LONG y = r.top; y < r.bottom; ++y) if (drawn(x, y, empty)) return true; return false; };
+        LONG start = l.left, end = l.left;
+        while (start < l.right && !column(start, l)) ++start;
+        while (end > b.left && !column(end - 1, b)) --end;
+        const int gap = MulDiv(static_cast<int>(start - end), 96, static_cast<int>(dpi));
+        if (gap < 11 || gap > 14) problems.push_back(std::to_wstring(gap) + L" DIP before Learn more, after \"" + before->label + L"\"");
+        // The first letter of both is a capital: its top and bottom, doubled middle.
+        const auto middle = [&](RECT r) {
+            while (r.left < r.right && !column(r.left, r)) ++r.left;
+            LONG last = r.left, top = r.bottom, bottom = r.top;
+            while (last < r.right && column(last, r)) ++last;
+            for (LONG x = r.left; x < last; ++x)
+                for (LONG y = r.top; y < r.bottom; ++y) if (drawn(x, y, empty)) { top = std::min(top, y); bottom = std::max(bottom, y + 1); }
+            return top + bottom;
+        };
+        const LONG off = middle(l) - middle(b);
+        if (std::abs(off) > 2) problems.push_back(std::to_wstring(off) + L" half pixels off: Learn more beside \"" + before->label + L"\"");
+    }
+    return problems;
+}
+
+// 2.25: the Motion tab's list of games. Two games had a mode while the old switch for all games was off.
+void MotionGamesRun(HANDLE process, HWND main, const fs::path& app) {
+    const auto profile = [&](const wchar_t* name) { return ReadFileText(app / L"Profiles" / L"Apps" / (std::wstring(name) + L".exe.ini")); };
+    const auto shown = [&](int id) { HWND control = Control(main, id); return control && IsWindowVisible(control); };
+    Click(main, kIdTabFirst + kMotionTab, 1200);
+    HWND list = Control(main, kIdMotionList), page = Control(main, kIdPageFirst + kMotionTab);
+    Check(Text(Control(main, kIdMotionGamesHeader)) == L"Your games (2)" && shown(kIdMotionList), L"Motion: the games it was turned on in have a list");
+    Check(Text(Control(main, kIdMotionSort)) == L"Sort by: Name" || Contains(Text(Control(main, kIdMotionSort)), L"A to Z"), L"Motion: the list says how it is sorted (is \"" + Text(Control(main, kIdMotionSort)) + L"\")");
+    Check(ListRows(list) == std::vector<std::wstring>{L"lowlatency.exe, off, Steady Motion", L"smooth.exe, off, Steady Motion"}, L"Motion: a game stays off where the old switch for all games was off, and keeps its mode");
+    PressRow(list, 1, VK_SPACE);
+    if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) { Press(asked, IDOK); Pause(1000); }
+    Check(Row(list, 1) == L"smooth.exe, on, Steady Motion" && Contains(profile(L"smooth"), L"motion=steady-motion") && Contains(profile(L"lowlatency"), L"motion=off"), L"Motion: the switch in a row turns it on in that game only");
+    PressRow(list, 1, VK_RETURN);
+    HWND onOff = Control(main, kIdExpMotion), modes = Control(main, kIdMotionMode);
+    Check(shown(kIdExpMotion) && Text(onOff) == L"smooth.exe" && SendMessageW(onOff, BM_GETCHECK, 0, 0) == BST_CHECKED && shown(kIdMotionBack), L"Motion: a game picked in the list comes to the top with its switch");
+    Check(ListRows(list).size() == 1 && Text(Control(main, kIdMotionGamesHeader)) == L"Other games (1)", L"Motion: the game on top isn't repeated in the list");
+    wchar_t first[64]{};
+    if (modes) SendMessageW(modes, CB_GETLBTEXT, 0, reinterpret_cast<LPARAM>(first));
+    Check(shown(kIdMotionMode) && std::wstring(first) == L"Steady Motion", L"Motion: Steady Motion is the first mode offered (is \"" + std::wstring(first) + L"\")");
+    RECT status{}, mode{};
+    GetWindowRect(Control(main, kIdMotionStatus), &status);
+    GetWindowRect(modes, &mode);
+    Check(shown(kIdMotionStatus) && Text(Control(main, kIdMotionStatus)) == L"Not running" && status.bottom <= mode.top, L"Motion: one short status line above the settings (is \"" + Text(Control(main, kIdMotionStatus)) + L"\")");
+    const UINT dpi = GetDpiForWindow(main);
+    Click(main, kIdMotionDisplayHeader, 600);
+    FitCheck fit{main, ClientSize(main).cx, 0, 0, {}};
+    EnumChildWindows(page, CheckFit, reinterpret_cast<LPARAM>(&fit));
+    Check(fit.count > 0 && fit.outside == 0, L"Motion (on): every control fits inside the window" + (fit.outside ? L" (first " + fit.first + L")" : L""));
+    const auto layout = LayoutProblems(page, dpi);
+    Check(layout.empty(), L"layout, Motion (on): spacing, sizes, edges, columns and text length (" + std::to_wstring(layout.size()) + L" misses)");
+    for (const auto& problem : layout) Log(L"    " + problem);
+    int switches = 0;
+    const auto wrong = SwitchProblems(main, page, dpi, switches);
+    Check(switches > 0 && wrong.empty(), L"switches, Motion (on): no word beside them, and their state in their name");
+    for (const auto& problem : wrong) Log(L"    " + problem);
+    Shot(main, L"02-tab-4-motion-on-dark");
+    Click(main, kIdMotionDisplayHeader, 400);
+    // Turning it on counts as a change for Before and after.
+    ClickLater(main, kIdExpCompare);
+    HWND compare = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
+    const std::wstring text = compare ? DialogText(compare) : L"";
+    Check(Contains(text, L"Since your change on") && !Contains(text, L"Nothing to compare yet"), L"Before and after: counts from the motion clarity switch");
+    if (compare) Press(compare, IDOK);
+    Click(main, kIdExpMotion, 1000);
+    Check(!shown(kIdMotionMode) && Contains(profile(L"smooth"), L"motion=off") && Contains(profile(L"smooth"), L"motion-kept=steady-motion"), L"Motion: its switch turns it off again and the game keeps its mode");
+    Click(main, kIdMotionBack, 800);
+    Check(shown(kIdMotionGame) && !shown(kIdExpMotion) && ListRows(list).size() == 2, L"Motion: Current game goes back, here to no game");
 }
 
 // Visible windows that aren't Flatline's: what a random click opened would cover the tests after it.
@@ -1104,7 +1229,7 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         Check(!IsWindowEnabled(Control(main, kIdHdrFixOn)), L"HDR: Fix this game's HDR is gray while Make this game HDR is on");
         Click(main, kIdSdrHdrOn, 800);
         Check(!on(kIdSdrHdrOn), L"Load question: turning a feature off never asks");
-        // 2.13: Not a game is a check box beside the name, and the app stays there so another click undoes it.
+        // 2.13: Ignore is a check box beside the name, and the app stays there so another click undoes it.
         const fs::path settings = folder / L"Profiles" / L"Flatline.ini";
         const auto named = [&] { return Contains(Text(Control(main, kIdGameName)), L"standingame"); };
         const auto excluded = [&] {   // As saved: Windows gives no window text for another process's edit field.
@@ -1113,19 +1238,19 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
             return from != std::wstring::npos && Contains(saved.substr(from, saved.find(L'\n', from + 1) - from), L"standingame.exe");
         };
         Click(main, kIdTabFirst, 1000);
-        Check(named() && shown(Control(main, kIdNotGame)) && !on(kIdNotGame), L"Not a game: a check box beside the game's name, off");
+        Check(named() && shown(Control(main, kIdNotGame)) && !on(kIdNotGame), L"Ignore: a check box beside the game's name, off");
         RECT name{}, box{};
         GetWindowRect(Control(main, kIdGameName), &name);
         GetWindowRect(Control(main, kIdNotGame), &box);
-        Check(box.left >= name.right && box.left - name.right < 100 && box.top == name.top, L"Not a game: right after the name, on the same line");
+        Check(box.left >= name.right && box.left - name.right < 100 && box.top == name.top, L"Ignore: right after the name, on the same line");
         Click(main, kIdNotGame, 2500);
-        Check(on(kIdNotGame) && waitFor(excluded, 5000), L"Not a game: a click marks the app and saves it");
-        Check(named() && shown(Control(main, kIdNotGame)), L"Not a game: the marked app stays on the Overview");
+        Check(on(kIdNotGame) && waitFor(excluded, 5000), L"Ignore: a click marks the app and saves it");
+        Check(named() && shown(Control(main, kIdNotGame)), L"Ignore: the marked app stays on the Overview");
         Shot(main, L"not-a-game");
         Click(main, kIdNotGame, 1000);
-        Check(!on(kIdNotGame) && waitFor([&] { return !excluded(); }, 5000) && named(), L"Not a game: another click undoes it in the same place");
+        Check(!on(kIdNotGame) && waitFor([&] { return !excluded(); }, 5000) && named(), L"Ignore: another click undoes it in the same place");
         ToFront(game.window);
-        Check(waitFor([&] { return IsWindowEnabled(Control(main, kIdSdrHdrOn)) != 0; }, 15000), L"Not a game: undone, the app is a game again");
+        Check(waitFor([&] { return IsWindowEnabled(Control(main, kIdSdrHdrOn)) != 0; }, 15000), L"Ignore: undone, the app is a game again");
         {   // 2.24: Alt+O opens Flatline over the game and goes back to it.
             const auto press = [&](WORD key) {
                 INPUT in[4]{};
@@ -1195,7 +1320,7 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         HWND box = Control(main, kIdAmdCap);
         Check(Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"AMD cap: labeled (experimental) and off by default");
         for (int i = 0; i < 4; ++i)
-            Check(SendMessageW(Control(main, kIdFlickerAppFirst + i), BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"AMD apps that flicker: app " + std::to_wstring(i + 1) + L" is off by default");
+            Check(SendMessageW(Control(main, kIdFlickerAppFirst + i), BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"AMD flicker fix: app " + std::to_wstring(i + 1) + L" is off by default");
         Pause(8000);
         Check(chillIs(0, 60, 120) && get(L"freesync") == 4, L"AMD: nothing in the driver changes while the switches are off");
         Click(main, kIdAmdCap, 500);
@@ -1218,8 +1343,9 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         {   // Motion clarity's flicker warning (1.98): here because this run has a game. Nothing to do with the card.
             const fs::path ini2 = folder / L"Profiles" / L"Flatline.ini";
             Click(main, kIdTabFirst + kMotionTab, 1000);
+            Click(main, kIdMotionDisplayHeader, 500);
             Click(main, kIdExpMotion, 1000);
-            HWND modes = Control(main, kIdMotionMode);
+            HWND modes = Control(main, kIdMotionMode);   // Steady Motion, Black Frames, CRT Beam, and Display Strobing once it is set up.
             const auto pick = [&](int index) {
                 SendMessageW(modes, CB_SETCURSEL, index, 0);
                 PostMessageW(GetParent(modes), WM_COMMAND, MAKEWPARAM(kIdMotionMode, CBN_SELCHANGE), reinterpret_cast<LPARAM>(modes));
@@ -1230,17 +1356,17 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
                 for (int tries = 0; tries < 3 && !asked; ++tries) { pick(index); asked = WaitWindow(Pid(process), L"Flatline.Dialog", 3000); }
                 return asked;
             };
-            HWND warning = pickAndAsk(2);
+            HWND warning = pickAndAsk(1);
             const auto text = warning ? DialogText(warning) : std::wstring();
-            Check(Contains(text, L"Black frames: flicker warning") && Contains(text, L"epilepsy") && Contains(text, L"starts by itself") && Contains(text, L"flashes"), L"Motion: picking Black frames warns about flicker first");
+            Check(Contains(text, L"Black Frames: flicker warning") && Contains(text, L"epilepsy") && Contains(text, L"starts by itself") && Contains(text, L"flashes"), L"Motion: picking Black Frames warns about flicker first");
             if (warning) { Shot(warning, L"motion-flicker-warning"); Press(warning, IDCANCEL); }
-            Check(warning && waitFor([&] { return !IsWindow(warning) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 0; }, 5000) && !Contains(ReadFileText(ini2), L"motionStrobeWarned=1"), L"Motion: Cancel leaves the mode off and the warning not accepted");
-            warning = pickAndAsk(2);
+            Check(warning && waitFor([&] { return !IsWindow(warning) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 0; }, 5000) && !Contains(ReadFileText(ini2), L"motionStrobeWarned=1"), L"Motion: Cancel leaves the mode as it was and the warning not accepted");
+            warning = pickAndAsk(1);
             Check(warning != nullptr, L"Motion: the warning comes back until it is accepted");
             if (warning) { PostMessageW(warning, kPressMessage, 101, 0); Press(warning, IDOK); }   // 101: OLED.
-            Check(waitFor([&] { return Contains(ReadFileText(ini2), L"motionStrobeWarned=1") && Contains(ReadFileText(ini2), L"motionPanel=1"); }, 5000) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 2, L"Motion: accepted, the mode is on and the answer is saved");
+            Check(waitFor([&] { return Contains(ReadFileText(ini2), L"motionStrobeWarned=1") && Contains(ReadFileText(ini2), L"motionPanel=1"); }, 5000) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 1, L"Motion: accepted, the mode is on and the answer is saved");
             Shot(main, L"motion-black-frames");
-            pick(3);
+            pick(2);
             Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500), L"Motion: it asks only once");
             pick(0);
             Pause(500);
@@ -1279,42 +1405,42 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
                 Press(question, IDOK);
                 return true;
             };
-            Check(SendMessageW(modes, CB_GETCOUNT, 0, 0) == 4, L"Motion: no mode for the display's strobing until it is set up");
+            Check(SendMessageW(modes, CB_GETCOUNT, 0, 0) == 3, L"Motion: no mode for the display's strobing until it is set up");
             Check(setUp(1, 0, true), L"Motion: display strobing is set up in four steps");
-            Check(waitFor([&] { return Contains(ReadFileText(ini2), L":1:") && SendMessageW(modes, CB_GETCOUNT, 0, 0) == 5; }, 5000), L"Motion: seen flashing, the display is saved and its mode is in the list");
+            Check(waitFor([&] { return Contains(ReadFileText(ini2), L":1:") && SendMessageW(modes, CB_GETCOUNT, 0, 0) == 4; }, 5000), L"Motion: seen flashing, the display is saved and its mode is in the list");
             Check(Contains(Text(Control(main, kIdMotionStrobeLine)), L"flashing backlight, tested at"), L"Motion: the tab says what this display was set up as");
-            pick(4);
-            Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 4, L"Motion: the display's own strobing can be picked for a game");
+            pick(3);
+            Check(!WaitWindow(Pid(process), L"Flatline.Dialog", 1500) && SendMessageW(modes, CB_GETCURSEL, 0, 0) == 3, L"Motion: the display's own strobing can be picked for a game");
             Shot(main, L"motion-display-strobing");
             Check(setUp(2, 1, false), L"Motion: display strobing can be tested again");
             HWND told = dialog();
             Check(told && Contains(DialogText(told), L"wasn't flashing"), L"Motion: one blurred line means that nothing is set up");
             if (told) Press(told, IDOK);
-            Check(Contains(Text(Control(main, kIdMotionStatus)), L"isn't set up"), L"Motion: a game that has the mode says that its display isn't set up");
+            Check(Contains(Text(Control(main, kIdMotionStatus)), L"Set up this display's own strobing first"), L"Motion: a game that has the mode says that its display isn't set up");
             pick(0);
-            Check(waitFor([&] { return SendMessageW(modes, CB_GETCOUNT, 0, 0) == 4; }, 5000), L"Motion: then the mode leaves the list");
+            Check(waitFor([&] { return SendMessageW(modes, CB_GETCOUNT, 0, 0) == 3; }, 5000), L"Motion: then the mode leaves the list");
             Click(main, kIdExpMotion, 800);
             Click(main, kIdTabFirst + kGsyncTab, 1000);
         }
         game.Close();
         Check(waitFor([&] { return chillIs(0, 60, 120) && !fs::exists(note); }, 12000), L"AMD cap: the user's values are back when the game closes");
 
-        // Apps that flicker: Google Chrome is third on the list.
+        // Flicker fix: Google Chrome is third on the list.
         Click(main, kIdFlickerAppFirst + 2, 800);
-        Check(Contains(ReadFileText(folder / L"Profiles" / L"Flatline.ini"), L"exp.amd.flicker=chrome.exe"), L"AMD apps that flicker: checking an app is saved");
-        Check(Contains(Text(Control(main, kIdFlickerStatus)), L"FreeSync turns off for: Google Chrome"), L"AMD apps that flicker: the status names it");
+        Check(Contains(ReadFileText(folder / L"Profiles" / L"Flatline.ini"), L"exp.amd.flicker=chrome.exe"), L"AMD flicker fix: turning an app on is saved");
+        Check(SendMessageW(Control(main, kIdFlickerAppFirst + 2), BM_GETCHECK, 0, 0) == BST_CHECKED && Text(Control(main, kIdFlickerStatus)).empty(), L"AMD flicker fix: its switch says it, no line repeats it");
         ShowWindow(main, SW_MINIMIZE);
         StandIn chrome(folder / L"chrome.exe"), other(folder / L"otherapp.exe");
         ToFront(chrome.window);
-        Check(waitFor([&] { return get(L"freesync") == 0; }, 5000), L"AMD apps that flicker: FreeSync goes off while the app is in front");
+        Check(waitFor([&] { return get(L"freesync") == 0; }, 5000), L"AMD flicker fix: FreeSync goes off while the app is in front");
         ToFront(other.window);
         Pause(1000);
-        Check(get(L"freesync") == 0, L"AMD apps that flicker: FreeSync waits before it comes back on");
+        Check(get(L"freesync") == 0, L"AMD flicker fix: FreeSync waits before it comes back on");
         ToFront(chrome.window);
         Pause(3500);
-        Check(get(L"freesync") == 0, L"AMD apps that flicker: a quick switch away and back changes nothing");
+        Check(get(L"freesync") == 0, L"AMD flicker fix: a quick switch away and back changes nothing");
         ToFront(other.window);
-        Check(waitFor([&] { return get(L"freesync") == 4 && !fs::exists(note); }, 6000), L"AMD apps that flicker: FreeSync is back on when another app is in front");
+        Check(waitFor([&] { return get(L"freesync") == 4 && !fs::exists(note); }, 6000), L"AMD flicker fix: FreeSync is back on when another app is in front");
 
         // A crash with both switches in use, then a normal start and exit.
         StandIn again(folder / L"standingame.exe");
@@ -1329,7 +1455,7 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         main = open(process);
         Check(waitFor([&] { return chillIs(0, 60, 120) && get(L"freesync") == 4 && !fs::exists(note); }, 8000), L"AMD: the next start undoes what a crash left behind");
         ToFront(chrome.window);
-        Check(waitFor([&] { return get(L"freesync") == 0; }, 5000), L"AMD apps that flicker: still on after a restart");
+        Check(waitFor([&] { return get(L"freesync") == 0; }, 5000), L"AMD flicker fix: still on after a restart");
         close(process, main);
         Check(get(L"freesync") == 4 && !fs::exists(note), L"AMD: closing Flatline undoes its changes");
         chrome.Close();
@@ -1376,8 +1502,8 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
     const std::vector<Case> cases{{L"hdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts quickly"},
                             {L"slowhdrgame.exe", "sdr-hdr=1\n", 4000, L"a game that takes 4 seconds", L" one-thread"},
                             {L"sdrgame.exe", "sdr-hdr=0\n", 400, L"a game with SDR to HDR off"},
-                            {L"steadysdrgame.exe", "sdr-hdr=0\nmotion=steady-motion\n", 1500, L"a game with Steady motion only"},
-                            {L"steadyhdrgame.exe", "sdr-hdr=1\nmotion=steady-motion\n", 1500, L"a game with Steady motion too"},
+                            {L"steadysdrgame.exe", "sdr-hdr=0\nmotion=steady-motion\n", 1500, L"a game with Steady Motion only"},
+                            {L"steadyhdrgame.exe", "sdr-hdr=1\nmotion=steady-motion\n", 1500, L"a game with Steady Motion too"},
                             {L"fnahdrgame.exe", "sdr-hdr=1\n", 400, L"a game that starts as FNA games do", L" fna"},
                             {L"dx12hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 12 game", L" dx12"},
                             {L"dx10hdrgame.exe", "sdr-hdr=1\n", 400, L"a DirectX 10 game", L" dx10"},
@@ -1424,17 +1550,17 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
         }
         Check(window != nullptr, name + L"the game runs");
         std::wstring status;
-        for (int i = 0; window && i < 80 && status != L"On: the game is in HDR."; ++i) {
+        for (int i = 0; window && i < 80 && !Contains(status, kInHdr); ++i) {
             if (i % 10 == 0 && wine) ToFront(window);
             Pause(250);
-            status = Text(Control(main, kIdSdrHdrStatus));
+            status = Text(Control(main, kIdHdrGame)) + L" " + Text(Control(main, kIdSdrHdrStatus));
             if (!on && i > 20) break;
         }
         Pause(2500);
         const std::wstring report = ReportText(main);
         const size_t section = report.find(L"== HDR ==");
         if (section != std::wstring::npos) Log(report.substr(section, report.find(L"\n==", section + 5) - section));
-        Check(!on || status == L"On: the game is in HDR.", name + L"Flatline says it is in HDR (" + status + L")");
+        Check(!on || Contains(status, kInHdr), name + L"Flatline says it is in HDR (" + status + L")");
         Check(Contains(report, on ? std::wstring(c.game) + L": SDR to HDR state 1," : L"Make this game HDR: off"), name + L"so does the report");
         Check(window && Text(window) == L"typed", name + L"the game still sees its own format");
         HDC screen = GetDC(nullptr);
@@ -1452,7 +1578,7 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
             const std::wstring first = text.substr(0, text.find(L'\n'));
             const bool runs = !first.empty() && !Contains(first, L"not supported") && !Contains(first, L"failed");
             if (!on) steadyRuns = runs;
-            else Check(runs || !steadyRuns, name + L"Steady motion runs, as it does without SDR to HDR (" + first + L")");
+            else Check(runs || !steadyRuns, name + L"Steady Motion runs, as it does without SDR to HDR (" + first + L")");
         }
         DWORD code = 0;
         Check(GetExitCodeProcess(game, &code) && code == STILL_ACTIVE, name + L"the game is still running");
@@ -1551,7 +1677,7 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
             const auto runs = [&] {
                 return waitFor([&, n = 0]() mutable {
                     if (wine && n++ % 25 == 0) if (HWND window = FindWindowW(kHdrGameClass, nullptr)) ToFront(window);   // Flatline follows the game in front.
-                    return status() == L"On: the game is in HDR.";
+                    return Contains(Text(Control(main, kIdHdrGame)), kInHdr);
                 }, 10000);
             };
             bool running = runs();
@@ -1707,7 +1833,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(Text(Control(main, kIdFindConflicts)) == L"Find conflicts" && Text(Control(main, kIdUpdate)) == L"Check for updates", L"Overview: Find conflicts and Check for updates");
         const RECT left = top(kIdFindConflicts), right = top(kIdUpdate);
         Check(left.top == right.top && left.right < right.left && left.right - left.left == right.right - right.left, L"Overview: the two buttons share the bottom row, equally wide");
-        Check(!on(kIdShowOverlay) && !on(kIdExport) && !on(kIdNotGame), L"Overview: no Show overlay or Export report, and no Not a game without an app");
+        Check(!on(kIdShowOverlay) && !on(kIdExport) && !on(kIdNotGame), L"Overview: no Show overlay or Export report, and no Ignore without an app");
         Click(main, kIdTabFirst + kOverlayTab, 800);
         Check(on(kIdShowOverlay) && top(kIdScreenHeader).bottom <= top(kIdShowOverlay).top && top(kIdShowOverlayLabel).top == top(kIdShowOverlay).top && top(kIdShowOverlay).bottom <= top(kIdCornerLabel).top
                   && top(kIdShowOverlay).left == top(kIdDesignFirst).left, L"Overlay: its switch is the first setting");
@@ -1870,10 +1996,14 @@ int wmain(int argc, wchar_t** argv) {
             const auto wrong = SwitchProblems(main, page, dpi, switches);
             if (switches) Check(wrong.empty(), L"switches, " + what + L": no word beside the " + std::to_wstring(switches) + L", and their state in their name");
             for (const auto& problem : wrong) Log(L"    " + problem);
+            int links = 0;
+            const auto apart = LearnMoreProblems(main, page, dpi, links);
+            if (links) Check(apart.empty(), L"Learn more, " + what + L": 12 DIP after its text, and centered on it");
+            for (const auto& problem : apart) Log(L"    " + problem);
         };
         if (tab == kHdrTab || tab == kGsyncTab) {
             // 2.15: the groups close with their title, as on the Overlay tab.
-            const int group = tab == kHdrTab ? kIdHdrDisplayHeader : kIdFlickerHeader, inside = tab == kHdrTab ? kIdHdrSwitch : kIdFlickerHint;
+            const int group = tab == kHdrTab ? kIdHdrDisplayHeader : kIdFlickerHeader, inside = tab == kHdrTab ? kIdHdrSwitch : kIdFlickerAppFirst;
             HWND bar = Control(main, group), row = Control(main, inside);
             if (bar && row && IsWindowVisible(bar)) {
                 const bool open = IsWindowVisible(row) != 0;
@@ -1906,7 +2036,7 @@ int wmain(int argc, wchar_t** argv) {
             } else {
                 Check(box && IsWindowVisible(box) && Contains(Text(box), L"(experimental)") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED,
                       L"Overview: the load-based cap is offered, labeled (experimental), and off by default");
-                Check(low && IsWindowVisible(low) && ChosenRow(low) == L"to 90 fps", L"Overview: its lowest cap starts at 90 fps (is \"" + (low ? ChosenRow(low) : std::wstring()) + L"\")");
+                Check(low && !IsWindowVisible(low) && ChosenRow(low) == L"to 90 fps", L"Overview: its lowest cap starts at 90 fps and shows only while it is on (is \"" + (low ? ChosenRow(low) : std::wstring()) + L"\")");
                 Check(box && low && !IsWindowEnabled(box) && !IsWindowEnabled(low), L"Overview: the load-based cap waits for a game");
             }
             // 2.24: Hide tearing, the same.
@@ -1958,11 +2088,15 @@ int wmain(int argc, wchar_t** argv) {
                 Check(!box || !IsWindowVisible(box), L"Motion: Stable has no switch for it");
                 Check(!mode || !IsWindowVisible(mode), L"Motion: Stable has no mode list to turn it on");
             } else {
-                Check(box && IsWindowVisible(box) && Contains(Text(box), L"(experimental)"), L"Motion: the Experimental build has its own switch, labeled (experimental)");
-                Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"Motion clarity is off"), L"Motion: off by default, and it says so");
-                Check(!mode || !IsWindowVisible(mode), L"Motion: no mode list while its switch is off");
-                Shot(main, L"02-tab-4-motion-off-dark");
-                // Its switch is tried further down, after Before and after is checked with nothing changed yet.
+                HWND title = Control(main, kIdMotionTitle), line = Control(main, kIdMotionGame);
+                Check(title && IsWindowVisible(title) && Text(title) == L"Motion clarity (experimental)", L"Motion: the Experimental build's tab is labeled (experimental)");
+                Check(line && IsWindowVisible(line) && Text(line) == L"No game running" && (!box || !IsWindowVisible(box)), L"Motion: without a game it says so, and there is no switch");
+                Check(!mode || !IsWindowVisible(mode), L"Motion: no mode list without a game");
+                HWND games = Control(main, kIdMotionGamesHeader);
+                Check(!games || !IsWindowVisible(games), L"Motion: no list of games while it was never on in one");
+                Click(main, kIdMotionDisplayHeader, 600);
+                Check(IsWindowVisible(Control(main, kIdMotionStrobeSetup)), L"Motion: Display settings opens with a click on its title");
+                Shot(main, L"02-tab-4-motion-no-game-dark");
             }
         }
         if (tab == kSettingsTab) {
@@ -2175,13 +2309,14 @@ int wmain(int argc, wchar_t** argv) {
     // which shows that this way of asking tells the two apart.
     {
         HWND keys = Control(main, kIdHotkey);
-        Check(keys && Text(keys) == L"Alt+F", L"Settings: the overlay shortcut is Alt+F by default (is \"" + (keys ? Text(keys) : std::wstring()) + L"\")");
+        Check(Keys(keys) == L"Alt+F", L"Settings: the overlay shortcut is Alt+F by default (is \"" + Keys(keys) + L"\")");
         const bool overlayFree = RegisterHotKey(nullptr, 0x4D32, MOD_ALT, 'F') != FALSE;
         if (overlayFree) UnregisterHotKey(nullptr, 0x4D32);
         const bool motionFree = RegisterHotKey(nullptr, 0x4D33, MOD_ALT, 'M') != FALSE;
         if (motionFree) UnregisterHotKey(nullptr, 0x4D33);
         const bool reportFree = RegisterHotKey(nullptr, 0x4D34, MOD_CONTROL | MOD_ALT, 'D') != FALSE;
         if (reportFree) UnregisterHotKey(nullptr, 0x4D34);
+        if (Contains(version, L"Experimental")) Check(Keys(Control(main, kIdMotionHotkey)) == L"Alt+M", L"Shortcuts: motion clarity's is Alt+M by default");
         Check(overlayFree && motionFree, L"Shortcuts: Alt+F and Alt+M stay free for other apps while no game is in front");
         Check(!reportFree, L"Shortcuts: the report shortcut (Ctrl+Alt+D) is held everywhere");
         // Alt+M is motion clarity's, which only the Experimental build has: Stable takes it for something else (2.06).
@@ -2239,7 +2374,7 @@ int wmain(int argc, wchar_t** argv) {
         Click(main, kIdInGameKeysOn, 800);
         const bool shown = field(0) && field(1) && field(2) && field(3);
         Check(box && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_CHECKED && shown, L"Shortcuts: checking the box shows the 4 in-game shortcuts");
-        Check(shown && Text(field(0)) == L"Alt+Plus" && Text(field(1)) == L"Alt+Minus" && Text(field(2)) == L"Alt+0" && Text(field(3)) == L"Alt+P",
+        Check(shown && Keys(field(0)) == L"Alt+Plus" && Keys(field(1)) == L"Alt+Minus" && Keys(field(2)) == L"Alt+0" && Keys(field(3)) == L"Alt+P",
               L"Shortcuts: the in-game defaults are Alt+Plus, Alt+Minus, Alt+0 and Alt+P");
         Check(Contains(ini(), L"\ningamekeys.on=1"), L"Shortcuts: turning in-game shortcuts on is saved");
         const bool pacingFree = RegisterHotKey(nullptr, 0x4D35, MOD_ALT, 'P') != FALSE;
@@ -2275,9 +2410,7 @@ int wmain(int argc, wchar_t** argv) {
         Check(expHeader && IsWindowVisible(expHeader), L"the Experimental build shows the Experimental section");
         Click(main, kIdSectionFirst + kAboutSection, 600);   // Close About, open Experimental.
         Click(main, kIdSectionFirst + kExperimentalSection, 1000);
-        HWND hint = Control(main, kIdExpHint);
         HWND block = Control(main, kIdExpOverlayBlock);
-        Check(hint && IsWindowVisible(hint) && Contains(Text(hint), L"undoes its changes"), L"Experimental: the hint says every feature can be undone");
         Check(block && IsWindowVisible(block) && Contains(Text(block), L"(experimental)"), L"Experimental: features are labeled (experimental)");
         Check(!IsWindowVisible(Control(main, kIdExpOverlayBlock + 1)), L"Experimental: Choose overlays shows only while its feature is on");
         Shot(main, L"07c-experimental");
@@ -2287,73 +2420,6 @@ int wmain(int argc, wchar_t** argv) {
         Check(compare != nullptr, L"Before and after opens");
         if (compare) {
             Check(Contains(DialogText(compare), L"Nothing to compare yet"), L"Before and after: nothing to compare before a change");
-            Press(compare, IDOK);
-        }
-        // Motion clarity's own switch (1.60), on the Motion tab. On: the whole tab, inside the window. Off
-        // again: only the note. It is an experimental feature, so Before and after counts from it.
-        Click(main, kIdTabFirst + kMotionTab, 1200);
-        if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
-        HWND motionPage = Control(main, kIdPageFirst + kMotionTab);
-        HWND motionHint = Control(main, kIdMotionHint), motionMode = Control(main, kIdMotionMode);
-        Click(main, kIdExpMotion, 1000);
-        if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
-        Check(motionMode && IsWindowVisible(motionMode), L"Motion: its switch shows the mode list");
-        {
-            // 1.97: steady motion comes first: the one mode without flicker.
-            wchar_t item[64]{};
-            if (motionMode && SendMessageW(motionMode, CB_GETLBTEXTLEN, 1, 0) < static_cast<LRESULT>(std::size(item))) SendMessageW(motionMode, CB_GETLBTEXT, 1, reinterpret_cast<LPARAM>(item));
-            Check(std::wstring(item) == L"Steady motion", L"Motion: Steady motion is the first mode offered (is \"" + std::wstring(item) + L"\")");
-            Check(motionHint && !Contains(Text(motionHint), L"\n") && Text(motionHint).size() < 120, L"Motion: its explanation is one short line, the rest is in the guide");
-        }
-        // 1.63: the status has a label and sits above the settings (it was an unlabeled
-        // paragraph below all of them, out of sight without scrolling).
-        HWND motionStatus = Control(main, kIdMotionStatus);
-        RECT statusRect{}, modeRect{};
-        if (motionStatus) GetWindowRect(motionStatus, &statusRect);
-        if (motionMode) GetWindowRect(motionMode, &modeRect);
-        Check(motionStatus && IsWindowVisible(motionStatus) && Text(motionStatus).rfind(L"Status: ", 0) == 0, L"Motion: the status line is labeled \"Status:\"");
-        Check(motionStatus && motionMode && statusRect.bottom <= modeRect.top, L"Motion: the status line is above the settings");
-        Check(motionHint && Contains(Text(motionHint), L"DirectX 11, 12 and Vulkan") && Contains(Text(motionHint), L"Online, it can get you banned") && Contains(Text(motionHint), L"orderless or windowed"), L"Motion: says which games it works in");
-        // 1.84 (EeK): motion clarity is per game, and that shows first: the game and its mode
-        // above the explanation, the games it is on in, and a way to turn it off in each.
-        {
-            HWND gameLine = Control(main, kIdMotionGame), games = Control(main, kIdMotionGames), gamesOff = Control(main, kIdMotionGamesOff);
-            RECT gameRect{}, hintRect{};
-            if (gameLine) GetWindowRect(gameLine, &gameRect);
-            if (motionHint) GetWindowRect(motionHint, &hintRect);
-            Check(gameLine && Text(gameLine).rfind(L"This game: none yet", 0) == 0, L"Motion: with no game it says to start one (is \"" + (gameLine ? Text(gameLine) : std::wstring()) + L"\")");
-            Check(gameLine && motionHint && motionMode && gameRect.bottom <= modeRect.top && modeRect.bottom <= hintRect.top,
-                  L"Motion: the game and its mode come before the explanation");
-            Check(games && gamesOff && !IsWindowVisible(games) && !IsWindowVisible(gamesOff), L"Motion: no list of games and no Turn off in a game while it is on in none");
-        }
-        {
-            HWND keys = Control(main, kIdMotionHotkey);
-            Check(keys && Text(keys) == L"Alt+M", L"Motion: its shortcut is Alt+M by default (is \"" + (keys ? Text(keys) : std::wstring()) + L"\")");
-            // Its switch is on, but no game is in front: the keys are still free.
-            const bool free = RegisterHotKey(nullptr, 0x4D31, MOD_ALT, 'M') != FALSE;
-            if (free) UnregisterHotKey(nullptr, 0x4D31);
-            Check(free, L"Motion: Alt+M stays free for other apps while no game is in front");
-        }
-        FitCheck on{main, ClientSize(main).cx, 0, 0, {}};
-        if (motionPage) EnumChildWindows(motionPage, CheckFit, reinterpret_cast<LPARAM>(&on));
-        Check(on.count > 0 && on.outside == 0, L"Motion (on): every control fits inside the window" + (on.outside ? L" (" + std::to_wstring(on.outside) + L" outside, first " + on.first + L")" : L""));
-        const auto motionLayout = LayoutProblems(motionPage, dpi);
-        Check(motionPage && motionLayout.empty(), L"layout, Motion (on): spacing, sizes, edges, columns and text length (" + std::to_wstring(motionLayout.size()) + L" misses)");
-        for (const auto& problem : motionLayout) Log(L"    " + problem);
-        int motionSwitches = 0;
-        const auto wrongSwitches = SwitchProblems(main, motionPage, dpi, motionSwitches);
-        Check(motionSwitches > 0 && wrongSwitches.empty(), L"switches, Motion (on): no word beside them, and their state in their name");
-        for (const auto& problem : wrongSwitches) Log(L"    " + problem);
-        Shot(main, L"02-tab-4-motion-on-dark");
-        Click(main, kIdExpMotion, 1000);
-        Check(motionMode && !IsWindowVisible(motionMode) && motionHint && Contains(Text(motionHint), L"Motion clarity is off"), L"Motion: its switch turns it off again");
-        Click(main, kIdTabFirst + kSettingsTab, 1200);
-        ClickLater(main, kIdExpCompare);
-        compare = WaitWindow(Pid(process), L"Flatline.Dialog", 5000);
-        Check(compare != nullptr, L"Before and after opens after a change");
-        if (compare) {
-            const std::wstring text = DialogText(compare);
-            Check(Contains(text, L"Since your change on") && !Contains(text, L"Nothing to compare yet"), L"Before and after: counts from the motion clarity switch");
             Press(compare, IDOK);
         }
         Click(main, kIdSectionFirst + kExperimentalSection, 600);
@@ -2380,7 +2446,7 @@ int wmain(int argc, wchar_t** argv) {
     CloseHandle(process);
     Check(fs::exists(app / L"Profiles" / L"Flatline.ini") || fs::exists(app / L"Data"), L"settings are saved in the folder");
     // 1.49: CRT beam's scan is saved, rolling (0) by default.
-    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=0"), L"CRT beam's scan is saved as rolling by default");
+    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=0"), L"CRT Beam's scan is saved as rolling by default");
     // 1.52: the sharper rolling scan (2) is read back and kept (an older build would turn it into 0).
     {
         const fs::path ini = app / L"Profiles" / L"Flatline.ini";
@@ -2388,7 +2454,7 @@ int wmain(int argc, wchar_t** argv) {
         { std::ifstream in(ini, std::ios::binary); std::stringstream s; s << in.rdbuf(); bytes = s.str(); }
         const auto at = bytes.find("motionCrtScan=0");
         if (at != std::string::npos) bytes[at + 14] = '2';
-        // 1.65: an app added to Apps that flicker by hand, to check it can be removed.
+        // 1.65: an app added to Flicker fix by hand, to check it can be removed.
         const auto apps = bytes.find("flickerApps=");
         if (apps != std::string::npos) bytes.insert(apps + 12, "snippingtool.exe");
         // 1.69: a built-in app the user removed from the list stays off it.
@@ -2406,8 +2472,9 @@ int wmain(int argc, wchar_t** argv) {
         fs::create_directories(app / L"Profiles" / L"Apps", ec);
         for (const char* name : {"smooth", "lowlatency"})
             std::ofstream(app / L"Profiles" / L"Apps" / (std::string(name) + ".exe.ini"), std::ios::binary)
-                << "exe=" << name << ".exe\nmode=manual\nfps=100\nmethod=flatline\npacing=" << (name[0] == 's' ? "smooth" : "low-latency") << "\n";
-        bytes += "exp.ingamekeys.on=1\nexp.ingamekeys.pacing=Alt+F\nexp.driverpacing.on=1\n";
+                << "exe=" << name << ".exe\nmode=manual\nfps=100\nmethod=flatline\npacing=" << (name[0] == 's' ? "smooth" : "low-latency")
+                << "\nmotion=steady-motion\n";   // 2.25: picked while motion clarity's old switch for all games was off.
+        bytes += "motionSort=1\nopenGroups=2\nexp.ingamekeys.on=1\nexp.ingamekeys.pacing=Alt+F\nexp.driverpacing.on=1\n";
         std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
     }
 
@@ -2431,23 +2498,22 @@ int wmain(int argc, wchar_t** argv) {
         if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 300)) { Press(asked, IDCANCEL); Press(asked, IDOK); }
         HWND chrome = Control(main, kIdFlickerAppFirst + 2), xbox = Control(main, kIdFlickerAppFirst);
         Check(chrome && Text(chrome) == L"Google Chrome" && SendMessageW(chrome, BM_GETCHECK, 0, 0) == BST_CHECKED,
-              L"Apps that flicker: an app saved by an earlier run shows checked after a restart");
-        Check(xbox && SendMessageW(xbox, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"Apps that flicker: an app that was never set stays unchecked");
+              L"Flicker fix: an app saved by an earlier run shows checked after a restart");
+        Check(xbox && SendMessageW(xbox, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"Flicker fix: an app that was never set stays unchecked");
         HWND added = Control(main, kIdFlickerAppFirst + 3), remove = Control(main, kIdFlickerRemove);
-        Check(added && Text(added) == L"Snippingtool", L"Apps that flicker: an app added by hand is listed after the common ones");
-        Check(!Control(main, kIdFlickerAppFirst + 4) && !Contains(Text(Control(main, kIdFlickerStatus)), L"Discord"), L"Apps that flicker: a built-in app that was removed stays off the list");
-        Check(remove && IsWindowVisible(remove) && Text(remove) == L"Remove an app", L"Apps that flicker: Remove an app shows when an app was added by hand");
+        Check(added && Text(added) == L"Snippingtool", L"Flicker fix: an app added by hand is listed after the common ones");
+        Check(!Control(main, kIdFlickerAppFirst + 4) && !Contains(Text(Control(main, kIdFlickerStatus)), L"Discord"), L"Flicker fix: a built-in app that was removed stays off the list");
+        Check(remove && IsWindowVisible(remove) && Text(remove) == L"Remove app", L"Flicker fix: Remove app shows when an app was added by hand");
         HWND status = Control(main, kIdFlickerStatus);
         const std::wstring statusText = status ? Text(status) : L"";
         Log(L"  flicker status: " + statusText);
-        // No NVIDIA card on the test machine: the status says so instead of listing the apps.
-        Check(Contains(statusText, L"Fixed refresh is on for: Google Chrome") || Contains(statusText, L"NVIDIA"),
-              L"Apps that flicker: the status line lists the apps that are set");
-        Shot(main, L"08b-apps-that-flicker");
+        Check(!Contains(statusText, L"Google Chrome"), L"Flicker fix: the status line doesn't repeat what the switches say");
+        Shot(main, L"08b-flicker-fix");
+        if (Contains(version, L"Experimental")) MotionGamesRun(process, main, app);
         // 1.88: in-game shortcuts and driver pacing keep what the Experimental build had saved.
         Click(main, kIdTabFirst + kSettingsTab, 1200);
         HWND inGame = Control(main, kIdInGameKeysOn), pacingKey = Control(main, kIdInGameKeyFirst + 3);
-        Check(inGame && SendMessageW(inGame, BM_GETCHECK, 0, 0) == BST_CHECKED && pacingKey && Text(pacingKey) == L"Alt+F", L"Moved to Stable: settings from the Experimental build carry over");
+        Check(inGame && SendMessageW(inGame, BM_GETCHECK, 0, 0) == BST_CHECKED && pacingKey && Keys(pacingKey) == L"Alt+F", L"Moved to Stable: settings from the Experimental build carry over");
         // Turning the shortcuts on names one that another Flatline shortcut already uses.
         Click(main, kIdInGameKeysOn, 800);
         ClickLater(main, kIdInGameKeysOn);
@@ -2460,11 +2526,11 @@ int wmain(int argc, wchar_t** argv) {
     Check(WaitExit(process, 20000), L"Flatline quits again");
     Kill(process);
     CloseHandle(process);
-    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=2"), L"CRT beam's sharper rolling scan is read and saved again");
+    Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionCrtScan=2"), L"CRT Beam's sharper rolling scan is read and saved again");
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionFixedApps=screamer.exe"),
           L"motion clarity's fixed refresh games are read and saved again (so turning it off can undo them)");
     Check(Contains(ReadFileText(app / L"Profiles" / L"Flatline.ini"), L"motionFixedOff=screamer.exe"),
-          L"games unchecked in Apps that flicker are read and saved again (not set again when they start)");
+          L"games turned off in Flicker fix are read and saved again (not set again when they start)");
     fs::remove(app / L"Data" / L"fixed-refresh-backup.ini", ec);   // Made up for the check above: no driver change to undo.
 
     // --- Check at start, on a test clock -------------------------------------------------------------------------
@@ -2611,8 +2677,8 @@ int wmain(int argc, wchar_t** argv) {
             Check(Contains(ReadFileText(hdr), L"off") && SendMessageW(box, BM_GETCHECK, 0, 0) == BST_UNCHECKED, L"HDR: another click turns it off");
             Click(win, kIdHdrSwitch, 1500);
             HWND guide = Control(win, kIdGuideFirst + 3);
-            Check(guide && IsWindowVisible(guide) && Text(guide) == L"Guide", L"HDR: the tab has a Guide link");
-            for (int i = 0; i < 5; ++i) Click(win, kIdGuideFirst + i, 300);
+            Check(guide && IsWindowVisible(guide) && Text(guide) == L"Learn more", L"HDR: Make this game HDR has a Learn more link");
+            for (int i = 0; i < 4; ++i) Click(win, kIdGuideFirst + i, 300);
             // Links work with the keyboard: Tab reaches them, Enter opens them.
             HWND code = Control(win, kIdAboutSource), update = Control(win, kIdUpdate);
             Check(code && update && (GetWindowLongPtrW(code, GWL_STYLE) & WS_TABSTOP) && (GetWindowLongPtrW(update, GWL_STYLE) & WS_TABSTOP), L"Links: Tab reaches them");
@@ -2626,9 +2692,9 @@ int wmain(int argc, wchar_t** argv) {
         CloseHandle(proc);
         Check(Contains(ReadFileText(hdr), L"on"), L"HDR: Windows HDR stays as it was left when Flatline closes");
         const std::wstring opened = ReadFileText(links);
-        for (const wchar_t* section : {L"#limiter", L"#g-sync-and-freesync", L"#motion-clarity", L"#hdr", L"#experimental-features"})
+        for (const wchar_t* section : {L"", L"#motion-clarity", L"#displays-that-flash-by-themselves", L"#hdr"})
             Check(Contains(opened, L"https://github.com/EeK9X/Flatline/blob/main/docs/GUIDE.md" + std::wstring(section) + L"\n") ||
-                  Contains(opened, L"https://github.com/EeK9X/Flatline/blob/main/docs/GUIDE.md" + std::wstring(section) + L"\r"), L"Guide links: one opens " + std::wstring(section));
+                  Contains(opened, L"https://github.com/EeK9X/Flatline/blob/main/docs/GUIDE.md" + std::wstring(section) + L"\r"), L"Guide and Learn more: one opens " + (*section ? std::wstring(section) : std::wstring(L"the whole guide")));
         Check(Contains(opened, L"https://github.com/EeK9X/Flatline\n") || Contains(opened, L"https://github.com/EeK9X/Flatline\r"), L"About: Enter on Source code opens the repository");
         fs::remove(links, ec);
         fs::remove(hdr, ec);
@@ -2703,15 +2769,19 @@ int wmain(int argc, wchar_t** argv) {
         fs::create_directories(copy.parent_path(), ec);
         for (const wchar_t* name : {L"Flatline.exe", L"FlatlinePacer.dll", L"Profiles/Flatline.ini"}) fs::copy_file(app / name, folder / name, ec);
         std::ofstream(folder / L"Flatline-portable.ini", std::ios::binary) << "profiles=folder\ncopy=" << copy.string() << "\n";
-        const auto field = [](HWND win, int id) {   // GetWindowText doesn't read another program's text fields.
-            wchar_t text[1000]{};
-            if (HWND edit = Control(win, id)) SendMessageW(edit, WM_GETTEXT, std::size(text), reinterpret_cast<LPARAM>(text));
-            return std::wstring(text);
-        };
         {
             // Motion clarity set fixed refresh for this game in the Experimental build, and the Stable build starts next.
             std::ofstream(ini, std::ios::binary | std::ios::app) << "exp.motion.on=1\nmotionFixedApps=screamer.exe\n";
             std::ofstream(folder / L"Data" / L"fixed-refresh-backup.ini", std::ios::binary) << "screamer.exe|Screamer|0|0|0|0\nscreamer.exe:request|Screamer|0|0|0|0\n";
+        }
+        {   // Ignored apps and Never ignored, as an older Flatline saved them from their text boxes.
+            std::ifstream in(ini, std::ios::binary);
+            std::string bytes((std::istreambuf_iterator<char>(in)), {});
+            in.close();
+            for (const char* key : {"exclusions=", "alwaysGames="})
+                if (const auto at = ("\n" + bytes).find(std::string("\n") + key); at != std::string::npos) bytes.erase(at, bytes.find('\n', at) + 1 - at);
+            bytes += "exclusions=first.exe, ForzaHorizon6.exe, \xD0\xB8\xD0\xB3\xD1\x80\xD0\xB0.exe\nalwaysGames=one.exe, two.exe\n";
+            std::ofstream(ini, std::ios::binary | std::ios::trunc) << bytes;
         }
         HANDLE proc = Start(program, L"");
         HWND win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
@@ -2726,11 +2796,22 @@ int wmain(int argc, wchar_t** argv) {
             Check(Contains(saved, L"motionFixedApps=screamer.exe"), L"back to Stable: a game whose G-SYNC couldn't be put back is still noted");
         }
         fs::remove(folder / L"Data" / L"fixed-refresh-backup.ini", ec);
-        SendMessageW(Control(win, kIdExclusions), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"first.exe\r\nForzaHorizon6.exe\r\n\x0438\x0433\x0440\x0430.exe"));
-        SendMessageW(Control(win, kIdAllow), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"one.exe\r\ntwo.exe"));
+        {   // 2.25: a click on a row takes the app off the list, and it stays there to be put back.
+            Click(win, kIdTabFirst + kSettingsTab, 800);
+            Click(win, kIdSectionFirst + kDetectionSection, 800);
+            HWND ignored = Control(win, kIdExclusions);
+            Check(ListRows(ignored) == std::vector<std::wstring>{L"first.exe, checked", L"ForzaHorizon6.exe, checked", L"\x0438\x0433\x0440\x0430.exe, checked"}, L"Ignored apps: every app has its row");
+            Check(ListRows(Control(win, kIdAllow)) == std::vector<std::wstring>{L"one.exe, checked", L"two.exe, checked"}, L"Never ignored: every app has its row");
+            Shot(win, L"09-ignored-apps");
+            PressRow(ignored, 0, VK_SPACE);
+            const auto saved = [&] { return Contains(ReadFileText(ini), L"first.exe"); };
+            Check(Row(ignored, 0) == L"first.exe, not checked" && !saved(), L"Ignored apps: unchecking takes an app off, its row stays");
+            PressRow(ignored, 0, VK_SPACE);
+            Check(Row(ignored, 0) == L"first.exe, checked" && saved(), L"Ignored apps: checking it again puts it back");
+        }
         close(proc, win);
         CloseHandle(proc);
-        Check(Contains(ReadFileText(copy / L"Flatline.ini"), L"exclusions=first.exe, ForzaHorizon6.exe, "), L"the lists reach the settings copy whole");
+        Check(Contains(ReadFileText(copy / L"Flatline.ini"), L"first.exe") && Contains(ReadFileText(copy / L"Flatline.ini"), L"ForzaHorizon6.exe"), L"the lists reach the settings copy whole");
         // A power cut can leave the file empty: it comes back from the copy, which stays as it was.
         std::ofstream(ini, std::ios::binary | std::ios::trunc).close();
         proc = Start(program, L"");
@@ -2738,8 +2819,9 @@ int wmain(int argc, wchar_t** argv) {
         Check(back && Contains(DialogText(back), L"your settings came back from the copy"), L"an empty settings file comes back from the copy, and Flatline says so");
         if (back) Press(back, IDOK);
         win = WaitWindow(Pid(proc), L"Flatline.Settings", 30000);
-        Check(field(win, kIdExclusions) == L"first.exe, ForzaHorizon6.exe, \x0438\x0433\x0440\x0430.exe", L"Never treat as games keeps every line after a restart");
-        Check(field(win, kIdAllow) == L"one.exe, two.exe", L"Always treat as games keeps every line after a restart");
+        Click(win, kIdTabFirst + kSettingsTab, 800);
+        Click(win, kIdSectionFirst + kDetectionSection, 800);
+        Check(ListRows(Control(win, kIdExclusions)).size() == 3 && ListRows(Control(win, kIdAllow)).size() == 2, L"Ignored apps and Never ignored keep every app after a restart");
         close(proc, win);
         CloseHandle(proc);
         // Explorer restarted: the icon next to the clock is gone until Flatline puts it back (2.06).

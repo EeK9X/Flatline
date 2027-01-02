@@ -39,7 +39,6 @@ done
 
 # Known Wine differences: these checks fail under Wine but pass on Windows CI. Each needs a reason.
 known=(
-  "the overlay shortcut is Alt+F by default"  # Wine's hotkey control returns no text
   "and ignores them"                          # Wine loads DLLs from the app folder whatever the exe asks
   "the task starts this copy"                 # Wine's Task Scheduler doesn't keep the task's program
   "the task starts the copy in Program Files"

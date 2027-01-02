@@ -102,7 +102,7 @@ std::wstring DisplayStrobeSetupText(DisplayStrobeKind kind, double hz, double to
                L"3. In the display's own menu, turn them on: LED Clear Motion, OLED Motion or ELMB.";
         // The rate they would run at: this one if they can be on now, else the usual one.
         const double flash = hz > 0 && hz <= topHz / 2 * 1.02 ? hz : topHz / 2;
-        if (SteadyAsSharpAsBlackFrames(flash, topHz)) text += L"\n\nSteady motion at " + Whole(topHz) + L" Hz is about as sharp here, without the flicker.";
+        if (SteadyAsSharpAsBlackFrames(flash, topHz)) text += L"\n\nSteady Motion at " + Whole(topHz) + L" Hz is about as sharp here, without the flicker.";
         break;
     }
     default: return {};
@@ -112,8 +112,8 @@ std::wstring DisplayStrobeSetupText(DisplayStrobeKind kind, double hz, double to
 
 std::wstring DisplayStrobeLine(const DisplayStrobe& strobe) {
     if (strobe.kind == DisplayStrobeKind::None)
-        return L"This display's own strobing (ULMB, ELMB, DyAc, Pulsar and others): not set up.";
-    return L"This display's own strobing: " + std::wstring(DisplayStrobeName(strobe.kind)) + L", tested at " + std::to_wstring(strobe.hz) + L" Hz.";
+        return L"Strobing: not set up";
+    return L"Strobing: " + std::wstring(DisplayStrobeName(strobe.kind)) + L", tested at " + std::to_wstring(strobe.hz) + L" Hz";
 }
 
 std::wstring DisplayStrobeRateNote(const DisplayStrobe& strobe, double hz) {
@@ -135,7 +135,7 @@ std::wstring PulsarStatusText(double fps, double hz) {
 
 std::wstring PulsarDriverText(bool nvidia, bool fixed) {
     if (!nvidia) return L"Pulsar needs an NVIDIA graphics card.";
-    if (fixed) return L"Pulsar needs G-SYNC: uncheck this game in G-SYNC > Apps that flicker.";
+    if (fixed) return L"Pulsar needs G-SYNC: turn this game off in G-SYNC > Flicker fix.";
     return L"G-SYNC stays on for this game, because Pulsar needs it.";
 }
 

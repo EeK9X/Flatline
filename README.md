@@ -89,7 +89,7 @@ I haven't benchmarked it yet, so I won't quote a number. Flatline is one program
 
 ### Does it do black frame insertion?
 
-The Experimental build can try, in DirectX 11, DirectX 12 and Vulkan games. **Steady motion** makes movement sharper without flicker. **Black frames** and **CRT beam** are sharper still, but they flash 72 times a second on a 144 Hz display and dim the picture. Don't use those two if you have photosensitive epilepsy or are sensitive to flicker. More in the [guide](docs/GUIDE.md#motion-clarity).
+The Experimental build can try, in DirectX 11, DirectX 12 and Vulkan games. **Steady Motion** makes movement sharper without flicker. **Black Frames** and **CRT Beam** are sharper still, but they flash 72 times a second on a 144 Hz display and dim the picture. Don't use those two if you have photosensitive epilepsy or are sensitive to flicker. More in the [guide](docs/GUIDE.md#motion-clarity).
 
 ### Do I need an NVIDIA card?
 
@@ -141,6 +141,6 @@ Flatline isn't code-signed yet. Who approves releases, what will be signed and w
 
 Developed by EeK9X. Support: [ko-fi.com/eek9x](https://ko-fi.com/eek9x).
 
-Flatline includes code from PresentMon (Intel, with fixes from CapFrameX's CXPresentMon), cereal, concurrentqueue, NVAPI (NVIDIA), MinHook, Vulkan-Headers, AMD Display Library, CapFrameX, CRT beam simulator (Mark Rejhon and Timothy Lottes) with Timothy Lottes' rolling black frame shaders, and PumboAutoHDR (Filippo Tarpini and MaxG3D). The Linux window uses Qt. Their licenses are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+Flatline includes code from PresentMon (Intel, with fixes from CapFrameX's CXPresentMon), cereal, concurrentqueue, NVAPI (NVIDIA), MinHook, Vulkan-Headers, AMD Display Library, CapFrameX, CRT Beam simulator (Mark Rejhon and Timothy Lottes) with Timothy Lottes' rolling black frame shaders, and PumboAutoHDR (Filippo Tarpini and MaxG3D). The Linux window uses Qt. Their licenses are in [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 Found a bug or have an idea? **Settings > About > Send feedback** opens a new GitHub issue with your Flatline and Windows versions filled in. Nothing is sent until you submit it, and you need a free GitHub account.

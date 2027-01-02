@@ -50,7 +50,7 @@ struct PresetImport {
     int hdrBrightness = 100;
     int hdrGamePeakNits = 0;     // 1.50: the game's own peak (AdvancedAutoHDR's source peak); 0: not in the preset.
 
-    std::vector<std::wstring> applied;   // "Peak highlights: 600 nits"
+    std::vector<std::wstring> applied;   // "Peak: 600 nits"
     std::vector<std::wstring> skipped;   // Settings with no match in Flatline.
     std::wstring note;                   // Why nothing was imported, or a remark.
 };

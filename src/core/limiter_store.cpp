@@ -3,9 +3,11 @@
 #include "sdr_hdr.h"
 
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <cwctype>
 #include <istream>
+#include <iterator>
 #include <ostream>
 #include <sstream>
 #include <string_view>
@@ -165,17 +167,21 @@ void GameRules::Read(std::wistream& in) {
         else FromBefore219(rule);
         // Field 27: hide tearing (2.24).
         if (f.size() >= 27) rule.hideTearing = ToInt(f[26], 0, 0, 1) != 0;
+        // Fields 28 to 31: the Motion tab's list (2.25).
+        if (f.size() >= 30) { rule.motionKept = ToInt(f[27], 0, 0, 5); rule.motionAdded = ToInt(f[28], 0, 0, INT_MAX); rule.lastPlayed = ToInt(f[29], 0, 0, INT_MAX); }
+        if (f.size() >= 31) rule.name = f[30];
         m_rules[LowerName(f[0])] = rule;
     }
 }
 
 void GameRules::Write(std::wostream& out) const {
-    out << L"# Flatline limiter rules: exe|mode (0 off, 1 manual, 2 NVIDIA recommended)|manual fps|unused|engine (0 default, 1 driver, 2 Flatline, 3 game's own)|anti-cheat override (1: in-game limiter allowed)|pacing|motion clarity (0 off, 1 black frames, 2 CRT beam, 3 Pulsar-style, 4 steady motion, 5 the display's own strobing)|motion fps (0 auto)|motion display Hz (0 as is, 120)|HDR fix|black floor|tonemap|peak nits (0 display)|brightness %|SDR to HDR|SDR to HDR peak nits (0 default)|bright-scene limit|sRGB curve|game's HDR peak nits (0 none, -1 display)|SDR to HDR highlights (0 off, 1 normal, 2 bright colors)|join at start (1: another tool wraps the game's swap chains)|lower the cap in heavy scenes|lowest cap|told that features load into the game|SDR to HDR colors %|hide tearing\n";
+    out << L"# Flatline limiter rules: exe|mode (0 off, 1 manual, 2 NVIDIA recommended)|manual fps|unused|engine (0 default, 1 driver, 2 Flatline, 3 game's own)|anti-cheat override (1: in-game limiter allowed)|pacing|motion clarity (0 off, 1 black frames, 2 CRT Beam, 3 Pulsar-style, 4 steady motion, 5 the display's own strobing)|motion fps (0 auto)|motion display Hz (0 as is, 120)|HDR fix|black floor|tonemap|peak nits (0 display)|brightness %|SDR to HDR|SDR to HDR peak nits (0 default)|bright-scene limit|sRGB curve|game's HDR peak nits (0 none, -1 display)|SDR to HDR highlights (0 off, 1 normal, 2 bright colors)|join at start (1: another tool wraps the game's swap chains)|lower the cap in heavy scenes|lowest cap|told that features load into the game|SDR to HDR colors %|hide tearing|motion clarity when it was last on|first on (minutes since 1970)|last played|name\n";
     for (const auto& [exe, rule] : m_rules)
         out << exe << L'|' << static_cast<int>(rule.mode) << L'|' << rule.manualFps << L"|0|" << static_cast<int>(rule.engine) << L'|' << (rule.antiCheatOverride ? 1 : 0) << L'|' << rule.pacing << L'|' << rule.motionMode << L'|' << rule.motionFps << L'|' << rule.motionHz
             << L'|' << (rule.hdrFix ? 1 : 0) << L'|' << (rule.hdrBlackFloor ? 1 : 0) << L'|' << (rule.hdrTonemap ? 1 : 0) << L'|' << rule.hdrPeakNits << L'|' << rule.hdrBrightness
             << L'|' << (rule.sdrHdr ? 1 : 0) << L'|' << rule.sdrHdrPeakNits << L'|' << (rule.sdrHdrLimit ? 1 : 0) << L'|' << (rule.sdrHdrSrgb ? 1 : 0) << L'|' << rule.hdrGamePeakNits << L'|' << rule.sdrHdrHighlights << L'|' << (rule.joinAtStart ? 1 : 0)
-            << L'|' << (rule.loadCap ? 1 : 0) << L'|' << rule.loadCapLow << L'|' << (rule.loadTold ? 1 : 0) << L'|' << rule.sdrHdrColors << L'|' << (rule.hideTearing ? 1 : 0) << L'\n';
+            << L'|' << (rule.loadCap ? 1 : 0) << L'|' << rule.loadCapLow << L'|' << (rule.loadTold ? 1 : 0) << L'|' << rule.sdrHdrColors << L'|' << (rule.hideTearing ? 1 : 0)
+            << L'|' << rule.motionKept << L'|' << rule.motionAdded << L'|' << rule.lastPlayed << L'|' << Clean(rule.name) << L'\n';
 }
 
 bool DriverBackup::Has(const std::wstring& exe) const { return m_entries.count(LowerName(exe)) != 0; }
@@ -234,6 +240,13 @@ void DriverBackup::Write(std::wostream& out) const {
             << e.value << L'|' << (e.predefined ? 1 : 0) << L'\n';
 }
 
+// GameRule::motionMode in a game's profile.
+static constexpr const wchar_t* kMotionKeys[]{L"off", L"black-frames", L"crt-beam", L"pulsar", L"steady-motion", L"display-strobing"};
+static int MotionKey(const std::wstring& key) {
+    for (int i = 0; i < static_cast<int>(std::size(kMotionKeys)); ++i) if (key == kMotionKeys[i]) return i;
+    return 0;
+}
+
 std::wstring WriteAppProfile(const std::wstring& exe, const GameRule& rule) {
     std::wostringstream out;
     out << L"# Flatline profile for " << Clean(exe) << L". Edited by Flatline; changes here apply on its next start.\n";
@@ -243,9 +256,13 @@ std::wstring WriteAppProfile(const std::wstring& exe, const GameRule& rule) {
     out << L"method=" << (rule.engine == LimiterEngine::Driver ? L"driver" : rule.engine == LimiterEngine::Live ? L"in-game" : rule.engine == LimiterEngine::Game ? L"game" : L"default") << L"\n";
     out << L"pacing=" << (rule.pacing == 0 ? L"smooth" : rule.pacing == 1 ? L"low-latency" : rule.pacing == 2 ? L"nvidia" : L"default") << L"\n";
     out << L"anticheat-override=" << (rule.antiCheatOverride ? 1 : 0) << L"\n";
-    out << L"motion=" << (rule.motionMode == 1 ? L"black-frames" : rule.motionMode == 2 ? L"crt-beam" : rule.motionMode == 3 ? L"pulsar" : rule.motionMode == 4 ? L"steady-motion" : rule.motionMode == 5 ? L"display-strobing" : L"off") << L"\n";
+    out << L"motion=" << kMotionKeys[rule.motionMode] << L"\n";
     out << L"motion-fps=" << rule.motionFps << L"\n";
     out << L"motion-hz=" << rule.motionHz << L"\n";
+    out << L"motion-kept=" << kMotionKeys[rule.motionKept] << L"\n";
+    out << L"motion-added=" << rule.motionAdded << L"\n";
+    out << L"last-played=" << rule.lastPlayed << L"\n";
+    if (!rule.name.empty()) out << L"name=" << Clean(rule.name) << L"\n";
     out << L"hdr-fix=" << (rule.hdrFix ? 1 : 0) << L"\n";
     out << L"hdr-black-floor=" << (rule.hdrBlackFloor ? 1 : 0) << L"\n";
     out << L"hdr-tonemap=" << (rule.hdrTonemap ? 1 : 0) << L"\n";
@@ -286,7 +303,11 @@ bool ReadAppProfile(const std::wstring& text, std::wstring& exe, GameRule& rule)
         else if (key == L"method") rule.engine = lower == L"driver" ? LimiterEngine::Driver : lower == L"in-game" || lower == L"flatline" ? LimiterEngine::Live : lower == L"game" ? LimiterEngine::Game : LimiterEngine::Default;
         else if (key == L"pacing") rule.pacing = lower == L"smooth" ? 0 : lower == L"low-latency" ? 1 : lower == L"nvidia" ? 2 : -1;
         else if (key == L"anticheat-override") rule.antiCheatOverride = ToInt(value, 0, 0, 1) != 0;
-        else if (key == L"motion") rule.motionMode = lower == L"black-frames" ? 1 : lower == L"crt-beam" ? 2 : lower == L"pulsar" ? 3 : lower == L"steady-motion" ? 4 : lower == L"display-strobing" ? 5 : 0;
+        else if (key == L"motion") rule.motionMode = MotionKey(lower);
+        else if (key == L"motion-kept") rule.motionKept = MotionKey(lower);
+        else if (key == L"motion-added") rule.motionAdded = ToInt(value, 0, 0, INT_MAX);
+        else if (key == L"name") rule.name = Clean(value);
+        else if (key == L"last-played") rule.lastPlayed = ToInt(value, 0, 0, INT_MAX);
         else if (key == L"motion-fps") rule.motionFps = ToInt(value, 0, 0, 1000);
         else if (key == L"motion-hz") rule.motionHz = ToInt(value, 0, 0, 120) == 120 ? 120 : 0;
         else if (key == L"hdr-fix") rule.hdrFix = ToInt(value, 0, 0, 1) != 0;

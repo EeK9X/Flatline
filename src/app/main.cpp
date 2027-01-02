@@ -79,6 +79,7 @@
 #include "../core/display_strobe.h"
 #include "../core/dashes.h"
 #include "../core/motion.h"
+#include "../core/motion_list.h"
 #include "../core/moved_settings.h"
 #include "../core/osd.h"
 #include "../core/shortcut_defaults.h"
@@ -149,7 +150,7 @@ enum : int {
     kIdModeFirst = 1120,                 // Off, NVIDIA, Manual
     kIdEngineLabel = 1124,
     kIdEngineFirst = 1125,               // Flatline (live), Driver, Game (1125-1127)
-    kIdNotGame = 1128,                   // 1.21: "Not a game" beside the game name (a check box since 2.13).
+    kIdNotGame = 1128,                   // 1.21: "Ignore" beside the game name (a check box since 2.13).
     // Overlay
     kIdCornerLabel = 1200, kIdMarginLabel, kIdMarginSlider, kIdMarginReadout, kIdTextLabel, kIdTextSlider, kIdTextReadout,
     kIdBgLabel, kIdBgSlider, kIdBgReadout, kIdSpanLabel, kIdItemsHeader, kIdResetItems,
@@ -204,7 +205,7 @@ enum : int {
     // Settings > Detection (1.20)
     kIdExclusionsHint = 1670, kIdShowBuiltIn, kIdAllowLabel, kIdAllow, kIdBrowseAllow, kIdAllowHint,
     kIdReportMessage = 1678,             // 2.13: what Export report did, beside its button (Settings > Reports).
-    // 1.21: "Not a game" shortcut; what anti-cheat games use.
+    // 1.21: "Ignore" shortcut; what anti-cheat games use.
     kIdNotGameHotkeyLabel = 1680, kIdNotGameHotkey, kIdAntiCheatLabel, kIdAntiCheatEngine,
     kIdOpenHotkeyLabel, kIdOpenHotkey,   // 2.24
     kIdCpuSourceLabel, kIdCpuSource,     // 2.24: where the CPU temperature comes from.
@@ -217,13 +218,14 @@ enum : int {
     kIdGroupScaleReadoutFirst = 1720,
     kIdShowOverlayLabel = 1725,
     // Motion tab (1.24).
-    kIdMotionHint = 1730, kIdMotionWarning, kIdMotionGame, kIdMotionModeLabel, kIdMotionMode, kIdMotionModeInfo,
+    kIdMotionHint = 1730, kIdMotionWarning, kIdMotionGame, kIdMotionModeLabel, kIdMotionMode,
     kIdMotionRateLabel, kIdMotionRate, kIdMotionGainLabel, kIdMotionGain, kIdMotionGainReadout, kIdMotionGammaLabel, kIdMotionGamma,
     kIdMotionCompare, kIdMotionStatus, kIdMotionTipsHeader, kIdMotionTips, kIdMotionHotkeyLabel, kIdMotionHotkey, kIdMotionTest,
-    kIdMotionRateInfo, kIdMotionGainInfo,   // 1.31
+    kIdMotionGainInfo,   // 1.31
     kIdMotionPanelLabel, kIdMotionPanel,    // 1.34
-    kIdMotionScanLabel, kIdMotionScan, kIdMotionScanInfo,   // 1.49
-    kIdMotionDriver, kIdMotionGames, kIdMotionGamesOff,     // 1.84
+    kIdMotionScanLabel, kIdMotionScan,   // 1.49
+    kIdMotionTitle, kIdMotionBack, kIdMotionNote,            // 2.25
+    kIdMotionDisplayHeader, kIdMotionGamesHeader, kIdMotionSort, kIdMotionList, kIdMotionListEmpty,
     kIdMotionStrobeLine, kIdMotionStrobeSetup,              // 1.99
     // Overlay > Frames: which latencies show (1.30): Automatic, then one per core::LatencyMetric.
     kIdLatencyShowFirst = 1790,
@@ -307,6 +309,8 @@ struct Settings {
     bool overlayShown = true;
     // 1.15 (ideas from CapFrameX 1.9.2). Classic is the 1.14 overlay, kept as it was.
     int closedGroups = 0;         // Groups closed with their title (2.15), GroupTitleBit's bits.
+    int openGroups = 0;           // Groups that start closed (2.25), ClosedGroupBit's bits.
+    int motionSort = 0, motionShow = 0;   // The Motion tab's list of games: core::MotionSort, core::MotionShow.
     int overlayDesign = 0;        // core::OsdDesign: 0 Classic, 1 Tiles.
     int overlayTheme = 0;         // core::OsdTheme for Tiles.
     // 1.22: Classic's colors: 0 Original (the 1.14 grays), otherwise core::OsdTheme + 1.
@@ -366,7 +370,7 @@ struct Settings {
     std::wstring hotkey = core::kOverlayShortcut;
     std::wstring openHotkey = core::kOpenShortcut;   // 2.24
     std::wstring reportHotkey = L"Ctrl+Alt+D";
-    std::wstring notGameHotkey = L"Ctrl+Alt+N";   // 1.21: "Not a game" for the app in front (a toggle).
+    std::wstring notGameHotkey = L"Ctrl+Alt+N";   // 1.21: "Ignore" for the app in front (a toggle).
     std::wstring gpuMaxedGames;   // Games that max out the graphics card, found by Auto pacing (core/auto_pacing.h).
     std::wstring hintedGames;     // 1.21: apps that got the one-time "New game" hint, so it shows once.
     std::wstring reportFolder;    // Empty: Documents\Flatline.
@@ -379,7 +383,7 @@ struct Settings {
     std::wstring flickerHidden;   // 1.69: common apps the user removed from that list.
     std::wstring motionFixedApps; // 1.80: games Flatline set fixed refresh for because motion clarity is on in them.
     std::wstring displayStrobes;  // 1.99: displays that strobe by themselves (core::DisplayStrobeFor), tested by the user.
-    std::wstring motionFixedOff;  // 1.83: of those, games unchecked in "Apps that flicker" (not set again when they start).
+    std::wstring motionFixedOff;  // 1.83: of those, games turned off in "Flicker fix" (not set again when they start).
     std::wstring flickerApps;     // 1.38: apps added to the G-SYNC tab's flicker list (exe names), beyond the common ones.
     // Motion clarity (1.24). The mode and frame rate are per game (GameRule); these apply to all.
     std::wstring motionHotkey = core::kMotionShortcut;
@@ -462,7 +466,7 @@ struct Controls {
     std::array<HWND, 3> engines{};       // Flatline (live), Driver, Game
     HWND loadCap{}, loadCapLow{};        // 1.90, Experimental build only.
     HWND hideTearing{}, tearWayLabel{}, tearWay{}, tearLineLabel{}, tearLine{}, tearLineReadout{};   // 2.24, the same.
-    HWND notGame{};                      // "Not a game" check box beside the game name (1.21).
+    HWND notGame{};                      // "Ignore" check box beside the game name (1.21).
     HWND update{};                       // Check for updates (2.11).
     HWND reportMessage{};                // What Export report did (2.13).
     // Overlay.
@@ -499,15 +503,15 @@ struct Controls {
     HWND textSizeLabel{}, textSizeSlider{}, textSizeReadout{};
     HWND resetWindowSize{};
     HWND themeLabel{}, closeToTray{}, startWithWindows{}, hotkeyLabel{}, hotkey{}, reportHotkeyLabel{}, reportHotkey{}, reportActionLabel{}, reportAction{};
-    HWND vrrLabel{}, vrrSlider{}, vrrReadout{}, vrrHint{}, renderScaleLabel{}, renderScale{}, exclusionsLabel{}, exclusions{}, browse{};
-    HWND exclusionsHint{}, showBuiltIn{}, allowLabel{}, allow{}, browseAllow{}, allowHint{};
+    HWND vrrLabel{}, vrrSlider{}, vrrReadout{}, renderScaleLabel{}, renderScale{}, exclusionsLabel{}, exclusions{}, browse{};
+    HWND showBuiltIn{}, allowLabel{}, allow{}, browseAllow{};
     HWND reportFolderLabel{}, reportFolder{}, reportBrowse{}, reportOpen{}, reportDelete{};
-    HWND driverHint{}, removeCaps{}, openProfiles{}, capNewGames{}, gpuCut{};
+    HWND removeCaps{}, openProfiles{}, capNewGames{}, gpuCut{};
     HWND inGameKeysOn{};      // 1.81: the check box, then the 4 shortcuts.
     HWND inGameKeyLabels[4]{}, inGameKeys[4]{};
     HWND expMotion{};         // 1.60, Experimental build only.
     HWND openHotkeyLabel{}, openHotkey{}, notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
-    HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{}, openProfilesLabel{}, restoreLabel{}, uninstallLabel{};
+    HWND restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{}, openProfilesLabel{}, restoreLabel{}, uninstallLabel{};
     HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
     HWND pacingLabel{};
     std::array<HWND, 3> pacings{};       // Smooth, Low latency, NVIDIA
@@ -519,29 +523,29 @@ struct Controls {
     std::vector<HWND> flickerApps;
     std::array<HWND, core::kGsyncTweakCount> gsyncLabels{}, gsyncCombos{};
     HWND aboutText{}, aboutSource{}, aboutLicense{}, aboutCreditsToggle{}, aboutCredits{}, aboutNotices{}, aboutChannelNote{}, aboutSupport{}, aboutFeedback{}, aboutChannelLabel{}, aboutChannel{}, aboutAuto{}, aboutAdmin{};
-    HWND expHint{}, expOverlayBlock{}, expOverlayChoose{}, expBgApps{}, expBgChoose{}, expCompare{};
+    HWND expOverlayBlock{}, expOverlayChoose{}, expBgApps{}, expBgChoose{}, expCompare{};
     // Motion tab (1.24).
-    HWND motionDriver{}, motionGames{}, motionGamesOff{};   // 1.84: what it changed in the driver; the games it is on in.
-    HWND motionHint{}, motionWarning{}, motionGame{}, motionModeLabel{}, motionMode{}, motionModeInfo{}, motionRateLabel{}, motionRate{};
+    HWND motionTitle{}, motionBan{}, motionBack{}, motionDisplayHeader{}, motionGamesHeader{}, motionSort{}, motionList{}, motionListEmpty{};   // 2.25
+    HWND motionHint{}, motionWarning{}, motionGame{}, motionModeLabel{}, motionMode{}, motionRateLabel{}, motionRate{};
     HWND motionGainLabel{}, motionGain{}, motionGainReadout{}, motionGammaLabel{}, motionGamma{}, motionCompare{}, motionStatus{};
     HWND motionPanelLabel{}, motionPanel{};   // 1.34
-    HWND motionScanLabel{}, motionScan{}, motionScanInfo{};   // 1.49
+    HWND motionScanLabel{}, motionScan{};   // 1.49
     HWND motionHotkeyLabel{}, motionHotkey{}, motionTest{};
     HWND motionStrobeLine{}, motionStrobeSetup{};   // 1.99
-    HWND motionRateInfo{}, motionGainInfo{};   // 1.31
+    HWND motionGainInfo{};   // 1.31
     // HDR tab (1.41).
-    HWND hdrSwitch{}, hdrSwitchNote{}, hdrDisplayHeader{}, hdrDisplay{}, hdrCalibrate{}, hdrWindowsSettings{}, hdrGameHeader{}, hdrGame{}, hdrGameNotes{}, hdrWarnings{}, hdrNotes{};
-    HWND hdrModsHeader{}, hdrModsHint{}, hdrFind{}, hdrModsStatus{};
+    HWND hdrSwitch{}, hdrSwitchNote{}, hdrDisplayHeader{}, hdrCalibrate{}, hdrWindowsSettings{}, hdrGameHeader{}, hdrGame{}, hdrGameNotes{}, hdrWarnings{}, hdrNotes{};
+    HWND hdrModsHeader{}, hdrFind{}, hdrModsStatus{};
     HWND hdrModsWarnings{};   // 1.50: the lists' notes about online bans and anti-cheat.
     std::array<HWND, kHdrModLinks> hdrModLinks{};
     // Fixes for HDR games (1.42).
-    HWND hdrFixHeader{}, hdrFixHint{}, hdrFixOn{}, hdrFixBlack{}, hdrFixTonemap{}, hdrFixPeakLabel{}, hdrFixPeak{}, hdrFixPeakReadout{}, hdrFixPeakInfo{};
+    HWND hdrFixHeader{}, hdrFixHint{}, hdrFixOn{}, hdrFixBlack{}, hdrFixTonemap{}, hdrFixPeakLabel{}, hdrFixPeak{}, hdrFixPeakReadout{};
     HWND hdrFixGainLabel{}, hdrFixGain{}, hdrFixGainReadout{}, hdrFixCompare{}, hdrFixStatus{};
     HWND hdrFixGamePeakLabel{}, hdrFixGamePeak{};   // 1.50
-    HWND hdrMore{}, sdrHdrHeader{}, sdrHdrHint{}, sdrHdrOn{}, sdrHdrPeakLabel{}, sdrHdrPeak{}, sdrHdrPeakReadout{}, sdrHdrPeakInfo{}, sdrHdrLimit{}, sdrHdrSrgb{}, sdrHdrStatus{};
+    HWND hdrMore{}, sdrHdrHeader{}, sdrHdrHint{}, sdrHdrOn{}, sdrHdrPeakLabel{}, sdrHdrPeak{}, sdrHdrPeakReadout{}, sdrHdrLimit{}, sdrHdrSrgb{}, sdrHdrStatus{};
     HWND sdrHdrHighlightsLabel{}, sdrHdrHighlights{};   // 1.51
     HWND sdrHdrColorsLabel{}, sdrHdrColors{}, sdrHdrColorsReadout{};   // 2.19
-    HWND presetHeader{}, presetHint{}, presetImport{}, presetStatus{};   // 1.44
+    HWND presetHeader{}, presetImport{}, presetStatus{};   // 1.44
 };
 
 HINSTANCE g_instance{};
@@ -582,7 +586,7 @@ bool g_monitoring{};
 bool g_gameForeground{};
 bool g_hotkeyRegistered{};
 HWINEVENTHOOK g_foregroundEventHook{};
-HFONT g_uiFont{}, g_boldFont{}, g_tileFont{}, g_captionFont{}, g_linkFont{};
+HFONT g_uiFont{}, g_boldFont{}, g_tileFont{}, g_captionFont{}, g_linkFont{}, g_headFont{};
 std::vector<HWND> g_links;   // Text that opens something when clicked: underlined, in the accent color.
 HFONT g_overlayValueFont{}, g_overlayLabelFont{}, g_overlaySmallFont{}, g_overlayTitleFont{}, g_overlayBigFont{}, g_overlayLargeFont{};
 HFONT g_overlayTileLabelFont{};   // Tiles: labels at 0.62x, semibold.
@@ -624,7 +628,7 @@ std::wstring g_pinnedExe;
 // Anti-cheat alert: shown once per game per Flatline run.
 std::set<std::wstring> g_antiCheatAlerted;
 std::wstring g_antiCheatNotice;
-// 1.21: a short message on the overlay (Not a game, New game hint), shown even
+// 1.21: a short message on the overlay (Ignore, New game hint), shown even
 // when no game is in front, on the monitor of the app it is about.
 std::wstring g_toast;
 ULONGLONG g_toastUntil{};
@@ -723,10 +727,10 @@ void ShowSettings();
 std::wstring Quoted(const std::filesystem::path& path);
 void UpdateHeader();
 void LayoutSettingsControls(HWND window);
-std::wstring StorageText();
 std::filesystem::path PickFolder(const wchar_t* title);
 void MirrorSettings();
 void ChangeSettingsCopy(int choice);
+void TellSettingsCopy();
 void RestoreSettingsFromFolder();
 int SettingsCopyChoice();
 void StartUninstall();
@@ -761,6 +765,9 @@ bool RegisterReportHotkey(bool showError);
 bool RegisterConfiguredHotkey(bool showError);
 bool RegisterMotionHotkey(bool showError);
 bool MotionClarityAvailable();
+bool MotionEverOn();
+void NoteMotionPlayed(const std::wstring& exe);
+extern std::wstring g_motionPicked;
 void PromptExportReport();
 void BrowseReportFolder();
 void OpenReportFolder();
@@ -905,7 +912,7 @@ constexpr SavedFlag kSavedFlags[]{
     {L"gpuCut", &Settings::gpuCut},
 };
 constexpr SavedNumber kSavedNumbers[]{
-    {L"closedGroups", &Settings::closedGroups, 0, 511}, {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
+    {L"closedGroups", &Settings::closedGroups, 0, 511}, {L"openGroups", &Settings::openGroups, 0, 3}, {L"motionSort", &Settings::motionSort, 0, 2}, {L"motionShow", &Settings::motionShow, 0, 2}, {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
     {L"overlayTheme", &Settings::overlayTheme, 0, core::kOsdThemeCount - 1}, {L"classicTheme", &Settings::classicTheme, 0, core::kOsdThemeCount},
     {L"hwTitle", &Settings::hwTitle, 0, core::kOsdHwTitleCount - 1}, {L"overlayRate", &Settings::overlayRate, 0, core::kOsdRateCount - 1},
     {L"cpuTempSource", &Settings::cpuTempSource, 0, 1},
@@ -3645,7 +3652,7 @@ void RenderOverlayNow();
 // 1.63: the overlay and motion clarity shortcuts (Alt+F and Alt+M by default) are
 // Flatline's only while a game is in front. Alt and a letter opens a menu in most
 // apps (Alt+F: File), and a shortcut taken with RegisterHotKey is taken from every
-// app, so outside games the keys stay the app's own. The report and Not a game
+// app, so outside games the keys stay the app's own. The report and Ignore
 // shortcuts stay held everywhere: they are needed outside games too.
 bool g_gameHotkeysHeld = false;
 bool g_motionHotkeyRegistered = false;
@@ -3666,7 +3673,7 @@ void SyncGameHotkeys(bool retry = false) {
         RegisterInGameKeys(false);
     } else if (retry && g_gameHotkeysHeld) {
         if (!g_hotkeyRegistered && !Trim(g_settings.hotkey).empty()) RegisterConfiguredHotkey(false);
-        if (!g_motionHotkeyRegistered && MotionClarityAvailable() && !Trim(g_settings.motionHotkey).empty()) RegisterMotionHotkey(false);
+        if (!g_motionHotkeyRegistered && MotionClarityAvailable() && MotionEverOn() && !Trim(g_settings.motionHotkey).empty()) RegisterMotionHotkey(false);
         RetryInGameKeys();
     }
 }
@@ -3770,7 +3777,7 @@ void RenderOverlayNow() {
     const bool twoColumns = !tiles && g_settings.overlayLayout == 1;
     auto blocks = (live || preview) ? BuildOsdBlocks(g_snapshot, g_settings.overlayItems, twoColumns, tiles) : std::vector<OsdBlockRows>{};
     const bool toastOnly = !live && !preview && !g_toast.empty() && GetTickCount64() < g_toastUntil;
-    // The overlay is off or no game is in front (it was just marked Not a game): the message alone.
+    // The overlay is off or no game is in front (it was just marked Ignore): the message alone.
     if (toastOnly) blocks = OsdNoticeOnly(g_toast);
     auto& canvasNow = g_osdCanvas;
     // 1.85: while motion clarity shows, it draws the overlay inside its own picture
@@ -4316,6 +4323,26 @@ void SetTooltipText(HWND control, const std::wstring& text) {
     SendMessageW(g_tooltip, TTM_UPDATETIPTEXTW, 0, reinterpret_cast<LPARAM>(&info));
 }
 
+// A tooltip that follows the state of its control: changed only when the text does, as writing it again hides it.
+void SetTip(std::initializer_list<HWND> controls, const std::wstring& text) {
+    static HWND owner{};
+    static std::map<HWND, std::wstring> given;
+    if (!g_tooltip) return;
+    if (owner != g_tooltip) { owner = g_tooltip; given.clear(); }
+    for (HWND control : controls) {
+        if (!control) continue;
+        const auto known = given.find(control);
+        if (known != given.end() && known->second == text) continue;
+        if (known == given.end()) {
+            wchar_t cls[16]{};
+            GetClassNameW(control, cls, 16);
+            if (_wcsicmp(cls, L"Static") == 0) SetWindowLongPtrW(control, GWL_STYLE, GetWindowLongPtrW(control, GWL_STYLE) | SS_NOTIFY);   // Else the pointer goes past it.
+            AddTooltip(control, text.c_str());
+        } else SetTooltipText(control, text);
+        given[control] = text;
+    }
+}
+
 // ---------------------------------------------------------------------------
 // App window: sizes, colors and the owner-drawn controls.
 // ---------------------------------------------------------------------------
@@ -4555,7 +4582,9 @@ int GroupTitleBit(int id) {
     default: return 0;
     }
 }
-bool GroupOpen(int titleId) { return (g_settings.closedGroups & GroupTitleBit(titleId)) == 0; }
+// 2.25: groups that stay closed until they are opened: their bit in openGroups.
+int ClosedGroupBit(int id) { return id == kIdMotionDisplayHeader ? 1 : id == kIdMotionGamesHeader ? 2 : 0; }
+bool GroupOpen(int titleId) { return ClosedGroupBit(titleId) ? (g_settings.openGroups & ClosedGroupBit(titleId)) != 0 : (g_settings.closedGroups & GroupTitleBit(titleId)) == 0; }
 bool IsCornerId(int id) { return id >= kIdCornerFirst && id < kIdCornerFirst + 4; }
 bool IsItemId(int id) { return id >= kIdItemFirst && id < kIdItemFirst + core::kOsdItemCount; }
 bool IsLatencyShowId(int id) { return id >= kIdLatencyShowFirst && id <= kIdLatencyShowFirst + core::kLatencyMetricCount; }
@@ -4568,7 +4597,7 @@ constexpr wchar_t kExpOverlayBlockName[] = L"Keep overlays out of games (experim
 // An on/off setting of its own: drawn as a switch. Check boxes are for lists and for options of another setting.
 bool IsSettingsSwitchId(int id) { return id == kIdInGameKeysOn || id == kIdCloseToTray || id == kIdStartWithWindows || id == kIdCapNewGames || id == kIdGpuCut || id == kIdAboutAuto; }
 bool IsOverlaySwitchId(int id) { return id == kIdCompactRows || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOledShift; }
-bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || IsOverlaySwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPacingAuto || id == kIdHideTearing; }
+bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || IsOverlaySwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPacingAuto || id == kIdHideTearing || id == kIdLoadCap || id == kIdMotionCompare || id == kIdPresentLayered || id == kIdAmdCap || IsFlickerAppId(id); }
 bool IsCheckId(int id) { return id == kIdPacingAuto || id == kIdHideTearing || IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdStutterLine || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
@@ -4580,13 +4609,15 @@ void SetVisible(HWND control, bool visible);
 int GsyncSideBySideWidth();
 int ComboWidthForText(int textW);
 // 1.90: the load-based cap's row (Experimental build only).
+constexpr int kSwitchW = 40;
 constexpr const wchar_t* kHideTearingText = L"Hide tearing (experimental)";   // 2.24, the same.
-constexpr const wchar_t* kLoadCapText = L"Lower the cap in heavy scenes (experimental)";
+constexpr const wchar_t* kLoadCapText = L"Lower the cap (experimental)";
 std::wstring LoadCapLowText(int fps) { return L"to " + std::to_wstring(fps) + L" fps"; }
 
 bool WindowsHdrOn();   // The HDR tab's switch.
 
 int OverviewColumn();
+int LoadCapColumn();
 
 // Smallest client width: the tab row and the widest fixed row of the Overview.
 // 1.65: and the G-SYNC tab's lists beside their labels (with the short Alt+F shortcut
@@ -4601,7 +4632,8 @@ int MinimumClientWidth() {
         for (int i = 0; i < kTabCount; ++i) tabRow += TextWidth(TabLabel(i), g_boldFont) + Ui(8);
     // The G-SYNC page: its content stops 16 DIP short of the scroll bar, which always keeps its place.
     const int gsyncRow = g_settingsWindow && g_uiFont ? GsyncSideBySideWidth() + Ui(12) + Ui(16) + GetSystemMetricsForDpi(SM_CXVSCROLL, g_windowDpi) : 0;
-    const int loadCapRow = kExperimentalBuild ? Ui(29) + UiTextWidth(kLoadCapText) + Ui(8) + ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str())) : 0;
+    // Lower the cap: its box has the last of the three columns to itself, past the switch.
+    const int loadCapRow = !kExperimentalBuild ? 0 : labelW + std::max(3 * ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str())), (LoadCapColumn() + Ui(kSwitchW) + Ui(8) - labelW) * 3 / 2);
     return std::max({Ui(320), limiterRow + Ui(24), bottomRow + Ui(24), loadCapRow + Ui(24), tabRow + Ui(24), gsyncRow});
 }
 
@@ -4638,28 +4670,33 @@ void SyncUpdateButton();
 
 bool ThemeIsDark() { return g_settings.themeMode == 2 ? WindowsAppsUseDark() : g_settings.themeMode == 0; }
 
+int MotionRowH() { return std::max(Ui(40), UiTextHeight() + Ui(16)); }   // A game in the Motion tab's list.
+
 UINT g_fontDpi = 0;   // What the fonts and the controls' own sizes were made for.
 void RecreateUiFont() {
     g_fontDpi = g_uiDpi;
-    for (HFONT* font : {&g_uiFont, &g_boldFont, &g_tileFont, &g_captionFont, &g_linkFont}) if (*font) { DeleteObject(*font); *font = nullptr; }
+    for (HFONT* font : {&g_uiFont, &g_boldFont, &g_tileFont, &g_captionFont, &g_linkFont, &g_headFont}) if (*font) { DeleteObject(*font); *font = nullptr; }
     g_uiFont = MakeFont(kUiFontTenths, g_uiDpi, FW_NORMAL, DEFAULT_QUALITY, UiFace());
     g_boldFont = MakeFont(kUiFontTenths, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace());
     g_tileFont = MakeFont(135, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace());
     g_captionFont = MakeFont(90, g_uiDpi, FW_NORMAL, DEFAULT_QUALITY, UiFace());
-    // Links: underlined, so they read as something to click.
+    g_headFont = MakeFont(120, g_uiDpi, FW_SEMIBOLD, DEFAULT_QUALITY, UiFace());   // The Motion tab's headings (2.25).
+    // A link under the pointer.
     g_linkFont = CreateFontW(-MulDiv(kUiFontTenths, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_NORMAL, FALSE, TRUE, FALSE, DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM font) -> BOOL {
         SendMessageW(child, WM_SETFONT, font, FALSE); return TRUE;   // Not drawn yet: every caller redraws the window once.
     }, reinterpret_cast<LPARAM>(g_uiFont));
-    for (HWND field : {g_controls.hotkey, g_controls.openHotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow,
+    for (HWND field : {g_controls.hotkey, g_controls.openHotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey,
                        g_controls.inGameKeys[0], g_controls.inGameKeys[1], g_controls.inGameKeys[2], g_controls.inGameKeys[3]})
         if (field) SendMessageW(field, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(Ui(8), Ui(8)));
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
-    for (HWND link : g_links) SendMessageW(link, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), FALSE);
+    for (HWND head : {g_controls.motionTitle, g_controls.motionGame, g_controls.expMotion}) if (head) SendMessageW(head, WM_SETFONT, reinterpret_cast<WPARAM>(g_headFont), FALSE);
+    if (g_controls.motionList) SendMessageW(g_controls.motionList, LB_SETITEMHEIGHT, 0, MotionRowH());
+    for (HWND list : {g_controls.exclusions, g_controls.allow}) if (list) SendMessageW(list, LB_SETITEMHEIGHT, 0, RowH());
     SyncUpdateButton();   // Bold while it names a newer version.
     for (HWND bold : {g_controls.gameName, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
-                      g_controls.motionGame, g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.presetHeader})
+                      g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.presetHeader})
         if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
     // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font. Sliders (all, 2.15): the circle.
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM) -> BOOL {
@@ -4875,7 +4912,7 @@ int GroupAllState(int group) {
 bool FlickerChecked(const std::wstring& exe);
 bool InList(const std::wstring& list, const std::wstring& exe);
 void SetFlickerFix(const std::wstring& exe, bool on);
-void SyncMotionFixedRefresh(bool chosen);
+void SyncMotionFixedRefresh(bool chosen, const std::wstring& game);
 std::wstring FlickerExeAt(int index);
 bool FlickerRemovable();
 
@@ -4890,7 +4927,7 @@ constexpr wchar_t kExpOverlayFiles[] = L"exp.overlayblock.files";
 constexpr wchar_t kExpBgAppsOn[] = L"exp.bgapps.on";
 constexpr wchar_t kExpBgAppsNote[] = L"exp.bgapps.state";
 constexpr wchar_t kExpCompareSince[] = L"exp.compare.since";
-constexpr wchar_t kExpMotionOn[] = L"exp.motion.on";               // 1.60: motion clarity, rebuilt.
+constexpr wchar_t kExpMotionOn[] = L"exp.motion.on";               // 1.60. Since 2.25 only a note that a game has it on (KeepMotionNote).
 constexpr wchar_t kExpAmdFlicker[] = L"exp.amd.flicker";            // 1.93: apps FreeSync goes off for, comma-separated.
 constexpr wchar_t kExpAmdCap[] = L"exp.amd.cap";                    // 1.93: Radeon Chill as the driver cap.
 constexpr wchar_t kExpTearLine[] = L"exp.tear.line";                // 2.24: Hide tearing places the tear line, as RTSS does.
@@ -4983,7 +5020,7 @@ const wchar_t* ShortcutTakenBy(HWND field, const std::wstring& text) {
     if (uses(g_controls.hotkey, g_settings.hotkey)) return L"That's the overlay shortcut. Pick another.";
     if (uses(g_controls.openHotkey, g_settings.openHotkey)) return L"That's the Open Flatline shortcut. Pick another.";
     if (uses(g_controls.reportHotkey, g_settings.reportHotkey)) return L"That's the report shortcut. Pick another.";
-    if (uses(g_controls.notGameHotkey, g_settings.notGameHotkey)) return L"That's the Not a game shortcut. Pick another.";
+    if (uses(g_controls.notGameHotkey, g_settings.notGameHotkey)) return L"That's the Ignore shortcut. Pick another.";
     if (kExperimentalBuild && uses(g_controls.motionHotkey, g_settings.motionHotkey)) return L"That's the motion clarity shortcut. Pick another.";
     if (InGameKeysOn())
         for (size_t i = 0; i < std::size(kInGameKeys); ++i)
@@ -4993,6 +5030,8 @@ const wchar_t* ShortcutTakenBy(HWND field, const std::wstring& text) {
 
 bool MarkedNotAGame();
 int ChosenPacing();
+std::wstring MotionGame();
+core::MotionMode MotionModeFor(const std::wstring& exe);
 
 bool CheckState(int id) {
     if (IsFlickerAppId(id)) return FlickerChecked(FlickerExeAt(id - kIdFlickerAppFirst));
@@ -5029,7 +5068,7 @@ bool CheckState(int id) {
     case kIdExpBgApps: return ExpOn(kExpBgAppsOn);
     case kIdHdrSwitch: return WindowsHdrOn();
     case kIdPresentLayered: return spikebuster::nvidia::PresentMethodChanged();
-    case kIdExpMotion: return ExpOn(kExpMotionOn);
+    case kIdExpMotion: return MotionModeFor(MotionGame()) != core::MotionMode::Off;
     case kIdAmdCap: return ExpOn(kExpAmdCap);
     case kIdInGameKeysOn: return ExpOn(core::kInGameKeysSetting);
     case kIdLoadCap: return LimiterHasGame() && RuleFor(g_limiterExe).loadCap;
@@ -5039,6 +5078,27 @@ bool CheckState(int id) {
 }
 
 // Check box drawn by the app, so its text follows the theme in dark mode too.
+void PaintCheckBox(HDC dc, const RECT& square, bool checked, bool partial, bool unavailable, bool hovered) {
+    const int box = square.right - square.left;
+    // 1.58: a disabled box (ODS_DISABLED too, not only soft-disabled) is never filled.
+    const auto look = core::CheckBoxLook(checked, partial, unavailable);
+    const bool filled = look.filled;
+    RoundFill(dc, square, filled ? AccentFill() : (hovered && !unavailable ? HoverBg() : PageBg()), filled ? AccentFill() : look.grayed ? DisabledColor() : BorderColor(), Ui(4));
+    if (partial) {
+        RECT dash{square.left + box / 4, square.top + box / 2 - std::max(1, Ui(1)), square.right - box / 4, square.top + box / 2 + std::max(1, Ui(1))};
+        Fill(dc, dash, filled ? RGB(255, 255, 255) : DisabledColor());
+    }
+    if (checked) {
+        HPEN pen = CreatePen(PS_SOLID, std::max(1, Ui(2)), filled ? RGB(255, 255, 255) : DisabledColor());
+        HGDIOBJ old = SelectObject(dc, pen);
+        const POINT tick[3]{{square.left + box * 22 / 100, square.top + box * 52 / 100},
+                            {square.left + box * 42 / 100, square.top + box * 72 / 100},
+                            {square.left + box * 78 / 100, square.top + box * 30 / 100}};
+        Polyline(dc, tick, 3);
+        SelectObject(dc, old); DeleteObject(pen);
+    }
+}
+
 void PaintCheck(const DRAWITEMSTRUCT* draw) {
     const int id = static_cast<int>(draw->CtlID);
     const bool partial = IsGroupAllId(id) && GroupAllState(id - kIdGroupAllFirst) == 2;
@@ -5051,23 +5111,7 @@ void PaintCheck(const DRAWITEMSTRUCT* draw) {
     const int top = (draw->rcItem.top + draw->rcItem.bottom - box) / 2;
     // 2.13: at the row's left edge, in line with the labels above and below it.
     RECT square{draw->rcItem.left, top, draw->rcItem.left + box, top + box};
-    // 1.58: a disabled box (ODS_DISABLED too, not only soft-disabled) is never filled.
-    const auto look = core::CheckBoxLook(checked, partial, unavailable);
-    const bool filled = look.filled;
-    RoundFill(draw->hDC, square, filled ? AccentFill() : (hovered && !unavailable ? HoverBg() : PageBg()), filled ? AccentFill() : look.grayed ? DisabledColor() : BorderColor(), Ui(4));
-    if (partial) {
-        RECT dash{square.left + box / 4, square.top + box / 2 - std::max(1, Ui(1)), square.right - box / 4, square.top + box / 2 + std::max(1, Ui(1))};
-        Fill(draw->hDC, dash, filled ? RGB(255, 255, 255) : DisabledColor());
-    }
-    if (checked) {
-        HPEN pen = CreatePen(PS_SOLID, std::max(1, Ui(2)), filled ? RGB(255, 255, 255) : DisabledColor());
-        HGDIOBJ old = SelectObject(draw->hDC, pen);
-        const POINT tick[3]{{square.left + box * 22 / 100, square.top + box * 52 / 100},
-                            {square.left + box * 42 / 100, square.top + box * 72 / 100},
-                            {square.left + box * 78 / 100, square.top + box * 30 / 100}};
-        Polyline(draw->hDC, tick, 3);
-        SelectObject(draw->hDC, old); DeleteObject(pen);
-    }
+    PaintCheckBox(draw->hDC, square, checked, partial, unavailable, hovered);
     std::array<wchar_t, 96> text{}; GetWindowTextW(draw->hwndItem, text.data(), static_cast<int>(text.size()));
     SetBkMode(draw->hDC, TRANSPARENT);
     SetTextColor(draw->hDC, unavailable ? DisabledColor() : TextColor());
@@ -5153,10 +5197,14 @@ void PaintComboField(HWND window, HDC dc) {
     DrawTextW(dc, L"▾", -1, &chevron, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
     SetTextColor(dc, disabled ? DisabledColor() : TextColor());
     RECT label = area; label.left += Ui(10); label.right = chevron.left - Ui(4);
-    DrawTextW(dc, text.data(), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    if (!text[0]) SetTextColor(dc, disabled ? DisabledColor() : MutedColor());
+    DrawTextW(dc, text[0] ? text.data() : L"Not set", -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
     if (GetFocus() == window && !(SendMessageW(window, WM_QUERYUISTATE, 0, 0) & UISF_HIDEFOCUS)) FocusRing(dc, area);
     SelectObject(dc, old);
 }
+
+// A button that opens a menu of choices, drawn as a list box.
+void PaintListButton(const DRAWITEMSTRUCT* draw) { PaintComboField(draw->hwndItem, draw->hDC); }
 
 void PaintCombo(const DRAWITEMSTRUCT* draw) {
     if (draw->itemState & ODS_COMBOBOXEDIT) { InvalidateRect(draw->hwndItem, nullptr, FALSE); return; }   // PaintComboField draws it.
@@ -5211,7 +5259,6 @@ void NameSwitch(HWND control, bool on) {
 }
 
 // An on / off switch, 40 by 20. In the middle of the row, starting at `left`.
-constexpr int kSwitchW = 40;
 void DrawSwitch(const DRAWITEMSTRUCT* draw, int left, bool on) {
     HDC dc = draw->hDC;
     const RECT& row = draw->rcItem;
@@ -5228,27 +5275,32 @@ void DrawSwitch(const DRAWITEMSTRUCT* draw, int left, bool on) {
     if (filled) { if (focus) pill(std::max(1, Ui(2)), AccentFill()); }
     else pill(std::max(1, Ui(focus ? 2 : 1)), draw->hwndItem == g_hoverButton && !disabled ? HoverBg() : SurfaceBg());
     FillDisc(dc, on ? left + w - h / 2.0 : left + h / 2.0, top + h / 2.0, Ui(6), filled ? RGB(255, 255, 255) : disabled ? DisabledColor() : MutedColor());
-    NameSwitch(draw->hwndItem, on);
+    if (draw->CtlType == ODT_BUTTON) NameSwitch(draw->hwndItem, on);   // Not a row of a list.
 }
 
 int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font = nullptr);
 
 // Where the Overview's buttons, slider and switch start: 12 after its longest name.
+int LoadCapColumn() { return MaxTextWidth({kHideTearingText, kLoadCapText}) + Ui(14); }   // The Experimental build's two switches.
 int OverviewColumn() { return MaxTextWidth({L"Limiter", L"Method", L"Target", L"Auto pacing"}) + Ui(12); }
 
 // Where the HDR tab's switches, lists and sliders start: 12 after its longest name, the settings under a switch indented 24.
 int HdrColumn() {
     return std::max(MaxTextWidth({L"Windows HDR", L"Fix this game's HDR", L"Make this game HDR"}),
-                    Ui(24) + MaxTextWidth({L"Game's peak", L"Peak highlights", L"Brightness", L"Highlights"})) + Ui(14);
+                    Ui(24) + MaxTextWidth({L"Game's peak", L"Peak", L"Brightness", L"Highlights", L"Colors"})) + Ui(14);
 }
 
 // Where the switches, lists and fields of a Settings section start: 14 after its longest name. Sections whose names are
 // about as long share one, so that their columns never miss each other by a few pixels.
 int SettingsColumn(int section) {
-    if (section <= 1) return MaxTextWidth({L"Start with Windows", L"Settings copy", L"In-game shortcuts", L"Report action"}) + Ui(14);   // General, Shortcuts.
+    if (section == 0) return MaxTextWidth({L"Start with Windows", L"Settings copy"}) + Ui(14);
+    if (section == 1) return MaxTextWidth({L"Open Flatline", L"Motion clarity", L"Report action"}) + Ui(14);
     if (section == 5 || section == kAboutSection) return MaxTextWidth({L"Cap new games", L"Update channel", L"Check at startup"}) + Ui(14);
     return MaxTextWidth({L"VRR minimum", L"Render scale", L"Yellow from"}) + Ui(14);
 }
+
+// Where the Motion tab's lists and sliders start.
+int MotionColumn() { return MaxTextWidth({L"Mode", L"Frame rate", L"Scan", L"Brightness", L"Type", L"Gamma", L"Split screen"}) + Ui(14); }
 
 // The Overlay tab's label column, wide enough for the rows indented under a group's check box too.
 int OverlayColumn() {
@@ -5260,17 +5312,25 @@ int OverlayColumn() {
 // with the page's other switches. Lists to pick from and options of another setting keep check boxes.
 void PaintSwitchRow(const DRAWITEMSTRUCT* draw) {
     const int id = static_cast<int>(draw->CtlID);
-    int left = UiTextWidth(ControlText(draw->hwndItem).c_str()) + Ui(14);
+    HFONT font = id == kIdExpMotion ? g_headFont : g_uiFont;   // The Motion tab's game.
+    int left = TextWidth(ControlText(draw->hwndItem), font) + Ui(14);
+    left = std::min(left, static_cast<int>(draw->rcItem.right - draw->rcItem.left) - Ui(kSwitchW));
+    if (id == kIdMotionCompare) left = MotionColumn();
     if (id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn) left = HdrColumn();
     if (IsOverlaySwitchId(id)) left = OverlayColumn();
     if (id == kIdPacingAuto) left = OverviewColumn();
+    if (id == kIdHideTearing || id == kIdLoadCap) left = LoadCapColumn();
+    if (IsFlickerAppId(id)) left = draw->rcItem.right - draw->rcItem.left - Ui(kSwitchW);   // A list of names and switches: at its right edge.
     if (IsSettingsSwitchId(id)) left = SettingsColumn(id == kIdAboutAuto ? kAboutSection : id == kIdInGameKeysOn ? 1 : id == kIdCapNewGames || id == kIdGpuCut ? 5 : 0);
     if (id == kIdExpOverlayBlock || id == kIdExpBgApps) left = MaxTextWidth({kExpOverlayBlockName, kExpBgAppsName}) + Ui(14);
     Fill(draw->hDC, draw->rcItem, PageBg());
     RECT name = draw->rcItem;
+    name.right = name.left + left - Ui(8);
     SetBkMode(draw->hDC, TRANSPARENT);
     SetTextColor(draw->hDC, (draw->itemState & ODS_DISABLED) ? DisabledColor() : TextColor());
-    DrawTextW(draw->hDC, ControlText(draw->hwndItem).c_str(), -1, &name, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    HGDIOBJ old = SelectObject(draw->hDC, font);
+    DrawTextW(draw->hDC, ControlText(draw->hwndItem).c_str(), -1, &name, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    SelectObject(draw->hDC, old);
     DrawSwitch(draw, draw->rcItem.left + left, CheckState(id));
 }
 
@@ -5539,6 +5599,8 @@ LRESULT CALLBACK WheelToPageSubclassProc(HWND window, UINT message, WPARAM wPara
 }
 
 void PaintGroupDragGap(HDC dc);
+void PaintFlickerBox(HDC dc);
+std::array<std::vector<std::wstring>, 2> g_listedApps;   // The rows: ignored, never ignored.
 void GroupAnimTick();
 constexpr UINT_PTR kGroupAnimTimerId = 77;
 
@@ -5571,6 +5633,7 @@ LRESULT CALLBACK PageSubclassProc(HWND window, UINT message, WPARAM wParam, LPAR
         RECT rect{}; GetClientRect(window, &rect);
         FillRect(reinterpret_cast<HDC>(wParam), &rect, g_pageBrush);
         if (tab == kOverlayTab) PaintGroupDragGap(reinterpret_cast<HDC>(wParam));
+        if (tab == kGsyncTab) PaintFlickerBox(reinterpret_cast<HDC>(wParam));
         return 1;
     }
     if (message == WM_TIMER && wParam == kGroupAnimTimerId) { GroupAnimTick(); return 0; }
@@ -5586,46 +5649,83 @@ void ShowActiveTab() {
         ShowWindow(g_controls.pages[static_cast<size_t>(i)], i == g_activeTab ? SW_SHOW : SW_HIDE);
         InvalidateRect(g_controls.tabs[static_cast<size_t>(i)], nullptr, TRUE);
     }
+    if (g_activeTab != kSettingsTab) g_listedApps = {};
     UpdateAnalyzerRate();
 }
 
-// Settings > Detection: "Add app" under either list.
+// Settings > Detection: "Ignored apps" and "Never ignored" are lists of check boxes (2.25, EeK). An app that is unchecked
+// leaves the setting at once and stays in sight, to check it again, until the page is opened anew.
+void ForgetApp(const std::wstring& name);
+
+std::wstring& ListedSetting(bool allow) { return allow ? g_settings.alwaysGames : g_settings.exclusions; }
+
+bool AppListed(bool allow, const std::wstring& name) {
+    const auto items = SplitList(ListedSetting(allow));
+    return std::find(items.begin(), items.end(), Lower(name)) != items.end();
+}
+
+void SyncAppLists() {
+    for (const bool allow : {false, true}) {
+        HWND box = allow ? g_controls.allow : g_controls.exclusions;
+        if (!box) continue;
+        auto& rows = g_listedApps[allow];
+        for (const auto& name : core::ListItems(ListedSetting(allow)))
+            if (std::none_of(rows.begin(), rows.end(), [&](const auto& row) { return Lower(row) == Lower(name); })) rows.push_back(name);
+        const auto top = SendMessageW(box, LB_GETTOPINDEX, 0, 0), chosen = SendMessageW(box, LB_GETCURSEL, 0, 0);
+        SendMessageW(box, WM_SETREDRAW, FALSE, 0);
+        SendMessageW(box, LB_RESETCONTENT, 0, 0);
+        for (const auto& name : rows)   // For screen readers and for finding an app by its first letter.
+            SendMessageW(box, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>((name + (AppListed(allow, name) ? L", checked" : L", not checked")).c_str()));
+        if (rows.empty()) SendMessageW(box, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"None"));
+        SendMessageW(box, LB_SETTOPINDEX, static_cast<WPARAM>(top), 0);
+        SendMessageW(box, LB_SETCURSEL, static_cast<WPARAM>(chosen), 0);
+        SendMessageW(box, WM_SETREDRAW, TRUE, 0);
+        InvalidateRect(box, nullptr, FALSE);
+    }
+}
+
+// After either list changed: saved, and the app in front looked at again.
+void AppListsChanged() {
+    SaveSettings();
+    SyncAppLists();
+    if (g_activeTab == kSettingsTab) LayoutSettingsControls(g_settingsWindow);
+    if (g_monitoring) SampleForeground();
+}
+
+// An app is on one list at most: "Never ignored" would win.
+void ListApp(bool allow, const std::wstring& name, bool on) {
+    if (AppListed(allow, name) != on) core::ToggleListItem(ListedSetting(allow), name);
+    if (on && AppListed(!allow, name)) core::ToggleListItem(ListedSetting(!allow), name);
+    if (on && !allow) ForgetApp(name);
+    AppListsChanged();
+}
+
+void ToggleListedApp(bool allow, int row) {
+    if (row < 0 || row >= static_cast<int>(g_listedApps[allow].size())) return;
+    const std::wstring name = g_listedApps[allow][static_cast<size_t>(row)];
+    ListApp(allow, name, !AppListed(allow, name));
+}
+
+// "Add app" under either list.
 void BrowseListedProcess(bool allow) {
     std::array<wchar_t, 32768> path{};
     OPENFILENAMEW dialog{sizeof(dialog)};
     dialog.hwndOwner = g_settingsWindow; dialog.lpstrFilter = L"Applications (*.exe)\0*.exe\0All files (*.*)\0*.*\0\0";
     dialog.lpstrFile = path.data(); dialog.nMaxFile = static_cast<DWORD>(path.size());
-    dialog.lpstrTitle = allow ? L"Always treat this app as a game" : L"Never treat this app as a game";
+    dialog.lpstrTitle = allow ? L"Never ignore this app" : L"Ignore this app";
     dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST | OFN_DONTADDTORECENT;
-    if (!GetOpenFileNameW(&dialog)) return;
-    const auto executable = std::filesystem::path(path.data()).filename().wstring();
-    HWND field = allow ? g_controls.allow : g_controls.exclusions;
-    auto text = ControlText(field);
-    const auto items = SplitList(text);
-    if (std::find(items.begin(), items.end(), Lower(executable)) == items.end()) {
-        while (!text.empty() && (std::iswspace(text.back()) || text.back() == L',')) text.pop_back();
-        if (!text.empty()) text += L", ";
-        text += executable;
-        SetWindowTextW(field, text.c_str());
-    }
-    (allow ? g_settings.alwaysGames : g_settings.exclusions) = text;
-    SaveSettings();
-    if (g_monitoring) SampleForeground();
-}
-
-std::wstring ExclusionsHintText() {
-    return L"One per line. " + std::to_wstring(core::BuiltInBlockCount()) + L" common apps are already built in.";
+    if (GetOpenFileNameW(&dialog)) ListApp(allow, std::filesystem::path(path.data()).filename().wstring(), true);
 }
 
 TASKDIALOGCONFIG BuiltInListDialog(std::wstring& content) {
-    content = L"Skipped, plus every program in the Windows folder:\n\n" + core::BuiltInListText() +
-              L"\nTo measure one anyway, add it under \u201CAlways treat as games\u201D.";
+    content = L"These apps, and every program in the Windows folder:\n\n" + core::BuiltInListText() +
+              L"\nTo measure one anyway, add it under \u201CNever ignored\u201D.";
     TASKDIALOGCONFIG config{sizeof(config)};
     config.hwndParent = g_settingsWindow;
     config.dwFlags = TDF_ALLOW_DIALOG_CANCELLATION | TDF_POSITION_RELATIVE_TO_WINDOW;
     config.dwCommonButtons = TDCBF_CLOSE_BUTTON;
     config.pszWindowTitle = L"Flatline";
-    config.pszMainInstruction = L"Apps Flatline always skips";
+    config.pszMainInstruction = L"Apps Flatline always ignores";
     config.pszContent = content.c_str();
     return config;
 }
@@ -6676,7 +6776,6 @@ std::wstring PowerHintText() {
     std::wstring text;
     if (g_settings.powerYellowW > 0 && g_settings.powerRedW > 0 && g_settings.powerRedW <= g_settings.powerYellowW)
         text += L"Yellow never shows: red is at or below it.\n";
-    if ((g_settings.powerCapGuard || g_settings.powerCloseGuard) && !Trim(g_settings.hotkey).empty()) text += g_settings.hotkey + L" cancels a lowered cap or close.\n";
     text += std::wstring(L"For real protection, also set an 80% power limit in MSI Afterburner.");
     return text;
 }
@@ -6808,14 +6907,14 @@ std::wstring TearHideStatusText(const pc::HostStatus& live);
 
 void LimiterStatusText(std::wstring& line, std::wstring& tip) {
     if (!LimiterHasGame()) {
-        line = L"Start a game to set its frame cap";
-        tip = L"Remembered per game";
+        line.clear();   // The name above says that none runs; the line keeps its place.
+        tip = L"Each game keeps its own cap.";
         return;
     }
     const auto mode = CurrentLimiterMode();
     if (mode == core::LimiterMode::Off) {
         line = ChosenEngine() != core::LimiterEngine::Driver ? L"Off · drag Cap to set your own" : OtherCard() ? L"Off" : L"Off · NVIDIA profile restored";
-        tip = L"Remembered per game";
+        tip = L"Each game keeps its own cap.";
         if (!g_limiterMessage.empty()) tip = g_limiterMessage;
         return;
     }
@@ -7288,6 +7387,7 @@ void LimiterStep() {
             ResetLimiterState();
             g_limiterExe = exe;
             g_limiterMaxHz = 0;
+            g_motionPicked.clear();   // The Motion tab shows the game being played.
         }
         // The previous game keeps its cap while it runs in the background (alt-tab).
         // A game Flatline joined as it started (OnGameStart) is kept as it is.
@@ -7297,6 +7397,7 @@ void LimiterStep() {
         g_driverCapTick = GetTickCount64();
         g_limiterNeedsRestart = false;
         g_limiterOverSince = 0;
+        NoteMotionPlayed(g_limiterExe);
         if (!g_limiterExe.empty()) nv::RequestRead(g_limiterExe, ProcessPath(g_limiterPid));
     } else if (!targetPid && g_limiterPid && !IsProcessAlive(g_limiterPid)) {
         if (pc::AttachedProcess() == g_limiterPid) pc::Detach();   // Not a game that is starting now.
@@ -7342,7 +7443,7 @@ void LimiterStep() {
     if (LimiterGameRunning() && (synced != g_limiterPid || syncedCant != cantRun || stale) && (!motionWanted || told)) {
         synced = g_limiterPid;
         syncedCant = cantRun;
-        SyncMotionFixedRefresh(false);
+        SyncMotionFixedRefresh(false, g_limiterExe);
     }
     // Tell the user once per game when anti-cheat is found.
     if (!live.antiCheat.empty() && live.processId == g_limiterPid && g_antiCheatAlerted.insert(core::LowerName(g_limiterExe)).second) {
@@ -7708,7 +7809,7 @@ void ShowAntiCheatChoice() {
     } else return;
     g_gameRules.Set(g_limiterExe, rule);
     SaveGameRules();
-    SyncMotionFixedRefresh(false);   // Motion clarity doesn't run there now, whatever the choice was.
+    SyncMotionFixedRefresh(false, g_limiterExe);   // Motion clarity doesn't run there now, whatever the choice was.
     pc::SetCap(0, core::PointOf(EffectivePacing()), true);
     pc::Detach();
     ResetLiveState();
@@ -7720,7 +7821,7 @@ void ShowAntiCheatChoice() {
     RenderOverlay();
 }
 
-// --- Not a game (1.21) ---------------------------------------------------------
+// --- Ignore (1.21) ---------------------------------------------------------
 
 // A short message on the overlay for 5 seconds or more, also when no game is in front.
 void ShowToast(std::wstring text, HMONITOR monitor) {
@@ -7758,7 +7859,7 @@ void ForgetApp(const std::wstring& name) {
 // 2.13: the app marked or unmarked last stays on the Overview until a game is measured, so one more click undoes it.
 struct ToggledApp { std::wstring path, title; } g_toggledApp;
 
-// Adds the app to "Never treat as games", or takes it off again: the shortcut is a
+// Adds the app to "Ignored apps", or takes it off again: the shortcut is a
 // toggle, so pressing it twice undoes it. `path` is the full path when known.
 void ToggleNotAGame(const std::wstring& path, HMONITOR monitor) {
     const auto name = std::filesystem::path(path).filename().wstring();
@@ -7771,20 +7872,17 @@ void ToggleNotAGame(const std::wstring& path, HMONITOR monitor) {
     if (!fixed && g_snapshot.valid && core::LowerName(g_snapshot.processName) == core::LowerName(name)) g_toggledApp = {path, g_snapshot.title.empty() ? name : g_snapshot.title};
     else if (!fixed && g_toggledApp.path != path) g_toggledApp = {path, name};
     if (fixed) {
-        message = name + L" is never treated as a game";
+        message = name + L" is always ignored";
     } else if (verdict == core::AppVerdict::UserBlocked) {
         core::ToggleListItem(g_settings.exclusions, name);
-        message = name + L": a game again" + undo;
+        message = name + L": no longer ignored" + undo;
     } else {
         if (verdict == core::AppVerdict::UserAllowed) core::ToggleListItem(g_settings.alwaysGames, name);
         core::ToggleListItem(g_settings.exclusions, name);
-        message = name + L": not a game" + undo;
+        message = name + L": ignored" + undo;
         ForgetApp(name);
     }
-    if (g_controls.exclusions) SetWindowTextW(g_controls.exclusions, g_settings.exclusions.c_str());
-    if (g_controls.allow) SetWindowTextW(g_controls.allow, g_settings.alwaysGames.c_str());
-    SaveSettings();
-    if (g_monitoring) SampleForeground();
+    AppListsChanged();
     ShowToast(message, monitor);
     UpdateHeader();
     UpdateLimiterUi();
@@ -7836,7 +7934,7 @@ void MaybeHintNewGame(DWORD pid, HMONITOR monitor) {
     for (const auto& seen : SplitList(g_settings.hintedGames)) if (seen == core::LowerName(name)) return;
     core::ToggleListItem(g_settings.hintedGames, core::LowerName(name));
     ScheduleSave();
-    ShowToast(L"New game: " + name + L" · " + keys + L" if it isn't one", monitor);
+    ShowToast(L"New game: " + name + L" · " + keys + L" ignores it", monitor);
 }
 
 void SetLimiterEngine(core::LimiterEngine engine) {
@@ -7968,7 +8066,7 @@ std::wstring LimiterReport() {
         }
         if (LoadCapChecked()) {
             const auto rule = RuleFor(g_limiterExe);
-            out << L"Lower the cap in heavy scenes (experimental): on, lowest " << rule.loadCapLow << L" fps, now "
+            out << L"Lower the cap (experimental): on, lowest " << rule.loadCapLow << L" fps, now "
                 << LoadCapNow(live, LiveCapFps()) << L" of " << LiveCapFps() << L" fps, went down " << live.loadCapDrops << L" and up " << live.loadCapRaises
                 << L" times, frames not ready in time " << live.loadCapMissed << L" of " << live.loadCapFrames
                 << L", frame work " << FormatNumber(live.loadCapWorkUs / 1000.0, 2) << L" ms. " << LoadCapStatusText(live, LiveCapFps()) << L"\n";
@@ -7985,7 +8083,7 @@ std::wstring LimiterReport() {
     }
     std::wstring line, tip;
     LimiterStatusText(line, tip);
-    out << L"Status: " << line << L"\n";
+    out << L"Status: " << (line.empty() ? std::wstring(L"no game") : line) << L"\n";
     out << L"Open Flatline shortcut: " << (Trim(g_settings.openHotkey).empty() ? std::wstring(L"none") : g_settings.openHotkey) << L"\n";
     out << L"In-game shortcuts: ";
     if (!InGameKeysOn()) out << L"off\n";
@@ -8387,8 +8485,8 @@ std::wstring LatencyHintText() {
     const auto& L = g_latency;
     std::wstring text;
     const auto before = L.sides[0].Summary(), after = L.sides[1].Summary();
-    if (!g_monitoring) return L"Monitoring is paused.";
-    if (!g_sessionPid && !g_osdPreviewMode) return L"Waiting for a game. Point at a row to see what it measures.";
+    if (!g_monitoring) return L"Monitoring is paused";
+    if (!g_sessionPid && !g_osdPreviewMode) return L"Waiting for a game";
     if (LatencyAuto()) {
         const std::wstring version = L.phosphorStatus.version.empty() ? L"" : L" " + L.phosphorStatus.version;
         text = L"Phosphor" + version + L" found. Play a few seconds with the filter off and on (Ctrl+F10).";
@@ -8408,7 +8506,6 @@ std::wstring LatencyHintText() {
     }
     const auto note = core::LatencyFairnessNote(before, after);
     if (!note.empty()) text += L"\n\n" + note;
-    if (text.size() < 90) text += L" Point at a row to see what it measures.";
     return text;
 }
 
@@ -8668,6 +8765,7 @@ void UpdateLimiterUi() {
         static bool shownLoadCap = false;
         if (shownLoadCap != rule.loadCap) { shownLoadCap = rule.loadCap; InvalidateRect(g_controls.loadCap, nullptr, FALSE); }
         SyncLoadCapLow(rule.loadCapLow);
+        SetVisible(g_controls.loadCapLow, haveGame && rule.loadCap);
     }
     if (HWND control = g_controls.hideTearing) {
         if (IsWindowEnabled(control) != (pacingOn ? TRUE : FALSE)) EnableWindow(control, pacingOn);
@@ -8762,7 +8860,7 @@ void Place(HWND control, int x, int y, int w, int h) {
     // SWP_NOCOPYBITS (1.35): without it Windows copies the control's old pixels to its
     // new place. When a row moves further than the gap between its controls, the old
     // pixels already hold a neighbor moved there a moment before (the status dot
-    // over "Not a game"), and that copy is kept as if it were current. Repaint instead.
+    // over "Ignore"), and that copy is kept as if it were current. Repaint instead.
     SetWindowPos(control, nullptr, x, y, std::max(0, w), std::max(0, h), SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS);
 }
 
@@ -8894,7 +8992,7 @@ void LayoutOverview(int w, int h) {
 
 int g_overviewWidth = 0;   // Of its rows, from the last layout.
 
-// The top line: the game's name, "Not a game" right after it, the status and Pause. A long name is cut, never its ▾.
+// The top line: the game's name, "Ignore" right after it, the status and Pause. A long name is cut, never its ▾.
 void PlaceHeader() {
     auto& c = g_controls;
     if (g_overviewWidth <= 0) return;
@@ -8903,12 +9001,12 @@ void PlaceHeader() {
     else if (g_snapshot.valid) name = g_snapshot.title.empty() ? g_snapshot.processName : g_snapshot.title;
     else if (!g_toggledApp.path.empty()) name = g_toggledApp.title;
     else if (LimiterHasGame()) name = g_limiterExe + (LimiterGameRunning() ? L"" : L" · closed");
-    else name = L"No game yet";
+    else name = L"No game running";
     const int row = RowH();
     const int pauseW = ButtonW(L"Resume");
     const int badgeW = Ui(16) + (g_monitoring ? MaxTextWidth({L"Live", L"Idle"}) : UiTextWidth(L"Paused")) + Ui(4);
     const bool canMark = !g_pinnedPid && !NotAGameTarget().empty();
-    const int boxW = canMark ? Ui(24) + UiTextWidth(L"Not a game") + Ui(4) : 0;
+    const int boxW = canMark ? Ui(24) + UiTextWidth(L"Ignore") + Ui(4) : 0;
     const std::wstring arrow = L"  ▾", full = name;
     const int room = std::max(Ui(40), g_overviewWidth - pauseW - Ui(8) - badgeW - Ui(12) - (canMark ? boxW + Ui(12) : 0));
     // DrawTextW, like the label itself: the font has no ▾, and the font Windows takes it from can be wider.
@@ -8969,13 +9067,14 @@ void LayoutOverviewRows(int w, int h) {
     for (int i = 0; i < choices; ++i) Place(c.pacings[static_cast<size_t>(i)], labelW + i * choiceW, y, i == choices - 1 ? w - labelW - i * choiceW : choiceW, row);
     y += row + Ui(8);
     if (c.hideTearing) {
-        Place(c.hideTearing, 0, y, UiTextWidth(kHideTearingText) + Ui(14) + Ui(kSwitchW), row);
+        Place(c.hideTearing, 0, y, LoadCapColumn() + Ui(kSwitchW), row);
         y += row + Ui(8);
     }
     if (c.loadCap) {
-        const int comboW = ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str()));
-        Place(c.loadCap, 0, y, w - comboW - Ui(8), row);
-        PlaceCombo(c.loadCapLow, w - comboW, y, comboW, row);
+        // Its lowest cap shows while it is on, with the edges of the third choice above (EeK).
+        Place(c.loadCap, 0, y, LoadCapColumn() + Ui(kSwitchW), row);
+        PlaceCombo(c.loadCapLow, labelW + 2 * segW, y, w - labelW - 2 * segW, row);
+        SetVisible(c.loadCapLow, LimiterHasGame() && CheckState(kIdLoadCap));
         y += row + Ui(8);
     }
     Place(c.limiterStatus, 0, y, w, UiTextHeight() + Ui(2));
@@ -9419,8 +9518,7 @@ std::wstring GsyncCapAdvice(int capFps) {
 }
 
 std::wstring GsyncHintText() {
-    if (OtherCard()) return core::OtherGpuHint(g_otherGpu.vendor);
-    return L"Less G-SYNC flicker on OLEDs, in every game.";
+    return OtherCard() ? core::OtherGpuHint(g_otherGpu.vendor) : std::wstring();
 }
 
 std::wstring GsyncStatusText() {
@@ -9428,19 +9526,6 @@ std::wstring GsyncStatusText() {
     if (OtherCard()) return core::OtherGpuStatus(g_otherGpu, g_settings.vrrMinHz);
     if (!g_gsync.nvidia) return L"No NVIDIA graphics card found. These settings need one.";
     std::wstring text;
-    const double hz = GsyncDisplayHz();
-    const double minHz = g_settings.vrrMinHz;
-    if (hz > minHz * 1.05) {
-        const auto nvidia = core::LfcDoubling(hz, minHz, core::kFrameSplitDefault);
-        const auto lowest = core::LfcDoubling(hz, minHz, core::kFrameSplitLowest);
-        text = L"Your display: " + core::FormatFps(hz) + L" Hz, G-SYNC from " + std::to_wstring(g_settings.vrrMinHz) + L" Hz (Settings > Display).\n"
-             L"Frame doubling starts below:\n\u2022 NVIDIA default: " + core::FormatFps(nvidia.onFps) + L" FPS\n\u2022 Only when needed: " + core::FormatFps(lowest.onFps) + L" FPS";
-        const uint32_t split = GsyncFrameSplit();
-        if (split != core::kFrameSplitDefault && split != core::kFrameSplitLowest) {
-            const auto custom = core::LfcDoubling(hz, minHz, split);
-            text += L"\n\u2022 Value now in the driver: " + core::FormatFps(custom.onFps) + L" FPS";
-        }
-    }
     auto add = [&](const std::wstring& part) { if (!part.empty()) text += (text.empty() ? L"" : L"\n\n") + part; };
     if (!g_gsync.error.empty()) add(g_gsync.error);
     if (GsyncMissing()) add(L"The driver lost some of your choices. Apply again puts them back.");
@@ -9456,21 +9541,17 @@ std::wstring GsyncStatusText() {
 // Puts the combo boxes, buttons and status text in line with the state.
 void SyncFlickerControls();
 void MarkExperimentalChange();
+bool PresentToggleShown();
 
-// Vulkan/OpenGL present method (1.53): the value now and the suggestion. The check box
-// shows while Flatline's change is in place or the value isn't layered yet. It is checked
-// while the old value is noted in this copy's Data folder (nv::PresentMethodChanged), so it
-// always says what Flatline can undo; there is no setting to disagree with the driver.
+// Vulkan/OpenGL present method (1.53). The switch shows while Flatline's change is in place or the value isn't layered
+// yet. It is on while the old value is noted in this copy's Data folder (nv::PresentMethodChanged), so it always says what
+// Flatline can undo; there is no setting to disagree with the driver. The line above it: why there is no switch, or an error.
 void SyncPresentControls() {
     auto& c = g_controls;
     if (!c.presentStatus) return;
-    const bool read = g_presentMethod >= 0;
-    std::wstring status = read ? core::PresentMethodStatus(g_presentMethod)
-                               : (nv::Driver().checked && !nv::Driver().available ? core::PresentMethodStatus(-1) : L"Vulkan/OpenGL present method: checking\u2026");
-    if (nv::PresentMethodChanged() && g_presentMethod == static_cast<int>(core::PresentMethod::Layered))
-        status = L"Vulkan/OpenGL present method: Prefer layered, set by Flatline. Uncheck to undo.";
-    // Without a driver the line already says so.
-    if (!g_presentError.empty() && nv::Driver().available) status += L"\n" + g_presentError;
+    const bool read = g_presentMethod >= 0, missing = nv::Driver().checked && !nv::Driver().available;
+    std::wstring status = PresentToggleShown() ? std::wstring() : read || missing ? core::PresentMethodStatus(g_presentMethod) : L"Reading the driver settings\u2026";
+    if (!g_presentError.empty() && nv::Driver().available) status += (status.empty() ? L"" : L"\n") + g_presentError;
     SetTextIfChanged(c.presentStatus, status);
     EnableWindow(c.presentLayered, !g_presentBusy && read);
     InvalidateRect(c.presentLayered, nullptr, FALSE);
@@ -9519,6 +9600,8 @@ void SyncGsyncControls() {
     enable(c.gsyncRestart, g_gsync.nvidia);
     enable(c.gsyncDefaults, g_gsync.nvidia && GsyncAnyChanged());
     SetTextIfChanged(c.gsyncStatus, GsyncStatusText());
+    constexpr size_t doubling = static_cast<size_t>(core::GsyncTweakId::FrameDoubling);
+    SetTip({c.gsyncLabels[doubling], c.gsyncCombos[doubling]}, core::FrameDoublingTip(GsyncDisplayHz(), g_settings.vrrMinHz, GsyncFrameSplit()));
     SyncPresentControls();
     SyncFlickerControls();
     if (c.amdCap) InvalidateRect(c.amdCap, nullptr, FALSE);
@@ -9646,7 +9729,7 @@ bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error);
 // 2.11: the parts of others Flatline has in it. Their licenses are in THIRD-PARTY-NOTICES.txt.
 constexpr const wchar_t* kAboutCredits =
     L"PresentMon (Intel), CapFrameX, NVAPI (NVIDIA), AMD Display Library, MinHook, Vulkan-Headers, cereal, concurrentqueue, "
-    L"CRT beam simulator (Mark Rejhon, Timothy Lottes) and PumboAutoHDR (Filippo Tarpini, MaxG3D).";
+    L"CRT Beam simulator (Mark Rejhon, Timothy Lottes) and PumboAutoHDR (Filippo Tarpini, MaxG3D).";
 bool g_creditsOpen = false;
 
 // 1.79: the check at start. At most one a day, with its own switch in About (on by default). No timer runs
@@ -9945,7 +10028,7 @@ void SyncExperimentalControls() {
     auto& c = g_controls;
     if (c.expOverlayBlock) InvalidateRect(c.expOverlayBlock, nullptr, FALSE);
     if (c.expBgApps) InvalidateRect(c.expBgApps, nullptr, FALSE);
-    if (g_activeTab == kSettingsTab && c.expHint) RefreshPage(kSettingsTab);   // Their Choose buttons show while they are on.
+    if (g_activeTab == kSettingsTab && c.expOverlayBlock) RefreshPage(kSettingsTab);   // Their Choose buttons show while they are on.
 }
 
 // Blocks the chosen overlays' files and unblocks the rest, then watches their folders while
@@ -10337,11 +10420,34 @@ void ShowAdminReasons() {
 
 HWND GuideLink(core::Guide section) { return g_controls.guides[static_cast<size_t>(section)]; }
 
-// The Guide link at the right end of a line; returns the width it takes there.
-int PlaceGuide(core::Guide section, int y, int w, int h) {
-    const int linkW = UiTextWidth(L"Guide") + Ui(4);
-    Place(GuideLink(section), w - linkW + Ui(4), y, linkW, h);   // The text ends at the page's right edge.
-    return linkW + Ui(12);
+// How far the middle of a font's capitals is below the middle of its line.
+double CapitalsDrop(HFONT font) {
+    HDC dc = GetDC(g_settingsWindow);
+    HGDIOBJ old = SelectObject(dc, font);
+    TEXTMETRICW tm{};
+    GetTextMetricsW(dc, &tm);
+    GLYPHMETRICS glyph{};
+    const MAT2 same{{0, 1}, {0, 0}, {0, 0}, {0, 1}};
+    const double capital = GetGlyphOutlineW(dc, L'H', GGO_METRICS, &glyph, 0, nullptr, &same) != GDI_ERROR ? static_cast<double>(glyph.gmBlackBoxY) : tm.tmAscent * 0.72;
+    SelectObject(dc, old);
+    ReleaseDC(g_settingsWindow, dc);
+    return tm.tmAscent - capital / 2 - tm.tmHeight / 2.0;
+}
+
+// Learn more beside the text or switch it belongs to (EeK's rule for every app): 12 after it, its capitals level with that
+// text's; on a line of its own where there is no room. `end`: where that text ends; y and h: its line. Returns what the
+// extra line takes.
+int PlaceLearnMore(core::Guide section, int end, int y, int h, int w, HFONT font = nullptr) {
+    HWND link = GuideLink(section);
+    SetVisible(link, true);
+    const int linkW = UiTextWidth(ControlText(link).c_str()) + Ui(2);
+    if (end + Ui(12) + linkW > w) {
+        Place(link, 0, y + h, linkW, UiTextHeight() + Ui(4));
+        return UiTextHeight() + Ui(4);
+    }
+    const int drop = font ? static_cast<int>(std::lround(CapitalsDrop(font) - CapitalsDrop(g_uiFont))) : 0;
+    Place(link, end + Ui(12), y + drop, linkW, h);
+    return 0;
 }
 
 int LayoutSettingsPage(int w) {
@@ -10368,7 +10474,7 @@ int LayoutSettingsPage(int w) {
 
     bool open = header(0);
     SetVisible({c.textSizeLabel, c.textSizeSlider, c.textSizeReadout, c.resetWindowSize}, open);
-    SetVisible({c.themeLabel, c.themes[0], c.themes[1], c.themes[2], c.closeToTray, c.startWithWindows, c.openProfiles, c.storageInfo, c.uninstall}, open);
+    SetVisible({c.themeLabel, c.themes[0], c.themes[1], c.themes[2], c.closeToTray, c.startWithWindows, c.openProfiles, c.uninstall}, open);
     SetVisible({c.restoreSettings, c.openProfilesLabel, c.restoreLabel, c.uninstallLabel}, open);
     SetVisible({c.settingsCopyLabel, c.settingsCopy}, open && IsPortable());
     if (open) {
@@ -10399,10 +10505,6 @@ int LayoutSettingsPage(int w) {
         y += row + RowGap();
         Place(c.startWithWindows, 0, y, w, row);
         y += row + RowGap();
-        y += Ui(4);
-        const int storageH = UiWrappedTextHeight(ControlText(c.storageInfo), w);
-        Place(c.storageInfo, 0, y, w, storageH);
-        y += storageH + Ui(10);
         if (IsPortable()) {
             Place(c.settingsCopyLabel, 0, y, labelW, row);
             PlaceCombo(c.settingsCopy, labelW, y, ctrlW, row);
@@ -10413,14 +10515,15 @@ int LayoutSettingsPage(int w) {
             labelRow(label, button, ctrlW);
     }
     open = header(1);
-    SetVisible({c.openHotkeyLabel, c.openHotkey, c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction, c.inGameKeysOn}, open);
+    SetVisible({c.openHotkeyLabel, c.openHotkey, c.hotkeyLabel, c.hotkey, c.motionHotkeyLabel, c.motionHotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction, c.inGameKeysOn}, open);
     // 1.81: the 4 in-game shortcuts show while their box is checked.
     for (size_t i = 0; i < std::size(kInGameKeys); ++i) SetVisible({c.inGameKeyLabels[i], c.inGameKeys[i]}, open && InGameKeysOn());
     if (open) {
         labelRow(c.openHotkeyLabel, c.openHotkey, fieldW);
         labelRow(c.hotkeyLabel, c.hotkey, fieldW);
-        labelRow(c.notGameHotkeyLabel, c.notGameHotkey, fieldW);
+        if (c.motionHotkey) labelRow(c.motionHotkeyLabel, c.motionHotkey, fieldW);
         labelRow(c.reportHotkeyLabel, c.reportHotkey, fieldW);
+        labelRow(c.notGameHotkeyLabel, c.notGameHotkey, fieldW);
         Place(c.reportActionLabel, 0, y, labelW, row);
         PlaceCombo(c.reportAction, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.reportAction))), row);
         y += row + RowGap();
@@ -10432,38 +10535,36 @@ int LayoutSettingsPage(int w) {
         }
     }
     open = header(2);
-    SetVisible({c.vrrLabel, c.vrrSlider, c.vrrReadout, c.vrrHint}, open);
+    SetVisible({c.vrrLabel, c.vrrSlider, c.vrrReadout}, open);
     if (open) {
         const int readW = SliderReadoutWidth();
         Place(c.vrrLabel, 0, y, labelW, row);
         PlaceSlider(c.vrrSlider, labelW, y, ctrlW - readW - RowGap(), row);
         Place(c.vrrReadout, labelW + ctrlW - readW, y, readW, row);
         y += row + Ui(4);
-        const int hintH = UiWrappedTextHeight(ControlText(c.vrrHint), w);
-        Place(c.vrrHint, 0, y, w, hintH);
-        y += hintH + Ui(8);
     }
     open = header(3);
     SetVisible({c.renderScaleLabel, c.renderScale, c.exclusionsLabel, c.exclusions, c.browse,
-                c.exclusionsHint, c.showBuiltIn, c.allowLabel, c.allow, c.browseAllow, c.allowHint}, open);
+                c.showBuiltIn, c.allowLabel, c.allow, c.browseAllow}, open);
+    if (!open) g_listedApps = {};
+    else if (g_listedApps[0].empty() && g_listedApps[1].empty()) SyncAppLists();
     if (open) {
         Place(c.renderScaleLabel, 0, y, labelW, row);
         PlaceCombo(c.renderScale, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.renderScale))), row);
         y += row + Ui(12);
-        // A list: its label, a muted line on what it does, the field, then its buttons.
-        auto list = [&](HWND label, HWND hint, HWND field, int lines, HWND left, HWND add) {
+        // A list: its label, its rows (five in sight, the rest by scrolling), then its buttons.
+        auto list = [&](bool allow, HWND label, HWND box, std::initializer_list<HWND> buttons) {
             Place(label, 0, y, w, line + Ui(4));
-            y += line + Ui(4);
-            const int hintH = UiWrappedTextHeight(ControlText(hint), w);
-            Place(hint, 0, y, w, hintH);
-            y += hintH + Ui(8);
-            const int editH = line * lines + Ui(8);
-            Place(field, 0, y, w, editH);
-            y += editH + Ui(8);
-            y = (left ? FlowButtons({add, left}, y, w) : FlowButtons({add}, y, w)) + Ui(12);
+            y += line + Ui(8);
+            const int boxH = std::clamp(static_cast<int>(g_listedApps[allow].size()), 1, 5) * RowH() + 2;
+            Place(box, 0, y, w, boxH);
+            y += boxH + Ui(8);
+            if (buttons.size() > 1) { y = FlowButtons(buttons, y, w) + Ui(12); return; }
+            Place(*buttons.begin(), 0, y, (w - RowGap()) / 2, row);   // As wide as the ones of the list above.
+            y += row + Ui(12);
         };
-        list(c.exclusionsLabel, c.exclusionsHint, c.exclusions, 3, c.showBuiltIn, c.browse);
-        list(c.allowLabel, c.allowHint, c.allow, 2, nullptr, c.browseAllow);
+        list(false, c.exclusionsLabel, c.exclusions, {c.showBuiltIn, c.browse});
+        list(true, c.allowLabel, c.allow, {c.browseAllow});
         y -= Ui(4);
     }
     open = header(4);
@@ -10481,13 +10582,13 @@ int LayoutSettingsPage(int w) {
         y = FlowButtons({c.reportBrowse, c.reportOpen, c.reportDelete}, y, w) + Ui(8);
     }
     open = header(5);
-    SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps, GuideLink(core::Guide::Limiter)}, open);
+    SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.removeCaps}, open);
     if (c.tearWay) {
         SetVisible({c.tearWayLabel, c.tearWay}, open);
         SetVisible({c.tearLineLabel, c.tearLine, c.tearLineReadout}, open && ExpOn(kExpTearLine));
     }
     if (open) {
-        Place(c.capNewGames, 0, y, w - PlaceGuide(core::Guide::Limiter, y, w, row), row);
+        Place(c.capNewGames, 0, y, w, row);
         y += row + RowGap();
         Place(c.gpuCut, 0, y, w, row);
         y += row + RowGap();
@@ -10506,9 +10607,6 @@ int LayoutSettingsPage(int w) {
         Place(c.antiCheatLabel, 0, y, labelW, row);
         PlaceCombo(c.antiCheatEngine, labelW, y, std::min(ctrlW, std::max({fieldW, ComboFitWidth(c.antiCheatEngine), c.tearWay ? ComboFitWidth(c.tearWay) : 0})), row);
         y += row + RowGap();
-        const int hintH = UiWrappedTextHeight(ControlText(c.driverHint), w);
-        Place(c.driverHint, 0, y, w, hintH);
-        y += hintH + Ui(8);
         y = FlowButtons({c.removeCaps}, y, w) + Ui(8);
     }
     if (c.powerHint) { const auto hint = PowerHintText(); if (ControlText(c.powerHint) != hint) SetWindowTextW(c.powerHint, hint.c_str()); }
@@ -10574,14 +10672,10 @@ int LayoutSettingsPage(int w) {
     open = false;
     if (kExperimentalBuild) open = header(kExperimentalSection);
     else SetVisible(c.sections[kExperimentalSection], false);
-    SetVisible({c.expHint, c.expOverlayBlock, c.expBgApps, c.expCompare, GuideLink(core::Guide::Experimental)}, open);
+    SetVisible({c.expOverlayBlock, c.expBgApps, c.expCompare}, open);
     SetVisible(c.expOverlayChoose, open && ExpOn(kExpOverlayOn));
     SetVisible(c.expBgChoose, open && ExpOn(kExpBgAppsOn));
     if (open) {
-        const int hintW = w - PlaceGuide(core::Guide::Experimental, y, w, line);
-        const int hintH = UiWrappedTextHeight(ControlText(c.expHint), hintW);
-        Place(c.expHint, 0, y, hintW, hintH);
-        y += hintH + Ui(4);
         const int indent = Ui(24);   // Under the switch it belongs to, while that is on.
         // One below the other, so all three are as wide as the longest name needs (2.19).
         const int chooseW = std::min(w - indent, std::max({ButtonW(L"Choose overlays"), ButtonW(L"Choose apps"), ButtonW(L"Before and after")}));
@@ -10601,7 +10695,7 @@ int LayoutSettingsPage(int w) {
         y += row + RowGap();
     }
     open = header(kAboutSection);
-    SetVisible({c.aboutText, c.aboutSource, c.aboutLicense, c.aboutFeedback, c.aboutSupport, c.aboutAdmin, c.aboutChannelLabel, c.aboutChannel, c.aboutAuto, c.aboutCreditsToggle}, open);
+    SetVisible({c.aboutText, GuideLink(core::Guide::About), c.aboutSource, c.aboutLicense, c.aboutFeedback, c.aboutSupport, c.aboutAdmin, c.aboutChannelLabel, c.aboutChannel, c.aboutAuto, c.aboutCreditsToggle}, open);
     SetVisible(c.aboutChannelNote, open && ChannelNoteShown());
     SetVisible({c.aboutCredits, c.aboutNotices}, open && g_creditsOpen);
     if (open) {
@@ -10618,14 +10712,14 @@ int LayoutSettingsPage(int w) {
         const int textH = UiWrappedTextHeight(ControlText(c.aboutText), w);
         Place(c.aboutText, 0, y, w, textH);
         y += textH + Ui(6);
-        placeLinks({c.aboutSource, c.aboutLicense, c.aboutFeedback});
+        placeLinks({GuideLink(core::Guide::About), c.aboutSource, c.aboutLicense, c.aboutFeedback});
         y = FlowButtons({c.aboutSupport, c.aboutAdmin}, y, w) + Ui(12);
         {
             // 1.48: Update channel.
             const int comboW = ComboFitWidth(c.aboutChannel);
             if (labelW + comboW <= w) {
                 Place(c.aboutChannelLabel, 0, y, labelW, row);
-                PlaceCombo(c.aboutChannel, labelW, y, comboW, row);
+                PlaceCombo(c.aboutChannel, labelW, y, w - labelW, row);
             } else {
                 Place(c.aboutChannelLabel, 0, y, w, row);
                 y += row;
@@ -10653,6 +10747,14 @@ int LayoutSettingsPage(int w) {
 }
 
 // G-SYNC tab: the driver values that decide frame doubling (LFC) and smoothing.
+RECT g_flickerBox{};   // The line around Flicker fix's list, drawn by the page.
+constexpr int kSwitchListMax = 450;   // In a wider list the switches would sit too far from their names.
+
+void PaintFlickerBox(HDC dc) {
+    if (IsRectEmpty(&g_flickerBox)) return;
+    Frame(dc, g_flickerBox, BorderColor(), 1);
+}
+
 int LayoutGsyncPage(int w) {
     auto& c = g_controls;
     const int row = RowH();
@@ -10664,21 +10766,17 @@ int LayoutGsyncPage(int w) {
     for (size_t i = 0; i < c.gsyncCombos.size(); ++i) { SetVisible(c.gsyncLabels[i], !other); SetVisible(c.gsyncCombos[i], !other); }
     for (HWND control : {c.gsyncRestart, c.gsyncDefaults, c.presentHeader}) SetVisible(control, !other);
     const bool presentOpen = !other && GroupOpen(kIdPresentHeader);
-    SetVisible(c.presentStatus, presentOpen);
+    SetVisible(c.presentStatus, presentOpen && !ControlText(c.presentStatus).empty());
     SetVisible(c.presentLayered, presentOpen && PresentToggleShown());
     if (other) {
-        const int guideW = PlaceGuide(core::Guide::Gsync, y, w, UiTextHeight());
         for (HWND text : {c.gsyncHint, c.gsyncStatus}) {
-            const int textW = text == c.gsyncHint ? w - guideW : w;
-            const int height = UiWrappedTextHeight(ControlText(text), textW);
-            Place(text, 0, y, textW, height);
+            SetVisible(text, true);
+            const int height = UiWrappedTextHeight(ControlText(text), w);
+            Place(text, 0, y, w, height);
             y += height + Ui(10);
         }
     } else {
-        const int hintW = w - PlaceGuide(core::Guide::Gsync, y, w, UiTextHeight());
-        const int hintH = UiWrappedTextHeight(ControlText(c.gsyncHint), hintW);
-        Place(c.gsyncHint, 0, y, hintW, hintH);
-        y += hintH + Ui(10);
+        SetVisible(c.gsyncHint, false);
         const int gsyncLabelW = GsyncLabelColumnWidth();
         int comboW = 0, shownW = 0;
         for (HWND combo : c.gsyncCombos) { comboW = std::max(comboW, ComboFitWidth(combo)); shownW = std::max(shownW, ComboSelectedWidth(combo)); }
@@ -10707,32 +10805,41 @@ int LayoutGsyncPage(int w) {
             y += row + RowGap();
         }
         y += Ui(4);
-        const int statusH = UiWrappedTextHeight(ControlText(c.gsyncStatus), w);
-        Place(c.gsyncStatus, 0, y, w, statusH);
-        y += statusH + Ui(10);
+        const auto status = ControlText(c.gsyncStatus);
+        SetVisible(c.gsyncStatus, !status.empty());
+        if (!status.empty()) {
+            const int statusH = UiWrappedTextHeight(status, w);
+            Place(c.gsyncStatus, 0, y, w, statusH);
+            y += statusH + Ui(10);
+        }
         y = (missing ? FlowButtons({c.gsyncApplyAgain, c.gsyncRestart, c.gsyncDefaults}, y, w) : FlowButtons({c.gsyncRestart, c.gsyncDefaults}, y, w)) + Ui(8);
     }
-    // Vulkan/OpenGL present method (1.53): its own group, like Apps that flicker.
+    // Vulkan/OpenGL present method (1.53): its own group, like Flicker fix.
     if (c.presentHeader && !other) {
         y += Ui(8);
         Place(c.presentHeader, 0, y, w, row);
         y += row + RowGap();
     }
     if (c.presentHeader && presentOpen) {
-        const int statusH = UiWrappedTextHeight(ControlText(c.presentStatus), w);
-        Place(c.presentStatus, 0, y, w, statusH);
-        y += statusH + Ui(8);
+        if (const auto status = ControlText(c.presentStatus); !status.empty()) {
+            const int statusH = UiWrappedTextHeight(status, w);
+            Place(c.presentStatus, 0, y, w, statusH);
+            y += statusH + Ui(8);
+        }
         if (PresentToggleShown()) {
             const int itemH = RowH();
             Place(c.presentLayered, 0, y, w, itemH);
             y += itemH + Ui(8);
         }
     }
-    // Apps that flicker (1.38): its own group.
+    // Flicker fix (1.38): its own group, a boxed list of names and switches, the switches at its right edge (2.25, EeK).
+    const RECT oldBox = g_flickerBox;
+    g_flickerBox = {};
     const bool flicker = !other || AmdSwitchesAvailable();
     const bool flickerOpen = flicker && GroupOpen(kIdFlickerHeader);
     SetVisible(c.flickerHeader, flicker);
-    SetVisible({c.flickerHint, c.flickerAdd}, flickerOpen);
+    SetVisible(c.flickerHint, flickerOpen && other);
+    SetVisible(c.flickerAdd, flickerOpen);
     for (HWND check : c.flickerApps) SetVisible(check, flickerOpen);
     if (flicker) {
         y += Ui(8);
@@ -10743,13 +10850,18 @@ int LayoutGsyncPage(int w) {
         SetVisible(c.flickerRemove, false);
         SetVisible(c.flickerStatus, false);
     } else {
-        const int hintH = UiWrappedTextHeight(ControlText(c.flickerHint), w);
-        Place(c.flickerHint, 0, y, w, hintH);
-        y += hintH + Ui(8);
-        const int itemH = RowH();
-        for (HWND check : c.flickerApps) { Place(check, 0, y, w, itemH); y += itemH; }
+        if (other) {
+            const int hintH = UiWrappedTextHeight(ControlText(c.flickerHint), w);
+            Place(c.flickerHint, 0, y, w, hintH);
+            y += hintH + Ui(8);
+        }
+        const int itemH = RowH(), pad = Ui(12), top = y;
+        y += Ui(4);
+        for (HWND check : c.flickerApps) { Place(check, pad, y, std::min(w, Ui(kSwitchListMax)) - 2 * pad, itemH); y += itemH; }
+        y += Ui(4);
+        if (!c.flickerApps.empty()) g_flickerBox = {0, top, w, y};
         SetVisible(c.flickerRemove, FlickerRemovable());
-        y = FlickerRemovable() ? FlowButtons({c.flickerAdd, c.flickerRemove}, y + Ui(6), w) : FlowButtons({c.flickerAdd}, y + Ui(6), w);
+        y = FlickerRemovable() ? FlowButtons({c.flickerAdd, c.flickerRemove}, y + RowGap(), w) : FlowButtons({c.flickerAdd}, y + RowGap(), w);
         const auto status = ControlText(c.flickerStatus);
         SetVisible(c.flickerStatus, !status.empty());
         if (!status.empty()) {
@@ -10759,6 +10871,8 @@ int LayoutGsyncPage(int w) {
         }
         y += Ui(8);
     }
+    if (!EqualRect(&oldBox, &g_flickerBox))
+        for (RECT box : {oldBox, g_flickerBox}) InvalidateRect(c.pages[kGsyncTab], &box, TRUE);
     // Driver cap on an AMD card (1.93).
     if (c.amdCap) {
         const bool shown = AmdSwitchesAvailable();
@@ -10800,10 +10914,10 @@ constexpr std::array<int, 3> kMotionGammas{220, 240, 200};
 
 const wchar_t* MotionModeLabel(core::MotionMode mode) {
     switch (mode) {
-    case core::MotionMode::BlackFrames: return L"Black frames";
-    case core::MotionMode::CrtBeam: return L"CRT beam (Blur Busters)";
-    case core::MotionMode::Steady: return L"Steady motion";
-    case core::MotionMode::Display: return L"With the display's strobing";
+    case core::MotionMode::BlackFrames: return L"Black Frames";
+    case core::MotionMode::CrtBeam: return L"CRT Beam";
+    case core::MotionMode::Steady: return L"Steady Motion";
+    case core::MotionMode::Display: return L"Display Strobing";
     default: return L"Off";
     }
 }
@@ -10885,9 +10999,9 @@ int MotionHzFor(const std::wstring& exe) {
 // lit only part of the screen (flicker at random times, beams on half the screen, frame
 // drops in a 60 fps game). 1.60 rebuilt it: Flatline's own thread shows one picture per
 // refresh (src/pacer/motion_presenter.cpp, core/refresh_pacing.h). It is an Experimental
-// feature with its own setting, off by default; the Stable build doesn't have it. Saved
-// choices stay in each game's profile; without the setting the game runs without it.
-bool MotionClarityAvailable() { return kExperimentalBuild && ExpOn(kExpMotionOn); }
+// feature, off until it is turned on for a game (2.25: no setting for all games); the Stable
+// build doesn't have it, and a game with it saved runs without.
+bool MotionClarityAvailable() { return kExperimentalBuild; }
 
 // Pulsar-style (3) is no longer offered.
 bool MotionOffered(core::MotionMode mode) { return std::find(kMotionModes.begin(), kMotionModes.end(), mode) != kMotionModes.end(); }
@@ -10900,11 +11014,20 @@ core::MotionMode MotionModeFor(const std::wstring& exe) {
 
 core::MotionMode CurrentMotionMode() { return LimiterHasGame() ? MotionModeFor(g_limiterExe) : core::MotionMode::Off; }
 
-core::MotionRate CurrentMotionRate() {
-    const auto mode = CurrentMotionMode();
+// The game on top of the Motion tab: one picked in its list (2.25), else the limiter's.
+std::wstring g_motionPicked;
+std::wstring MotionGame() { return g_motionPicked.empty() ? g_limiterExe : g_motionPicked; }
+bool IsLimiterGame(const std::wstring& exe) { return LimiterHasGame() && core::LowerName(exe) == core::LowerName(g_limiterExe); }
+bool MotionGameRunning() { return LimiterGameRunning() && IsLimiterGame(MotionGame()); }
+core::MotionMode ShownMotionMode() { return MotionModeFor(MotionGame()); }
+
+core::MotionRate MotionRateFor(const std::wstring& exe) {
+    const auto mode = MotionModeFor(exe);
     if (mode == core::MotionMode::Off) return {};
-    return core::PickMotionRate(mode, MotionDisplayHz(), RuleFor(g_limiterExe).motionFps, MotionHzFor(g_limiterExe), MotionDisplayHas120());
+    return core::PickMotionRate(mode, MotionDisplayHz(), RuleFor(exe).motionFps, MotionHzFor(exe), MotionDisplayHas120());
 }
+
+core::MotionRate CurrentMotionRate() { return LimiterHasGame() ? MotionRateFor(g_limiterExe) : core::MotionRate{}; }
 
 // Brightness setting for the mode, in percent of the game's own average; 0 = the default.
 int& MotionGainSetting(core::MotionMode mode) { return mode == core::MotionMode::CrtBeam ? g_settings.motionGainCrt : g_settings.motionGainBfi; }
@@ -10919,8 +11042,8 @@ int MotionGainPercent(core::MotionMode mode, double ratio, bool hdr) {
 }
 
 // How often the screen flashes with a mode here ("72").
-std::wstring MotionFlashesText(core::MotionMode mode) {
-    const auto rule = LimiterHasGame() ? RuleFor(g_limiterExe) : core::GameRule{};
+std::wstring MotionFlashesText(core::MotionMode mode, const std::wstring& exe) {
+    const auto rule = exe.empty() ? core::GameRule{} : RuleFor(exe);
     const auto rate = core::PickMotionRate(mode, MotionDisplayHz(), rule.motionFps, rule.motionFps ? rule.motionHz : 0, MotionDisplayHas120());
     return rate.contentMilliHz > 0 ? core::FormatFps(std::round(rate.contentMilliHz / 1000.0)) : std::wstring(L"55 to 72");
 }
@@ -10954,10 +11077,10 @@ core::MotionMode MotionRuns(const std::wstring& exe) {
 
 // The mode list offers Display once the display's strobing is set up, or while this game has it.
 bool MotionListed(core::MotionMode mode) {
-    return mode != core::MotionMode::Display || StrobeHere().kind != core::DisplayStrobeKind::None || CurrentMotionMode() == mode;
+    return mode != core::MotionMode::Display || StrobeHere().kind != core::DisplayStrobeKind::None || ShownMotionMode() == mode;
 }
 
-bool PulsarHere() { return CurrentMotionMode() == core::MotionMode::Display && StrobeHere().kind == core::DisplayStrobeKind::Pulsar; }
+bool PulsarHere() { return ShownMotionMode() == core::MotionMode::Display && StrobeHere().kind == core::DisplayStrobeKind::Pulsar; }
 
 // A mode and what it shows, for the notices.
 std::wstring MotionChoiceText(core::MotionMode mode, const core::MotionRate& rate) {
@@ -11068,7 +11191,7 @@ void SyncMotionDisplay() {
 std::wstring FirstStrobeCheck() { return core::MotionWaitLength(static_cast<uint32_t>(core::StrobeGuard::kProofSeconds[0])); }
 
 // First time on: what flickers and who shouldn't use it. True when accepted. Nothing strobes without it (core::MotionStrobeAllowed).
-bool ConfirmMotionFlicker(core::MotionMode mode) {
+bool ConfirmMotionFlicker(core::MotionMode mode, const std::wstring& exe) {
     // 1.34: the display type is asked once too (LCDs get the image-retention guard).
     if (g_settings.motionStrobeWarned && g_settings.motionPanel != kMotionPanelUnknown) return true;
     const bool warn = !g_settings.motionStrobeWarned;
@@ -11079,7 +11202,7 @@ bool ConfirmMotionFlicker(core::MotionMode mode) {
     static std::wstring content;
     content.clear();
     if (warn) {
-        content = L"The screen flashes " + MotionFlashesText(mode) + L" times a second and looks dimmer. "
+        content = L"The screen flashes " + MotionFlashesText(mode, exe) + L" times a second and looks dimmer. "
                   L"Don't use this if you have photosensitive epilepsy, or if flicker makes you unwell.\n\n"
                   L"It starts by itself after " + FirstStrobeCheck() + L" without a missed refresh.";
         if (!keys.empty()) content += L" " + keys + L" turns it off.";
@@ -11110,20 +11233,20 @@ bool ConfirmMotionFlicker(core::MotionMode mode) {
 
 void SyncMotionControls();
 
-// 2.01: the anti-cheat in the limiter's game, also when nothing of Flatline's was meant to load there yet.
+// 2.01: the anti-cheat in a game, also when nothing of Flatline's was meant to load there yet.
 // A game that isn't running is known by its name only.
 // `checked`: false when Windows didn't let Flatline look into the game either.
-std::wstring AntiCheatHere(bool& checked) {
+std::wstring AntiCheatHere(bool& checked, const std::wstring& exe) {
     checked = false;
-    if (!LimiterGameRunning()) return core::DetectAntiCheat(g_limiterExe, {}, {});
+    if (!LimiterGameRunning() || !IsLimiterGame(exe)) return core::DetectAntiCheat(exe, {}, {});
     const auto live = pc::Status();
     return live.processId == g_limiterPid && !live.antiCheat.empty() ? live.antiCheat : pc::FindAntiCheat(g_limiterPid, checked);
 }
 
-core::LoadAsk LoadAskHere(std::wstring& antiCheat) {
+core::LoadAsk LoadAskHere(std::wstring& antiCheat, const std::wstring& exe) {
     bool checked = false;
-    antiCheat = AntiCheatHere(checked);
-    const auto rule = RuleFor(g_limiterExe);
+    antiCheat = AntiCheatHere(checked, exe);
+    const auto rule = RuleFor(exe);
     return core::LoadAskFor(!antiCheat.empty(), rule.antiCheatOverride, checked, rule.loadTold);
 }
 
@@ -11144,12 +11267,12 @@ void LoadAskTexts(core::LoadAsk ask, const std::wstring& feature, const std::wst
     }
 }
 
-// Before a feature that loads into the limiter's game is turned on there. True when it may be: the caller then
-// saves loadTold with it.
-bool ConfirmLoad(const std::wstring& feature) {
-    const std::wstring exe = g_limiterExe;
+// Before a feature that loads into a game (the limiter's, unless named) is turned on there. True when it may be: the
+// caller then saves loadTold with it.
+bool ConfirmLoad(const std::wstring& feature, const std::wstring& named = {}) {
+    const std::wstring exe = named.empty() ? g_limiterExe : named;
     std::wstring antiCheat;
-    const auto ask = LoadAskHere(antiCheat);
+    const auto ask = LoadAskHere(antiCheat, exe);
     if (ask == core::LoadAsk::None) return true;
     std::wstring heading, content;
     LoadAskTexts(ask, feature, exe, antiCheat, heading, content);
@@ -11166,38 +11289,54 @@ bool ConfirmLoad(const std::wstring& feature) {
     int pressed = IDCANCEL;
     if (FAILED(spikebuster::dialogs::ThemedTaskDialog(&config, &pressed, nullptr, nullptr))) return false;
     // Another game may have come to the front meanwhile: the answer was for this one.
-    return ask != core::LoadAsk::Refuse && pressed == IDOK && core::LowerName(exe) == core::LowerName(g_limiterExe);
+    return ask != core::LoadAsk::Refuse && pressed == IDOK && (!named.empty() || IsLimiterGame(exe));
 }
 
-void SaveMotionRule(const std::function<void(core::GameRule&)>& change) {
-    if (!LimiterHasGame()) return;
-    auto rule = RuleFor(g_limiterExe);
+int NowMinutes() { return static_cast<int>(std::time(nullptr) / 60); }
+
+// exp.motion.on, for an older Flatline and for the Stable build: on while a game has motion clarity on.
+void KeepMotionNote() {
+    if (!kExperimentalBuild) return;
+    const bool any = core::AnyMotionOn(g_gameRules);
+    if (ExpOn(kExpMotionOn) == any) return;
+    SetExpValue(kExpMotionOn, any ? L"1" : L"");
+    SaveSettings();
+}
+
+void SaveMotionRule(const std::wstring& exe, const std::function<void(core::GameRule&)>& change) {
+    if (exe.empty()) return;
+    auto rule = RuleFor(exe);
     change(rule);
-    g_gameRules.Set(g_limiterExe, rule);
+    if (rule.name.empty() && core::LowerName(exe) != exe) rule.name = exe;
+    g_gameRules.Set(exe, rule);
     SaveGameRules();
+    KeepMotionNote();
 }
 
-// 1.84: every game with a motion clarity mode saved, by exe name.
-std::vector<std::pair<std::wstring, core::MotionMode>> MotionGamesOn() {
-    std::vector<std::pair<std::wstring, core::MotionMode>> on;
-    for (const auto& [exe, rule] : g_gameRules.All())
-        if (rule.motionMode != 0) on.emplace_back(exe, static_cast<core::MotionMode>(rule.motionMode));
-    return on;
+// Motion clarity was on in a game once: only then does its shortcut take its keys in games (2.25).
+bool MotionEverOn() {
+    return std::any_of(g_gameRules.All().begin(), g_gameRules.All().end(), [](const auto& game) { return game.second.motionMode || game.second.motionKept; });
+}
+
+// The Motion tab's list can be sorted by this. Only its own games are noted.
+void NoteMotionPlayed(const std::wstring& exe) {
+    const auto rule = RuleFor(exe);
+    if (rule.motionMode || rule.motionKept) SaveMotionRule(exe, [&](core::GameRule& r) { r.lastPlayed = NowMinutes(); if (r.name.empty()) r.name = exe; });
 }
 
 // "Alt+M", or where to find it when the shortcut is cleared.
 std::wstring MotionKeysText() {
     const auto keys = Trim(g_settings.motionHotkey);
-    return keys.empty() ? std::wstring(L"its shortcut (Motion tab)") : keys;
+    return keys.empty() ? std::wstring(L"its switch on the Motion tab") : keys;
 }
 
 int64_t GsyncAppAtStart() { return g_gsyncAppPid == g_limiterPid ? g_gsyncAppAtStart : -1; }
 
 // 1.80: G-SYNC off while motion clarity runs in a game (core::MotionNeedsGameRestart says why):
-// fixed refresh in its NVIDIA profile, like "Apps that flicker", and listed in motionFixedApps so
+// fixed refresh in its NVIDIA profile, like "Flicker fix", and listed in motionFixedApps so
 // it comes back out when motion clarity is turned off for it. Set when it is turned on
-// (`chosen`) and when the game starts with it on (core::MotionFixedActionFor); unchecking the
-// game in "Apps that flicker" keeps it out until motion clarity is turned on for it again.
+// (`chosen`) and when the game starts with it on (core::MotionFixedActionFor); turning the
+// game off in "Flicker fix" keeps it out until motion clarity is turned on for it again.
 bool InList(const std::wstring& list, const std::wstring& exe) {
     const auto items = SplitList(list);
     return std::find(items.begin(), items.end(), exe) != items.end();
@@ -11210,12 +11349,12 @@ bool MotionCantRunHere(const pc::HostStatus& live) {
             (live.state == pc::HostState::Running && (g_liveUnsupported || core::MotionCantRunInGame(live.motionState, live.motionError))));
 }
 
-void SyncMotionFixedRefresh(bool chosen) {
-    if (!LimiterHasGame()) return;
-    const auto exe = core::LowerName(g_limiterExe);
+void SyncMotionFixedRefresh(bool chosen, const std::wstring& game) {
+    if (game.empty()) return;
+    const auto exe = core::LowerName(game);
     bool checked = false;
-    const bool want = MotionClarityAvailable() && MotionRuns(g_limiterExe) != core::MotionMode::Off && !MotionCantRunHere(pc::Status()) &&
-                      (RuleFor(g_limiterExe).antiCheatOverride || AntiCheatHere(checked).empty());   // 2.01: nothing for a game it can't run in.
+    const bool want = MotionRuns(exe) != core::MotionMode::Off && !(IsLimiterGame(exe) && MotionCantRunHere(pc::Status())) &&
+                      (RuleFor(exe).antiCheatOverride || AntiCheatHere(checked, exe).empty());   // 2.01: nothing for a game it can't run in.
     switch (core::MotionFixedActionFor(want, chosen, FlickerChecked(exe), InList(g_settings.motionFixedApps, exe), InList(g_settings.motionFixedOff, exe))) {
     case core::MotionFixedAction::Set:
         if (!g_gsync.nvidia) return;
@@ -11229,7 +11368,7 @@ void SyncMotionFixedRefresh(bool chosen) {
     }
 }
 
-// Unchecked or removed in "Apps that flicker": a game motion clarity set stays off when it starts.
+// Turned off or removed in "Flicker fix": a game motion clarity set stays off when it starts.
 void NoteMotionFixedDeclined(const std::wstring& exe) {
     const auto lower = core::LowerName(exe);
     if (!InList(g_settings.motionFixedApps, lower) || InList(g_settings.motionFixedOff, lower)) return;
@@ -11237,25 +11376,43 @@ void NoteMotionFixedDeclined(const std::wstring& exe) {
     SaveSettings();
 }
 
-// The Experimental switch went off: every game Flatline set fixed refresh for gets G-SYNC back.
-void MotionFixedRefreshOffAll() {
-    for (const auto& exe : SplitList(g_settings.motionFixedApps)) SetFlickerFix(exe, false);
+// What the switch turns on in a game: the mode it had, else the one picked last.
+core::MotionMode MotionNextMode(const std::wstring& exe) {
+    const auto usable = [](core::MotionMode mode) { return mode != core::MotionMode::Off && MotionOffered(mode) && MotionListed(mode); };
+    const auto kept = exe.empty() ? core::MotionMode::Off : static_cast<core::MotionMode>(RuleFor(exe).motionKept);
+    const auto last = static_cast<core::MotionMode>(g_settings.motionLastMode);
+    return usable(kept) ? kept : usable(last) ? last : core::MotionMode::Steady;
 }
 
-void SetMotionMode(core::MotionMode mode) {
-    if (!LimiterHasGame()) { SyncMotionControls(); return; }
-    const std::wstring exe = g_limiterExe;
-    const bool loads = MotionLoads(mode) && MotionRuns(exe) == core::MotionMode::Off;   // Not when it already runs there in another mode.
-    if ((loads && !ConfirmLoad(L"Motion clarity")) || (core::MotionStrobes(mode) && !ConfirmMotionFlicker(mode)) ||
-        core::LowerName(exe) != core::LowerName(g_limiterExe)) { SyncMotionControls(); return; }
-    SaveMotionRule([&](core::GameRule& rule) { rule.motionMode = static_cast<int>(mode); rule.loadTold = rule.loadTold || loads; });
-    if (mode != core::MotionMode::Off) { g_settings.motionLastMode = static_cast<int>(mode); ScheduleSave(); }
-    SyncMotionFixedRefresh(true);
+// After motion clarity changed in a game, which may not be running.
+void MotionRuleChanged(const std::wstring& exe) {
+    SyncMotionFixedRefresh(true, exe);
+    RegisterMotionHotkey(false);   // Its keys are held only once it was on somewhere.
     ApplyMotion();
     SyncMotionDisplay();
     SyncMotionControls();
     UpdateLimiterUi();
-    if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
+    if (g_settingsWindow && g_activeTab == kMotionTab) LayoutSettingsControls(g_settingsWindow);
+}
+
+void SetMotionMode(const std::wstring& game, core::MotionMode mode) {
+    const std::wstring exe = game;   // `game` may follow the limiter while a question is open.
+    if (exe.empty() || !MotionClarityAvailable()) { SyncMotionControls(); return; }
+    const bool loads = MotionLoads(mode) && MotionRuns(exe) == core::MotionMode::Off;   // Not when it already runs there in another mode.
+    if ((loads && !ConfirmLoad(L"Motion clarity", exe)) || (core::MotionStrobes(mode) && !ConfirmMotionFlicker(mode, exe))) { SyncMotionControls(); return; }
+    if ((mode == core::MotionMode::Off) != (MotionModeFor(exe) == core::MotionMode::Off)) MarkExperimentalChange();
+    SaveMotionRule(exe, [&](core::GameRule& rule) {
+        core::SetMotionModeIn(rule, static_cast<int>(mode), NowMinutes());
+        rule.loadTold = rule.loadTold || loads;
+        if (LimiterGameRunning() && IsLimiterGame(exe)) rule.lastPlayed = NowMinutes();
+    });
+    if (mode != core::MotionMode::Off) { g_settings.motionLastMode = static_cast<int>(mode); ScheduleSave(); }
+    MotionRuleChanged(exe);
+}
+
+// The switch beside a game's name.
+void ToggleMotionFor(const std::wstring& exe) {
+    SetMotionMode(exe, MotionModeFor(exe) == core::MotionMode::Off ? MotionNextMode(exe) : core::MotionMode::Off);
 }
 
 // The frame rate list: Auto first, then g_motionRates.
@@ -11267,55 +11424,43 @@ void SetMotionRate(int index) {
         fps = static_cast<int>(std::lround(rate.contentMilliHz / 1000.0));
         hz = rate.displayHz;
     }
-    SaveMotionRule([&](core::GameRule& rule) { rule.motionFps = fps; rule.motionHz = hz; });
+    SaveMotionRule(MotionGame(), [&](core::GameRule& rule) { rule.motionFps = fps; rule.motionHz = hz; });
     ApplyMotion();
     SyncMotionDisplay();
     SyncMotionControls();
     if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
 }
 
-// The mode picked last.
-core::MotionMode MotionLastMode() {
-    const auto mode = static_cast<core::MotionMode>(g_settings.motionLastMode);
-    return mode == core::MotionMode::Off || !MotionOffered(mode) || !MotionListed(mode) ? core::MotionMode::Steady : mode;
-}
-
 // The shortcut (Alt+M): on and off for the game being limited, with a toast.
 void ToggleMotionInGame() {
     HMONITOR monitor = g_snapshot.valid ? g_snapshot.monitor : nullptr;
-    if (!MotionClarityAvailable()) {   // 1.60: its Experimental switch is off (or this is the Stable build).
-        ShowToast(kExperimentalBuild ? L"Motion clarity is off: turn it on in Flatline's Motion tab first" : L"Motion clarity is only in Flatline's Experimental build for now", monitor);
-        return;
-    }
+    if (!MotionClarityAvailable()) { ShowToast(L"Motion clarity is only in Flatline's Experimental build for now", monitor); return; }
     if (!LimiterHasGame()) { ShowToast(L"Motion clarity: start a game first", monitor); return; }
+    const auto mode = MotionNextMode(g_limiterExe);
     std::wstring antiCheat;
     if (CurrentMotionMode() != core::MotionMode::Off) {
-        SaveMotionRule([](core::GameRule& rule) { rule.motionMode = 0; });
+        SaveMotionRule(g_limiterExe, [](core::GameRule& rule) { core::SetMotionModeIn(rule, 0, 0); });
         ShowToast(L"Motion clarity off", monitor);
-    } else if (core::MotionStrobes(MotionLastMode()) && !g_settings.motionStrobeWarned) {
+    } else if (core::MotionStrobes(mode) && !g_settings.motionStrobeWarned) {
         ShowToast(L"Motion clarity: turn it on in Flatline's Motion tab first", monitor);
         return;
-    } else if (const auto ask = MotionLoads(MotionLastMode()) ? LoadAskHere(antiCheat) : core::LoadAsk::None; ask != core::LoadAsk::None) {
+    } else if (const auto ask = MotionLoads(mode) ? LoadAskHere(antiCheat, g_limiterExe) : core::LoadAsk::None; ask != core::LoadAsk::None) {
         // 2.01: no window over a running game; the Motion tab asks.
         ShowToast(ask == core::LoadAsk::Refuse ? L"Motion clarity can't be used here: this game has anti-cheat" : L"Motion clarity: turn it on in Flatline's Motion tab first", monitor);
         return;
     } else {
-        const auto mode = MotionLastMode();
-        SaveMotionRule([&](core::GameRule& rule) { rule.motionMode = static_cast<int>(mode); });
+        const auto before = RuleFor(g_limiterExe);
+        SaveMotionRule(g_limiterExe, [&](core::GameRule& rule) { core::SetMotionModeIn(rule, static_cast<int>(mode), NowMinutes()); rule.lastPlayed = NowMinutes(); });
         const auto rate = CurrentMotionRate();
         if (rate.contentMilliHz <= 0) {
-            SaveMotionRule([](core::GameRule& rule) { rule.motionMode = 0; });
+            SaveMotionRule(g_limiterExe, [&](core::GameRule& rule) { rule = before; });
             ShowToast(std::wstring(L"Motion clarity needs ") + (core::MotionStrobes(mode) ? L"110" : L"48") + L" Hz or more", monitor);
             return;
         }
         ShowToast(L"Motion clarity: " + MotionChoiceText(mode, rate), monitor);
     }
-    SyncMotionFixedRefresh(true);
-    ApplyMotion();
-    SyncMotionDisplay();
-    SyncMotionControls();
-    UpdateLimiterUi();
-    if (g_settingsWindow && g_activeTab == kMotionTab) LayoutSettingsControls(g_settingsWindow);
+    MarkExperimentalChange();
+    MotionRuleChanged(g_limiterExe);
 }
 
 // 1.81: an in-game shortcut. Cap steps wait 400 ms before they are
@@ -11373,32 +11518,6 @@ void ToggleInGameKeys() {
                 return;
             }
     RegisterInGameKeys(InGameKeysOn());
-}
-
-// 1.84: "Turn off in a game…": the games with motion clarity on; the one picked is turned
-// off (and gets G-SYNC back if motion clarity turned it off), running or not.
-void MotionGamesOffMenu() {
-    const auto on = MotionGamesOn();
-    if (on.empty()) return;
-    HMENU menu = CreatePopupMenu();
-    for (size_t i = 0; i < on.size() && i < 60; ++i) {
-        std::wstring text = on[i].first + L"\t" + MotionModeLabel(on[i].second);
-        for (size_t at = text.find(L'&'); at != std::wstring::npos; at = text.find(L'&', at + 2)) text.insert(at, 1, L'&');
-        AppendMenuW(menu, MF_STRING, 100 + i, text.c_str());
-    }
-    RECT r{}; GetWindowRect(g_controls.motionGamesOff, &r);
-    const int chosen = static_cast<int>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY, r.left, r.bottom, 0, g_settingsWindow, nullptr));
-    DestroyMenu(menu);
-    if (chosen < 100 || chosen - 100 >= static_cast<int>(on.size())) return;
-    const auto exe = on[static_cast<size_t>(chosen - 100)].first;
-    if (LimiterHasGame() && core::LowerName(g_limiterExe) == core::LowerName(exe)) { SetMotionMode(core::MotionMode::Off); return; }
-    auto rule = g_gameRules.Get(exe);
-    rule.motionMode = 0;
-    g_gameRules.Set(exe, rule);
-    SaveGameRules();
-    if (InList(g_settings.motionFixedApps, core::LowerName(exe))) SetFlickerFix(exe, false);
-    SyncMotionControls();
-    if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
 }
 
 // 1.63: says in the game, once, that motion clarity is showing or that it
@@ -11461,71 +11580,53 @@ void MotionNoticeTick(const pc::HostStatus& live) {
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
 }
 
-std::wstring MotionHintText() {
-    if (!kExperimentalBuild)
-        return L"Only in the Experimental build for now: Settings > About > Update channel.";
-    if (!MotionClarityAvailable())
-        return L"Motion clarity is off: turn it on above, then pick a mode.";
-    return L"Borderless or windowed DirectX 11, 12 and Vulkan games. Online, it can get you banned.";
-}
-
 std::wstring MotionWarningText() {
-    const auto mode = CurrentMotionMode();
-    if (!core::MotionStrobes(mode)) return {};
-    std::wstring text = L"Flicker warning: the screen flashes " + MotionFlashesText(mode) + L" times a second. Don't use this if you have photosensitive epilepsy or are sensitive to flicker.";
-    const auto keys = Trim(g_settings.motionHotkey);
-    if (!keys.empty()) text += L" " + keys + L" turns it off at once.";
+    if (!core::MotionStrobes(ShownMotionMode())) return {};
+    std::wstring text = L"Warning: will cause strong flickering";
+    if (const auto keys = Trim(g_settings.motionHotkey); !keys.empty()) text += L" (disable with " + keys + L")";
     if (StrobeHere().kind != core::DisplayStrobeKind::None)   // 1.99
-        text += L" Turn this display's own flashing off first: two kinds at once double or darken the picture.";
+        text += L"\nTurn off this display's own flashing first: two kinds at once double or darken the picture.";
     return text;
 }
 
+// What the modes and lists do is in their tooltips (2.25).
 std::wstring MotionModeInfoText(core::MotionMode mode) {
     switch (mode) {
     case core::MotionMode::BlackFrames: return L"Shows black after each frame. The sharpest mode, with the strongest flicker.";
-    case core::MotionMode::CrtBeam: return L"Fades each frame like a CRT. Softer flicker than Black frames, slightly less sharp.";
+    case core::MotionMode::CrtBeam: return L"Fades each frame like a CRT. Softer flicker than Black Frames, slightly less sharp.";
     case core::MotionMode::Steady: return L"Sharper, smoother movement at full brightness, without flicker. Fast edges can show small errors.";
     case core::MotionMode::Display:
         switch (StrobeHere().kind) {
         case core::DisplayStrobeKind::Pulsar:
             return L"The monitor flashes once for each frame, from " + std::to_wstring(core::kPulsarLowFps) + L" fps up. Flatline leaves the picture and G-SYNC alone.";
-        case core::DisplayStrobeKind::None: return L"Set up this display's own strobing with the button below first.";
+        case core::DisplayStrobeKind::None: return L"Set up this display's own strobing first, in Display settings.";
         default: return L"Gives every flash of your display its own picture, so movement has no double edges.";
         }
-    default: return L"Pick a mode to try it. Each game keeps its own.";
+    default: return {};
     }
 }
 
-// Under CRT beam's Scan list (1.49): what the scan does here.
+// CRT Beam's Scan list (1.49): what the scan does here.
 std::wstring MotionScanInfoText(core::MotionMode mode, bool hdr) {
     if (mode != core::MotionMode::CrtBeam) return L"";
-    const std::wstring bands = hdr ? L" Faint bands? Pick Whole screen at once." : L" Faint bands? Try another Display gamma, or Whole screen at once.";
+    const std::wstring bands = hdr ? L" Faint bands? Pick Whole screen at once." : L" Faint bands? Try another Gamma, or Whole screen at once.";
     const auto scan = core::CrtScanFromInt(g_settings.motionCrtScan);
     if (scan == core::CrtScan::Sharp) return L"Sharper, drawn from top to bottom in a few steps." + bands;
     if (scan == core::CrtScan::Rolling) return L"Softer flicker, drawn from top to bottom." + bands;
     std::wstring text = L"More flicker, but never any bands.";
-    const auto rate = CurrentMotionRate();
+    const auto rate = MotionRateFor(MotionGame());
     if (rate.fractional) text += L" With " + core::MotionRateLabel(mode, rate) + L", the brightness can pulse faintly.";
     return text;
 }
 
-// Under the frame rate list: what Auto does, or what the 120 Hz choice does.
-std::wstring MotionRateInfoText(core::MotionMode mode) {
-    if (mode == core::MotionMode::Off || !LimiterHasGame()) return L"";
-    const auto rule = RuleFor(g_limiterExe);
-    const auto rate = CurrentMotionRate();
-    if (rate.contentMilliHz <= 0) return L"";
-    if (rate.displayHz == core::kMotion120Hz) {
-        if (!g_motionSwitchError.empty()) return L"Couldn't switch the display to 120 Hz: " + g_motionSwitchError + L".";
-        return L"The display runs at 120 Hz while the game is open. The screen may go black for a moment at each switch.";
-    }
-    if (rule.motionFps != 0) return L"The game is held to this rate.";
+// The frame rate list: what Auto does, or what the 120 Hz choice does.
+std::wstring MotionRateInfoText() {
+    const auto game = MotionGame();
+    const auto rate = MotionRateFor(game);
+    if (rate.contentMilliHz <= 0) return {};
+    if (rate.displayHz == core::kMotion120Hz) return L"The display runs at 120 Hz while the game is open. It may go black for a moment at each switch.";
+    if (RuleFor(game).motionFps != 0) return L"The game is held to this rate.";
     return L"Auto: the game keeps its own frame rate, and the screen lights up " + core::FormatFps(rate.contentMilliHz / 1000.0) + L" times a second.";
-}
-
-// Under the Brightness slider: what the current position does.
-std::wstring MotionGainInfoText(bool hdr) {
-    return hdr ? L"HDR games always run at 100%, with the display's spare brightness." : L"Lower is sharper, higher is brighter.";
 }
 
 std::wstring HexError(int32_t error) {
@@ -11562,7 +11663,7 @@ std::wstring MotionUnsupportedText(uint32_t api, int32_t error) {
         return (api ? L"Not supported in " + name + L" games yet." : std::wstring(L"Not supported in this game yet.")) + L" It works in DirectX 11, 12 and Vulkan games.";
     case core::kMotionErrorFullscreen: return L"Switch the game to borderless or windowed mode. It can't run in exclusive fullscreen.";
     case core::kMotionErrorSharing: return L"The graphics driver can't hand the game's frames to Flatline. A newer driver may help.";
-    case core::kMotionErrorSlow: return L"Stopped: the graphics card has no time left for it. Lower the game's settings or cap, then pick the mode again.";
+    case core::kMotionErrorSlow: return L"Stopped: the graphics card has no time left for it. Lower the game's settings or cap, then turn it on again.";
     case 0: break;
     default: return L"This game's " + name + L" display setup isn't supported (" + HexError(error) + L"). The game runs as usual.";
     }
@@ -11600,7 +11701,7 @@ bool PowerModeIsBestPerformance() {
 // The report's motion clarity lines (core::MotionReportText): Experimental build only.
 std::wstring MotionReportLines(const pc::HostStatus& live) {
     core::MotionReport r;
-    r.setting = ExpOn(kExpMotionOn);
+    r.setting = core::AnyMotionOn(g_gameRules);
     r.game = LimiterHasGame();
     if (r.game) {
         const auto mode = CurrentMotionMode();
@@ -11681,7 +11782,7 @@ core::MotionOsdRow MotionOverlayRow() {
     if (mode == core::MotionMode::Off) return {};
     if (mode == core::MotionMode::Display) {   // 1.99: nothing of Flatline's runs in the game with Pulsar.
         const auto kind = StrobeHere().kind;
-        if (kind == core::DisplayStrobeKind::None) return {L"Display strobing · not set up", core::MotionOsdTone::CantRun};
+        if (kind == core::DisplayStrobeKind::None) return {L"Display Strobing · not set up", core::MotionOsdTone::CantRun};
         if (kind == core::DisplayStrobeKind::Pulsar) {
             if (!LimiterGameRunning() || g_limiterRecentFps <= 0) return {L"Pulsar · starting", core::MotionOsdTone::Waiting};
             if (g_limiterRecentFps < core::kPulsarLowFps) return {L"Pulsar · below " + std::to_wstring(core::kPulsarLowFps) + L" fps", core::MotionOsdTone::CantRun};
@@ -11697,81 +11798,89 @@ core::MotionOsdRow MotionOverlayRow() {
     return core::MotionOsdRowFor(mode, rate, mine && live.state == pc::HostState::Running, static_cast<int32_t>(live.motionState), core::MotionStageOf(MotionProofOf(live)));
 }
 
-std::wstring MotionStatusText() {
-    if (g_osdPreviewMode && LimiterGameRunning() && PulsarHere()) return core::PulsarStatusText(212, 360);
-    if (g_osdPreviewMode && LimiterGameRunning() && CurrentMotionMode() == core::MotionMode::Display)
-        return L"On · DirectX 12 · a new picture for every flash, 143.99 a second (the game draws 72) · SDR";
-    if (g_osdPreviewMode && LimiterGameRunning() && CurrentMotionMode() == core::MotionMode::Steady)
-        return L"On · DirectX 12 · a new picture on every refresh, 143.99 a second (the game draws 72) · SDR";
-    if (g_osdPreviewMode && LimiterGameRunning() && CurrentMotionMode() != core::MotionMode::Off)   // --osd-preview: a sample of the running state.
-        return CurrentMotionRate().displayHz == core::kMotion120Hz ? L"On · DirectX 12 · 60 fps, 2 refreshes each at 120 Hz (display switched from 144 Hz) · SDR"
-                                                                   : L"On · DirectX 12 · 72 fps, 2 refreshes each at 143.99 Hz · SDR";
-    if (!LimiterHasGame()) return L"No game yet. Start one, then pick a mode here.";
-    const auto mode = CurrentMotionMode();
-    if (mode == core::MotionMode::Off) return L"Off for " + g_limiterExe + L".";
+// Why motion clarity doesn't work in the game on top of the Motion tab, and what to do; empty while it can.
+std::wstring MotionProblem(const pc::HostStatus& live) {
+    const auto game = MotionGame();
+    const auto mode = ShownMotionMode();
     const double hz = MotionDisplayHz();
     if (mode == core::MotionMode::Display && StrobeHere().kind == core::DisplayStrobeKind::None)
-        return L"This display's own strobing isn't set up. Use the button below.";
-    if (PulsarHere()) return LimiterGameRunning() ? core::PulsarStatusText(g_limiterRecentFps, hz) : L"Ready for " + g_limiterExe + L".";
-    const auto rate = CurrentMotionRate();
-    if (rate.contentMilliHz <= 0 && !core::MotionStrobes(mode)) return L"Needs a display at 48 Hz or more. This one runs at " + core::FormatFps(hz) + L" Hz.";
-    if (rate.contentMilliHz <= 0)
-        return L"Needs a display at 110 Hz or more. This one runs at " + core::FormatFps(hz) + L" Hz.";
+        return L"Set up this display's own strobing first, in Display settings.";
+    if (PulsarHere()) {
+        if (!g_gsync.nvidia || FlickerChecked(core::LowerName(game))) return core::PulsarDriverText(g_gsync.nvidia, true);
+        const auto text = MotionGameRunning() ? core::PulsarStatusText(g_limiterRecentFps, hz) : std::wstring();
+        return text.rfind(L"On.", 0) == 0 || g_limiterRecentFps <= 0 ? std::wstring() : text;
+    }
+    if (hz > 0 && MotionRateFor(game).contentMilliHz <= 0)   // No rate yet: the display is asleep or not read.
+        return std::wstring(L"Needs a display at ") + (core::MotionStrobes(mode) ? L"110" : L"48") + L" Hz or more. This one runs at " + core::FormatFps(hz) + L" Hz.";
     if (!pc::DllAvailable()) return L"FlatlinePacer.dll is missing from Flatline's folder.";
-    if (!LimiterGameRunning()) return L"Ready for " + g_limiterExe + L". It starts with the game.";
-    const auto live = pc::Status();
-    if (live.processId != g_limiterPid || live.state == pc::HostState::Idle || live.state == pc::HostState::Checking) return L"Loading into the game…";
+    if (!MotionGameRunning()) return {};
+    if (!g_motionSwitchError.empty()) return L"Couldn't switch the display to 120 Hz: " + g_motionSwitchError + L".";
+    if (live.processId != g_limiterPid || live.state == pc::HostState::Idle || live.state == pc::HostState::Checking) return {};
     if (live.state == pc::HostState::Blocked) return L"Not available in this game: " + live.reason;
     if (live.state == pc::HostState::Failed) return L"Couldn't load into the game: " + live.reason;
     if (!MotionDllFits(live)) return L"Restart the game: it still runs an older Flatline limiter.";
+    const auto stage = core::MotionStageOf(MotionProofOf(live));
     switch (live.motionState) {
-    case core::MotionState::Unsupported:
-        return MotionUnsupportedText(live.motionApi, live.motionError);
+    case core::MotionState::Unsupported: return MotionUnsupportedText(live.motionApi, live.motionError);
     case core::MotionState::Failed:
         return L"Motion clarity stopped (" + HexError(live.motionError) + L"). The game runs as usual. Restart the game to try again.";
-    case core::MotionState::Paused:
+    case core::MotionState::Paused: {
         // 1.98: with one display the tab is only ever read in this state, so a check that can't pass is told here too.
-        if (const auto stage = core::MotionStageOf(MotionProofOf(live)); core::MotionStrobes(mode) && core::MotionCantStrobe(stage))
-            return core::MotionStageText(stage, MotionProofOf(live));
-        // 1.60: the presenter only shows over the game while its window is in front.
-        return core::MotionReadyText(live.motionReasons, live.motionFrames, live.motionWaitSeen);
+        if (core::MotionStrobes(mode) && core::MotionCantStrobe(stage)) return core::MotionStageText(stage, MotionProofOf(live));
+        const auto ready = core::MotionReadyText(live.motionReasons, live.motionFrames, live.motionWaitSeen);
+        return ready.find(L"Seen so far") != std::wstring::npos ? ready : std::wstring();
+    }
     case core::MotionState::Checking:
         // 1.98: a mode saved before the flicker warning was accepted.
-        return L"Check only: the picture stays unchanged until you accept the flicker warning. Pick Off, then the mode again.";
-    case core::MotionState::Running: {
-        if (!core::MotionStrobes(mode)) {
-            std::wstring text = L"On · " + MotionApiName(live.motionApi) + (mode == core::MotionMode::Display ? L" · a new picture for every flash" : L" · a new picture on every refresh");
-            if (live.motionRefreshHz > 0) text += L", " + core::FormatFps(live.motionRefreshHz) + L" a second";
-            if (g_limiterRecentFps > 0) text += L" (the game draws " + core::FormatFps(std::round(g_limiterRecentFps)) + L")";
-            text += live.motionHdr ? L" · HDR" : L" · SDR";
-            if (mode == core::MotionMode::Display)
-                if (const auto note = core::DisplayStrobeRateNote(StrobeHere(), hz); !note.empty()) text += L"\n\n" + note;
-            const auto cost = core::SteadyCostText(live.steadyCompareMicros, live.steadyShowMicros);
-            return cost.empty() ? text : text + L"\n\n" + cost;
-        }
-        if (const auto stage = core::MotionStageOf(MotionProofOf(live)); stage != core::MotionStage::Strobing)   // 1.98: the check comes first.
-            return core::MotionStageText(stage, MotionProofOf(live));
-        if (g_motionDriverCapped && g_motionCheckedPid == g_limiterPid)
+        return L"Check only: the picture stays unchanged until you accept the flicker warning. Turn it off and on again.";
+    case core::MotionState::Running:
+        if (core::MotionStrobes(mode) && core::MotionCantStrobe(stage)) return core::MotionStageText(stage, MotionProofOf(live));
+        if (core::MotionStrobes(mode) && g_motionDriverCapped && g_motionCheckedPid == g_limiterPid)
             return L"Restart the game once: it started with an NVIDIA driver cap that holds motion clarity back.";
-        std::wstring text = L"On · " + MotionApiName(live.motionApi);
-        text += L" · " + core::FormatFps(rate.contentMilliHz / 1000.0) + (MotionAnyRate(g_limiterExe) ? L" lit pictures a second, one every " : L" fps, ") + core::FormatFps(live.motionRatio) +
-                (MotionAnyRate(g_limiterExe) ? L" refreshes" : L" refreshes each");
-        if (live.motionRefreshHz > 0) text += L" at " + core::FormatFps(live.motionRefreshHz) + L" Hz";
-        if (g_motionSwitch.active) text += L" (display switched from " + core::FormatFps(g_motionSwitch.originalHz) + L" Hz)";
-        text += live.motionHdr ? (live.motionPeakNits > 0 ? L" · HDR, " + std::to_wstring(live.motionPeakNits) + L" nits peak" : std::wstring(L" · HDR")) : std::wstring(L" · SDR");
-        // 1.33: a bright HDR scene is held within the TV's full-screen brightness (core::AblTargetCeiling).
-        if (live.motionHdr && live.motionAblLimitNits > 0 && live.motionAblBudgetNits > 0)
-            text += L" · bright scene held to " + std::to_wstring(live.motionAblBudgetNits) + L" nits so the display won't dim it";
-        text += core::MotionHealthText(live.motionHold, live.motionPauses, live.motionMissed, live.motionSelfPaced);
-        if (!PowerModeIsBestPerformance())
-            text += L"\n\nSet Windows' power mode to Best performance, or uneven timing can show as flicker.";
-        return text;
+        if (mode == core::MotionMode::Display) return core::DisplayStrobeRateNote(StrobeHere(), hz);
+        return {};
+    default: return g_liveUnsupported ? MotionUnsupportedText(0, 0) : std::wstring();   // No frame came through any hook.
     }
-    default:
-        // Loaded, but no frame came through any hook: DirectDraw, old DirectX or software drawing.
-        if (g_liveUnsupported) return MotionUnsupportedText(0, 0);
-        return L"Waiting for the game's next frame…";
-    }
+}
+
+// The status line under the game's name (2.25): short, or a sentence when there is something to do; its tooltip has the rest.
+struct MotionStatusLine { std::wstring text, tip; bool problem = false; };
+
+MotionStatusLine MotionStatusNow() {
+    const auto game = MotionGame();
+    if (game.empty()) return {};
+    const auto live = pc::Status();
+    const auto mode = ShownMotionMode();
+    const bool on = mode != core::MotionMode::Off, running = MotionGameRunning(), pulsar = PulsarHere();
+    const bool fixed = FlickerChecked(core::LowerName(game)), cant = running && MotionCantRunHere(live);
+    if (on)
+        if (const auto problem = g_osdPreviewMode ? std::wstring() : MotionProblem(live); !problem.empty())
+            return {problem, core::MotionGsyncTip(g_gsync.nvidia, on, fixed, InList(g_settings.motionFixedApps, core::LowerName(game)), cant), true};
+    if (const auto action = pulsar ? std::wstring() : core::MotionGsyncAction(g_gsync.nvidia, on, fixed, cant, running ? GsyncAppAtStart() : -1); !action.empty()) return {action, {}};
+    if (!running) return {L"Not running", on ? L"It starts with the game." : L""};
+    if (!on) return {L"Running", {}};
+    const auto gsync = pulsar ? std::wstring(L"G-SYNC on") : core::MotionGsyncShort(g_gsync.nvidia, on, fixed);
+    const auto gsyncTip = pulsar ? std::wstring() : core::MotionGsyncTip(g_gsync.nvidia, on, fixed, InList(g_settings.motionFixedApps, core::LowerName(game)), cant);
+    const auto line = [&](uint32_t api, const std::wstring& tip) {
+        MotionStatusLine out{L"Running", tip + (tip.empty() || gsyncTip.empty() ? L"" : L" ") + gsyncTip};
+        if (api) out.text += L" \u00B7 " + MotionApiName(api);
+        if (!gsync.empty()) out.text += L" \u00B7 " + gsync;
+        return out;
+    };
+    if (g_osdPreviewMode) return line(pulsar ? 0 : core::kMotionApiD3D12, pulsar ? core::PulsarStatusText(212, 360) : core::MotionRunningText(mode, MotionRateFor(game).contentMilliHz, 2, MotionRateFor(game).displayHz == core::kMotion120Hz ? 120 : 144, MotionAnyRate(game), 72) + L".");
+    if (pulsar) return line(0, core::PulsarStatusText(g_limiterRecentFps, MotionDisplayHz()));
+    if (live.processId != g_limiterPid || live.state != pc::HostState::Running) return {L"Starting", {}};
+    if (live.motionState == core::MotionState::Paused) return line(live.motionApi, L"It shows while the game's window is in front.");
+    if (live.motionState != core::MotionState::Running) return {L"Starting", L"Waiting for the game's next frame."};
+    if (core::MotionStrobes(mode))
+        if (const auto stage = core::MotionStageOf(MotionProofOf(live)); stage != core::MotionStage::Strobing)   // 1.98: the check comes first.
+            return {core::MotionStageText(stage, MotionProofOf(live)), {}};
+    auto out = line(live.motionApi, core::MotionRunningText(mode, MotionRateFor(game).contentMilliHz, live.motionRatio, live.motionRefreshHz, MotionAnyRate(game), g_limiterRecentFps) +
+                    (core::MotionStrobes(mode) ? core::MotionHealthText(live.motionHold, live.motionPauses, live.motionMissed, live.motionSelfPaced) : std::wstring()) + L".");
+    if (live.motionHdr) out.text += L" \u00B7 HDR";
+    if (core::MotionStrobes(mode) && !PowerModeIsBestPerformance())
+        out.text += L"\nSet Windows' power mode to Best performance, or uneven timing can show as flicker.";
+    return out;
 }
 
 int MotionGammaIndex() {
@@ -11779,44 +11888,231 @@ int MotionGammaIndex() {
     return 0;
 }
 
+// The Motion tab's list of games (2.25): name, switch, mode. A click on a switch turns it; anywhere else brings the game to the top.
+std::vector<core::MotionListGame> g_motionGames;   // The rows, in order.
+std::pair<HWND, int> g_hotRow{nullptr, -1};   // The row under the pointer, in this list or one of the two in Settings > Detection.
+
+core::MotionSort MotionSortNow() { return static_cast<core::MotionSort>(g_settings.motionSort); }
+core::MotionShow MotionShowNow() { return static_cast<core::MotionShow>(g_settings.motionShow); }
+int MotionGamesCount() { return static_cast<int>(core::MotionGameList(g_gameRules, MotionGame(), core::MotionSort::Name, core::MotionShow::All).size()); }
+
+void PickMotionGame(const std::wstring& exe) {
+    g_motionPicked = IsLimiterGame(exe) ? std::wstring() : exe;
+    g_scroll[kMotionTab] = 0;
+    SyncMotionControls();
+    LayoutSettingsControls(g_settingsWindow);
+}
+
+// Where a row's parts are: its switch, its mode and the arrow at the end.
+struct MotionRowParts { int nameW, switchX, modeX, arrowX; };
+MotionRowParts MotionRowPartsFor(int width) {
+    MotionRowParts p{};
+    p.arrowX = width - Ui(24);
+    p.modeX = p.arrowX - Ui(4) - MaxTextWidth({L"Steady Motion", L"Black Frames", L"CRT Beam", L"Display Strobing"});
+    p.switchX = p.modeX - Ui(12) - Ui(kSwitchW);
+    p.nameW = p.switchX - Ui(12) - Ui(8);
+    return p;
+}
+
+// One row of a list, drawn off screen first, with the focus ring on top.
+template <typename Painter>
+void PaintRow(const DRAWITEMSTRUCT* draw, Painter paint) {
+    const RECT r{0, 0, draw->rcItem.right - draw->rcItem.left, draw->rcItem.bottom - draw->rcItem.top};
+    HDC dc = CreateCompatibleDC(draw->hDC);
+    HBITMAP bitmap = CreateCompatibleBitmap(draw->hDC, r.right, r.bottom);
+    HGDIOBJ oldBitmap = SelectObject(dc, bitmap), oldFont = SelectObject(dc, g_uiFont);
+    SetBkMode(dc, TRANSPARENT);
+    paint(dc, r);
+    if ((draw->itemState & ODS_FOCUS) && FocusVisible(draw->hwndItem)) FocusRing(dc, r);
+    BitBlt(draw->hDC, draw->rcItem.left, draw->rcItem.top, r.right, r.bottom, dc, 0, 0, SRCCOPY);
+    SelectObject(dc, oldFont); SelectObject(dc, oldBitmap); DeleteObject(bitmap); DeleteDC(dc);
+}
+
+void PaintMotionRow(const DRAWITEMSTRUCT* draw) {
+    const size_t index = draw->itemID;
+    if (index >= g_motionGames.size()) return;
+    const auto& game = g_motionGames[index];
+    PaintRow(draw, [&](HDC dc, const RECT& r) {
+        Fill(dc, r, g_hotRow == std::pair(draw->hwndItem, static_cast<int>(index)) ? HoverBg() : PageBg());
+        const auto parts = MotionRowPartsFor(r.right);
+        const auto text = [&](const std::wstring& what, int left, int right, COLORREF color) {
+            RECT at{left, 0, right, r.bottom};
+            SetTextColor(dc, color);
+            DrawTextW(dc, what.c_str(), -1, &at, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        };
+        text(game.name, Ui(12), Ui(12) + parts.nameW, TextColor());
+        DRAWITEMSTRUCT row = *draw;
+        row.hDC = dc;
+        row.rcItem = r;
+        row.itemState = 0;
+        DrawSwitch(&row, parts.switchX, game.on);
+        text(MotionModeLabel(static_cast<core::MotionMode>(game.mode)), parts.modeX, parts.arrowX, MutedColor());
+        text(L"\u203A", parts.arrowX + Ui(4), r.right, MutedColor());
+    });
+}
+
+// Settings > Detection: an app with its check box.
+void PaintListedApp(const DRAWITEMSTRUCT* draw) {
+    const bool allow = draw->CtlID == kIdAllow;
+    const auto& rows = g_listedApps[allow];
+    const bool none = rows.empty();
+    if (!none && draw->itemID >= rows.size()) return;
+    PaintRow(draw, [&](HDC dc, const RECT& r) {
+        const bool hot = !none && g_hotRow == std::pair(draw->hwndItem, static_cast<int>(draw->itemID));
+        Fill(dc, r, hot ? HoverBg() : PageBg());
+        const int box = Ui(16), top = (r.top + r.bottom - box) / 2;
+        RECT text{r.left + Ui(12), r.top, r.right - Ui(8), r.bottom};
+        if (!none) {
+            PaintCheckBox(dc, RECT{text.left, top, text.left + box, top + box}, AppListed(allow, rows[draw->itemID]), false, false, hot);
+            text.left += box + Ui(8);
+        }
+        SetTextColor(dc, none ? MutedColor() : TextColor());
+        DrawTextW(dc, none ? L"None" : rows[draw->itemID].c_str(), -1, &text, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+    });
+}
+
+// A scrolling list of rows that act on a click: the Motion tab's games, and the lists in Settings > Detection.
+LRESULT CALLBACK RowListSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
+    static int pressed = -1;
+    const int id = GetDlgCtrlID(window);
+    const auto rowAt = [&] {
+        const DWORD hit = static_cast<DWORD>(SendMessageW(window, LB_ITEMFROMPOINT, 0, lParam));
+        return HIWORD(hit) ? -1 : static_cast<int>(LOWORD(hit));
+    };
+    const auto hot = [&](int row) {
+        const auto now = std::pair(row < 0 ? nullptr : window, row);
+        if (now == g_hotRow) return;
+        for (const auto& changed : {std::exchange(g_hotRow, now), now}) {
+            RECT r{};
+            if (changed.first && SendMessageW(changed.first, LB_GETITEMRECT, static_cast<WPARAM>(changed.second), reinterpret_cast<LPARAM>(&r)) != LB_ERR) InvalidateRect(changed.first, &r, FALSE);
+        }
+    };
+    const auto act = [&](int row, bool turn) {
+        if (id != kIdMotionList) { ToggleListedApp(id == kIdAllow, row); return; }
+        if (row < 0 || row >= static_cast<int>(g_motionGames.size())) return;
+        const std::wstring exe = g_motionGames[static_cast<size_t>(row)].exe;   // The list may change while a question is open.
+        if (turn) ToggleMotionFor(exe); else PickMotionGame(exe);
+    };
+    switch (message) {
+    case WM_GETDLGCODE: if (wParam == VK_RETURN && id == kIdMotionList) return DLGC_WANTALLKEYS; break;
+    case WM_KEYDOWN:
+        if ((wParam == VK_RETURN && id == kIdMotionList) || wParam == VK_SPACE) { act(static_cast<int>(SendMessageW(window, LB_GETCURSEL, 0, 0)), wParam == VK_SPACE); return 0; }
+        break;
+    case WM_CHAR: if (wParam == L' ') return 0; break;
+    case WM_MOUSEMOVE: {
+        hot(rowAt());
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+        TrackMouseEvent(&track);
+        break;
+    }
+    case WM_MOUSELEAVE: hot(-1); break;
+    case WM_LBUTTONDOWN: case WM_LBUTTONDBLCLK: pressed = rowAt(); break;
+    case WM_LBUTTONUP: {
+        const int row = rowAt(), down = std::exchange(pressed, -1);
+        const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+        RECT client{}; GetClientRect(window, &client);
+        const int x = GET_X_LPARAM(lParam), left = MotionRowPartsFor(client.right).switchX;
+        if (row >= 0 && row == down) act(row, x >= left - Ui(6) && x < left + Ui(kSwitchW) + Ui(6));
+        return result;
+    }
+    case WM_MOUSEWHEEL: {
+        // At its end the page scrolls on.
+        RECT client{}; GetClientRect(window, &client);
+        const int top = static_cast<int>(SendMessageW(window, LB_GETTOPINDEX, 0, 0)), count = static_cast<int>(SendMessageW(window, LB_GETCOUNT, 0, 0));
+        const bool up = static_cast<short>(HIWORD(wParam)) > 0;
+        if (up ? top == 0 : top + client.bottom / std::max(1, MotionRowH()) >= count) return SendMessageW(GetParent(window), message, wParam, lParam);
+        hot(-1);
+        break;
+    }
+    case WM_NCPAINT: {   // The border of the other lists.
+        const LRESULT result = DefSubclassProc(window, message, wParam, lParam);
+        RECT r{}; GetWindowRect(window, &r); OffsetRect(&r, -r.left, -r.top);
+        HDC dc = GetWindowDC(window);
+        Frame(dc, r, BorderColor(), 1);
+        ReleaseDC(window, dc);
+        return result;
+    }
+    }
+    return DefSubclassProc(window, message, wParam, lParam);
+}
+
+HWND AddRowList(HWND parent, int id) {
+    HWND list = AddControl(L"LISTBOX", L"", LBS_OWNERDRAWFIXED | LBS_HASSTRINGS | LBS_NOTIFY | LBS_NOINTEGRALHEIGHT | WS_VSCROLL | WS_BORDER | WS_TABSTOP, 0, 0, 10, 10, parent, id);
+    SetWindowSubclass(list, RowListSubclassProc, 1, 0);
+    return list;
+}
+
+// The box above the list: how it is sorted and which games it shows.
+void MotionSortMenu() {
+    HMENU menu = CreatePopupMenu();
+    for (int i = 0; i < static_cast<int>(core::MotionSort::Count); ++i)
+        AppendMenuW(menu, MF_STRING | (g_settings.motionSort == i ? MF_CHECKED : 0), static_cast<UINT_PTR>(1 + i), core::MotionSortName(static_cast<core::MotionSort>(i)));
+    AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+    AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, L"Show");
+    for (int i = 0; i < static_cast<int>(core::MotionShow::Count); ++i)
+        AppendMenuW(menu, MF_STRING | (g_settings.motionShow == i ? MF_CHECKED : 0), static_cast<UINT_PTR>(11 + i), core::MotionShowName(static_cast<core::MotionShow>(i)));
+    RECT r{}; GetWindowRect(g_controls.motionSort, &r);
+    const int chosen = static_cast<int>(TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN | TPM_NONOTIFY, r.left, r.bottom, 0, g_settingsWindow, nullptr));
+    DestroyMenu(menu);
+    if (chosen >= 11) g_settings.motionShow = chosen - 11;
+    else if (chosen >= 1) g_settings.motionSort = chosen - 1;
+    else return;
+    ScheduleSave();
+    SyncMotionControls();
+    LayoutSettingsControls(g_settingsWindow);
+}
+
+void SyncMotionList() {
+    auto& c = g_controls;
+    SetTextIfChanged(c.motionGamesHeader, (MotionGame().empty() ? L"Your games (" : L"Other games (") + std::to_wstring(MotionGamesCount()) + L")");
+    if (ControlText(c.motionSort) != core::MotionListText(MotionSortNow(), MotionShowNow())) {
+        SetWindowTextW(c.motionSort, core::MotionListText(MotionSortNow(), MotionShowNow()).c_str());
+        InvalidateRect(c.motionSort, nullptr, FALSE);
+    }
+    auto games = core::MotionGameList(g_gameRules, MotionGame(), MotionSortNow(), MotionShowNow());
+    const auto same = std::equal(games.begin(), games.end(), g_motionGames.begin(), g_motionGames.end(),
+                                 [](const auto& a, const auto& b) { return a.exe == b.exe && a.name == b.name && a.mode == b.mode && a.on == b.on; });
+    if (same && SendMessageW(c.motionList, LB_GETCOUNT, 0, 0) == static_cast<LRESULT>(games.size())) return;   // A window opened anew starts empty.
+    g_motionGames = std::move(games);
+    const auto top = SendMessageW(c.motionList, LB_GETTOPINDEX, 0, 0), chosen = SendMessageW(c.motionList, LB_GETCURSEL, 0, 0);
+    SendMessageW(c.motionList, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(c.motionList, LB_RESETCONTENT, 0, 0);
+    for (const auto& game : g_motionGames) {   // The text is for screen readers and for finding a game by its first letter.
+        const std::wstring text = game.name + (game.on ? L", on, " : L", off, ") + MotionModeLabel(static_cast<core::MotionMode>(game.mode));
+        SendMessageW(c.motionList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
+    }
+    SendMessageW(c.motionList, LB_SETTOPINDEX, static_cast<WPARAM>(top), 0);
+    SendMessageW(c.motionList, LB_SETCURSEL, static_cast<WPARAM>(chosen), 0);
+    SendMessageW(c.motionList, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(c.motionList, nullptr, FALSE);
+}
+
 // Puts the Motion tab's lists, slider and texts in line with the game and its state.
+bool g_motionStatusBad = false;
 void SyncMotionControls() {
     auto& c = g_controls;
     if (!c.motionMode) return;
     auto enable = EnableControl;
-    const bool game = LimiterHasGame();
-    const auto mode = CurrentMotionMode();
+    const auto game = MotionGame();
+    const auto mode = ShownMotionMode();
     const double hz = MotionDisplayHz();
-    // 1.84: the game by its window title when it is the one in front.
-    const std::wstring title = game && g_snapshot.valid && g_snapshot.processId == g_limiterPid ? g_snapshot.title : std::wstring();
-    SetTextIfChanged(c.motionGame, !game ? std::wstring(L"This game: none yet")
-                                         : L"This game: " + (title.empty() ? g_limiterExe : title + L" (" + g_limiterExe + L")"));
-    {
-        const auto exe = core::LowerName(g_limiterExe);
-        const bool fixed = game && FlickerChecked(exe);
-        SetTextIfChanged(c.motionDriver, game ? core::MotionDriverText(g_gsync.nvidia, mode != core::MotionMode::Off, fixed, InList(g_settings.motionFixedApps, exe),
-                                                                       MotionCantRunHere(pc::Status()), GsyncAppAtStart())
-                                              : std::wstring());
-        if (PulsarHere()) SetTextIfChanged(c.motionDriver, core::PulsarDriverText(g_gsync.nvidia, fixed));
-        const auto on = MotionGamesOn();
-        std::vector<std::pair<std::wstring, std::wstring>> list;
-        for (const auto& [name, m] : on) list.emplace_back(name, MotionModeLabel(m));
-        SetTextIfChanged(c.motionGames, L"Motion clarity is on in: " + core::MotionGamesText(list));
-        EnableControl(c.motionGamesOff, !on.empty());
+    if (c.expMotion && !game.empty()) {
+        // 1.84: the game by its window title when it is the one in front.
+        const auto title = IsLimiterGame(game) && g_snapshot.valid && g_snapshot.processId == g_limiterPid ? g_snapshot.title : std::wstring();
+        const auto known = RuleFor(game).name;
+        const auto name = !title.empty() ? title : !known.empty() ? known : game;
+        if (ControlText(c.expMotion) != name) SetWindowTextW(c.expMotion, name.c_str());
+        InvalidateRect(c.expMotion, nullptr, FALSE);
     }
-    // 1.99: the display's own strobing, and its mode at the end of the list once it is set up.
-    if (const LRESULT listed = MotionListed(core::MotionMode::Display) ? 5 : 4; SendMessageW(c.motionMode, CB_GETCOUNT, 0, 0) != listed) {
-        if (listed == 5) SendMessageW(c.motionMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(MotionModeLabel(core::MotionMode::Display)));
-        else SendMessageW(c.motionMode, CB_DELETESTRING, 4, 0);
+    // 1.99: the display's own strobing, and its mode at the end of the list once it is set up. Off is the game's switch (2.25).
+    if (const LRESULT listed = MotionListed(core::MotionMode::Display) ? 4 : 3; SendMessageW(c.motionMode, CB_GETCOUNT, 0, 0) != listed) {
+        if (listed == 4) SendMessageW(c.motionMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(MotionModeLabel(core::MotionMode::Display)));
+        else SendMessageW(c.motionMode, CB_DELETESTRING, 3, 0);
     }
     SetTextIfChanged(c.motionStrobeLine, core::DisplayStrobeLine(StrobeHere()));
-    SetTextIfChanged(c.motionStrobeSetup, StrobeHere().kind == core::DisplayStrobeKind::None ? L"Set up display strobing" : L"Change display strobing");
-    const int modeIndex = static_cast<int>(std::find(kMotionModes.begin(), kMotionModes.end(), mode) - kMotionModes.begin());
-    SetComboSelIfChanged(c.motionMode, modeIndex);
-    enable(c.motionMode, game);
-    enable(c.motionModeLabel, game);
-    SetTextIfChanged(c.motionModeInfo, MotionModeInfoText(mode));
-    SetTextIfChanged(c.motionHint, MotionHintText());
+    SetTextIfChanged(c.motionStrobeSetup, StrobeHere().kind == core::DisplayStrobeKind::None ? L"Set up strobing" : L"Change strobing");
+    SetComboSelIfChanged(c.motionMode, static_cast<int>(std::find(kMotionModes.begin(), kMotionModes.end(), mode) - kMotionModes.begin()) - 1);
+    SetTip({c.motionModeLabel, c.motionMode}, MotionModeInfoText(mode));
     // Frame rates for this mode and display: Auto first, then each rate.
     const auto rates = mode == core::MotionMode::Off ? std::vector<core::MotionRate>{} : core::MotionRates(mode, hz, MotionDisplayHas120());
     // The list is filled again when the window was opened anew (its combo starts empty).
@@ -11830,19 +12126,17 @@ void SyncMotionControls() {
         if (!rates.empty()) SendMessageW(c.motionRate, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Auto (recommended)"));
         for (const auto& rate : rates) SendMessageW(c.motionRate, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(core::MotionRateLabel(mode, rate).c_str()));
     }
-    const auto current = CurrentMotionRate();
+    const auto current = game.empty() ? core::MotionRate{} : MotionRateFor(game);
     int rateIndex = -1;
-    if (game && RuleFor(g_limiterExe).motionFps == 0) rateIndex = g_motionRates.empty() ? -1 : 0;
+    if (!game.empty() && RuleFor(game).motionFps == 0) rateIndex = g_motionRates.empty() ? -1 : 0;
     else
         for (size_t i = 0; i < g_motionRates.size(); ++i)
             if (g_motionRates[i].contentMilliHz == current.contentMilliHz && g_motionRates[i].displayHz == current.displayHz &&
                 g_motionRates[i].fractional == current.fractional) rateIndex = static_cast<int>(i) + 1;
     SetComboSelIfChanged(c.motionRate, rateIndex);
-    SetTextIfChanged(c.motionRateInfo, MotionRateInfoText(mode));
-    // Kept enabled even with one choice: a disabled combo hides its text in the light theme.
-    enable(c.motionRate, mode != core::MotionMode::Off);
+    SetTip({c.motionRateLabel, c.motionRate}, MotionRateInfoText());
     const auto live = pc::Status();
-    const bool hdr = MotionRunning(live) && live.motionHdr;
+    const bool hdr = MotionGameRunning() && MotionRunning(live) && live.motionHdr;
     // Brightness: from the mode's sharpest setting to the game's own brightness
     // (SDR; HDR games always run at 100%, see core::MotionDefaultGain).
     if (core::MotionStrobes(mode)) {
@@ -11852,19 +12146,24 @@ void SyncMotionControls() {
         const int position = MotionGainPercent(mode, ratio, hdr);
         if (static_cast<int>(SendMessageW(c.motionGain, TBM_GETPOS, 0, 0)) != position) SendMessageW(c.motionGain, TBM_SETPOS, TRUE, position);
         SetTextIfChanged(c.motionGainReadout, std::to_wstring(position) + L"%");
-        SetTextIfChanged(c.motionGainInfo, MotionGainInfoText(hdr));
         enable(c.motionGain, !hdr);
     }
+    SetTextIfChanged(c.motionGainInfo, hdr ? L"HDR games always run at 100%." : L"");   // Why the slider is gray.
     const int gammaIndex = MotionGammaIndex();
     SetComboSelIfChanged(c.motionGamma, gammaIndex);
     SetComboSelIfChanged(c.motionPanel, g_settings.motionPanel == kMotionPanelOled ? 0 : g_settings.motionPanel == kMotionPanelLcd ? 1 : -1);
     SetComboSelIfChanged(c.motionScan, static_cast<int>(core::CrtScanFromInt(g_settings.motionCrtScan)));
-    SetTextIfChanged(c.motionScanInfo, MotionScanInfoText(mode, hdr));
+    SetTip({c.motionScanLabel, c.motionScan}, MotionScanInfoText(mode, hdr));
     enable(c.motionGamma, !hdr);   // HDR games carry their own brightness curve.
     enable(c.motionGammaLabel, !hdr);
     InvalidateRect(c.motionCompare, nullptr, FALSE);
-    SetTextIfChanged(c.motionStatus, L"Status: " + MotionStatusText());
-    SetTextIfChanged(c.motionWarning, MotionWarningText());
+    const auto status = MotionStatusNow();
+    if (g_motionStatusBad != status.problem) { g_motionStatusBad = status.problem; InvalidateRect(c.motionStatus, nullptr, TRUE); }
+    SetTextIfChanged(c.motionStatus, status.text);
+    SetTip({c.motionStatus}, status.tip);
+    if (ControlText(c.motionWarning) != MotionWarningText()) SetWindowTextW(c.motionWarning, MotionWarningText().c_str());
+    SetTextIfChanged(c.motionBack, LimiterHasGame() ? L"\u2039 Current game" : L"\u2039 Back");
+    SyncMotionList();
 }
 
 // The Motion tab's status follows the game once a second while the tab is open.
@@ -11873,18 +12172,24 @@ void MotionTick() {
     // Not while one of its lists is open: the layout could move the list under the pointer.
     for (HWND combo : {g_controls.motionMode, g_controls.motionRate, g_controls.motionScan, g_controls.motionGamma, g_controls.motionPanel})
         if (combo && SendMessageW(combo, CB_GETDROPPEDSTATE, 0, 0)) return;
-    auto texts = [] { return ControlText(g_controls.motionStatus) + L"|" + ControlText(g_controls.motionRateInfo) + L"|" + ControlText(g_controls.motionGainInfo); };
+    auto texts = [] {
+        auto& c = g_controls;
+        std::wstring all = MotionGame();
+        for (HWND text : {c.motionStatus, c.motionWarning, c.motionGainInfo, c.motionStrobeLine, c.motionGamesHeader}) all += L"|" + ControlText(text);
+        return all;
+    };
+    static std::wstring game;   // The game on top may have changed since the last look.
     const auto before = texts();
-    const auto rateCount = g_motionRates.size();
+    const auto rateCount = g_motionRates.size(), gameCount = g_motionGames.size();
     SyncMotionControls();
-    if (texts() != before || g_motionRates.size() != rateCount) LayoutSettingsControls(g_settingsWindow);
+    if (texts() != before || game != MotionGame() || g_motionRates.size() != rateCount || g_motionGames.size() != gameCount) { game = MotionGame(); LayoutSettingsControls(g_settingsWindow); }
 }
 
 // Flatline.exe --motion-test: the test pattern in a window of its own (motion_test.cpp).
 void OpenMotionTest() {
-    auto mode = CurrentMotionMode() != core::MotionMode::Off ? CurrentMotionMode() : MotionLastMode();
+    auto mode = ShownMotionMode() != core::MotionMode::Off ? ShownMotionMode() : MotionNextMode(MotionGame());
     if (mode == core::MotionMode::Display) mode = core::MotionMode::Steady;   // What Flatline shows with it.
-    if (core::MotionStrobes(mode) && !ConfirmMotionFlicker(mode)) return;
+    if (core::MotionStrobes(mode) && !ConfirmMotionFlicker(mode, MotionGame())) return;
     HMONITOR monitor = g_settingsWindow ? MonitorFromWindow(g_settingsWindow, MONITOR_DEFAULTTOPRIMARY) : nullptr;
     MONITORINFO info{sizeof(info)};
     POINT at{0, 0};
@@ -11958,13 +12263,14 @@ void SetUpDisplayStrobe() {
     const auto save = [&](const core::DisplayStrobe& strobe) {
         // A game in front that has this mode, and needs Flatline in it only from now on: off first, then asked as when
         // it is picked, so nothing loads while the question is open.
-        const bool ask = CurrentMotionMode() == core::MotionMode::Display && !MotionLoads(core::MotionMode::Display) &&
+        const auto game = MotionGame();
+        const bool ask = MotionModeFor(game) == core::MotionMode::Display && !MotionLoads(core::MotionMode::Display) &&
                          core::DisplayStrobePresents(strobe.kind) != core::MotionMode::Off;
-        if (ask) SaveMotionRule([](core::GameRule& rule) { rule.motionMode = 0; });
+        if (ask) SaveMotionRule(game, [](core::GameRule& rule) { core::SetMotionModeIn(rule, 0, 0); });
         g_settings.displayStrobes = core::WithDisplayStrobe(g_settings.displayStrobes, model, strobe);
         SaveSettings();
-        if (ask) SetMotionMode(core::MotionMode::Display);
-        SyncMotionFixedRefresh(true);
+        if (ask) SetMotionMode(game, core::MotionMode::Display);
+        SyncMotionFixedRefresh(true, game);
         ApplyMotion();
         SyncMotionControls();
         UpdateLimiterUi();
@@ -11989,63 +12295,40 @@ void SetUpDisplayStrobe() {
         L"Flatline", MB_OK | MB_ICONINFORMATION);
 }
 
-// 1.60: motion clarity's own Experimental switch. Off (the default) ends it in the
-// running game at once; each game's saved mode is kept for when it is on again.
-void ToggleExpMotion() {
-    if (!kExperimentalBuild) return;
-    SetExpValue(kExpMotionOn, ExpOn(kExpMotionOn) ? L"" : L"1");
-    SaveSettings();
-    if (ExpOn(kExpMotionOn)) SyncMotionFixedRefresh(true);
-    else MotionFixedRefreshOffAll();
-    RegisterMotionHotkey(false);   // Its shortcut is held only while the setting is on.
-    MarkExperimentalChange();
-    if (g_controls.expMotion) InvalidateRect(g_controls.expMotion, nullptr, FALSE);
-    SetTextIfChanged(g_controls.motionHint, MotionHintText());
-    ApplyMotion();
-    SyncMotionDisplay();
-    SyncMotionControls();
-    UpdateLimiterUi();
-    if (g_settingsWindow) LayoutSettingsControls(g_settingsWindow);
-}
-
 int LayoutMotionPage(int w) {
     auto& c = g_controls;
-    const int row = RowH();
-    const int line = UiTextHeight();
+    const int row = RowH(), line = UiTextHeight(), head = UiWrappedTextHeight(L"A", w, g_headFont);
     int y = -g_scroll[kMotionTab] + Ui(4);
-    // 1.60: the feature's own switch (Experimental build only), then the note alone while it is off.
-    // The Guide link beside it, or beside the note in the Stable build.
-    const int beside = w - PlaceGuide(core::Guide::Motion, y, w, c.expMotion ? row : line);
-    if (c.expMotion) { Place(c.expMotion, 0, y, beside, row); y += row + RowGap(); }
-    if (!MotionClarityAvailable()) {
-        EnumChildWindows(c.pages[kMotionTab], [](HWND child, LPARAM) -> BOOL {
-            if (child != g_controls.motionHint && child != g_controls.expMotion && child != GuideLink(core::Guide::Motion) && GetParent(child) == g_controls.pages[kMotionTab]) ShowWindow(child, SW_HIDE);
-            return TRUE;
-        }, 0);
-        const int hintW = c.expMotion ? w : beside;
-        const int h = UiWrappedTextHeight(ControlText(c.motionHint), hintW);
-        Place(c.motionHint, 0, y, hintW, h);
-        return y + h + Ui(8) + g_scroll[kMotionTab];
-    }
-    SetVisible({c.motionGame, c.motionModeLabel, c.motionMode, c.motionModeInfo, c.motionHotkeyLabel, c.motionHotkey,
-                c.motionStatus, c.motionTest, c.motionStrobeLine, c.motionStrobeSetup}, true);
-    const bool anyGames = !MotionGamesOn().empty();
-    SetVisible({c.motionGames, c.motionGamesOff}, anyGames);
-    SetVisible(c.motionDriver, !ControlText(c.motionDriver).empty());
-    SetVisible(c.motionWarning, !ControlText(c.motionWarning).empty());   // 1.85: empty while every mode only measures.
-    const auto mode = CurrentMotionMode();
-    const bool on = mode != core::MotionMode::Off, strobes = core::MotionStrobes(mode);   // Steady motion has none of the strobing settings.
     auto text = [&](HWND control, int gap) {
         const int h = UiWrappedTextHeight(ControlText(control), w);
         Place(control, 0, y, w, h);
         y += h + gap;
     };
-    // 1.84 (EeK): the game and its own choice first, then what Flatline changed for it and
-    // the games it is on in; the explanation below them (it used to fill the first screen).
-    Place(c.motionGame, 0, y, w, line + Ui(4));
-    y += line + Ui(6);
-    // 1.63: the status right under the game, with its label, above its settings.
-    text(c.motionStatus, Ui(12));
+    const int titleW = TextWidth(ControlText(c.motionTitle), g_headFont) + Ui(1);
+    Place(c.motionTitle, 0, y, titleW, head);
+    y += head + PlaceLearnMore(core::Guide::Motion, titleW, y, head, w, g_headFont) + Ui(6);
+    SetVisible(c.motionHint, !MotionClarityAvailable());
+    if (!MotionClarityAvailable()) {
+        EnumChildWindows(c.pages[kMotionTab], [](HWND child, LPARAM) -> BOOL {
+            if (child != g_controls.motionHint && child != g_controls.motionTitle && child != GuideLink(core::Guide::Motion) && GetParent(child) == g_controls.pages[kMotionTab]) ShowWindow(child, SW_HIDE);
+            return TRUE;
+        }, 0);
+        text(c.motionHint, Ui(8));
+        return y + g_scroll[kMotionTab];
+    }
+    text(c.motionBan, Ui(10));
+    const auto game = MotionGame();
+    const auto mode = ShownMotionMode();
+    const bool on = mode != core::MotionMode::Off, strobes = core::MotionStrobes(mode);   // Steady Motion has none of the strobing settings.
+    // The game and its own switch first.
+    SetVisible(c.motionBack, !g_motionPicked.empty());
+    if (!g_motionPicked.empty()) { Place(c.motionBack, 0, y, std::min(w, UiTextWidth(ControlText(c.motionBack).c_str()) + Ui(4)), line + Ui(4)); y += line + Ui(8); }
+    SetVisible(c.motionGame, game.empty());
+    SetVisible(c.expMotion, !game.empty());
+    Place(game.empty() ? c.motionGame : c.expMotion, 0, y, w, row);
+    y += row + Ui(2);
+    SetVisible(c.motionStatus, !ControlText(c.motionStatus).empty());
+    if (!ControlText(c.motionStatus).empty()) text(c.motionStatus, Ui(10));
     // Label and control side by side when they fit, else the control under its label.
     // The frame rate list changes with the mode (and is empty when off), so its width
     // comes from every mode's rates on this display: the combos keep one width.
@@ -12055,72 +12338,78 @@ int LayoutMotionPage(int w) {
             for (const auto& rate : core::MotionRates(m, MotionDisplayHz(), MotionDisplayHas120()))
                 rateTextW = std::max(rateTextW, UiTextWidth(core::MotionRateLabel(m, rate).c_str()));
     int comboW = std::max({ComboFitWidth(c.motionMode), ComboWidthForText(rateTextW), ComboFitWidth(c.motionScan), ComboFitWidth(c.motionGamma), ComboFitWidth(c.motionPanel)});
-    const int labelW = MaxTextWidth({L"Mode", L"Frame rate", L"Scan", L"Brightness", L"Display gamma", L"Display type", L"On/off shortcut"}) + Ui(16);
+    const int labelW = MotionColumn();
     const bool stacked = labelW + comboW > w;
     comboW = stacked ? w : w - labelW;   // To the page's right edge, as on the other tabs.
-    const int x = stacked ? 0 : labelW;
-    auto pair = [&](HWND label, HWND control, bool combo) {
+    auto pair = [&](HWND label, HWND control) {
         if (stacked) {
             Place(label, 0, y, w, line + Ui(4));
             y += line + Ui(6);
         } else {
             Place(label, 0, y, labelW, row);
         }
-        if (combo) PlaceCombo(control, x, y, comboW, row);
+        PlaceCombo(control, stacked ? 0 : labelW, y, comboW, row);
         y += row + RowGap();
     };
-    pair(c.motionModeLabel, c.motionMode, true);
-    if (!ControlText(c.motionDriver).empty()) text(c.motionDriver, Ui(10));
-    text(c.motionModeInfo, Ui(8));
-    text(c.motionHint, Ui(12));
-    if (!ControlText(c.motionWarning).empty()) text(c.motionWarning, Ui(12));
-    if (anyGames) {   // 2.15: nothing to list or turn off otherwise.
-        text(c.motionGames, Ui(6));
-        y = FlowButtons({c.motionGamesOff}, y, w) + Ui(14);
-    }
-    {
-        if (stacked) {
-            Place(c.motionHotkeyLabel, 0, y, w, line + Ui(4));
-            y += line + Ui(6);
-            Place(c.motionHotkey, 0, y, w, row);
-        } else {
-            Place(c.motionHotkeyLabel, 0, y, labelW, row);
-            Place(c.motionHotkey, labelW, y, w - labelW, row);
-        }
-        y += row + RowGap();
-    }
-    SetVisible({c.motionRateLabel, c.motionRate, c.motionGainLabel, c.motionGain, c.motionGainReadout, c.motionGainInfo, c.motionGammaLabel, c.motionGamma, c.motionPanelLabel, c.motionPanel}, strobes);
-    SetVisible(c.motionCompare, on && MotionRuns(g_limiterExe) != core::MotionMode::Off);
-    const bool rateInfo = strobes && !ControlText(c.motionRateInfo).empty();
-    SetVisible(c.motionRateInfo, rateInfo);
-    // 1.49: CRT beam's scan (rolling or global refresh).
-    const bool scanRow = mode == core::MotionMode::CrtBeam;
-    SetVisible({c.motionScanLabel, c.motionScan, c.motionScanInfo}, scanRow);
+    SetVisible({c.motionModeLabel, c.motionMode}, on);
+    SetVisible({c.motionWarning, c.motionRateLabel, c.motionRate, c.motionGainLabel, c.motionGain, c.motionGainReadout}, strobes);
+    const bool scanRow = mode == core::MotionMode::CrtBeam;   // 1.49: CRT Beam's scan (rolling or global refresh).
+    SetVisible({c.motionScanLabel, c.motionScan}, scanRow);
+    const bool gainInfo = strobes && !ControlText(c.motionGainInfo).empty();
+    SetVisible(c.motionGainInfo, gainInfo);
+    if (on) pair(c.motionModeLabel, c.motionMode);
     if (strobes) {
-        pair(c.motionRateLabel, c.motionRate, true);
-        if (rateInfo) { y -= Ui(2); text(c.motionRateInfo, Ui(14)); }
-        if (scanRow) {
-            pair(c.motionScanLabel, c.motionScan, true);
-            y -= Ui(2);
-            text(c.motionScanInfo, Ui(14));
-        }
+        text(c.motionWarning, Ui(10));
+        pair(c.motionRateLabel, c.motionRate);
+        if (scanRow) pair(c.motionScanLabel, c.motionScan);
         // Brightness: slider and its readout in the control column.
         const int readW = SliderReadoutWidth();
         const int sliderX = stacked ? 0 : labelW;
-        const int sliderW = std::max(Ui(80), (stacked ? w : w - labelW) - readW - RowGap());
+        const int sliderW = std::max(Ui(80), w - sliderX - readW - RowGap());
         if (stacked) { Place(c.motionGainLabel, 0, y, w, line + Ui(4)); y += line + Ui(6); }
         else Place(c.motionGainLabel, 0, y, labelW, row);
         PlaceSlider(c.motionGain, sliderX, y, sliderW, row);
         Place(c.motionGainReadout, sliderX + sliderW + RowGap(), y, readW, row);
         y += row + RowGap();
-        text(c.motionGainInfo, Ui(14));
-        pair(c.motionGammaLabel, c.motionGamma, true);
-        pair(c.motionPanelLabel, c.motionPanel, true);
+        if (gainInfo) text(c.motionGainInfo, Ui(10));
     }
-    if (on && MotionRuns(g_limiterExe) != core::MotionMode::Off) { Place(c.motionCompare, 0, y, w, row); y += row + RowGap(); }
-    text(c.motionStrobeLine, Ui(6));
-    y = FlowButtons({c.motionStrobeSetup, c.motionTest}, y, w) + Ui(14);
-    return y + g_scroll[kMotionTab];
+    auto section = [&](HWND header, int id) {
+        y += Ui(4);
+        Place(header, 0, y, w, row);
+        y += row + RowGap();
+        return GroupOpen(id);
+    };
+    const bool display = section(c.motionDisplayHeader, kIdMotionDisplayHeader);
+    SetVisible({c.motionPanelLabel, c.motionPanel, c.motionGammaLabel, c.motionGamma, c.motionStrobeLine, c.motionStrobeSetup, c.motionTest, GuideLink(core::Guide::Strobing)}, display);
+    const bool compare = display && MotionRuns(game) != core::MotionMode::Off;
+    SetVisible(c.motionCompare, compare);
+    if (display) {
+        pair(c.motionPanelLabel, c.motionPanel);
+        pair(c.motionGammaLabel, c.motionGamma);
+        if (compare) { Place(c.motionCompare, 0, y, w, row); y += row + RowGap(); }
+        const int strobeW = std::min(w, UiTextWidth(ControlText(c.motionStrobeLine).c_str()) + Ui(1)), strobeH = UiWrappedTextHeight(ControlText(c.motionStrobeLine), w);
+        Place(c.motionStrobeLine, 0, y, strobeH > line ? w : strobeW, strobeH);
+        y += strobeH - line;   // Beside its last line.
+        y += line + PlaceLearnMore(core::Guide::Strobing, strobeH > line ? w : strobeW, y, line, w) + Ui(8);
+        for (HWND button : {c.motionStrobeSetup, c.motionTest}) { Place(button, 0, y, w, row); y += row + RowGap(); }
+    }
+    const int games = MotionGamesCount();
+    SetVisible(c.motionGamesHeader, games > 0);
+    const bool list = games > 0 && section(c.motionGamesHeader, kIdMotionGamesHeader);
+    const int shown = static_cast<int>(g_motionGames.size());
+    SetVisible(c.motionSort, list);
+    SetVisible(c.motionList, list && shown > 0);
+    SetVisible(c.motionListEmpty, list && shown == 0);
+    if (list) {
+        Place(c.motionSort, 0, y, w, row);
+        y += row + RowGap();
+        if (shown > 0) {
+            const int h = std::min(shown, 6) * MotionRowH() + 2;
+            Place(c.motionList, 0, y, w, h);
+            y += h + RowGap();
+        } else text(c.motionListEmpty, RowGap());
+    }
+    return y + Ui(8) + g_scroll[kMotionTab];
 }
 
 // ---------------------------------------------------------------------------
@@ -12358,7 +12647,7 @@ void SaveHdrFixRule(const std::function<void(core::GameRule&)>& change) {
 }
 
 std::wstring HdrFixStatusText() {
-    if (!LimiterHasGame()) return L"Start a game to set its HDR fixes.";
+    if (!LimiterHasGame()) return {};   // The page says that none runs.
     const auto rule = RuleFor(g_limiterExe);
     if (!rule.hdrFix) return {};   // The switch says it.
     if (!LimiterGameRunning()) return L"On for " + g_limiterExe + L". They start with the game.";
@@ -12368,7 +12657,7 @@ std::wstring HdrFixStatusText() {
     if (live.state != pc::HostState::Running || live.processId != g_limiterPid) return L"Starting…";
     if (live.dllVersion < 14200) return L"Restart the game: it still has an older Flatline part loaded.";
     switch (live.hdrFixState) {
-    case core::kHdrFixRunning: return L"On: fixing the game's HDR.";
+    case core::kHdrFixRunning: return {};   // The switch says it.
     case core::kHdrFixWaitingForHdr: case core::kHdrFixMadeHdr: return core::HdrFixIdleText(HdrGameNow());   // 1.58
     case core::kHdrFixUnsupported: return L"Not available in this game. The fixes work in DirectX 11, 12 and Vulkan games.";
     case core::kHdrFixLateLoad: return L"Restart the game with Flatline running: Vulkan games need Flatline from the start.";
@@ -12387,7 +12676,7 @@ void SyncHdrFixControls() {
     const auto offer = LimiterGameRunning() ? core::HdrFixOfferFor(g_hdrDisplay, HdrGameNow(), rule.sdrHdr) : core::HdrFixOffer{};
     enable(c.hdrFixOn, on || offer.enabled);   // On already: it can always go off.
     for (HWND control : {c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout}) enable(control, on);
-    for (HWND control : {c.hdrFixGamePeakLabel, c.hdrFixGamePeak, c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout, c.hdrFixPeakInfo}) enable(control, on && rule.hdrTonemap);
+    for (HWND control : {c.hdrFixGamePeakLabel, c.hdrFixGamePeak, c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout}) enable(control, on && rule.hdrTonemap);
     // 1.50: the game's own peak (its HDR menu).
     FillHdrGamePeaks();
     if (!SendMessageW(c.hdrFixGamePeak, CB_GETDROPPEDSTATE, 0, 0)) SetComboSelIfChanged(c.hdrFixGamePeak, HdrGamePeakIndex(rule.hdrGamePeakNits));
@@ -12414,15 +12703,15 @@ void SyncHdrFixControls() {
         info = L"Highlights are fitted under " + std::to_wstring(peak) + L" nits, below your display's " + std::to_wstring(maxPeak) + L".";
     if (rule.hdrGamePeakNits == 0 && core::HdrFixNeedsFit(source, peak))
         info = L"Set Game's peak to match its HDR menu.";
-    SetTextIfChanged(c.hdrFixPeakInfo, info);
+    SetTip({c.hdrFixPeakLabel, c.hdrFixPeak}, info);
     const int gain = std::clamp(rule.hdrBrightness, 50, 200);
     if (static_cast<int>(SendMessageW(c.hdrFixGain, TBM_GETPOS, 0, 0)) != gain) SendMessageW(c.hdrFixGain, TBM_SETPOS, TRUE, gain);
     SetTextIfChanged(c.hdrFixGainReadout, std::to_wstring(gain) + L"%");
     std::wstring status = HdrFixStatusText();
-    if (status.empty() && !on) status = LimiterGameRunning() ? offer.note : L"Start the game to see if it has HDR to fix.";
+    if (status.empty() && !on && game) status = LimiterGameRunning() ? offer.note : L"Start the game to see if it has HDR to fix.";
     // A mod that already makes the game's HDR: the fixes would apply on top of it.
     if (on && g_overlays.pid == g_limiterPid && (g_overlays.hdrTools.count(core::HdrTool::RenoDx) || g_overlays.hdrTools.count(core::HdrTool::Luma)))
-        status += L" A RenoDX or Luma mod already fixes this game's HDR, so these fixes may be too much.";
+        status += std::wstring(status.empty() ? L"" : L" ") + L"A RenoDX or Luma mod already fixes this game's HDR, so these fixes may be too much.";
     SetTextIfChanged(c.hdrFixStatus, status);
 }
 
@@ -12498,7 +12787,7 @@ void ToggleHdrRule(bool core::GameRule::*on, const wchar_t* feature, void (*save
 constexpr const wchar_t* kNotForSdrHdr = L"Not available: this game isn't DirectX 11 or 12.";
 
 std::wstring SdrHdrStatusText() {
-    if (!LimiterHasGame()) return L"Start a game to make it HDR.";
+    if (!LimiterHasGame()) return {};   // The page says that none runs.
     const auto rule = RuleFor(g_limiterExe);
     if (!rule.sdrHdr) return {};   // The switch says it.
     if (!LimiterGameRunning()) return L"On for " + g_limiterExe + L". It starts with the game.";
@@ -12509,7 +12798,7 @@ std::wstring SdrHdrStatusText() {
     if (live.dllVersion < 14300) return L"Restart the game: it still has an older Flatline part loaded.";
     std::wstring text;
     switch (live.sdrHdrState) {
-    case core::kSdrHdrRunning: text = L"On: the game is in HDR."; break;
+    case core::kSdrHdrRunning: break;   // "Output: HDR, converted by Flatline" says it.
     case core::kSdrHdrWaiting:
         if (!core::SdrHdrWorksIn(live.presentApi, kExperimentalBuild)) return kNotForSdrHdr;
         if (live.sdrHdrSeen & 1) return L"It didn't work in this game. Save a report (Settings, Reports).";   // Flatline was there from the start.
@@ -12544,8 +12833,8 @@ std::wstring SdrHdrStatusText() {
     default: return core::SdrHdrWorksIn(live.presentApi, kExperimentalBuild) ? L"Starting…" : kNotForSdrHdr;
     }
     // Two conversions at once would stack.
-    if (g_rtxHdr == 1) text += L" RTX HDR is also on for this game: turn one of them off.";
-    else if (g_hdrAutoGlobal || g_hdrAutoForced) text += L" Windows Auto HDR is also on: turn one of them off.";
+    if (g_rtxHdr == 1) text = L"RTX HDR is also on for this game: turn one of them off.";
+    else if (g_hdrAutoGlobal || g_hdrAutoForced) text = L"Windows Auto HDR is also on: turn one of them off.";
     return text;
 }
 
@@ -12590,7 +12879,7 @@ void SyncSdrHdrControls() {
     // 1.51: with Highlights Off only the colors are fixed: the peak and the bright-scene limit don't apply.
     const bool highlights = on && rule.sdrHdrHighlights != static_cast<int>(core::SdrHdrHighlights::Off);
     for (HWND control : {c.sdrHdrHighlightsLabel, c.sdrHdrHighlights, c.sdrHdrSrgb}) enable(control, on);
-    for (HWND control : {c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrPeakInfo, c.sdrHdrLimit}) enable(control, highlights);
+    for (HWND control : {c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrLimit}) enable(control, highlights);
     if (!SendMessageW(c.sdrHdrHighlights, CB_GETDROPPEDSTATE, 0, 0)) SetComboSelIfChanged(c.sdrHdrHighlights, std::clamp(rule.sdrHdrHighlights, 0, 2));
     for (HWND check : {c.sdrHdrOn, c.sdrHdrLimit, c.sdrHdrSrgb}) InvalidateRect(check, nullptr, FALSE);
     const int maxPeak = std::max(HdrDisplayPeak(), core::kSdrHdrMinPeakNits);
@@ -12604,7 +12893,7 @@ void SyncSdrHdrControls() {
     if (static_cast<int>(SendMessageW(c.sdrHdrColors, TBM_GETPOS, 0, 0)) != rule.sdrHdrColors) SendMessageW(c.sdrHdrColors, TBM_SETPOS, TRUE, rule.sdrHdrColors);
     SetTextIfChanged(c.sdrHdrColorsReadout, std::to_wstring(rule.sdrHdrColors) + L"%");
     SetTextIfChanged(c.sdrHdrPeakReadout, std::to_wstring(peak) + L" nits");
-    SetTextIfChanged(c.sdrHdrPeakInfo, L"For the brightest parts. White stays at " + std::to_wstring(SdrWhiteNits()) + L" nits.");
+    SetTip({c.sdrHdrPeakLabel, c.sdrHdrPeak}, L"For the brightest parts. White stays at " + std::to_wstring(SdrWhiteNits()) + L" nits.");
     SetTextIfChanged(c.sdrHdrStatus, SdrHdrStatusText());
 }
 
@@ -12734,7 +13023,7 @@ void ToggleWindowsHdr() {
 
 void SyncHdrControls() {
     auto& c = g_controls;
-    if (!c.hdrDisplay) return;
+    if (!c.hdrSwitch) return;
     const auto hdrSwitch = core::HdrSwitchFor(g_hdrDisplay, WindowsHdrOn() && PhosphorMakesHdr());
     EnableWindow(c.hdrSwitch, hdrSwitch.enabled);
     SetTextIfChanged(c.hdrSwitchNote, hdrSwitch.note.empty() ? g_hdrSwitchMessage : hdrSwitch.note);
@@ -12743,8 +13032,8 @@ void SyncHdrControls() {
     SyncHdrFixControls();
     SyncSdrHdrControls();
     const auto game = HdrGameNow();
-    SetTextIfChanged(c.hdrDisplay, core::HdrDisplaySummary(g_hdrDisplay));
-    SetTextIfChanged(c.hdrGameHeader, L"This game: " + (!game.running ? std::wstring(L"none yet") : game.name.empty() ? g_limiterExe : game.name));
+    SetTip({c.hdrSwitch}, core::HdrDisplaySummary(g_hdrDisplay));
+    SetTextIfChanged(c.hdrGameHeader, !game.running ? std::wstring(L"No game running") : L"This game: " + (game.name.empty() ? g_limiterExe : game.name));
     SetTextIfChanged(c.hdrGame, core::HdrGameSummary(game));
     std::wstring warnings, notes, gameNotes;
     for (const auto& note : core::HdrNotes(g_hdrDisplay, game)) {
@@ -12764,7 +13053,7 @@ void SyncHdrControls() {
     SetTextIfChanged(c.hdrModsStatus, g_hdrModsMessage);
     if (!g_presetFor.empty() && g_presetFor != g_limiterExe) { g_presetMessage.clear(); g_presetFor.clear(); }
     EnableWindow(c.presetImport, LimiterHasGame());
-    SetTextIfChanged(c.presetStatus, LimiterHasGame() || !g_presetMessage.empty() ? g_presetMessage : std::wstring(L"Start a game to import a preset for it."));
+    SetTextIfChanged(c.presetStatus, g_presetMessage);
     for (size_t i = 0; i < c.hdrModLinks.size(); ++i)
         if (i < g_hdrFound.size()) SetTextIfChanged(c.hdrModLinks[i], HdrModLabel(g_hdrFound[i]));
     // 1.50: the lists' own warnings (online bans, anti-cheat), as plain text.
@@ -12913,10 +13202,10 @@ void HdrTick() {
     NoteHdrState();
     if (!showing) return;
     auto texts = [] {
-        return ControlText(g_controls.hdrSwitchNote) + L"|" + ControlText(g_controls.hdrDisplay) + L"|" + ControlText(g_controls.hdrGame) + L"|" + ControlText(g_controls.hdrGameNotes) + L"|" +
+        return ControlText(g_controls.hdrSwitchNote) + L"|" + ControlText(g_controls.hdrGame) + L"|" + ControlText(g_controls.hdrGameNotes) + L"|" +
                ControlText(g_controls.hdrWarnings) + L"|" + ControlText(g_controls.hdrNotes) + L"|" + ControlText(g_controls.hdrModsStatus) + L"|" + ControlText(g_controls.hdrModsWarnings) + L"|" +
-               ControlText(g_controls.hdrFixStatus) + L"|" + ControlText(g_controls.hdrFixPeakInfo) + L"|" +
-               ControlText(g_controls.sdrHdrStatus) + L"|" + ControlText(g_controls.sdrHdrPeakInfo) + L"|" + ControlText(g_controls.presetStatus) + L"|" +
+               ControlText(g_controls.hdrFixStatus) + L"|" +
+               ControlText(g_controls.sdrHdrStatus) + L"|" + ControlText(g_controls.presetStatus) + L"|" +
                std::to_wstring(g_hdrFound.size());
     };
     const auto before = texts();
@@ -12950,7 +13239,7 @@ int LayoutHdrPage(int w) {
     };
     // The game first, like the Motion tab, then groups that close with their title (2.15).
     text(c.hdrWarnings, Ui(14));
-    Place(c.hdrGameHeader, 0, y, w - PlaceGuide(core::Guide::Hdr, y, w, line + Ui(4)), line + Ui(4));
+    Place(c.hdrGameHeader, 0, y, w, line + Ui(4));
     y += line + Ui(6);
     text(c.hdrGame, Ui(8));
     text(c.hdrGameNotes, Ui(8));
@@ -12961,12 +13250,11 @@ int LayoutHdrPage(int w) {
         return GroupOpen(GetDlgCtrlID(bar));
     };
     const bool displayOpen = title(c.hdrDisplayHeader);
-    SetVisible({c.hdrSwitch, c.hdrSwitchNote, c.hdrDisplay, c.hdrNotes, c.hdrCalibrate, c.hdrWindowsSettings}, displayOpen);
+    SetVisible({c.hdrSwitch, c.hdrSwitchNote, c.hdrNotes, c.hdrCalibrate, c.hdrWindowsSettings}, displayOpen);
     if (displayOpen) {
         Place(c.hdrSwitch, 0, y, w, row);
         y += row + RowGap();
         text(c.hdrSwitchNote, Ui(8));
-        text(c.hdrDisplay, Ui(8));
         text(c.hdrNotes, Ui(10));
         y = FlowButtons({c.hdrCalibrate, c.hdrWindowsSettings}, y, w) + Ui(16);
     }
@@ -13007,10 +13295,11 @@ int LayoutHdrPage(int w) {
     // SDR to HDR (1.43).
     {
         const bool open = title(c.sdrHdrHeader);
-        SetVisible({c.sdrHdrHint, c.sdrHdrOn, c.sdrHdrStatus}, open);
+        SetVisible({c.sdrHdrHint, c.sdrHdrOn, c.sdrHdrStatus, GuideLink(core::Guide::Hdr)}, open);
         if (open) {
             text(c.sdrHdrHint, Ui(4));
-            check(c.sdrHdrOn, 0);
+            Place(c.sdrHdrOn, 0, y, std::min(w, HdrColumn() + Ui(kSwitchW)), row);
+            y += row + PlaceLearnMore(core::Guide::Hdr, HdrColumn() + Ui(kSwitchW), y, row, w);
             y += RowGap();
             status(c.sdrHdrStatus);
         }
@@ -13018,13 +13307,10 @@ int LayoutHdrPage(int w) {
         const bool sdrOn = open && CheckState(kIdSdrHdrOn);
         const bool brighter = sdrOn && RuleFor(g_limiterExe).sdrHdrHighlights != static_cast<int>(core::SdrHdrHighlights::Off);
         SetVisible({c.sdrHdrHighlightsLabel, c.sdrHdrHighlights, c.sdrHdrSrgb, c.sdrHdrColorsLabel, c.sdrHdrColors, c.sdrHdrColorsReadout}, sdrOn);
-        SetVisible({c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrPeakInfo, c.sdrHdrLimit}, brighter);
+        SetVisible({c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout, c.sdrHdrLimit}, brighter);
         if (sdrOn) {
             combo(c.sdrHdrHighlightsLabel, c.sdrHdrHighlights);   // 1.51
-            if (brighter) {
-                slider(c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout);
-                note(c.sdrHdrPeakInfo);
-            }
+            if (brighter) slider(c.sdrHdrPeakLabel, c.sdrHdrPeak, c.sdrHdrPeakReadout);
             slider(c.sdrHdrColorsLabel, c.sdrHdrColors, c.sdrHdrColorsReadout);   // 2.19
             if (brighter) check(c.sdrHdrLimit, indent);
             check(c.sdrHdrSrgb, indent);
@@ -13044,7 +13330,7 @@ int LayoutHdrPage(int w) {
         }
         // Its settings show while it is on (2.15).
         const bool fixOn = open && CheckState(kIdHdrFixOn);
-        SetVisible({c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixGamePeakLabel, c.hdrFixGamePeak, c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout, c.hdrFixPeakInfo,
+        SetVisible({c.hdrFixBlack, c.hdrFixTonemap, c.hdrFixGamePeakLabel, c.hdrFixGamePeak, c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout,
                     c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout, c.hdrFixCompare}, fixOn);
         if (fixOn) {
             check(c.hdrFixBlack, indent);
@@ -13052,7 +13338,6 @@ int LayoutHdrPage(int w) {
             y += RowGap();
             combo(c.hdrFixGamePeakLabel, c.hdrFixGamePeak);   // 1.50: the game's own peak.
             slider(c.hdrFixPeakLabel, c.hdrFixPeak, c.hdrFixPeakReadout);
-            note(c.hdrFixPeakInfo);
             slider(c.hdrFixGainLabel, c.hdrFixGain, c.hdrFixGainReadout);
             check(c.hdrFixCompare, indent);
             y += RowGap();
@@ -13062,18 +13347,16 @@ int LayoutHdrPage(int w) {
     // Files made by others, one step away (2.15): ReShade presets (1.44) and HDR mods (1.41).
     Place(c.hdrMore, 0, y, w, row);
     y += row + RowGap();
-    SetVisible({c.presetHeader, c.presetHint, c.presetImport, c.presetStatus, c.hdrModsHeader, c.hdrModsHint, c.hdrFind, c.hdrModsStatus, c.hdrModsWarnings}, g_hdrMoreOpen);
+    SetVisible({c.presetHeader, c.presetImport, c.presetStatus, c.hdrModsHeader, c.hdrFind, c.hdrModsStatus, c.hdrModsWarnings}, g_hdrMoreOpen);
     if (!g_hdrMoreOpen) for (HWND link : c.hdrModLinks) SetVisible(link, false);
     if (g_hdrMoreOpen) {
         header(c.presetHeader);
-        text(c.presetHint, Ui(8));
         const int single = std::min(w, std::max(ButtonW(ControlText(c.presetImport).c_str()), ButtonW(ControlText(c.hdrFind).c_str())));   // Each alone in its row, equally wide (2.19).
         Place(c.presetImport, 0, y, single, row);
         y += row + Ui(8);
         text(c.presetStatus, Ui(8));
         y += Ui(12);
         header(c.hdrModsHeader);
-        text(c.hdrModsHint, Ui(8));
         Place(c.hdrFind, 0, y, single, row);
         y += row + Ui(8);
         text(c.hdrModsStatus, Ui(8));
@@ -13268,8 +13551,9 @@ HWND AddSlider(HWND parent, int id, int low, int high, int position, int step) {
 struct FlickerApp { std::wstring exe, name; };
 constexpr std::array<std::pair<const wchar_t*, const wchar_t*>, 4> kCommonFlickerApps{{
     {L"xboxpcapp.exe", L"Xbox app"}, {L"msedge.exe", L"Microsoft Edge"}, {L"chrome.exe", L"Google Chrome"}, {L"discord.exe", L"Discord"}}};
-constexpr const wchar_t* kFlickerTipAmd = L"FreeSync off while this app is in front. Screen may blink black.";
-constexpr const wchar_t* kFlickerTip = L"Fixed refresh rate for this app, from its next start.";
+constexpr const wchar_t* kNotTriedOnAmd = L"Not tried on a real AMD card yet";
+constexpr const wchar_t* kFlickerTipAmd = L"Turns FreeSync off while this app is in front. The screen may blink black.";
+constexpr const wchar_t* kFlickerTip = L"Runs this app at a fixed refresh rate from its next start.";
 
 std::vector<FlickerApp> g_flickerList;    // What the check boxes show, in order.
 std::set<std::wstring> g_flickerFixed;    // Lower-case exe names with fixed refresh set (from the backup file).
@@ -13306,18 +13590,9 @@ std::wstring FlickerExeAt(int index) {
 
 std::wstring FlickerStatusText() {
     if (!FlickerAvailable()) return L"Needs an NVIDIA graphics card and driver.";
-    // 1.65: always say plainly which apps are set, so the list can be checked at a glance; news goes under it.
-    std::wstring on;
-    for (const auto& app : g_flickerList) if (g_flickerFixed.count(app.exe)) on += (on.empty() ? L"" : L", ") + app.name;
-    if (OtherCard()) {
-        std::wstring text = on.empty() ? L"No apps turn FreeSync off." : L"FreeSync turns off for: " + on + L".";
-        if (!g_freeSyncOffOn.empty()) text += L"\nIt is off right now.";
-        if (!g_flickerMessage.empty()) text += L"\n" + g_flickerMessage;
-        return text;
-    }
-    std::wstring text = on.empty() ? std::wstring() : L"Fixed refresh is on for: " + on + L".";   // None: the check boxes say it.
-    const std::wstring more = !g_flickerPending.empty() ? std::wstring(L"Saving to the NVIDIA driver…") : g_flickerMessage;
-    return text.empty() || more.empty() ? text + more : text + L"\n" + more;
+    // The switches say which apps are set.
+    if (OtherCard()) return (g_freeSyncOffOn.empty() ? std::wstring() : L"FreeSync is off right now" + std::wstring(g_flickerMessage.empty() ? L"" : L"\n")) + g_flickerMessage;
+    return !g_flickerPending.empty() ? std::wstring(L"Saving to the NVIDIA driver…") : g_flickerMessage;
 }
 
 bool FlickerIsCommon(const std::wstring& exe) {
@@ -13341,7 +13616,7 @@ void SyncFlickerControls() {
     SetTextIfChanged(c.flickerStatus, FlickerStatusText());
 }
 
-// The check boxes follow g_flickerList; rebuilt when an app is added.
+// The switches follow g_flickerList; rebuilt when an app is added.
 void RebuildFlickerChecks() {
     auto& c = g_controls;
     HWND page = c.pages[kGsyncTab];
@@ -13360,8 +13635,8 @@ void RebuildFlickerChecks() {
         if (g_tooltip) AddTooltip(check, OtherCard() ? kFlickerTipAmd : kFlickerTip);
         c.flickerApps.push_back(check);
     }
-    // Keep the tab order: the list, then Add an app.
-    HWND after = c.flickerHint;
+    // Keep the tab order: the list, then Add app.
+    HWND after = c.flickerHint ? c.flickerHint : c.flickerHeader;
     for (HWND check : c.flickerApps) { SetWindowPos(check, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE); after = check; }
     SetWindowPos(c.flickerAdd, after, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     if (c.flickerRemove) SetWindowPos(c.flickerRemove, c.flickerAdd, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -13961,6 +14236,42 @@ LRESULT CALLBACK HandCursorSubclassProc(HWND window, UINT message, WPARAM wParam
     return DefSubclassProc(window, message, wParam, lParam);
 }
 
+// A warning that is always there (2.25, EeK): only the word Warning in yellow, the rest muted.
+constexpr const wchar_t* kWarningWord = L"Warning:";
+constexpr const wchar_t* kBanWarning = L"Warning: may trigger anti-cheat in online games";
+COLORREF WarningColor() { return g_settings.darkMode ? kOsdWarning : FlickerRiskColorOnPage(core::FlickerRisk::Moderate); }
+
+LRESULT CALLBACK WarningSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
+    if (message == WM_ERASEBKGND) return 1;
+    if (message == WM_SETTEXT) { const LRESULT set = DefSubclassProc(window, message, wParam, lParam); InvalidateRect(window, nullptr, FALSE); return set; }
+    if (message != WM_PAINT && message != WM_PRINTCLIENT) return DefSubclassProc(window, message, wParam, lParam);
+    PAINTSTRUCT ps{};
+    HDC target = message == WM_PAINT ? BeginPaint(window, &ps) : reinterpret_cast<HDC>(wParam);
+    PaintBuffered(window, target, [&](HDC dc, const RECT& client) {
+        const std::wstring text = ControlText(window);
+        HGDIOBJ old = SelectObject(dc, g_uiFont);
+        RECT r = client;
+        SetTextColor(dc, MutedColor());
+        DrawTextW(dc, text.c_str(), -1, &r, DT_LEFT | DT_WORDBREAK | DT_NOPREFIX);
+        if (text.rfind(kWarningWord, 0) == 0) {   // Drawn again over its own place.
+            RECT word = client;
+            DrawTextW(dc, kWarningWord, -1, &word, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
+            Fill(dc, word, PageBg());
+            SetTextColor(dc, WarningColor());
+            DrawTextW(dc, kWarningWord, -1, &word, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
+        }
+        SelectObject(dc, old);
+    });
+    if (message == WM_PAINT) EndPaint(window, &ps);
+    return 0;
+}
+
+HWND AddWarning(HWND parent, int id, const wchar_t* text) {
+    HWND warning = AddText(parent, id, text, true);
+    SetWindowSubclass(warning, WarningSubclassProc, 1, 0);
+    return warning;
+}
+
 // A link: clicked, or reached with Tab and opened with Enter or Space.
 LRESULT CALLBACK LinkSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR id, DWORD_PTR data) {
     if (message == WM_GETDLGCODE && wParam == VK_RETURN) return DLGC_WANTALLKEYS;
@@ -13969,6 +14280,13 @@ LRESULT CALLBACK LinkSubclassProc(HWND window, UINT message, WPARAM wParam, LPAR
         return 0;
     }
     if (message == WM_SETFOCUS || message == WM_KILLFOCUS || message == WM_UPDATEUISTATE) InvalidateRect(window, nullptr, TRUE);
+    // Underlined under the pointer only (2.25).
+    if (message == WM_MOUSEMOVE && reinterpret_cast<HFONT>(SendMessageW(window, WM_GETFONT, 0, 0)) != g_linkFont) {
+        SendMessageW(window, WM_SETFONT, reinterpret_cast<WPARAM>(g_linkFont), TRUE);
+        TRACKMOUSEEVENT track{sizeof(track), TME_LEAVE, window, 0};
+        TrackMouseEvent(&track);
+    }
+    if (message == WM_MOUSELEAVE) SendMessageW(window, WM_SETFONT, reinterpret_cast<WPARAM>(g_uiFont), TRUE);
     const LRESULT result = HandCursorSubclassProc(window, message, wParam, lParam, id, data);
     if (message == WM_PAINT && FocusVisible(window)) {
         RECT r{};
@@ -14120,16 +14438,12 @@ void CreateSettingsControls(HWND window) {
         g_links.push_back(control);
         return control;
     };
-    for (const auto [section, tab] : {std::pair{core::Guide::Limiter, kSettingsTab}, {core::Guide::Gsync, kGsyncTab}, {core::Guide::Motion, kMotionTab},
-                                      {core::Guide::Hdr, kHdrTab}, {core::Guide::Experimental, kSettingsTab}})
-        c.guides[static_cast<size_t>(section)] = link(c.pages[static_cast<size_t>(tab)], kIdGuideFirst + static_cast<int>(section), L"Guide");
-
     // Overview.
     {
         HWND p = c.pages[kOverviewTab];
-        c.gameName = AddLabel(p, kIdGameName, L"No game yet", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOTIFY);
+        c.gameName = AddLabel(p, kIdGameName, L"No game running", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS | SS_NOTIFY);
         SetWindowSubclass(c.gameName, HandCursorSubclassProc, 1, 0);
-        c.notGame = AddButton(p, kIdNotGame, L"Not a game");
+        c.notGame = AddButton(p, kIdNotGame, L"Ignore");
         ShowWindow(c.notGame, SW_HIDE);   // PlaceHeader shows it beside an app.
         c.liveBadge = AddControl(L"STATIC", L"", SS_LEFT, 0, 0, 10, 10, p, kIdLiveBadge);
         SetWindowSubclass(c.liveBadge, CustomPaintSubclassProc, 1, 0);
@@ -14303,7 +14617,6 @@ void CreateSettingsControls(HWND window) {
         c.restoreLabel = AddLabel(p, kIdRestoreLabel, L"Restore");
         c.uninstallLabel = AddLabel(p, kIdUninstallLabel, L"Uninstall");
         c.openProfiles = AddButton(p, kIdOpenProfiles, L"Open folder");
-        c.storageInfo = AddText(p, kIdStorageInfo, StorageText().c_str(), true);
         c.settingsCopyLabel = AddLabel(p, kIdSettingsCopyLabel, L"Settings copy");
         c.settingsCopy = AddCombo(p, kIdSettingsCopy);
         for (const auto* item : {L"None", L"AppData (recommended)", L"A folder I choose"}) SendMessageW(c.settingsCopy, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
@@ -14317,13 +14630,17 @@ void CreateSettingsControls(HWND window) {
         c.hotkey = AddHotkeyField(p, kIdHotkey, g_settings.hotkey);
         c.reportHotkeyLabel = AddLabel(p, kIdReportHotkeyLabel, L"Report");
         c.reportHotkey = AddHotkeyField(p, kIdReportHotkey, g_settings.reportHotkey);
-        c.notGameHotkeyLabel = AddLabel(p, kIdNotGameHotkeyLabel, L"Not a game");
+        if (kExperimentalBuild) {
+            c.motionHotkeyLabel = AddLabel(p, kIdMotionHotkeyLabel, L"Motion clarity");
+            c.motionHotkey = AddHotkeyField(p, kIdMotionHotkey, g_settings.motionHotkey);
+        }
+        c.notGameHotkeyLabel = AddLabel(p, kIdNotGameHotkeyLabel, L"Ignore");
         c.notGameHotkey = AddHotkeyField(p, kIdNotGameHotkey, g_settings.notGameHotkey);
         c.reportActionLabel = AddLabel(p, kIdReportActionLabel, L"Report action");
         c.reportAction = AddCombo(p, kIdReportAction);
         for (const auto* item : {L"Copy", L"Save to folder", L"Copy and save"}) SendMessageW(c.reportAction, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.reportAction, CB_SETCURSEL, static_cast<WPARAM>(std::clamp(g_settings.reportGameAction, 0, 2)), 0);
-        c.inGameKeysOn = AddButton(p, kIdInGameKeysOn, L"In-game shortcuts");
+        c.inGameKeysOn = AddButton(p, kIdInGameKeysOn, L"In games");
         for (size_t i = 0; i < std::size(kInGameKeys); ++i) {
             c.inGameKeyLabels[i] = AddLabel(p, kIdInGameKeyLabelFirst + static_cast<int>(i), kInGameKeys[i].label);
             c.inGameKeys[i] = AddHotkeyField(p, kIdInGameKeyFirst + static_cast<int>(i), InGameKeyText(i));
@@ -14332,7 +14649,6 @@ void CreateSettingsControls(HWND window) {
         c.vrrLabel = AddLabel(p, kIdVrrLabel, L"VRR minimum");
         c.vrrSlider = AddSlider(p, kIdVrrSlider, 30, 90, g_settings.vrrMinHz, 1);
         c.vrrReadout = AddLabel(p, kIdVrrReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
-        c.vrrHint = AddText(p, kIdVrrHint, L"Your display's lowest VRR rate, 48 Hz on most HDMI TVs.", true);
         section(3);
         c.renderScaleLabel = AddLabel(p, kIdRenderScaleLabel, L"Render scale");
         c.renderScale = AddCombo(p, kIdRenderScale);
@@ -14341,23 +14657,15 @@ void CreateSettingsControls(HWND window) {
             SendMessageW(c.renderScale, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
         }
         SelectRenderScale();
-        auto listField = [&](int id, const std::wstring& text) {
-            // No scroll bar (it stays light in Dark): the field scrolls with the wheel and keys.
-            HWND field = AddControl(L"EDIT", text.c_str(), ES_MULTILINE | ES_AUTOVSCROLL | WS_TABSTOP, 0, 0, 10, 10, p, id);
-            CenterEditText(field);   // For its border.
-            SetWindowLongPtrW(field, GWL_EXSTYLE, GetWindowLongPtrW(field, GWL_EXSTYLE) | WS_EX_CLIENTEDGE);
-            SetWindowPos(field, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
-            return field;
-        };
-        c.exclusionsLabel = AddLabel(p, kIdExclusionsLabel, L"Never treat as games");
-        c.exclusionsHint = AddText(p, kIdExclusionsHint, ExclusionsHintText().c_str(), true);
-        c.exclusions = listField(kIdExclusions, g_settings.exclusions);
+        c.exclusionsLabel = AddLabel(p, kIdExclusionsLabel, L"Ignored apps");
+        c.exclusions = AddRowList(p, kIdExclusions);
         c.showBuiltIn = AddButton(p, kIdShowBuiltIn, L"See built-in list");
         c.browse = AddButton(p, kIdBrowseExe, L"Add app");
-        c.allowLabel = AddLabel(p, kIdAllowLabel, L"Always treat as games");
-        c.allowHint = AddText(p, kIdAllowHint, L"One per line. These are measured even if a list above has them.", true);
-        c.allow = listField(kIdAllow, g_settings.alwaysGames);
+        c.allowLabel = AddLabel(p, kIdAllowLabel, L"Never ignored");
+        c.allow = AddRowList(p, kIdAllow);
         c.browseAllow = AddButton(p, kIdBrowseAllow, L"Add app");
+        g_listedApps = {};
+        SyncAppLists();
         section(4);
         c.exportReport = AddButton(p, kIdExport, L"Export report");
         c.reportMessage = AddLabel(p, kIdReportMessage, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
@@ -14384,9 +14692,7 @@ void CreateSettingsControls(HWND window) {
         c.antiCheatEngine = AddCombo(p, kIdAntiCheatEngine);
         for (const auto* item : {L"Driver cap", L"Game's own limiter"}) SendMessageW(c.antiCheatEngine, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
         SendMessageW(c.antiCheatEngine, CB_SETCURSEL, g_settings.antiCheatEngine == static_cast<int>(core::LimiterEngine::Game) ? 1 : 0, 0);
-        c.driverHint = AddText(p, kIdDriverHint, L"Caps stay in NVIDIA profiles until you remove them.", true);
         c.removeCaps = AddButton(p, kIdRemoveCaps, L"Remove all Flatline caps");
-        SetWindowPos(GuideLink(core::Guide::Limiter), c.removeCaps, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // Tab reaches it here.
         section(6);
         auto wattCombo = [&](HWND& label, HWND& combo, int labelId, int comboId, const wchar_t* text, int value) {
             label = AddLabel(p, labelId, text);
@@ -14428,8 +14734,6 @@ void CreateSettingsControls(HWND window) {
         c.powerCountdown = secondsCombo(kIdPowerCountdown, kPowerCountdowns, g_settings.powerCountdown, L"Off");
         c.powerHint = AddText(p, kIdPowerHint, PowerHintText().c_str(), true);
         section(kExperimentalSection);
-        c.expHint = AddText(p, kIdExpHint, L"Still being tested. Turning one off undoes its changes.", true);
-        SetWindowPos(GuideLink(core::Guide::Experimental), c.expHint, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);   // Tab reaches it here.
         c.expOverlayBlock = AddButton(p, kIdExpOverlayBlock, kExpOverlayBlockName);
         c.expOverlayChoose = AddButton(p, kIdExpOverlayChoose, L"Choose overlays");
         c.expBgApps = AddButton(p, kIdExpBgApps, kExpBgAppsName);
@@ -14437,6 +14741,7 @@ void CreateSettingsControls(HWND window) {
         c.expCompare = AddButton(p, kIdExpCompare, L"Before and after");
         section(kAboutSection);
         c.aboutText = AddText(p, kIdAboutText, FLATLINE_TITLE_W L"\n\u00A9 2026 EeK9X", false);
+        c.guides[static_cast<size_t>(core::Guide::About)] = link(p, kIdGuideFirst, L"Guide");
         c.aboutSource = link(p, kIdAboutSource, L"Source code");
         c.aboutLicense = link(p, kIdAboutLicense, L"License");
         c.aboutFeedback = link(p, kIdAboutFeedback, kFeedbackText);
@@ -14469,17 +14774,16 @@ void CreateSettingsControls(HWND window) {
         // 1.53: Vulkan/OpenGL present method.
         c.presentHeader = AddButton(p, kIdPresentHeader, L"Vulkan and OpenGL games");
         c.presentStatus = AddText(p, kIdPresentStatus, L"", true);
-        SetWindowLongPtrW(c.presentStatus, GWL_STYLE, GetWindowLongPtrW(c.presentStatus, GWL_STYLE) | SS_NOTIFY);   // Hover shows why.
         c.presentLayered = AddButton(p, kIdPresentLayered, L"Prefer layered on DXGI swapchain");
         // 1.38: apps that flicker.
-        c.flickerHeader = AddButton(p, kIdFlickerHeader, OtherCard() ? L"Apps that flicker (experimental)" : L"Apps that flicker");
-        c.flickerHint = AddText(p, kIdFlickerHint, OtherCard() ? L"FreeSync turns off while a checked app is in front. Not tried on a real AMD card yet." : L"Checked apps run at a fixed refresh rate from their next start.", true);
-        c.flickerAdd = AddButton(p, kIdFlickerAdd, L"Add an app");
-        c.flickerRemove = AddButton(p, kIdFlickerRemove, L"Remove an app");
+        c.flickerHeader = AddButton(p, kIdFlickerHeader, OtherCard() ? L"Flicker fix (experimental)" : L"Flicker fix");
+        c.flickerHint = AddText(p, kIdFlickerHint, kNotTriedOnAmd, true);   // On an AMD card only.
+        c.flickerAdd = AddButton(p, kIdFlickerAdd, L"Add app");
+        c.flickerRemove = AddButton(p, kIdFlickerRemove, L"Remove app");
         c.flickerStatus = AddText(p, kIdFlickerStatus, L"", false);
         if (kExperimentalBuild) {   // 1.93: shown on an AMD card.
             c.amdCapHeader = AddButton(p, kIdAmdCapHeader, L"Driver frame cap");
-            c.amdCapHint = AddText(p, kIdAmdCapHint, L"For Driver and anti-cheat games. Affects the whole card. Not tried on a real AMD card yet.", true);
+            c.amdCapHint = AddText(p, kIdAmdCapHint, kNotTriedOnAmd, true);
             c.amdCap = AddButton(p, kIdAmdCap, L"Cap with Radeon Chill (experimental)");
         }
         ReadFlickerApps();
@@ -14490,42 +14794,44 @@ void CreateSettingsControls(HWND window) {
     // Motion (1.24).
     {
         HWND p = c.pages[kMotionTab];
-        // 1.84 (EeK): the box only makes motion clarity available; it is turned on per game, right under it.
-        if (kExperimentalBuild) c.expMotion = AddButton(p, kIdExpMotion, L"Motion clarity (experimental)");
-        c.motionGame = AddLabel(p, kIdMotionGame, L"", SS_LEFT | SS_CENTERIMAGE | SS_ENDELLIPSIS);
+        c.motionTitle = AddLabel(p, kIdMotionTitle, L"Motion clarity (experimental)");
+        c.guides[static_cast<size_t>(core::Guide::Motion)] = link(p, kIdGuideFirst + static_cast<int>(core::Guide::Motion), L"Learn more");
+        c.motionHint = AddText(p, kIdMotionHint, L"Only in the Experimental build for now: Settings > About > Update channel.", true);
+        c.motionBan = AddWarning(p, kIdMotionNote, kBanWarning);
+        c.motionBack = link(p, kIdMotionBack, L"");
+        // 2.25 (EeK): each game has its own switch, beside its name.
+        c.motionGame = AddLabel(p, kIdMotionGame, L"No game running");
+        c.expMotion = AddButton(p, kIdExpMotion, L"");
+        c.motionStatus = AddText(p, kIdMotionStatus, L"", false);
         c.motionModeLabel = AddLabel(p, kIdMotionModeLabel, L"Mode");
         c.motionMode = AddCombo(p, kIdMotionMode);
-        for (auto mode : kMotionModes) if (mode != core::MotionMode::Display) SendMessageW(c.motionMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(MotionModeLabel(mode)));
-        c.motionDriver = AddText(p, kIdMotionDriver, L"", false);
-        c.motionGames = AddText(p, kIdMotionGames, L"", false);
-        c.motionGamesOff = AddButton(p, kIdMotionGamesOff, L"Turn off in a game");
-        c.motionHint = AddText(p, kIdMotionHint, MotionHintText().c_str(), true);
-        c.motionWarning = AddText(p, kIdMotionWarning, MotionWarningText().c_str(), false);
-        c.motionModeInfo = AddText(p, kIdMotionModeInfo, L"", true);
+        for (auto mode : kMotionModes) if (mode != core::MotionMode::Off && mode != core::MotionMode::Display) SendMessageW(c.motionMode, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(MotionModeLabel(mode)));
+        c.motionWarning = AddWarning(p, kIdMotionWarning, L"");
         c.motionRateLabel = AddLabel(p, kIdMotionRateLabel, L"Frame rate");
         c.motionRate = AddCombo(p, kIdMotionRate);
-        c.motionRateInfo = AddText(p, kIdMotionRateInfo, L"", true);
         c.motionScanLabel = AddLabel(p, kIdMotionScanLabel, L"Scan");
         c.motionScan = AddCombo(p, kIdMotionScan);
         for (const wchar_t* label : {L"Top to bottom (softer flicker)", L"Whole screen at once (no bands)", L"Top to bottom, sharper"}) SendMessageW(c.motionScan, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-        c.motionScanInfo = AddText(p, kIdMotionScanInfo, L"", true);
         c.motionGainLabel = AddLabel(p, kIdMotionGainLabel, L"Brightness");
         c.motionGain = AddSlider(p, kIdMotionGain, 50, 100, 50, 1);
         c.motionGainReadout = AddLabel(p, kIdMotionGainReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.motionGainInfo = AddText(p, kIdMotionGainInfo, L"", true);
-        c.motionGammaLabel = AddLabel(p, kIdMotionGammaLabel, L"Display gamma");
-        c.motionGamma = AddCombo(p, kIdMotionGamma);
-        for (const wchar_t* label : {L"2.2 (Windows, most TVs)", L"2.4 (dark room)", L"2.0"}) SendMessageW(c.motionGamma, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-        c.motionPanelLabel = AddLabel(p, kIdMotionPanelLabel, L"Display type");
+        c.motionDisplayHeader = AddButton(p, kIdMotionDisplayHeader, L"Display settings");
+        c.motionPanelLabel = AddLabel(p, kIdMotionPanelLabel, L"Type");
         c.motionPanel = AddCombo(p, kIdMotionPanel);
         for (const wchar_t* label : {L"OLED, plasma or CRT", L"LCD (IPS, VA, TN or mini-LED)"}) SendMessageW(c.motionPanel, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-        c.motionCompare = AddButton(p, kIdMotionCompare, L"Split screen: left half off, right half on");
-        c.motionStatus = AddText(p, kIdMotionStatus, L"", false);
+        c.motionGammaLabel = AddLabel(p, kIdMotionGammaLabel, L"Gamma");
+        c.motionGamma = AddCombo(p, kIdMotionGamma);
+        for (const wchar_t* label : {L"2.2 (Windows, most TVs)", L"2.4 (dark room)", L"2.0"}) SendMessageW(c.motionGamma, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        c.motionCompare = AddButton(p, kIdMotionCompare, L"Split screen");
         c.motionStrobeLine = AddText(p, kIdMotionStrobeLine, L"", false);
-        c.motionStrobeSetup = AddButton(p, kIdMotionStrobeSetup, L"Change display strobing");
+        c.guides[static_cast<size_t>(core::Guide::Strobing)] = link(p, kIdGuideFirst + static_cast<int>(core::Guide::Strobing), L"Learn more");
+        c.motionStrobeSetup = AddButton(p, kIdMotionStrobeSetup, L"Set up strobing");
         c.motionTest = AddButton(p, kIdMotionTest, L"Open test pattern");
-        c.motionHotkeyLabel = AddLabel(p, kIdMotionHotkeyLabel, L"On/off shortcut");
-        c.motionHotkey = AddHotkeyField(p, kIdMotionHotkey, g_settings.motionHotkey);
+        c.motionGamesHeader = AddButton(p, kIdMotionGamesHeader, L"Other games");
+        c.motionSort = AddButton(p, kIdMotionSort, L"");
+        c.motionList = AddRowList(p, kIdMotionList);
+        c.motionListEmpty = AddText(p, kIdMotionListEmpty, L"No games to show", true);
         SyncMotionControls();
     }
     // HDR (1.41).
@@ -14535,7 +14841,6 @@ void CreateSettingsControls(HWND window) {
         c.hdrDisplayHeader = AddButton(p, kIdHdrDisplayHeader, L"Display");
         c.hdrSwitch = AddButton(p, kIdHdrSwitch, L"Windows HDR");
         c.hdrSwitchNote = AddText(p, kIdHdrSwitchNote, L"", true);
-        c.hdrDisplay = AddText(p, kIdHdrDisplay, L"", true);
         c.hdrNotes = AddText(p, kIdHdrNotes, L"", true);
         c.hdrCalibrate = AddButton(p, kIdHdrCalibrate, L"Get HDR Calibration");
         c.hdrWindowsSettings = AddButton(p, kIdHdrWindowsSettings, L"Windows HDR settings");
@@ -14544,16 +14849,15 @@ void CreateSettingsControls(HWND window) {
         c.hdrGameNotes = AddText(p, kIdHdrGameNotes, L"", true);
         // 1.42: fixes for HDR games.
         c.hdrFixHeader = AddButton(p, kIdHdrFixHeader, L"Fixes for HDR games");
-        c.hdrFixHint = AddText(p, kIdHdrFixHint, L"For gray blacks and blown-out highlights. Risks an online ban.", true);
+        c.hdrFixHint = AddWarning(p, kIdHdrFixHint, kBanWarning);
         c.hdrFixOn = AddButton(p, kIdHdrFixOn, L"Fix this game's HDR");
         c.hdrFixBlack = AddButton(p, kIdHdrFixBlack, L"Deeper blacks (gamma 2.2)");
         c.hdrFixTonemap = AddButton(p, kIdHdrFixTonemap, L"Fit highlights to the display");
         c.hdrFixGamePeakLabel = AddLabel(p, kIdHdrFixGamePeakLabel, L"Game's peak");
         c.hdrFixGamePeak = AddCombo(p, kIdHdrFixGamePeak);   // Filled by FillHdrGamePeaks.
-        c.hdrFixPeakLabel = AddLabel(p, kIdHdrFixPeakLabel, L"Peak highlights");
+        c.hdrFixPeakLabel = AddLabel(p, kIdHdrFixPeakLabel, L"Peak");
         c.hdrFixPeak = AddSlider(p, kIdHdrFixPeak, 200, 1000, 1000, 50);
         c.hdrFixPeakReadout = AddLabel(p, kIdHdrFixPeakReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
-        c.hdrFixPeakInfo = AddText(p, kIdHdrFixPeakInfo, L"", true);
         c.hdrFixGainLabel = AddLabel(p, kIdHdrFixGainLabel, L"Brightness");
         c.hdrFixGain = AddSlider(p, kIdHdrFixGain, 50, 200, 100, 5);
         c.hdrFixGainReadout = AddLabel(p, kIdHdrFixGainReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
@@ -14561,15 +14865,15 @@ void CreateSettingsControls(HWND window) {
         c.hdrFixStatus = AddText(p, kIdHdrFixStatus, L"", false);
         // 1.43: SDR to HDR.
         c.sdrHdrHeader = AddButton(p, kIdSdrHdrHeader, L"SDR games in HDR");
-        c.sdrHdrHint = AddText(p, kIdSdrHdrHint, kExperimentalBuild ? L"Online, it can get you banned." : L"For DirectX 11 and 12 games. Online, it can get you banned.", true);
+        c.sdrHdrHint = AddWarning(p, kIdSdrHdrHint, kBanWarning);
         c.sdrHdrOn = AddButton(p, kIdSdrHdrOn, L"Make this game HDR");
+        c.guides[static_cast<size_t>(core::Guide::Hdr)] = link(p, kIdGuideFirst + static_cast<int>(core::Guide::Hdr), L"Learn more");
         c.sdrHdrHighlightsLabel = AddLabel(p, kIdSdrHdrHighlightsLabel, L"Highlights");
         c.sdrHdrHighlights = AddCombo(p, kIdSdrHdrHighlights);
-        for (const wchar_t* label : {L"Off (SDR brightness)", L"Brighter highlights", L"Highlights and colors"}) SendMessageW(c.sdrHdrHighlights, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
-        c.sdrHdrPeakLabel = AddLabel(p, kIdSdrHdrPeakLabel, L"Peak highlights");
+        for (const wchar_t* label : {L"Off (SDR brightness)", L"Brighter", L"Brighter with colors"}) SendMessageW(c.sdrHdrHighlights, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label));
+        c.sdrHdrPeakLabel = AddLabel(p, kIdSdrHdrPeakLabel, L"Peak");
         c.sdrHdrPeak = AddSlider(p, kIdSdrHdrPeak, core::kSdrHdrMinPeakNits, 1000, core::kSdrHdrDefaultPeakNits, 50);
         c.sdrHdrPeakReadout = AddLabel(p, kIdSdrHdrPeakReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
-        c.sdrHdrPeakInfo = AddText(p, kIdSdrHdrPeakInfo, L"", true);
         c.sdrHdrColorsLabel = AddLabel(p, kIdSdrHdrColorsLabel, L"Colors");
         c.sdrHdrColors = AddSlider(p, kIdSdrHdrColors, core::kSdrHdrColorsDefault, core::kSdrHdrColorsMax, core::kSdrHdrColorsDefault, 5);
         c.sdrHdrColorsReadout = AddLabel(p, kIdSdrHdrColorsReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
@@ -14579,11 +14883,9 @@ void CreateSettingsControls(HWND window) {
         // ReShade preset import (1.44).
         c.hdrMore = AddButton(p, kIdHdrMore, L"Presets and mods");
         c.presetHeader = AddLabel(p, kIdPresetHeader, L"ReShade presets");
-        c.presetHint = AddText(p, kIdPresetHint, L"Copies a preset's HDR settings into this game's.", true);
         c.presetImport = AddButton(p, kIdPresetImport, L"Import a ReShade preset");
         c.presetStatus = AddText(p, kIdPresetStatus, L"", true);
         c.hdrModsHeader = AddLabel(p, kIdHdrModsHeader, L"HDR mods");
-        c.hdrModsHint = AddText(p, kIdHdrModsHint, L"Looks for this game in the RenoDX and Luma lists.", true);
         c.hdrFind = AddButton(p, kIdHdrFind, L"Find HDR mods");
         c.hdrModsStatus = AddText(p, kIdHdrModsStatus, L"", true);
         c.hdrModsWarnings = AddText(p, kIdHdrModsWarnings, L"", true);
@@ -14616,13 +14918,18 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.engines[2], L"You set the cap in the game. Flatline checks it.");
     AddTooltip(c.aboutSupport, L"Opens ko-fi.com/eek9x.");
     AddTooltip(c.aboutFeedback, L"Opens a GitHub issue. Nothing is sent until you submit.");
-    AddTooltip(c.notGame, L"No overlay, measuring or cap.");
+    AddTooltip(c.notGame, L"No overlay, measuring or cap for this app.");
     AddTooltip(c.capSlider, L"Drag for a custom cap.");
     AddTooltip(c.capReadout, L"Click to type a cap (Manual only).");
     AddTooltip(c.exportReport, L"Copy or save a report.");
-    AddTooltip(c.motionRate, L"Game frame rate. Auto: the game decides.");
-    AddTooltip(c.motionGain, L"Lower is sharper, higher is brighter. SDR games only.");
-    AddTooltip(c.motionGamma, L"Match your TV's gamma to avoid bands.");
+    SetTip({c.expMotion}, L"Works in borderless or windowed DirectX 11, DirectX 12 and Vulkan games.");
+    SetTip({c.motionGainLabel, c.motionGain}, L"Lower is sharper, higher is brighter.");
+    SetTip({c.motionGammaLabel, c.motionGamma}, L"Match your display's gamma to avoid bands.");
+    SyncMotionControls();   // The tooltips that follow the mode.
+    SetTip({c.hdrFixOn}, L"For gray blacks and blown-out highlights.");
+    SetTip({c.sdrHdrOn}, kExperimentalBuild ? L"Shows an SDR game in HDR, with brighter highlights if you like." : L"Shows a DirectX 11 or 12 SDR game in HDR, with brighter highlights if you like.");
+    SetTip({c.hdrFind}, L"Looks for this game in the RenoDX and Luma lists on GitHub.");
+    SyncHdrControls();   // The tooltips that follow the display and the game.
     AddTooltip(c.hdrFixBlack, L"Gives dark scenes that look gray the depth they have in SDR.");
     AddTooltip(c.hdrFixTonemap, L"Keeps detail in highlights brighter than your display can show, such as the sky or the sun.");
     AddTooltip(c.hdrFixGain, L"Brightens or darkens the whole picture. Try the game's own HDR brightness first.");
@@ -14630,13 +14937,13 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.sdrHdrLimit, L"Keeps mostly bright screens, such as snow or menus, from getting too bright.");
     AddTooltip(c.presetImport, L"Copies AdvancedAutoHDR or RenoFX HDR Toolkit settings from a ReShade preset. The file is only read.");
     AddTooltip(c.sdrHdrSrgb, L"Makes dark areas a little lighter, for games made for the sRGB curve.");
-    AddTooltip(c.sdrHdrHighlights, L"Off keeps SDR brightness. Brighter highlights go up to the value below. With colors, reds and blues glow too.");
-    AddTooltip(c.motionScan, L"How CRT beam draws. Applies to all games.");
-    AddTooltip(c.motionPanel, L"Prevents a lingering ghost image on LCDs.");
+    AddTooltip(c.sdrHdrHighlights, L"Brighter goes up to the peak below. With colors, reds and blues glow too.");
+    SetTip({c.motionPanelLabel, c.motionPanel}, L"LCDs are also protected from a lingering ghost image.");
+    SetTip({c.motionStrobeLine}, L"Some displays flash by themselves: ULMB, ELMB, DyAc, Pulsar and others.");
     AddTooltip(c.motionStrobeSetup, L"Tests whether this display really flashes.");
     AddTooltip(c.motionTest, L"Keys: 1-4 mode, C split, F rate, G scan, arrows speed, Esc.");
-    AddTooltip(c.motionCompare, L"Compare the halves while something on screen is moving.");
-    AddTooltip(c.motionHotkey, L"Toggles motion clarity in game. Backspace clears.");
+    AddTooltip(c.motionCompare, L"Left half off, right half on. Compare them while something moves.");
+    AddTooltip(c.motionHotkey, L"Turns motion clarity on or off in game, once a game has used it. Backspace clears.");
     AddTooltip(c.checkOverlays, L"Finds apps that limit or draw over your game.");
     AddTooltip(c.resetItems, L"Default items and look. Position stays.");
     for (int i = 0; i < core::kOsdPresetCount; ++i) {
@@ -14677,10 +14984,8 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.marginSlider, L"Gap from screen edge.");
     AddTooltip(c.gameName, kGameNameTip);
     AddTooltip(c.capNewGames, L"New games start at Recommended.");
-    if (c.expMotion) {
-        // 1.84: it does change something outside the game (G-SYNC off in the NVIDIA driver).
-        AddTooltip(c.expMotion, L"Off until a game has a mode. G-SYNC pauses there.");
-    }
+    SetTip({c.vrrLabel, c.vrrSlider}, L"Your display's lowest VRR rate, 48 Hz on most HDMI TVs.");
+    SetTip({c.expOverlayBlock, c.expBgApps}, L"Turning it off undoes its changes.");
     AddTooltip(c.pacings[2], L"Least input lag. For DirectX and Vulkan games without Reflex.");
     if (c.tearWay) {
         AddTooltip(c.tearWay, L"Whole frames never tear. The tear line has less lag, but tears when the GPU is maxed out.");
@@ -14696,15 +15001,15 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.powerOverlayAlert, L"Red overlay line while over the alert.");
     AddTooltip(c.powerAlert, L"Turns on the safeguards below. May cause stutter.");
     AddTooltip(c.powerSound, L"One warning sound per alert.");
-    AddTooltip(c.powerCapGuard, L"Caps until the game exits. Needs the limiter on.");
-    AddTooltip(c.powerClose, L"Closes the game. Unsaved progress may be lost.");
+    AddTooltip(c.powerCapGuard, L"Caps until the game exits. Needs the limiter on. The overlay shortcut cancels it.");
+    AddTooltip(c.powerClose, L"Closes the game: unsaved progress may be lost. The overlay shortcut cancels it.");
     AddTooltip(c.closeToTray, L"Closing hides Flatline next to the clock.");
     AddTooltip(c.startWithWindows, L"Starts in the tray at sign-in.");
     AddTooltip(c.aboutAuto, L"Daily GitHub check (sees your IP). Never auto-installs.");
     AddTooltip(c.textSizeSlider, L"Text and window size.");
     AddTooltip(c.resetWindowSize, L"Back to default size.");
     AddTooltip(c.openProfiles, L"Settings and per-game files.");
-    AddTooltip(c.settingsCopy, L"Backup that survives deleting Flatline's folder.");
+    TellSettingsCopy();
     AddTooltip(c.restoreSettings, L"Load settings from a folder with Flatline.ini.");
     AddTooltip(c.uninstall, L"Removes Flatline. Asks what to keep first.");
     AddTooltip(c.layouts[0], L"One list.");
@@ -14714,6 +15019,8 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.analyzerVerify, L"60 s accuracy check against PresentMon.");
     AddTooltip(c.analyzerExport, L"Saves every frame to CSV.");
     AddTooltip(c.analyzerReset, L"Saves this session, starts a new one.");
+    SetTip({c.showBuiltIn}, std::to_wstring(core::BuiltInBlockCount()) + L" common apps are always ignored.");
+    SetTip({c.allowLabel}, L"Measured even if the built-in list has them.");
     AddTooltip(c.openHotkey, L"Works in games only. Same keys go back. Backspace clears.");
     AddTooltip(c.hotkey, L"In game only. Click, press keys; Backspace clears.");
     AddTooltip(c.reportHotkey, L"Click, then press keys. Backspace clears.");
@@ -14724,7 +15031,7 @@ void CreateSettingsControls(HWND window) {
                           L"Cycles pacing."};
     for (size_t i = 0; i < std::size(kInGameKeys); ++i) AddTooltip(c.inGameKeys[i], tips[i]);
     AddTooltip(c.reportAction, L"What the report shortcut does.");
-    AddTooltip(c.notGameHotkey, L"Toggles Not a game for the front app.");
+    AddTooltip(c.notGameHotkey, L"Ignores the app in front, or stops ignoring it. Backspace clears.");
     AddTooltip(c.antiCheatEngine, (L"What games with anti-cheat use. Driver cap: " + DriverCapText() + L" Game's own limiter: you set the cap in the game.").c_str());
     AddTooltip(c.renderScale, L"Fallback when the game reports no render size.");
     AddTooltip(c.fpsSizes[1], L"Bigger FPS number.");
@@ -14733,18 +15040,16 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.brandColors, L"Brand colors for GPU/CPU titles.");
     AddTooltip(c.oledShift, L"Nudges the overlay to prevent burn-in.");
     for (HWND grip : c.groupGrips) AddTooltip(grip, L"Drag to move, or Alt+Up and Alt+Down.");
-    AddTooltip(c.removeCaps, L"Restores all NVIDIA profiles Flatline changed.");
-    for (size_t i = 0; i < c.gsyncCombos.size(); ++i) {
-        AddTooltip(c.gsyncCombos[i], core::GsyncTweaks()[i].tip);
-        AddTooltip(c.gsyncLabels[i], core::GsyncTweaks()[i].tip);
-    }
+    AddTooltip(c.removeCaps, L"Caps stay in NVIDIA profiles until you remove them. This puts back every profile Flatline changed.");
+    for (size_t i = 0; i < c.gsyncCombos.size(); ++i)
+        if (core::GsyncTweaks()[i].id != core::GsyncTweakId::FrameDoubling) SetTip({c.gsyncCombos[i], c.gsyncLabels[i]}, core::GsyncTweaks()[i].tip);
+    SyncGsyncControls();   // Frame doubling's follows the display.
     AddTooltip(c.gsyncRestart, L"Applies changes without restarting Windows.");
     AddTooltip(c.presentHeader, core::PresentMethodTip());
-    AddTooltip(c.presentStatus, core::PresentMethodTip());
-    AddTooltip(c.presentLayered, L"Global NVIDIA setting. Unchecking or uninstalling undoes it.");
-    AddTooltip(c.gsyncDefaults, L"NVIDIA defaults. Keeps Apps that flicker.");
-    AddTooltip(c.flickerAdd, L"Add an app to fix.");
-    if (c.amdCap) AddTooltip(c.amdCap, L"Caps with Radeon Chill. Turn off Anti-Lag and Boost first.");
+    AddTooltip(c.presentLayered, L"Less latency, and G-SYNC in borderless. Changes an NVIDIA setting for every game; off puts it back.");
+    AddTooltip(c.gsyncDefaults, L"Puts back the lists above. Flicker fix stays.");
+    AddTooltip(c.flickerAdd, L"Pick an open app, or browse for one.");
+    if (c.amdCap) AddTooltip(c.amdCap, L"For Driver and anti-cheat games. Affects the whole card. Turn off Anti-Lag and Boost first.");
     AddTooltip(c.flickerRemove, L"Removes it and restores its G-SYNC.");
     for (HWND check : c.flickerApps) AddTooltip(check, OtherCard() ? kFlickerTipAmd : kFlickerTip);
     RecreateUiFont();
@@ -14970,7 +15275,7 @@ struct {
     HWND game = nullptr;      // The window Flatline came up over, until another app is in front or the game is measured again.
     int before = SW_SHOW;     // How Flatline's window was: SW_SHOW, SW_HIDE (in the tray) or SW_MINIMIZE.
     bool topmost = false;     // Over a game that is topmost itself.
-    ULONGLONG frontSince = 0; // The game's window is in front again, not measured yet: it may never be (Not a game, monitoring paused).
+    ULONGLONG frontSince = 0; // The game's window is in front again, not measured yet: it may never be (Ignore, monitoring paused).
 } g_over;
 bool g_openHotkeyWanted = false, g_openHotkeyHeld = false;
 bool HandleCommand(HWND window, int id, int code, HWND control);
@@ -15056,7 +15361,7 @@ void ShowTrayMenu() {
     {
         // 1.21: the app on the Overview; picking it again undoes it.
         const auto target = NotAGameTarget();
-        std::wstring text = target.empty() ? std::wstring(L"Not a game") : L"Not a game: " + std::filesystem::path(target).filename().wstring();
+        std::wstring text = target.empty() ? std::wstring(L"Ignore") : L"Ignore " + std::filesystem::path(target).filename().wstring();
         for (size_t at = text.find(L'&'); at != std::wstring::npos; at = text.find(L'&', at + 2)) text.insert(at, 1, L'&');
         AppendMenuW(menu, MF_STRING | (target.empty() ? MF_GRAYED : MarkedNotAGame() ? MF_CHECKED : 0), 2007, text.c_str());
     }
@@ -15206,8 +15511,8 @@ std::wstring DiagnosticsReport() {
         << MulDiv(window.bottom, 96, static_cast<int>(g_uiDpi)) << L" DIP at " << MulDiv(static_cast<int>(g_uiDpi), 100, 96)
         << L"%, " << (IsWindowVisible(g_settingsWindow) ? (IsIconic(g_settingsWindow) ? L"minimized" : L"visible") : L"in tray") << L"\n";
     out << L"Monitoring: " << (g_monitoring ? L"on" : L"paused") << L", game in front: " << (g_gameForeground ? L"yes" : L"no") << L"\n";
-    out << L"Not games: " << core::BuiltInBlockCount() << L" built in, yours: " << SplitList(g_settings.exclusions).size()
-        << L", always games: " << SplitList(g_settings.alwaysGames).size() << L", last skipped: "
+    out << L"Ignored apps: " << core::BuiltInBlockCount() << L" built in, yours: " << SplitList(g_settings.exclusions).size()
+        << L", never ignored: " << SplitList(g_settings.alwaysGames).size() << L", last skipped: "
         << (g_lastSkippedApp.empty() ? std::wstring(L"none") : g_lastSkippedApp + L" (" + core::VerdictText(g_lastSkippedVerdict, g_lastSkippedApp) + L")") << L"\n";
     if (g_snapshot.valid) {
         const auto path = ProcessPath(g_snapshot.processId);
@@ -15557,7 +15862,7 @@ bool RegisterReportHotkey(bool showError) {
     return true;
 }
 
-// "Not a game" (1.21) works anywhere; blank turns it off.
+// "Ignore" (1.21) works anywhere; blank turns it off.
 bool RegisterNotGameHotkey(bool showError) {
     UnregisterHotKey(g_settingsWindow, kNotGameHotkeyId);
     if (Trim(g_settings.notGameHotkey).empty()) return true;
@@ -15571,7 +15876,7 @@ bool RegisterNotGameHotkey(bool showError) {
     if (!ParseHotkey(g_settings.notGameHotkey, modifiers, virtualKey) ||
         !RegisterHotKey(g_settingsWindow, kNotGameHotkeyId, modifiers | MOD_NOREPEAT, virtualKey)) {
         if (showError) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow,
-            L"The Not a game shortcut is invalid or already used by another application.\n\nExamples: Ctrl+Alt+N, Ctrl+Shift+F10",
+            L"The Ignore shortcut is invalid or already used by another application.\n\nExamples: Ctrl+Alt+N, Ctrl+Shift+F10",
             L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
         return false;
     }
@@ -15598,7 +15903,7 @@ bool RegisterMotionHotkey(bool showError) {
             L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
         return false;
     }
-    if (g_gameHotkeysHeld && MotionClarityAvailable()) g_motionHotkeyRegistered = true;
+    if (g_gameHotkeysHeld && MotionClarityAvailable() && MotionEverOn()) g_motionHotkeyRegistered = true;
     else UnregisterHotKey(g_settingsWindow, kMotionHotkeyId);
     return true;
 }
@@ -15780,13 +16085,10 @@ bool InstalledFlatlineExists() {
     return false;
 }
 
-std::wstring StorageText() {
-    if (!IsPortable())
-        return L"Installed copy: settings are in your Windows user folder. Uninstall asks whether to keep them.";
-    std::wstring text = L"Everything stays in this folder. Remove it with Uninstall.";
+// The settings copy's tooltip says where the copy is.
+void TellSettingsCopy() {
     const auto copy = SettingsCopyFolder();
-    if (!copy.empty()) text += L"\nA copy of your settings is kept in " + copy.wstring() + L".";
-    return text;
+    SetTip({g_controls.settingsCopyLabel, g_controls.settingsCopy}, copy.empty() ? std::wstring(L"Keeps your settings if Flatline's folder is deleted.") : L"Kept in " + copy.wstring() + L".");
 }
 
 int SettingsCopyChoice() {
@@ -15907,7 +16209,7 @@ void ChangeSettingsCopy(int choice) {
     SaveGameRules();
     if (!SetSettingsCopy(copy)) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow, L"Flatline couldn't save this choice in its folder.", kAppName, MB_OK | MB_ICONWARNING);
     SendMessageW(g_controls.settingsCopy, CB_SETCURSEL, static_cast<WPARAM>(SettingsCopyChoice()), 0);
-    SetWindowTextW(g_controls.storageInfo, StorageText().c_str());
+    TellSettingsCopy();
     LayoutSettingsControls(g_settingsWindow);
 }
 
@@ -16811,6 +17113,41 @@ void SampleOverviewGame(core::LimiterEngine engine) {
     g_targetWatch.Update(138, 138, 5000);
 }
 
+// Made-up games for the Motion tab's list.
+void SampleMotionGames() {
+    int played = 9000;
+    for (const auto& [name, mode, on] : {std::tuple{L"Hades2.exe", 4, true}, {L"DeadCells.exe", 1, false}, {L"HollowKnight.exe", 2, true}, {L"Celeste.exe", 2, true},
+                                         {L"Cuphead.exe", 4, true}, {L"SonicMania.exe", 1, true}, {L"Terraria.exe", 4, false}, {L"Spelunky2.exe", 2, true}}) {
+        core::GameRule rule;
+        rule.name = name;
+        core::SetMotionModeIn(rule, mode, played);
+        if (!on) core::SetMotionModeIn(rule, 0, played);
+        rule.lastPlayed = played--;
+        g_gameRules.Set(name, rule);
+    }
+}
+
+// The Motion tab in that mode; `open`: which of its sections (1 Display settings, 2 the other games).
+void SampleMotion(int mode, int motionHz, int open) {
+    FillPreviewData();
+    g_activeTab = kMotionTab;
+    g_scroll[kMotionTab] = 0;
+    g_limiterExe = L"Game.exe";
+    g_limiterPid = 4242;
+    g_limiterMaxHz = 144;
+    g_motionHz = 144;
+    core::GameRule rule;
+    rule.mode = core::LimiterMode::Recommended;
+    rule.motionMode = mode;
+    rule.motionHz = motionHz;
+    g_gameRules.Set(g_limiterExe, rule);
+    SampleMotionGames();
+    g_settings.openGroups = open;
+    g_motionPicked.clear();
+    g_has120Preview = true;
+    SyncMotionControls();
+}
+
 void SampleGsync() {
     g_activeTab = kGsyncTab;
     g_scroll[kGsyncTab] = 0;
@@ -16891,6 +17228,7 @@ void ShowScreenshotDemo(int tab) {
     g_fastStats = g_analyzer.RecentStats(kFastWindowSeconds);   // As AnalyzerTick does with live frames.
     g_liveStats = g_analyzer.RecentStats(kLiveWindowSeconds);
     if (tab == kGsyncTab) SampleGsync();
+    if (tab == kMotionTab) SampleMotion(4, 0, 2);
     if (tab == kSettingsTab) { g_sectionOpen = {}; g_sectionOpen[0] = true; }   // General: theme and text size.
     g_activeTab = tab;
     g_scroll = {};
@@ -17095,7 +17433,7 @@ int RunOsdPreview(const std::wstring& folder) {
             g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
             capture300(dark ? L"app-gsync-tab-300pct.bmp" : L"app-gsync-tab-light-300pct.bmp", gsyncSample);
         }
-        // 1.38 at 300%: Apps that flicker (two fixed, one added, a result line), the
+        // 1.38 at 300%: Flicker fix (two fixed, one added, a result line), the
         // Overview with the limiter Off (the slider still works), and the Overlay
         // tab's latency choices in a game without Reflex.
         for (const bool dark : {true, false}) {
@@ -17197,48 +17535,30 @@ int RunOsdPreview(const std::wstring& folder) {
         g_flickerMessage.clear();
         g_settings.themeMode = 0; g_settings.darkMode = true;
         // 1.24: the Motion tab, off and with black frames on, and its tips.
-        auto motionSample = [](int mode, int motionHz = 0) {
-            return [mode, motionHz] {
-                FillPreviewData();
-                g_activeTab = kMotionTab;
-                g_scroll[kMotionTab] = 0;
-                g_limiterExe = L"Game.exe";
-                g_limiterPid = 4242;
-                g_limiterMaxHz = 144;
-                g_motionHz = 144;
-                core::GameRule rule;
-                rule.mode = core::LimiterMode::Recommended;
-                rule.motionMode = mode;
-                rule.motionHz = motionHz;
-                g_gameRules.Set(g_limiterExe, rule);
-                g_has120Preview = true;
-                SyncMotionControls();
-            };
-        };
+        auto motionSample = [](int mode, int motionHz = 0, int open = 0) { return [=] { SampleMotion(mode, motionHz, open); }; };
         for (const bool dark : {true, false}) {
             g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
             capture300(dark ? L"app-motion-tab-300pct.bmp" : L"app-motion-tab-light-300pct.bmp", motionSample(1));
         }
         g_settings.themeMode = 0; g_settings.darkMode = true;
         capture300(L"app-motion-steady-300pct.bmp", motionSample(4));
-        capture300(L"app-motion-steady-tips-300pct.bmp", [&] { motionSample(4)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionModeInfo); });
+        // 2.25: both sections open, another game picked, no game.
+        capture300(L"app-motion-games-300pct.bmp", motionSample(2, 0, 2));
+        capture300(L"app-motion-display-300pct.bmp", motionSample(2, 0, 1));
+        capture300(L"app-motion-picked-300pct.bmp", [&] { motionSample(2)(); g_motionPicked = L"hades2.exe"; SyncMotionControls(); });
+        capture300(L"app-motion-none-300pct.bmp", [&] { motionSample(2)(); g_limiterExe.clear(); g_limiterPid = 0; SyncMotionControls(); });
         // 1.99: the display's own strobing, a fixed rate and Pulsar.
         for (const int kind : {1, 2}) {
             const auto sample = [&, kind] {
                 g_settings.displayStrobes = core::WithDisplayStrobe({}, StrobeModel(), {static_cast<core::DisplayStrobeKind>(kind), kind == 1 ? 144 : 360});
-                motionSample(5)();
+                motionSample(5, 0, 1)();
             };
             capture300(kind == 1 ? L"app-motion-strobe-300pct.bmp" : L"app-motion-pulsar-300pct.bmp", sample);
-            capture300(kind == 1 ? L"app-motion-strobe-setup-300pct.bmp" : L"app-motion-pulsar-setup-300pct.bmp",
-                       [&] { sample(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionModeInfo); });
         }
         g_settings.displayStrobes.clear();
         capture300(L"app-motion-off-300pct.bmp", motionSample(0));
         capture300(L"app-motion-crt-300pct.bmp", motionSample(2));
         capture300(L"app-motion-120hz-300pct.bmp", [&] { motionSample(3, 120)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
-        capture300(L"app-motion-brightness-300pct.bmp", [&] { motionSample(1)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
-        capture300(L"app-motion-brightness-crt-300pct.bmp", [&] { motionSample(2)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionRate); });
-        capture300(L"app-motion-tips-300pct.bmp", [&] { motionSample(3)(); ShowActiveTab(); scrollTo(kMotionTab, g_controls.motionTest); });
         // 1.41: the HDR tab, with a RenoDX game, RTX HDR on and no calibration, then a mod found.
         auto hdrSample = [](bool found) { return [found] { SampleHdr(found); }; };
         for (const bool dark : {true, false}) {
@@ -17325,12 +17645,12 @@ int RunOsdPreview(const std::wstring& folder) {
         captureList(L"app-list-gsync-open-300pct.bmp", kGsyncTab, g_controls.tileTheme, true);
         captureList(L"app-list-colors-open-light-300pct.bmp", kOverlayTab, g_controls.tileTheme, false);
         g_settings.themeMode = 0; g_settings.darkMode = true;
-        // The "Not a game" message on the overlay, alone (the app was just marked).
+        // The "Ignore" message on the overlay, alone (the app was just marked).
         {
             g_previewDpi = 288;
             g_osdPreviewMode = false;   // As in use: no game in front, the message alone.
             g_gameForeground = false;
-            g_toast = L"Surreal.exe: not a game · Ctrl+Alt+N undoes";
+            g_toast = L"Surreal.exe: ignored · Ctrl+Alt+N undoes";
             g_toastUntil = GetTickCount64() + 60000;
             g_toastMonitor = nullptr;
             ReleaseOsdCanvas();
@@ -17597,7 +17917,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             static bool asked = false;
             if (const auto mode = CurrentMotionMode(); core::MotionStrobes(mode) && !g_settings.motionStrobeWarned && !asked) {
                 asked = true;
-                if (ConfirmMotionFlicker(mode)) { ApplyMotion(); SyncMotionControls(); LayoutSettingsControls(window); }
+                if (ConfirmMotionFlicker(mode, g_limiterExe)) { ApplyMotion(); SyncMotionControls(); LayoutSettingsControls(window); }
             }
         }
         RenderOverlay();   // Preview while the Overlay tab is open.
@@ -17760,9 +18080,10 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdShowOverlay: if (click) ToggleOverlayShown(); return true;
     case kIdScreenHeader: case kIdStyleHeader: case kIdItemsHeader:
     case kIdHdrDisplayHeader: case kIdHdrFixHeader: case kIdSdrHdrHeader:
-    case kIdPresentHeader: case kIdFlickerHeader: case kIdAmdCapHeader:
+    case kIdPresentHeader: case kIdFlickerHeader: case kIdAmdCapHeader: case kIdMotionDisplayHeader: case kIdMotionGamesHeader:
         if (click) {
             g_settings.closedGroups ^= GroupTitleBit(id);
+            g_settings.openGroups ^= ClosedGroupBit(id);
             ScheduleSave();
             RefreshPage(g_activeTab);
         }
@@ -17900,7 +18221,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdMotionMode:
         if (code == CBN_SELCHANGE) {
             const int index = static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0));
-            if (index >= 0 && index < static_cast<int>(kMotionModes.size())) SetMotionMode(kMotionModes[static_cast<size_t>(index)]);
+            if (index >= 0 && index + 1 < static_cast<int>(kMotionModes.size())) SetMotionMode(MotionGame(), kMotionModes[static_cast<size_t>(index) + 1]);   // Without Off, which is the switch.
         }
         return true;
     case kIdMotionRate:
@@ -17927,7 +18248,8 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     case kIdMotionCompare: if (click) { g_settings.motionCompare = !g_settings.motionCompare; InvalidateRect(control, nullptr, FALSE); ScheduleSave(); ApplyMotion(); } return true;
     case kIdMotionTest: if (click) OpenMotionTest(); return true;
     case kIdMotionStrobeSetup: if (click) SetUpDisplayStrobe(); return true;
-    case kIdMotionGamesOff: if (click) MotionGamesOffMenu(); return true;
+    case kIdMotionSort: if (click) MotionSortMenu(); return true;
+    case kIdMotionBack: if (code == STN_CLICKED) PickMotionGame({}); return true;
     case kIdHdrCalibrate: if (click) OpenLink(L"ms-windows-store://pdp/?ProductId=9N7F2SM5D1LR"); return true;   // Windows HDR Calibration.
     case kIdHdrWindowsSettings: if (click) OpenLink(L"ms-settings:display-hdr"); return true;
     case kIdHdrFind: if (click) FindHdrMods(); return true;
@@ -18031,13 +18353,7 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             if (g_monitoring) SampleForeground();
         }
         return true;
-    case kIdExclusions:
-        if (code == EN_KILLFOCUS) { g_settings.exclusions = ControlText(control); SaveSettings(); if (g_monitoring) SampleForeground(); }
-        return true;
     case kIdBrowseExe: if (click) BrowseListedProcess(false); return true;
-    case kIdAllow:
-        if (code == EN_KILLFOCUS) { g_settings.alwaysGames = ControlText(control); SaveSettings(); if (g_monitoring) SampleForeground(); }
-        return true;
     case kIdBrowseAllow: if (click) BrowseListedProcess(true); return true;
     case kIdShowBuiltIn: if (click) ShowBuiltInList(); return true;
     case kIdReportBrowse: if (click) BrowseReportFolder(); return true;
@@ -18078,13 +18394,13 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             SavePacingRule([fps](core::GameRule& rule) { rule.loadCapLow = fps; });
         }
         return true;
-    case kIdExpMotion: if (click) ToggleExpMotion(); return true;
+    case kIdExpMotion: if (click) ToggleMotionFor(MotionGame()); return true;
     case kIdInGameKeysOn: if (click) ToggleInGameKeys(); return true;
     case kIdHdrSwitch: if (click) ToggleWindowsHdr(); return true;
     case kIdExpBgChoose: if (click) ChooseBackgroundApps(); return true;
     case kIdExpCompare: if (click) ShowBeforeAfter(); return true;
     case kIdAboutChannel: if (code == CBN_SELCHANGE) ChangeUpdateChannel(static_cast<int>(SendMessageW(control, CB_GETCURSEL, 0, 0))); return true;
-    case kIdGuideFirst: case kIdGuideFirst + 1: case kIdGuideFirst + 2: case kIdGuideFirst + 3: case kIdGuideFirst + 4:
+    case kIdGuideFirst: case kIdGuideFirst + 1: case kIdGuideFirst + 2: case kIdGuideFirst + 3:
         if (code == STN_CLICKED) OpenLink(core::GuideUrl(updater::kRepo, static_cast<core::Guide>(id - kIdGuideFirst)));
         return true;
     case kIdAboutSource: if (code == STN_CLICKED) OpenLink(L"https://github.com/" + std::wstring(updater::kRepo)); return true;
@@ -18161,9 +18477,9 @@ void HandleSlider(HWND slider, int code) {
     }
     if (slider == c.motionGain) {
         // Saved as the default (0) when it sits on the default, so the default follows the frame rate.
-        const auto mode = CurrentMotionMode();
+        const auto mode = ShownMotionMode();
         if (!core::MotionStrobes(mode)) return;
-        const auto rate = CurrentMotionRate();
+        const auto rate = MotionRateFor(MotionGame());
         const double ratio = rate.ratio > 0 ? rate.ratio : 2.0;
         const int standard = static_cast<int>(std::lround(core::MotionDefaultGain(mode, ratio, false) * 100.0));
         MotionGainSetting(mode) = position == standard ? 0 : position;
@@ -18246,17 +18562,8 @@ HBRUSH ColorStatic(HDC dc, HWND control) {
                 grade == PresentationGrade::Poor ? FlickerRiskColorOnPage(core::FlickerRisk::High) : MutedColor();
     } else if (control == c.gameName && !g_snapshot.valid) color = MutedColor();
     else if (std::find(g_links.begin(), g_links.end(), control) != g_links.end()) color = AccentColor();
-    else if (control == c.motionWarning || control == c.hdrWarnings || control == c.hdrModsWarnings) color = FlickerRiskColorOnPage(core::FlickerRisk::Moderate);
-    else if (control == c.motionStatus) {
-        const auto live = pc::Status();
-        const bool wanted = CurrentMotionMode() != core::MotionMode::Off && LimiterGameRunning();
-        color = !wanted ? MutedColor()
-              : g_osdPreviewMode ? FlickerRiskColorOnPage(core::FlickerRisk::Low)
-              : MotionRunning(live) && live.motionState == core::MotionState::Running ? FlickerRiskColorOnPage(core::FlickerRisk::Low)
-              : live.motionState == core::MotionState::Paused ? FlickerRiskColorOnPage(core::FlickerRisk::Moderate)
-              : live.motionState == core::MotionState::Unsupported || live.motionState == core::MotionState::Failed || live.state == pc::HostState::Blocked || live.state == pc::HostState::Failed
-                    ? FlickerRiskColorOnPage(core::FlickerRisk::High) : TextColor();
-    }
+    else if (control == c.hdrWarnings || control == c.hdrModsWarnings) color = FlickerRiskColorOnPage(core::FlickerRisk::Moderate);
+    else if (control == c.motionStatus) color = g_motionStatusBad ? FlickerRiskColorOnPage(core::FlickerRisk::High) : TextColor();
     else if (control == c.pacingLabel && !IsWindowEnabled(c.pacings[0])) color = DisabledColor();   // Dims with its row.
     else if (std::find(g_mutedText.begin(), g_mutedText.end(), control) != g_mutedText.end()) color = MutedColor();
     if (!ControlEnabled(control)) color = DisabledColor();   // Labels dim this way, never disabled (EnableControl).
@@ -18266,11 +18573,9 @@ HBRUSH ColorStatic(HDC dc, HWND control) {
     return g_pageBrush;
 }
 
-// What is only in memory until Flatline closes: the window's place, a list still being typed, a change waiting for kSaveTimer.
+// What is only in memory until Flatline closes: the window's place, a change waiting for kSaveTimer.
 void SaveOpenEdits(HWND window) {
     RememberWindowPlacement(window);
-    if (g_controls.exclusions) g_settings.exclusions = ControlText(g_controls.exclusions);
-    if (g_controls.allow) g_settings.alwaysGames = ControlText(g_controls.allow);
     KillTimer(window, kSaveTimer);
     SaveSettings();
 }
@@ -18290,7 +18595,8 @@ void PaintOwnerDrawn(const DRAWITEMSTRUCT* draw) {
     else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
     else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());   // Under Auto, the one in use.
     else if (id == kIdShowOverlay) { Fill(draw->hDC, draw->rcItem, PageBg()); DrawSwitch(draw, draw->rcItem.left, g_settings.overlayShown); }
-    else if (GroupTitleBit(id)) PaintSection(draw, GroupOpen(id));
+    else if (GroupTitleBit(id) || ClosedGroupBit(id)) PaintSection(draw, GroupOpen(id));
+    else if (id == kIdMotionSort) PaintListButton(draw);
     else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));
     else if (IsLayoutId(id)) PaintSegment(draw, id - kIdLayoutFirst == g_settings.overlayLayout);
     else if (IsDesignId(id)) PaintSegment(draw, id - kIdDesignFirst == g_settings.overlayDesign);
@@ -18314,7 +18620,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     if (kTaskbarCreated && message == kTaskbarCreated && !g_osdPreviewMode) { PutTrayIconBack(); return 0; }
     switch (message) {
     case WM_CREATE:
-        // 1.65: the driver backup files must be known before the pages read them (Apps that flicker showed every
+        // 1.65: the driver backup files must be known before the pages read them (Flicker fix showed every
         // saved app unchecked because its list was read before the driver worker set this path).
         spikebuster::nvidia::SetBackupFile(DriverBackupPath());
         CreateSettingsControls(window);
@@ -18430,10 +18736,12 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
             measure->itemHeight = measure->itemID == static_cast<UINT>(-1) ? ComboFieldItemHeight() : ComboListItemHeight();
             return TRUE;
         }
+        if (measure->CtlType == ODT_LISTBOX) { measure->itemHeight = static_cast<UINT>(measure->CtlID == kIdMotionList ? MotionRowH() : RowH()); return TRUE; }
         break;
     }
     case WM_DRAWITEM: {
         auto* draw = reinterpret_cast<DRAWITEMSTRUCT*>(lParam);
+        if (draw->CtlType == ODT_LISTBOX) { if (draw->CtlID == kIdMotionList) PaintMotionRow(draw); else PaintListedApp(draw); return TRUE; }
         if (draw->CtlType == ODT_COMBOBOX) { PaintCombo(draw); return TRUE; }
         // Drawn off screen first: a switch is made of layers, and a half-drawn one could show.
         PaintBuffered(draw->hwndItem, draw->hDC, [&](HDC dc, const RECT&) {
@@ -18684,6 +18992,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     // Lets the setup program see a running Flatline (AppMutex) and close it first.
     if (CreateMutexW(nullptr, FALSE, L"FlatlineAppMutex"); GetLastError() == ERROR_ALREADY_EXISTS) g_firstCopy = false;
     flatline::gamestart::StopLeftover();   // From a Flatline that didn't close properly.
+    // For as long as Flatline runs: NameSwitch keeps a COM object, which a thread or a file dialog that
+    // started COM only for itself would otherwise take with it when it ends (a crash at the next switch).
+    (void)CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
     const int screenshotTab = ScreenshotDemoTab();   // -1 except in the screenshot build.
     if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) ChoosePortableStorage();
@@ -18704,6 +19015,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     LoadGameRules();
     if (core::MoveDriverPacing(g_settings.experimental, g_gameRules, g_settings.pacingPoint)) { SaveGameRules(); SaveSettings(); }   // 2.11
     if (core::MoveAppPacing(g_gameRules, g_settings.pacingPoint)) { SaveGameRules(); SaveSettings(); }
+    if (kExperimentalBuild && !ExpOn(kExpMotionOn) && core::MotionOffWhereItWas(g_gameRules)) SaveGameRules();   // 2.25
     if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) {
         ReadGsync();   // Once; the G-SYNC tab reads again when opened.
         // 1.93: left over from a Flatline that didn't close properly. The Stable build does this in StartExperimentalFeatures.

@@ -539,10 +539,10 @@ bool Pump() {
 
 const wchar_t* ModeName(core::MotionMode mode) {
     switch (mode) {
-    case core::MotionMode::BlackFrames: return L"Black frames";
-    case core::MotionMode::CrtBeam: return L"CRT beam";
+    case core::MotionMode::BlackFrames: return L"Black Frames";
+    case core::MotionMode::CrtBeam: return L"CRT Beam";
     case core::MotionMode::Pulsar: return L"Pulsar-style";
-    case core::MotionMode::Steady: return L"Steady motion";
+    case core::MotionMode::Steady: return L"Steady Motion";
     default: return L"Off";
     }
 }
@@ -711,10 +711,10 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine, bool experiment
             const auto m = static_cast<core::MotionMode>(mode);
             if (core::MotionRates(m, hz).size() > 1) { ++rateIndex; apply(); }
             else if (m == core::MotionMode::Steady) {
-                notice = L"F (frame rate): with Steady motion the pattern plays a game at " + std::to_wstring(static_cast<int>(std::lround(steadyFps))) + L" fps.";
+                notice = L"F (frame rate): with Steady Motion the pattern plays a game at " + std::to_wstring(static_cast<int>(std::lround(steadyFps))) + L" fps.";
                 noticeUntil = GetTickCount64() + 5000;
             } else {
-                notice = L"F (frame rate): " + std::wstring(ModeName(m)) + L" has one frame rate on this display. CRT beam (3) offers a second one.";
+                notice = L"F (frame rate): " + std::wstring(ModeName(m)) + L" has one frame rate on this display. CRT Beam (3) offers a second one.";
                 noticeUntil = GetTickCount64() + 5000;
             }
         }
@@ -722,7 +722,7 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine, bool experiment
             // G (1.49): CRT beam's scan, rolling, global refresh or (1.52) sharper rolling.
             crtScan = (crtScan + 1) % core::kCrtScanCount;
             if (static_cast<core::MotionMode>(mode) != core::MotionMode::CrtBeam) {
-                notice = L"G (scan) works in CRT beam (3) only. CRT beam will now use ";
+                notice = L"G (scan) works in CRT Beam (3) only. CRT Beam will now use ";
                 notice += ScanName(crtScan) + std::wstring(L".");
                 notice += L" Test only: set it on the Motion tab to keep it.";
                 noticeUntil = GetTickCount64() + 5000;
@@ -758,7 +758,7 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine, bool experiment
             std::wstring split = compare ? std::wstring(L"  ·  Split: left off, right ") + ModeName(m) : std::wstring();
             if (m == core::MotionMode::CrtBeam) split = L"  ·  " + std::wstring(ScanName(crtScan)) + split;
             swprintf(line, std::size(line), L"Flatline motion test  ·  %ls  ·  %ls  ·  %ls  ·  %ls  ·  %d px/s%ls\n"
-                                             L"1 Off   2 Black frames   3 CRT beam   4 Steady motion   C split screen   F frame rate   G scan   A graphics API   Up/Down speed   Esc close%ls%ls",
+                                             L"1 Off   2 Black Frames   3 CRT Beam   4 Steady Motion   C split screen   F frame rate   G scan   A graphics API   Up/Down speed   Esc close%ls%ls",
                      renderer->name, ModeName(m), rate.c_str(), StateText(block, m).c_str(), static_cast<int>(speed), split.c_str(), notice.empty() ? L"" : L"\nNote: ", notice.c_str());
             RECT r = textArea;
             DrawTextW(dc, line, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
