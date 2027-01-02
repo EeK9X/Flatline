@@ -10,7 +10,8 @@
 namespace spikebuster::core {
 namespace {
 
-constexpr int64_t kStaleSeconds = 60;
+// Written in the last minute, give or take. The time is the tool's word, so nothing is calculated with it.
+bool Recent(int64_t written, int64_t unixNow) { return written >= unixNow - 60 && written <= unixNow + 60; }
 
 // 0 when the value isn't inside the data; no layout here has a 0 that counts.
 template <typename T> T At(const uint8_t* data, size_t size, size_t offset) {
@@ -68,6 +69,13 @@ const wchar_t* CpuTempToolName(CpuTempTool tool) {
     }
 }
 
+bool FrozenData::Frozen(const uint8_t* data, size_t size, uint64_t nowMs) {
+    uint64_t hash = 14695981039346656037ull;   // FNV-1a
+    for (size_t i = 0; i < size; ++i) hash = (hash ^ data[i]) * 1099511628211ull;
+    if (hash != m_hash) { m_hash = hash; m_since = nowMs; }
+    return nowMs - m_since > 5 * 60 * 1000;
+}
+
 // CoreTempSharedDataEx: load[256], TjMax[128], cores, CPUs, temperature[256], 4 floats, name[100], 2 flags. The hottest core.
 double CoreTempCpu(const uint8_t* data, size_t size) {
     constexpr size_t kTjMax = 1024, kCores = 1536, kCpus = 1540, kTemps = 1544, kFahrenheit = 2684, kBelowTjMax = 2685;
@@ -90,7 +98,7 @@ double CoreTempCpu(const uint8_t* data, size_t size) {
 // poll time (64-bit), the sensors' offset, size and count, then the readings'.
 double HwInfoCpu(const uint8_t* data, size_t size, int64_t unixNow) {
     constexpr uint32_t kSignature = 0x53695748, kTemperature = 1;
-    if (At<uint32_t>(data, size, 0) != kSignature || unixNow - At<int64_t>(data, size, 12) > kStaleSeconds) return -1;
+    if (At<uint32_t>(data, size, 0) != kSignature || !Recent(At<int64_t>(data, size, 12), unixNow)) return -1;
     const size_t first = At<uint32_t>(data, size, 32), step = At<uint32_t>(data, size, 36), count = At<uint32_t>(data, size, 40);
     if (step < 316) return -1;
     static constexpr std::string_view kNames[]{"CPU Package", "CPU (Tctl/Tdie)", "CPU (Tdie)", "CPU Die (average)", "CPU (Tctl)", "Core Max"};
@@ -106,7 +114,7 @@ double HwInfoCpu(const uint8_t* data, size_t size, int64_t unixNow) {
 double AfterburnerCpu(const uint8_t* data, size_t size, int64_t unixNow) {
     constexpr uint32_t kSignature = 0x4D41484D, kCpuTemperature = 0x80;
     if (At<uint32_t>(data, size, 0) != kSignature || At<uint32_t>(data, size, 4) >> 16 != 2 ||
-        unixNow - At<uint32_t>(data, size, 20) > kStaleSeconds) return -1;
+        !Recent(At<uint32_t>(data, size, 20), unixNow)) return -1;
     const size_t first = At<uint32_t>(data, size, 8), count = At<uint32_t>(data, size, 12), step = At<uint32_t>(data, size, 16);
     if (step < 1324) return -1;
     double hottest = -1;

@@ -6668,11 +6668,11 @@ bool CancelPowerSafeguard() {
     return false;
 }
 
-// Once a second: GPU power against the alert level (see PowerGuard).
+// What the Overlay tab says under Read from, by the last reading with that choice.
 void SyncCpuTempNote() {
     const auto v = spikebuster::sensors::Latest();
     const wchar_t* note = g_settings.cpuTempSource == 1 ? L"May show nothing, or the motherboard's temperature."
-        : !v.cpuTempRead || v.cpuTempTool != core::CpuTempTool::None ? L""
+        : !v.cpuTempToolsAsked || GetTickCount64() - v.tick > 3000 || v.cpuTempTool != core::CpuTempTool::None ? L""
         : v.cpuTempC >= 0 ? L"Windows' sensor, often the motherboard's. For the CPU's, start a tool from the Guide." : L"No reading. Start a monitoring tool listed in the Guide.";
     if (!g_settingsWindow || std::wcscmp(note, g_cpuTempNote) == 0) return;
     g_cpuTempNote = note;
@@ -6680,6 +6680,7 @@ void SyncCpuTempNote() {
     LayoutScrollPage(kOverlayTab);
 }
 
+// Once a second: GPU power against the alert level (see PowerGuard).
 void PowerGuardTick() {
     UpdateSensorRequest(g_monitoring && g_gameForeground && g_settings.overlayShown && g_snapshot.valid);
     SyncCpuTempNote();
@@ -14826,6 +14827,7 @@ struct {
     HWND game = nullptr;      // The window Flatline came up over, until another app is in front or the game is measured again.
     int before = SW_SHOW;     // How Flatline's window was: SW_SHOW, SW_HIDE (in the tray) or SW_MINIMIZE.
     bool topmost = false;     // Over a game that is topmost itself.
+    ULONGLONG frontSince = 0; // The game's window is in front again, not measured yet: it may never be (Not a game, monitoring paused).
 } g_over;
 bool g_openHotkeyWanted = false, g_openHotkeyHeld = false;
 bool HandleCommand(HWND window, int id, int code, HWND control);
@@ -14862,11 +14864,15 @@ bool RegisterOpenHotkey(bool showError) {
 void SyncOpenHotkey(bool retry) {
     if (g_over.game && !FlatlineInFront()) {
         const HWND front = GetForegroundWindow();
-        if (!IsWindow(g_over.game) || g_gameForeground || (front && GetAncestor(front, GA_ROOT) != g_over.game)) {
+        const bool gameInFront = front && GetAncestor(front, GA_ROOT) == g_over.game;
+        if (!gameInFront) g_over.frontSince = 0;
+        else if (!g_over.frontSince) g_over.frontSince = GetTickCount64();
+        if (gameInFront) LeaveTopmost();
+        if (!IsWindow(g_over.game) || g_gameForeground || (front && !gameInFront) || (gameInFront && GetTickCount64() - g_over.frontSince > 3000)) {
             g_over.game = nullptr;
             LeaveTopmost();
         }
-    }
+    } else g_over.frontSince = 0;
     const bool wanted = g_gameForeground || g_over.game;
     if (wanted == g_openHotkeyWanted && !(retry && wanted && !g_openHotkeyHeld)) return;
     g_openHotkeyWanted = wanted;

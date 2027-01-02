@@ -135,6 +135,22 @@ TEST(GpuZReadsItsCpuSensor) {
     CHECK_EQ(read(GpuZ({{0, "GPU Temperature", "\xB0" "C", 70}})), -1.0);
 }
 
+TEST(AFutureOrBrokenTimeIsNotRecent) {
+    for (const int64_t time : {kNow + 3600, std::numeric_limits<int64_t>::min(), std::numeric_limits<int64_t>::max()}) {
+        const auto b = HwInfo({{1, "CPU Package", "\xB0" "C", 60}}, time);
+        CHECK_EQ(HwInfoCpu(b.data(), b.size(), kNow), -1.0);
+    }
+}
+
+TEST(DataThatNeverChangesIsAStoppedTool) {
+    FrozenData watch;
+    const auto cool = CoreTemp({51.0f}), warm = CoreTemp({52.0f});
+    CHECK(!watch.Frozen(cool.data(), cool.size(), 900'000));
+    CHECK(!watch.Frozen(cool.data(), cool.size(), 1'190'000));
+    CHECK(watch.Frozen(cool.data(), cool.size(), 1'210'000));
+    CHECK(!watch.Frozen(warm.data(), warm.size(), 1'211'000));
+}
+
 // Cut short or damaged data gives no reading or a plausible one, and never reads outside it.
 TEST(DamagedToolDataIsSafe) {
     std::mt19937 random(7);

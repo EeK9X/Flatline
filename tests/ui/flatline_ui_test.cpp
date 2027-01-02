@@ -1074,6 +1074,10 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
             Check(front(main) && (GetWindowLongPtrW(main, GWL_EXSTYLE) & WS_EX_TOPMOST), L"Open shortcut: Flatline shows above a game that stays on top");
             press('O');
             Check(front(game.window) && !(GetWindowLongPtrW(main, GWL_EXSTYLE) & WS_EX_TOPMOST), L"Open shortcut: and no longer stays on top itself");
+            press('O');
+            front(main);
+            ToFront(game.window);   // A click on the game instead of the keys.
+            Check(waitFor([&] { return !(GetWindowLongPtrW(main, GWL_EXSTYLE) & WS_EX_TOPMOST); }, 5000), L"Open shortcut: nor after a click on the game");
             SetWindowPos(game.window, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
             ShowWindow(main, SW_SHOWNOACTIVATE);
             ToFront(main);

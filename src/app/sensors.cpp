@@ -21,6 +21,7 @@ std::mutex g_mutex;
 std::condition_variable g_wake;
 std::thread g_thread;
 bool g_stop = false;
+bool g_changed = false;   // The request asks for something new: read at once.
 Request g_request;
 Values g_latest;
 
@@ -298,6 +299,7 @@ void Worker() {
     std::unique_lock lock(g_mutex);
     while (!g_stop) {
         const Request request = g_request;
+        g_changed = false;
         if (request.gpu || request.gpuPower || request.gpuVoltage || request.cpu || request.cpuTemp) {
             lock.unlock();
             Values v;
@@ -308,11 +310,12 @@ void Worker() {
                 v.cpuTempTool = reading.tool;
                 v.cpuTempC = reading.celsius > 0 ? static_cast<int>(std::lround(reading.celsius)) : ReadThermalZone();
                 v.cpuTempRead = true;
+                v.cpuTempToolsAsked = request.cpuTempTools;
             }
             v.tick = GetTickCount64();
             lock.lock();
             g_latest = std::move(v);
-            g_wake.wait_for(lock, std::chrono::milliseconds(1000), [] { return g_stop; });
+            g_wake.wait_for(lock, std::chrono::milliseconds(1000), [] { return g_stop || g_changed; });
         } else {
             g_wake.wait(lock);   // Nothing shown: sleep until the overlay asks for readings.
         }
@@ -347,6 +350,7 @@ void SetRequest(const Request& request) {
         const bool before = g_request.gpu || g_request.gpuPower || g_request.gpuVoltage || g_request.cpu || g_request.cpuTemp;
         wake = !before || g_request.cpuTemp != request.cpuTemp || g_request.cpuTempTools != request.cpuTempTools || g_request.gpuPower != request.gpuPower || g_request.gpuVoltage != request.gpuVoltage;
         g_request = request;
+        g_changed = g_changed || wake;
     }
     if (wake) g_wake.notify_all();
 }

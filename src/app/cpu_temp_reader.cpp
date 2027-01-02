@@ -66,32 +66,39 @@ std::string LibreHardwareMonitorPage() {
 
 // Asked every 2 s at most, and only while it runs (looked up every 5 s): a request takes longer than reading memory.
 double LibreHardwareMonitor() {
-    static ULONGLONG lookedUp = 0, asked = 0;
+    static ULONGLONG lookedUp = 0, asked = 0, answered = 0;
     static bool runs = false;
     static double celsius = -1;
     const ULONGLONG now = GetTickCount64();
     if (!lookedUp || now - lookedUp >= 5000) { lookedUp = now; runs = LibreHardwareMonitorRuns(); }
     if (!runs) return celsius = -1;
-    if (!asked || now - asked >= 1900) { asked = now; celsius = core::LibreHardwareMonitorCpu(LibreHardwareMonitorPage()); }
+    if (!asked || now - asked >= 1900) {
+        asked = now;
+        const double c = core::LibreHardwareMonitorCpu(LibreHardwareMonitorPage());
+        // A busy PC can make it miss an answer: the last value stands for a few seconds.
+        if (c > 0 || now - answered > 7000) { celsius = c; answered = now; }
+    }
     return celsius;
 }
 
 } // namespace
 
 CpuTempReading ReadCpuTemp() {
+    static core::FrozenData coreTemp, aida64, gpuZ;
     const int64_t now = std::time(nullptr);
+    const ULONGLONG tick = GetTickCount64();
     std::vector<uint8_t> data = SharedMemory(L"Global\\HWiNFO_SENS_SM2");
     if (const double c = core::HwInfoCpu(data.data(), data.size(), now); c > 0) return {CpuTempTool::HwInfo, c};
     data = SharedMemory(L"CoreTempMappingObjectEx");
-    if (const double c = core::CoreTempCpu(data.data(), data.size()); c > 0) return {CpuTempTool::CoreTemp, c};
+    if (const double c = core::CoreTempCpu(data.data(), data.size()); c > 0 && !coreTemp.Frozen(data.data(), data.size(), tick)) return {CpuTempTool::CoreTemp, c};
     data = SharedMemory(L"MAHMSharedMemory");
     if (const double c = core::AfterburnerCpu(data.data(), data.size(), now); c > 0) return {CpuTempTool::Afterburner, c};
     data = SharedMemory(L"AIDA64_SensorValues");
     const char* tags = reinterpret_cast<const char*>(data.data());
-    if (const double c = core::Aida64Cpu({tags, static_cast<size_t>(std::find(tags, tags + data.size(), '\0') - tags)}); c > 0) return {CpuTempTool::Aida64, c};
+    if (const double c = core::Aida64Cpu({tags, static_cast<size_t>(std::find(tags, tags + data.size(), '\0') - tags)}); c > 0 && !aida64.Frozen(data.data(), data.size(), tick)) return {CpuTempTool::Aida64, c};
     if (const double c = LibreHardwareMonitor(); c > 0) return {CpuTempTool::LibreHardwareMonitor, c};
     data = SharedMemory(L"GPUZShMem");
-    if (const double c = core::GpuZCpu(data.data(), data.size()); c > 0) return {CpuTempTool::GpuZ, c};
+    if (const double c = core::GpuZCpu(data.data(), data.size()); c > 0 && !gpuZ.Frozen(data.data(), data.size(), tick)) return {CpuTempTool::GpuZ, c};
     return {};
 }
 

@@ -56,7 +56,8 @@ struct Values {
     int cpuClockMhz = -1;
     int cpuTempC = -1;       // -1 when neither a tool nor Windows gives one.
     core::CpuTempTool cpuTempTool = core::CpuTempTool::None;   // None: Windows' ACPI thermal zone.
-    bool cpuTempRead = false;   // Asked for this time.
+    bool cpuTempRead = false;         // Asked for this time,
+    bool cpuTempToolsAsked = false;   // the tools too.
     double ramUsedGb = -1;
     double ramTotalGb = -1;
 
