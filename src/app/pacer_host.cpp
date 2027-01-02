@@ -327,6 +327,7 @@ void CloseOsdShareLocked() {
 void Uncap(core::PacerBlock* b) {
     b->targetMilliFps = 0;
     if (b->dllVersion >= core::kLoadCapDll) b->loadCapLowMilliFps = 0;
+    if (b->dllVersion >= core::kTearHideDll) b->tearHide = 0;
 }
 
 // The game's own frames and picture; the DLL stays until the game closes.
@@ -442,6 +443,14 @@ void SetLoadCap(int lowFps) {
     if (!g_block || g_block->dllVersion < core::kLoadCapDll) return;
     const int32_t value = lowFps > 0 ? lowFps * 1000 : 0;
     if (g_block->loadCapLowMilliFps != value) g_block->loadCapLowMilliFps = value;
+}
+
+void SetTearHide(core::TearHideWay way, double capFps, int moveMilli) {
+    std::lock_guard lock(g_mutex);
+    if (!g_block || g_block->dllVersion < core::kTearHideDll) return;
+    g_block->tearCapMilliFps = capFps > 0 ? static_cast<int32_t>(capFps * 1000.0 + 0.5) : 0;
+    g_block->tearMoveMilli = moveMilli;
+    g_block->tearHide = static_cast<int32_t>(way);
 }
 
 void SetGpuCut(bool on) {
@@ -714,6 +723,16 @@ HostStatus Status() {
             copy.loadCapRaises = b->loadCapRaises;
             copy.loadCapFrames = b->loadCapFrames;
             copy.loadCapMissed = b->loadCapMissed;
+        }
+        if (b->dllVersion >= core::kTearHideDll) {
+            copy.tearState = static_cast<core::TearHideState>(b->tearState);
+            copy.tearFps = b->tearRateMilliFps / 1000.0;
+            copy.tearScreenHz = b->tearScreenMilliHz / 1000.0;
+            copy.tearBeforeUs = b->tearBeforeUs;
+            copy.tearFrames = b->tearFrames;
+            copy.tearRepeats = b->tearRepeats;
+            copy.tearDrains = b->tearDrains;
+            copy.tearWaiting = b->tearWaiting;
         }
         if (b->dllVersion >= 14100) {
             copy.hdrSignal = static_cast<core::HdrSignal>(b->hdrSignal);

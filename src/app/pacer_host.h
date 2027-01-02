@@ -14,6 +14,7 @@
 #include "core/driver_pacing.h"
 #include "core/hdr.h"
 #include "core/load_cap.h"
+#include "core/tear_hide.h"
 #include "core/osd_share.h"
 #include "core/pacer_protocol.h"
 
@@ -142,6 +143,12 @@ struct HostStatus {
     int32_t loadCapWorkUs = 0;
     uint32_t loadCapDrops = 0, loadCapRaises = 0;
     uint64_t loadCapFrames = 0, loadCapMissed = 0;
+    // Hide tearing (DLL 2.25 and later; core/tear_hide.h).
+    core::TearHideState tearState = core::TearHideState::Off;
+    double tearFps = 0;              // The rate the game is held to; 0: the cap's.
+    double tearScreenHz = 0;
+    int32_t tearBeforeUs = 0;
+    uint32_t tearFrames = 0, tearRepeats = 0, tearDrains = 0, tearWaiting = 0;
     // HDR status of the game's DXGI swap chain (DLL 1.41 and later; core/hdr.h).
     core::HdrSignal hdrSignal = core::HdrSignal::Unknown;
     int32_t hdrColorSpace = -1;
@@ -220,6 +227,9 @@ void SetCap(double fps, core::PacingPoint point, bool ramp);
 void SetGpuCut(bool on);
 // 1.90: the lowest cap for heavy scenes, 0 = the cap never moves (DLL 1.90 and later; PacerBlock::loadCapLowMilliFps).
 void SetLoadCap(int lowFps);
+// 2.25: Hide tearing (DLL 2.25 and later). The game gets the highest even share of the refreshes up to `capFps` (0: all);
+// `moveMilli` moves the tear line, in 1/1000 of the screen.
+void SetTearHide(core::TearHideWay way, double capFps, int moveMilli);
 // 1.57: NVIDIA driver low latency (DLL 1.57 and later; PacerBlock::driverPacing). Before Running too:
 // written as the DLL answers, in time for a Vulkan game to make its device (2.22).
 void SetDriverPacing(core::DriverPacingRequest request);

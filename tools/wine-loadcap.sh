@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
-# The self-tests of the GPU lag cut and the load-based cap (src/app/motion_test.cpp) under Wine, for the APIs
+# The self-tests of the GPU lag cut, the load-based cap and Hide tearing (src/app/motion_test.cpp) under Wine, for the APIs
 # GitHub's Windows runner has no driver for: Vulkan and OpenGL with sync objects, on Mesa's software drivers.
 # Builds the limiter DLL and a small program around the self-test from this checkout with MinGW.
 #
-#   tools/wine-loadcap.sh [apis] [folder]    default: vulkan,opengl  build-wine/loadcap
+#   tools/wine-loadcap.sh [apis] [folder] [tearhide]    default: vulkan,opengl  build-wine/loadcap
+#   With "tearhide" only Hide tearing's (about 30 seconds each; also d3d11,d3d10,d3d9); without it, the other two.
 #
 # Needs: x86_64-w64-mingw32-g++, wine, Xvfb, mesa-vulkan-drivers, libgl1-mesa-dri. Takes about 5 minutes.
 # Exit code 0: every run passed, none was skipped.
@@ -20,6 +21,7 @@ cat > "$work/main.cpp" <<'CPP'
 #include "app/motion_test.h"
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     const std::wstring line = GetCommandLineW();
+    if (line.find(L"--tearhide-selftest-run") != std::wstring::npos) return flatline::motiontest::RunTearHideSelfTestChild(instance, line);
     if (line.find(L"--loadcap-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLoadCapSelfTestChild(instance, line);
     if (line.find(L"--latency-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLatencySelfTestChild(instance, line);
     return flatline::motiontest::RunLatencySelfTest(line);
@@ -35,7 +37,7 @@ pgrep -f "Xvfb $DISPLAY" >/dev/null || { Xvfb "$DISPLAY" -screen 0 1280x800x24 >
 mkdir -p -m700 /tmp/xdg-wine
 timeout 900 env -i PATH=/usr/local/bin:/usr/bin:/bin HOME="$HOME" DISPLAY="$DISPLAY" XDG_RUNTIME_DIR=/tmp/xdg-wine WINEDEBUG=-all \
   ${WINEPREFIX:+WINEPREFIX=$WINEPREFIX} ${VK_INSTANCE_LAYERS:+VK_INSTANCE_LAYERS=$VK_INSTANCE_LAYERS} \
-  "$(command -v wine)" "$work/loadcap_test.exe" --latency-selftest "Z:$out" "$apis" >"$out.console.txt" 2>&1
+  "$(command -v wine)" "$work/loadcap_test.exe" --latency-selftest "Z:$out" "$apis" ${3:-} >"$out.console.txt" 2>&1
 code=$?
 cat "$out/results.txt"
 grep -q "skipped=" "$out/results.txt" && { echo "FAIL: an API was skipped"; exit 1; }

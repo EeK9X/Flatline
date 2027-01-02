@@ -274,6 +274,14 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Experimental section (Overview checks); Close (saved settings carry over).
     A real game that maxes out the card: EeK's PC.
 
+80. Hide tearing (Experimental, off by default) hands each frame over just before the display's refresh and has DirectX 10
+    to 12 and OpenGL swap whole frames; the game gets every refresh, or the highest even share of them below a manual cap.
+    The tear line way, and DirectX 9 and Vulkan, swap in the blank instead. On a display that follows the game (G-SYNC,
+    FreeSync), with motion clarity, NVIDIA pacing, frame generation or the load-based cap, and when turned off, the normal
+    cap is back (2.25). Unit: tear_hide_tests. Self-test: `--latency-selftest` (-tearhide runs; on a made-up display),
+    `tools/wine-loadcap.sh vulkan,opengl,d3d11,d3d9 <folder> tearhide` in the session: run it when `src/pacer/display_clock.cpp`
+    or `src/core/tear_hide.cpp` changes. UI: tab Overview, Settings > Limiter. A real fixed-refresh display: reports from users.
+
 38. On an AMD or Intel card the G-SYNC tab (named FreeSync or VRR there) shows what the driver says, with nothing
     that needs NVIDIA, the report has the same values, and the Stable build writes nothing to the driver (1.93).
     Unit: other_gpu_tests. UI: `--other-gpu` run (stand-in driver).

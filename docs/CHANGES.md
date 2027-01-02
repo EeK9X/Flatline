@@ -5,6 +5,19 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.25
+### Stable
+none
+
+### Experimental
+- New Hide tearing switch on the Overview, for screens without G-SYNC or FreeSync. The screen gets whole frames only, each just before its refresh, so there's less lag than with V-Sync and nothing to tune. Turn V-Sync off in the game
+- It keeps working when the graphics card is almost maxed out. If a game can't reach your refresh rate, lower its settings or set a manual cap of half the rate
+- It works in DirectX 10, 11, 12 and OpenGL. DirectX 9 and Vulkan games place the tear line between two refreshes instead, as RTSS scanline sync does
+- To use RTSS's way in every game: Settings > Limiter > Hide tearing. It has the least lag, tears when the graphics card is maxed out, and comes with a slider that moves the line
+- Tested with simulated screens so far. If it tears or stutters for you, please export a report and send it
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.19
+
 ## 2.22
 ### Stable
 none

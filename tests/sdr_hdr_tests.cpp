@@ -158,7 +158,7 @@ TEST(SdrHdrHighlightsFromBefore219) {
         rules.Write(text);
         std::wstring line = text.str();
         line = line.substr(line.find(L"game.exe"));
-        line = line.substr(0, line.rfind(L'|'));   // Without field 26, the colors.
+        for (int field = 26; field <= 27; ++field) line = line.substr(0, line.rfind(L'|'));   // Without the colors and what came later.
         std::wstringstream cut(line + L"\n");
         GameRules back;
         back.Read(cut);

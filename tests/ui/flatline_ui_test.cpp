@@ -74,6 +74,7 @@ constexpr int kIdAboutSource = 2220, kIdAboutCreditsToggle = 2221, kIdAboutCredi
 constexpr int kIdHdrDisplayHeader = 1951;   // 2.15: a title that closes its group
 constexpr int kIdHdrSwitch = 2230, kIdGuideFirst = 2240;   // 2.11: Windows HDR; the Guide links (limiter, G-SYNC, motion, HDR, experimental)
 constexpr int kIdLoadCap = 2200, kIdLoadCapLow = 2201;   // 1.90: the load-based cap on the Overview, Experimental build only
+constexpr int kIdHideTearing = 2260, kIdTearWay = 2262, kIdTearLineLabel = 2263, kIdTearLine = 2264;   // 2.25: Hide tearing, the same
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
 constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
@@ -1707,6 +1708,31 @@ int wmain(int argc, wchar_t** argv) {
                 Check(low && IsWindowVisible(low) && ChosenRow(low) == L"to 90 fps", L"Overview: its lowest cap starts at 90 fps (is \"" + (low ? ChosenRow(low) : std::wstring()) + L"\")");
                 Check(box && low && !IsWindowEnabled(box) && !IsWindowEnabled(low), L"Overview: the load-based cap waits for a game");
             }
+            // 2.25: Hide tearing, the same.
+            HWND hide = Control(main, kIdHideTearing);
+            if (!Contains(version, L"Experimental"))
+                Check(!hide && !Control(main, kIdTearWay), L"Overview: Stable has no Hide tearing");
+            else
+                Check(hide && IsWindowVisible(hide) && Contains(Text(hide), L"(experimental)") && SendMessageW(hide, BM_GETCHECK, 0, 0) == BST_UNCHECKED && !IsWindowEnabled(hide),
+                      L"Overview: Hide tearing is offered, labeled (experimental), off by default, and waits for a game");
+        }
+        if (HWND way = Control(main, kIdTearWay); way && tab == kSettingsTab) {
+            // Its advanced way: the Tear line slider comes with it, and goes with it.
+            constexpr int kLimiterSection = 5;
+            HWND line = Control(main, kIdTearLine);
+            Click(main, kIdSectionFirst + kLimiterSection, 400);
+            Check(IsWindowVisible(way) && ChosenRow(way) == L"Whole frames" && !IsWindowVisible(line), L"Settings > Limiter: Hide tearing uses whole frames, with no Tear line slider");
+            const auto pick = [&](int row) {
+                SendMessageW(way, CB_SETCURSEL, static_cast<WPARAM>(row), 0);
+                SendMessageW(GetParent(way), WM_COMMAND, MAKEWPARAM(kIdTearWay, CBN_SELCHANGE), reinterpret_cast<LPARAM>(way));
+                Sleep(300);
+            };
+            pick(1);
+            Check(IsWindowVisible(line) && IsWindowVisible(Control(main, kIdTearLineLabel)), L"Settings > Limiter: picking the tear line shows its slider");
+            checkLayout(L"Settings > Limiter with the tear line");
+            pick(0);
+            Check(!IsWindowVisible(line), L"Settings > Limiter: whole frames hide it again");
+            Click(main, kIdSectionFirst + kLimiterSection, 200);
         }
         Check(disabled.count == 0, L"tab " + std::wstring(kTabNames[tab]) + L": no text drawn embossed (disabled label)"
                                    + (disabled.count ? L" (" + std::to_wstring(disabled.count) + L", first " + disabled.first + L")" : L""));

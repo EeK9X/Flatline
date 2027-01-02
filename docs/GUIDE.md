@@ -39,6 +39,23 @@ Auto starts with Smooth. If a game stays below its cap for a while, Auto tries L
 - **Low latency** waits before the game starts its next frame, so that frame uses newer input. It helps most when the graphics card is maxed out, but can cost a few percent of your fps then. Its help with a maxed-out card doesn't work in OpenGL older than 3.2, and a Vulkan game may need a restart for it.
 - **NVIDIA** has the NVIDIA driver do the waiting, which gives the least input lag. You need an NVIDIA card and a DirectX 9 to 12 or Vulkan game. If the game has its own NVIDIA Reflex, use that instead. After picking NVIDIA for a Vulkan game, restart the game once with Flatline running. The choice is gray in OpenGL games because NVIDIA offers nothing for them. DirectX 9 and 10 support depends on the driver. If the driver is too old or can't hold the cap, Flatline paces the game.
 
+### Hide tearing
+
+Only in the Experimental build, and only with Flatline's own limiter. It's for screens without G-SYNC or FreeSync, or with them turned off. Turn V-Sync off in the game, then turn on **Hide tearing** on the Overview. It's saved for each game.
+
+V-Sync feels slow because finished frames wait in line for the screen. Hide tearing hands over each frame just before the screen needs it, so normally none wait. The game then runs at your screen's refresh rate. With a manual cap it runs at half, a third or a quarter of it, whichever is the highest that fits your cap: a cap of 60 gives 60 fps at 120 Hz and 48 fps at 144 Hz.
+
+First it checks the screen for about a second. If G-SYNC or FreeSync is running, there is nothing to hide, and your normal cap stays. Point at the switch to see what it's doing.
+
+When the graphics card needs almost the whole refresh, one frame waits in line. That adds one refresh of lag and keeps the motion even. If a game can't reach the rate at all, it will stutter, so lower its settings or set a manual cap of half your refresh rate.
+
+**Settings > Limiter > Hide tearing** has two ways:
+
+- **Whole frames** never tears in DirectX 10, 11, 12 and OpenGL games. In DirectX 9 and Vulkan games Flatline can't ask for whole frames yet and uses the tear line.
+- **Tear line, like RTSS** swaps frames in the short gap between two refreshes, where you can't see the tear. This has the least lag, but when the graphics card is maxed out the tear shows. If you see a line at the top or bottom, move it off the screen with the **Tear line** slider.
+
+It doesn't run together with NVIDIA pacing, motion clarity, frame generation or Lower the cap in heavy scenes.
+
 ## Overlay
 
 Click a title, such as **Look**, to close or open its settings. **Preset** picks a ready set of items. Under **Items** you can change it: check a group to show all of it, click its count to choose single items, and drag the dots to move the group.
@@ -150,6 +167,7 @@ These come only in the Experimental build. Each one is off until you turn it on.
 | **Stop RGB and sensor apps** | Settings > Experimental | Stops the services and startup entries of the apps you pick. If one controls your fans or pump, they go back to their defaults, so check your temperatures afterward. |
 | **Motion clarity** | Motion tab | See [above](#motion-clarity). |
 | **Lower the cap in heavy scenes** | Overview, under Pacing | Steps the cap down when the game can't hold it, and back up after 15 seconds with room. Not in games with NVIDIA Reflex or frame generation, or with NVIDIA pacing. If the game lowers its own resolution in heavy scenes, use only one of the two. |
+| **Hide tearing** | Overview, under Pacing | See [above](#hide-tearing). Tested with simulated screens only. |
 | **AMD switches** | FreeSync tab, on AMD cards | FreeSync off for apps that flicker, and Radeon Chill as the cap in games with anti-cheat. Turn off Radeon Anti-Lag and Radeon Boost first. Your own Chill setting comes back afterward. Not tried on a real AMD card yet. |
 
 **Before and after** compares each game's sessions from before and after your last change: 3 to 10 sessions of a minute or longer on each side. Differences under 15% count as about the same.

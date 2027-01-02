@@ -336,6 +336,21 @@ struct PacerBlock {
     int32_t sdrHdrColors;         // The Colors slider, percent (core::SdrHdrColors); 0 or 100: as the game drew them. Written by the app.
     uint32_t sdrHdrSeen;          // For the report, written by the DLL: 1: in the game before its first swap chain; the game's
                                   // swap chain when it was looked at: format << 8, swap effect << 16.
+
+    // 2.25 (DLL 2.25 and later), Hide tearing (core/tear_hide.h). Written by the app:
+    int32_t tearHide;             // core::TearHideWay.
+    int32_t tearCapMilliFps;      // The game gets the highest even share of the refreshes up to this; 0: every refresh.
+    int32_t tearMoveMilli;        // Moves the tear line, in 1/1000 of a refresh, down for more than 0.
+    int32_t testScreenMilliHz;    // Tests only: a made-up display with this refresh rate; below 0: one that follows the game.
+    // Written by the DLL:
+    int32_t tearState;            // core::TearHideState.
+    int32_t tearRateMilliFps;     // The rate the game is held to now (0: the cap's own).
+    int32_t tearScreenMilliHz;    // The display's refresh rate.
+    int32_t tearBeforeUs;         // Frames are handed over this long before their refresh.
+    uint32_t tearFrames;
+    uint32_t tearRepeats;         // Times a frame missed its refresh.
+    uint32_t tearDrains;          // Times a waiting frame was taken out of line.
+    uint32_t tearWaiting;         // Frames waiting in line now.
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
