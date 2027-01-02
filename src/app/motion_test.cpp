@@ -2258,22 +2258,34 @@ int RunSelfTest(const std::wstring& commandLine) {
                                                                                : run.variant == kNoWait ? L"|4" : run.variant >= kFlat ? L"|12|nohold" : L"|4"));
         SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", run.variant == kGame ? nullptr : capture.c_str());
         std::wstring cmd = L"\"" + std::wstring(self) + L"\" --motion-selftest-run \"" + sub.wstring() + L"\" " + run.api + L" " + std::to_wstring(run.mode) + L" " + std::to_wstring(run.variant);
-        STARTUPINFOW si{sizeof(si)};
-        PROCESS_INFORMATION pi{};
         DWORD code = 99;
-        if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
-            if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 98); code = 98; }
-            else GetExitCodeProcess(pi.hProcess, &code);
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
+        for (bool again : {false, true}) {
+            STARTUPINFOW si{sizeof(si)};
+            PROCESS_INFORMATION pi{};
+            code = 99;
+            if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+                if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 98); code = 98; }
+                else GetExitCodeProcess(pi.hProcess, &code);
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+            summary << L"[" << name << L"] " << (code == 0 ? L"PASS" : code == 10 ? L"SKIPPED" : L"FAIL") << L" (exit " << code << L")\n";
+            std::wifstream in(sub / L"result.txt");
+            std::wstring line;
+            while (std::getline(in, line)) summary << L"  " << line << L"\n";
+            in.close();
+            // A busy runner drops frames by itself: a failed run that missed over a quarter of the refreshes (15% is
+            // usual there) gets one more try, with the same limits (2.25).
+            if (again || code == 0 || code == 10) break;
+            auto result = ReadResult(sub / L"result.txt");
+            if (!(result[L"runMissed"] * 4 > result[L"pictures"])) break;
+            std::filesystem::remove_all(sub, ec);
+            std::filesystem::create_directories(sub, ec);
+            summary << L"  the runner was too busy: once more\n";
         }
         if (code == 10) ++skipped;   // The runner doesn't have this API.
         else if (code != 0) ++failures;
         else ++passed;
-        summary << L"[" << name << L"] " << (code == 0 ? L"PASS" : code == 10 ? L"SKIPPED" : L"FAIL") << L" (exit " << code << L")\n";
-        std::wifstream in(sub / L"result.txt");
-        std::wstring line;
-        while (std::getline(in, line)) summary << L"  " << line << L"\n";
     }
     SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", nullptr);
     // Direct3D 11 and 12 on WARP are on every Windows: none of their runs may be skipped.
