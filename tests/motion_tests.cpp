@@ -39,6 +39,7 @@ double TotalLight(double n, double tube, double ratio, double gain, int frames, 
 
 TEST(SplitScreenSaysWhatItsRightHalfShows) {
     CHECK(MotionSplitLabel(MotionMode::Steady, false, 0) == L"Steady motion");
+    CHECK(MotionSplitLabel(MotionMode::Steady, true, 0) == L"Steady motion");   // It needs no permission to strobe, and Flatline gives it none.
     CHECK(MotionSplitLabel(MotionMode::CrtBeam, false, 0) == L"CRT beam");
     CHECK(MotionSplitLabel(MotionMode::CrtBeam, false, 12) == L"Display check: 12 s left");   // Both halves look the same until it ends.
     CHECK(MotionSplitLabel(MotionMode::BlackFrames, true, 0) == L"Black frames · check only");

@@ -453,7 +453,7 @@ TEST(ACheckThatCantPassEndsInHalfAMinute) {
     refreshes = 0;
     while (!blind.guard.GaveUp() && refreshes < 120 * 60) { ++refreshes; blind.look.now += blind.period; blind.guard.Look(blind.look, blind.period); }
     CHECK(blind.guard.last == StrobeFault::NoTiming);
-    CHECK(refreshes <= 120 * (StrobeGuard::kBlindSeconds + 1));
+    CHECK(refreshes <= 120 * (StrobeGuard::kSettleSeconds + StrobeGuard::kBlindSeconds + 1));
 }
 
 TEST(ADisplayThatSettlesAfterALoadingScreenStillGetsItsTurn) {
@@ -492,6 +492,17 @@ TEST(PickingAModeInARunningGameDoesntEndTheCheck) {
         for (int i = 0; i < rough * 120; ++i) d.Next(i % 4 ? 1 : 0);
         CHECK(!d.guard.GaveUp());
     }
+}
+
+TEST(ADisplayWithoutNumbersWhileItChangesItsRateGetsItsTurn) {
+    Display d;
+    d.look.timed = false;
+    for (int i = 0; i < 12 * 120; ++i) { d.look.now += d.period; d.guard.Look(d.look, d.period); }
+    CHECK(!d.guard.GaveUp());
+    d.look.timed = true;
+    d.look.syncTime = d.look.now;
+    d.Clean(StrobeGuard::kProofSeconds[0] + 1);
+    CHECK(d.guard.MayStrobe());
 }
 
 TEST(LeavingAndComingBackNeverUsesUpTheCheck) {

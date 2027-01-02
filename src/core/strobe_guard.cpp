@@ -51,8 +51,8 @@ void StrobeGuard::Patience(double now, bool blind) {
         return;
     }
     m_checking += passed;
-    m_blind = blind ? m_blind + passed : 0;
     m_settled += passed;
+    m_blind = blind && m_settled >= kSettleSeconds * m_second ? m_blind + passed : 0;
     m_inSecond += passed;
     if (m_inSecond >= m_second) {
         const uint64_t failed = faults - m_faultsBefore;

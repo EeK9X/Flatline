@@ -1,4 +1,7 @@
 // See split_marks.h.
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 
 #include "pacer/split_marks.h"

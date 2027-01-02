@@ -353,6 +353,23 @@ TEST(SteadyMotionKeepsUpWithPansOverPixelArt) {
     CHECK(least > 1);
 }
 
+TEST(SteadyMotionFollowsACameraThatStartsToMove) {
+    // Not every thing that starts to move is a step: from its second frame on, a camera's pan is moved on in full.
+    for (const auto& [side, up] : {float2(12, 0), float2(0, 12)}) {
+        const Brawler scene{4};
+        Advance advance;
+        const auto at = [&](double f) { const double moved = std::max(0.0, f - 5); return scene.Draw(static_cast<int>(f), 300 + static_cast<int>(std::floor(moved * side)), static_cast<int>(std::floor(moved * up))); };
+        for (int f = 0; f < 12; ++f) {
+            advance.Frame(at(f));
+            if (f < 6) continue;
+            const Picture truth = at(f + 0.5);
+            const double gain = Closeness(advance.Show(0.5f), truth, Whole(truth)) - Closeness(advance.Show(0), truth, Whole(truth));
+            printf("  frame %d of a pan: %.1f dB closer\n", f - 5, gain);
+            CHECK(f < 7 || gain > 1);
+        }
+    }
+}
+
 TEST(SteadyMotionLeavesStepsWhereTheyAre) {
     // Pixel art stays where a step put it. 2.23 carried every step on and took it back with the next frame: a flash
     // around the highlight, and text and sprites that judder.

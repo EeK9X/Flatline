@@ -66,7 +66,7 @@ public:
     static constexpr double kProofSeconds[kMaxFailures] = {15, 60, 120};
     // When the check is hopeless: this many more bad seconds (kBadFaults failed checks each) than fair ones since the
     // last clean second, or this many times the proof's length (kLeastPatience at least: the one real TV measured missed 111 refreshes in its first 2 minutes, then none in 12) without reaching it, or no numbers
-    // from the display for kBlindSeconds. Bad seconds count once the display has had kSettleSeconds.
+    // from the display for kBlindSeconds. Both count once the display has had kSettleSeconds.
     static constexpr int kBadSeconds = 15, kBadFaults = 3;
     static constexpr double kSettleSeconds = 10;
     static constexpr double kPatience = 3, kLeastPatience = 150, kBlindSeconds = 8;

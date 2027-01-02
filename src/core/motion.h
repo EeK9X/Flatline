@@ -205,7 +205,7 @@ MotionNotice MotionNoticeFor(int32_t state, int32_t told);
 
 // The mode's name in the game: the overlay and split screen.
 const wchar_t* MotionModeName(MotionMode mode);
-// Split screen's right label (2.27): the mode, or how long the display check still takes, as both halves
+// Split screen's right label (2.25): the mode, or how long the display check still takes, as both halves
 // look the same until then. `checkSeconds` 0: no check runs. `checkOnly`: the flicker warning isn't accepted.
 std::wstring MotionSplitLabel(MotionMode mode, bool checkOnly, int checkSeconds);
 

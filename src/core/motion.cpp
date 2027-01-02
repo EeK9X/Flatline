@@ -187,7 +187,7 @@ const wchar_t* MotionModeName(MotionMode mode) {
 }
 
 std::wstring MotionSplitLabel(MotionMode mode, bool checkOnly, int checkSeconds) {
-    if (checkOnly) return std::wstring(MotionModeName(mode)) + L" · check only";
+    if (checkOnly && MotionStrobes(mode)) return std::wstring(MotionModeName(mode)) + L" · check only";
     return checkSeconds > 0 ? L"Display check: " + std::to_wstring(checkSeconds) + L" s left" : std::wstring(MotionModeName(mode));
 }
 

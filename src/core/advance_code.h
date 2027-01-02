@@ -200,11 +200,13 @@ float FollowShare() {
 // How much of a motion to carry on past frame n, 0 to 1. Pixel art takes steps: a sprite's arm moves up by one big
 // pixel and stays there, text scrolls by one every other frame. Carried on, it is past its place until the next
 // frame puts it back, and that is a judder. So: nothing of what stood still a frame ago, a little more with each
-// frame it goes on, and of 2 pixels, then 1, then 2 only the 1. A motion that just changes a lot (the camera turns) counts at once.
+// frame it goes on, and of 2 pixels, then 1, then 2 only the 1. A motion that just changes a lot (the camera turns) counts
+// at once. So does the second frame of a fast one (a hundredth of the picture's height a frame, more than any big pixel): a
+// camera that starts to move.
 float CarryFrom(float speed, float4 past) {
     float was = length(float2(past.x, past.y));
     if (was < 0.15f * speed) return past.z > 1.5f ? 1.0f : 0.0f;
-    if (was < 0.45f * speed) return 1.0f;
+    if (was < 0.45f * speed || min(was, speed) > 0.04f * float(CellsHigh)) return 1.0f;
     return min((min(past.z, 1.0f) * was + 0.15f * speed) / speed, 1.0f);
 }
 
