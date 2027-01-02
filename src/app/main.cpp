@@ -10445,6 +10445,17 @@ double CapitalsDrop(HFONT font) {
     return tm.tmAscent - capital / 2 - tm.tmHeight / 2.0;
 }
 
+// The empty space a font leaves in front of its L.
+int BlankBeforeL(HFONT font) {
+    HDC dc = GetDC(g_settingsWindow);
+    HGDIOBJ old = SelectObject(dc, font);
+    ABC space{};
+    const bool read = GetCharABCWidthsW(dc, L'L', L'L', &space) != 0;
+    SelectObject(dc, old);
+    ReleaseDC(g_settingsWindow, dc);
+    return read ? std::max(0, space.abcA) : 0;
+}
+
 // Learn more beside the text or switch it belongs to (EeK's rule for every app): 12 after it, its capitals level with that
 // text's; on a line of its own where there is no room. `end`: where that text ends; y and h: its line. Returns what the
 // extra line takes.
@@ -10457,7 +10468,7 @@ int PlaceLearnMore(core::Guide section, int end, int y, int h, int w, HFONT font
         return UiTextHeight() + Ui(4);
     }
     const int drop = font ? static_cast<int>(std::lround(CapitalsDrop(font) - CapitalsDrop(g_uiFont))) : 0;
-    Place(link, end + Ui(12), y + drop, linkW, h);
+    Place(link, end + Ui(12) - BlankBeforeL(g_uiFont), y + drop, linkW, h);
     return 0;
 }
 
@@ -12311,7 +12322,7 @@ int LayoutMotionPage(int w) {
     };
     const int titleW = TextWidth(ControlText(c.motionTitle), g_headFont) + Ui(1);
     Place(c.motionTitle, 0, y, titleW, head);
-    y += head + PlaceLearnMore(core::Guide::Motion, titleW, y, head, w, g_headFont) + Ui(6);
+    y += head + PlaceLearnMore(core::Guide::Motion, titleW - Ui(1), y, head, w, g_headFont) + Ui(6);
     SetVisible(c.motionHint, !MotionClarityAvailable());
     if (!MotionClarityAvailable()) {
         EnumChildWindows(c.pages[kMotionTab], [](HWND child, LPARAM) -> BOOL {
@@ -12395,7 +12406,7 @@ int LayoutMotionPage(int w) {
         const int strobeW = std::min(w, UiTextWidth(ControlText(c.motionStrobeLine).c_str()) + Ui(1)), strobeH = UiWrappedTextHeight(ControlText(c.motionStrobeLine), w);
         Place(c.motionStrobeLine, 0, y, strobeH > line ? w : strobeW, strobeH);
         y += strobeH - line;   // Beside its last line.
-        y += line + PlaceLearnMore(core::Guide::Strobing, strobeH > line ? w : strobeW, y, line, w) + Ui(8);
+        y += line + PlaceLearnMore(core::Guide::Strobing, strobeH > line ? w : strobeW - Ui(1), y, line, w) + Ui(8);
         for (HWND button : {c.motionStrobeSetup, c.motionTest}) { Place(button, 0, y, w, row); y += row + RowGap(); }
     }
     const int games = MotionGamesCount();
