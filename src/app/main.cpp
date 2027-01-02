@@ -14849,9 +14849,10 @@ void SyncOpenHotkey(bool retry) {
 void OpenOverGame() {
     const HWND front = GetForegroundWindow();
     if (!front) return;
-    g_over.game = GetAncestor(front, GA_ROOT);
+    const HWND game = GetAncestor(front, GA_ROOT);
+    g_over.game = nullptr;   // Set at the end: SyncOpenHotkey, called by the page's update below, clears it while the game is in front.
     g_over.before = !IsWindowVisible(g_settingsWindow) ? SW_HIDE : IsIconic(g_settingsWindow) ? SW_MINIMIZE : SW_SHOW;
-    g_over.topmost = (GetWindowLongPtrW(g_over.game, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    g_over.topmost = (GetWindowLongPtrW(game, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
     if (IsWindowEnabled(g_settingsWindow))   // Else a dialog is open: it comes up as it is.
         HandleCommand(g_settingsWindow, kIdTabFirst + kOverviewTab, BN_CLICKED, g_controls.tabs[kOverviewTab]);
     ShowWindow(g_settingsWindow, IsIconic(g_settingsWindow) ? SW_RESTORE : SW_SHOW);
@@ -14859,6 +14860,7 @@ void OpenOverGame() {
     const HWND window = GetLastActivePopup(g_settingsWindow);
     BringWindowToTop(window);
     SetForegroundWindow(window);   // Windows allows it: the shortcut is Flatline's.
+    g_over.game = game;
 }
 
 void BackToGame() {
