@@ -20,6 +20,7 @@ none
 - Tested with simulated screens so far. If it tears or stutters for you, please export a report and send it
 - Motion clarity (experimental) now works in Vulkan games, HDR ones included. Turn it on for the game, restart the game once, and run it borderless or windowed
 - Vulkan motion clarity has only been tested with a software graphics driver, not on a real graphics card. If it doesn't work, export a report (Settings > Reports) and send it
+- Phosphor's filter doesn't show in a Vulkan game yet while motion clarity runs in it
 - Split screen on the Motion tab shows a line and labels, so you can tell the halves apart. During the display check, it counts down
 - Fixed: with Steady motion, menu highlights, scrolling text and parts of pixel art characters juddered when moving up or down
 - Fixed: the display check of Black frames and CRT beam could end early because of a stumble right after you pick a mode. A failing check takes about half a minute
