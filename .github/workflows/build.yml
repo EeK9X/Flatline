@@ -200,6 +200,15 @@ jobs:
           Get-Content $log | Write-Host
           if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Stale pictures after a resize"; exit 1 }
 
+      # Hover check (2.27): a button, check box or switch that Windows blanks before Flatline draws it flickers.
+      - name: Hover check
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD "osd-preview/hover-check.txt"
+          if (-not (Test-Path $log)) { Write-Error "The hover check did not run"; exit 1 }
+          Get-Content $log | Write-Host
+          if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Controls flicker on hover"; exit 1 }
+
       # Dialog text check (1.56): a details link or button whose text is cut off fails the build.
       - name: Dialog text check
         shell: pwsh
