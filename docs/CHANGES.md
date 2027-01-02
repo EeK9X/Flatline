@@ -19,7 +19,7 @@ none
 - To use RTSS's way in every game: Settings > Limiter > Hide tearing. It has the least lag, tears when the graphics card is maxed out, and comes with a slider that moves the line
 - Tested with simulated screens so far. If it tears or stutters for you, please export a report and send it
 - Motion clarity (experimental) now works in Vulkan games, HDR ones included. Turn it on for the game, restart the game once, and run it borderless or windowed
-- Vulkan motion clarity has only been tested with a software graphics driver, not on a real graphics card. If it doesn't work, save a report (Settings, Reports) and send it
+- Vulkan motion clarity has only been tested with a software graphics driver, not on a real graphics card. If it doesn't work, export a report (Settings > Reports) and send it
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
 - Includes everything in Stable 2.19
 

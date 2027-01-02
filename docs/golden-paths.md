@@ -217,7 +217,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     A game motion clarity can't run in keeps G-SYNC (bug fixed in 2.23). Unit: GsyncStaysOnWhereMotionClarityCantRun.
 79. Motion clarity and the fixes for HDR games run in games that present without waiting (DO_NOT_WAIT), and a DirectX 10
     game is named as one (bugs fixed in 2.23). Self-test: `--motion-selftest` (no-wait and d3d10 runs).
-80. Motion clarity runs in Vulkan games (2.26): the frames come over whole and in order, straight or through the PC's memory.
+83. Motion clarity runs in Vulkan games (2.24): the frames come over whole and in order, straight or through the PC's memory.
     Unit: VulkanGamesGetOnlyTheExtensionsTheyMiss. Self-test: `--motion-selftest` (vulkan runs, through memory).
     Straight on the graphics card: reports from users.
 26. In-game shortcuts (off by default): on, they show 4 free keys, are saved, and stay free while
