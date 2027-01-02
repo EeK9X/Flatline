@@ -117,6 +117,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Turned on while a DirectX 11 or 12 game runs, it asks for a restart (bug fixed in 2.19). Windows HDR then goes on with the
     game and off when it closes, after a crash of Flatline too; HDR that was on before stays on (2.19, Experimental only).
     Unit: windows_hdr_tests. UI: SDR to HDR (Windows HDR).
+    It goes on too where the display takes longer to answer than the game takes to start (bug fixed in 2.26). UI: SDR to HDR (`--sdr-hdr switch`).
     Vulkan games too (2.21, Experimental only): the picture on the screen, and a new one asked from a game that started before
     Windows HDR was on. UI: SDR to HDR (`--sdr-hdr vulkan`), where there is a Vulkan driver.
     DirectX 10 games too (2.21, Experimental only), and DirectX 11 games made for one thread (bug fixed in 2.21). UI: SDR to HDR

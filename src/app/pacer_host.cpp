@@ -368,7 +368,7 @@ bool DllAvailable() {
     return std::filesystem::exists(DllPath(false), ec);
 }
 
-void Attach(DWORD processId, bool allowAntiCheat, const MotionRequest* starting) {
+void Attach(DWORD processId, bool allowAntiCheat, const StartRequest* starting) {
     std::lock_guard lock(g_mutex);
     if (processId == 0) return;
     if (g_status.processId == processId && g_status.state != HostState::Idle && g_allowAntiCheat == allowAntiCheat) return;
@@ -378,9 +378,10 @@ void Attach(DWORD processId, bool allowAntiCheat, const MotionRequest* starting)
     g_status.state = HostState::Checking;
     g_status.processId = processId;
     g_earlyMotionSet = starting != nullptr;
-    if (starting) g_earlyMotion = *starting;
-    g_sdrHdr = SdrHdrRequest{};
-    g_driverPacing = core::DriverPacingRequest::Off;
+    const StartRequest request = starting ? *starting : StartRequest{};
+    g_earlyMotion = request.motion;
+    g_sdrHdr = request.sdrHdr;
+    g_driverPacing = request.driverPacing;
     const uint64_t generation = ++g_generation;
     std::thread(Worker, generation, processId, allowAntiCheat, starting != nullptr).detach();
 }
