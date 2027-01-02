@@ -294,6 +294,7 @@ private:
     uint32_t m_generation = 0;
     bool m_resize = false;       // 2.26: asked to make the swap chain's buffers again (Pump).
     bool m_toldUnfiltered = false;   // What the swap chain says (TellPhosphor).
+    bool m_phosphorHere = false;     // Its module that could filter this window is in the game.
     UINT m_width = 0, m_height = 0;
     DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
     int m_encoding = 0;
@@ -810,6 +811,7 @@ void Presenter::Track(int64_t now) {
     if (game != m_game || now >= m_refreshAt) {
         m_game = game;
         m_refreshAt = now + freq;
+        m_phosphorHere = GetModuleHandleW(sizeof(void*) == 8 ? L"phosphor_dx.dll" : L"phosphor_dx32.dll") != nullptr;
         double refresh = RefreshForWindow(game);
         if (refresh <= 0) {
             // The precise rate can't be read here: the display mode's whole number (the clock measures the rest).
@@ -1642,10 +1644,12 @@ void Presenter::Run() {
         }
         for (auto*& v : views) SafeRelease(v);
         DrawSplitMarks(m_rtv);
-        b->motionOsdShown = DrawOsd(m_rtv) ? m_osdSeq : 0;   // 1.85: Flatline.exe hides its own overlay window while this holds.
+        // 2.26: not under Phosphor's filter. In Vulkan games its module tells whether that can be on.
+        const bool osdInside = !unfiltered || (b->motionApi == core::kMotionApiVulkan && !m_phosphorHere);
+        b->motionOsdShown = osdInside && DrawOsd(m_rtv) ? m_osdSeq : 0;   // 1.85: Flatline.exe hides its own overlay window while this holds.
         if (steadyBehind) {
             DrawSplitMarks(m_steadyRtv);
-            DrawOsd(m_steadyRtv);
+            if (osdInside) DrawOsd(m_steadyRtv);
         }
         if (m_readFence && m_ctx4) m_ctx4->Signal(m_readFence, m_picture);
         if (m_selfTest) Capture(plan, missed);
@@ -1829,8 +1833,10 @@ bool Replaces(ID3D12Resource* picture, ID3D12Resource* back) {
 }
 
 // The game's picture as it was before Phosphor's filter, where Phosphor has it for this present: `back` is that one then.
+// Steady motion only: black frames and CRT beam move nothing, and the filter belongs under their light, not over it.
 template <class Picture>
 bool TakeUnfiltered(IDXGISwapChain* swapChain, Picture*& back) {
+    if (!SteadyMode()) return false;
     IUnknown* held = nullptr;
     UINT size = sizeof(held);
     if (FAILED(swapChain->GetPrivateData(flatline::phosphor::kUnfilteredPicture, &size, &held)) || !held) return false;
@@ -1901,7 +1907,7 @@ public:
     ~Grabber12() override {
         WaitIdle();
         Close();
-        for (auto& c : m_cmds) { SafeRelease(c.list); SafeRelease(c.allocator); }
+        for (auto& c : m_cmds) { SafeRelease(c.picture); SafeRelease(c.list); SafeRelease(c.allocator); }
         if (m_event) CloseHandle(m_event);
         SafeRelease(m_queue); SafeRelease(m_dev);
     }
@@ -1982,6 +1988,8 @@ public:
         unfiltered = TakeUnfiltered(swapChain, back);   // Its common state is the back buffer's present state.
         Cmd& c = m_cmds[m_next % std::size(m_cmds)];
         Wait(c.fence, 1000);
+        SafeRelease(c.picture);
+        if (unfiltered) (c.picture = back)->AddRef();
         if (FAILED(hr = c.allocator->Reset()) || FAILED(hr = c.list->Reset(c.allocator, nullptr))) { back->Release(); return Copied::Failed; }
         // An image shared with Direct3D 11 rests in the common state.
         D3D12_RESOURCE_BARRIER before[2]{Transition(back, D3D12_RESOURCE_STATE_PRESENT, D3D12_RESOURCE_STATE_COPY_SOURCE),
@@ -2005,7 +2013,8 @@ public:
     }
 
 private:
-    struct Cmd { ID3D12CommandAllocator* allocator = nullptr; ID3D12GraphicsCommandList* list = nullptr; UINT64 fence = 0; };
+    // `picture`: Phosphor's, kept until this copy is done (Phosphor only knows when its own work is).
+    struct Cmd { ID3D12CommandAllocator* allocator = nullptr; ID3D12GraphicsCommandList* list = nullptr; UINT64 fence = 0; ID3D12Resource* picture = nullptr; };
 
     void Wait(UINT64 value, DWORD ms) {
         if (!m_fence || !value || m_fence->GetCompletedValue() >= value) return;

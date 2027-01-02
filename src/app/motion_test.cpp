@@ -350,6 +350,11 @@ private:
 
 class Renderer12 : public RendererDxgi {
 public:
+    long Present(int interval) override {
+        const long hr = RendererDxgi::Present(interval);
+        if (filter) queue_->Signal(fence_, ++fenceValue_);   // Flatline's copy of `unfiltered` came in between: Wait is for that too.
+        return hr;
+    }
     bool Init(HWND window, bool warp, bool hdr) {
         motionApi = core::kMotionApiD3D12;
         scale_ = hdr ? 10.0f : 1.0f;
@@ -431,7 +436,7 @@ public:
             list_->ClearRenderTargetView(Rtv(index), c, static_cast<UINT>(layer.rects.size()), layer.rects.data());
         }
         if (filter) {
-            SafeRelease(unfiltered);   // Of the frame before: the graphics card is done with it (Wait).
+            SafeRelease(unfiltered);   // Of the frame before: nothing uses it any more (Present).
 #if defined(_MSC_VER) || !defined(_WIN32)
             D3D12_RESOURCE_DESC desc = buffers_[index]->GetDesc();
 #else
@@ -1134,7 +1139,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     renderer->noWait = variant == kNoWait;
     RendererDxgi* const filtered = variant == kPhosphor ? static_cast<RendererDxgi*>(renderer.get()) : nullptr;
     if (filtered) filtered->filter = filtered->offer = true;
-    int saidUnfiltered = -1, saidFiltered = -1, resizes = -1;
+    int saidUnfiltered = -1, saidFiltered = -1, resizes = -1, overlayUnder = -1;
     // What Flatline's swap chain tells Phosphor about its pictures.
     const auto says = [&] {
         DWORD value = 0;
@@ -1273,6 +1278,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             if (runFrames == 59) {   // And now the filter stops coming with a picture from before it.
                 resizes = g_resizes;
                 saidUnfiltered = says();
+                overlayUnder = block->motionOsdShown != 0;
                 filtered->offer = false;
             }
             if (runFrames == 89) saidFiltered = says();
@@ -1534,7 +1540,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         }
         if (filtered) {
             // The pictures are the game's own (CheckSteady sees them move), not the painted ones.
-            out << L"\nsaidUnfiltered=" << saidUnfiltered << L"\nsaidFiltered=" << saidFiltered << L"\nresizes=" << resizes;
+            out << L"\nsaidUnfiltered=" << saidUnfiltered << L"\nsaidFiltered=" << saidFiltered << L"\nresizes=" << resizes << L"\noverlayUnder=" << overlayUnder;
+            need(overlayUnder == 0, L"Flatline's overlay was drawn where Phosphor's filter goes over it");
             need(saidUnfiltered == 1, L"Phosphor wasn't told that the pictures have no filter");
             need(saidFiltered == 0, L"Phosphor was told that filtered pictures have no filter");
             need(resizes == 1, L"Flatline's window didn't make its buffers again once when Phosphor's HDR asked for it");
