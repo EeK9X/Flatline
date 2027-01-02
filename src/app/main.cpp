@@ -5330,6 +5330,8 @@ LRESULT CALLBACK ButtonSubclassProc(HWND window, UINT message, WPARAM wParam, LP
         const int id = GetDlgCtrlID(window);
         if (IsCheckId(id)) return CheckState(id) ? BST_CHECKED : BST_UNCHECKED;
         if (id == kIdShowOverlay) return g_settings.overlayShown ? BST_CHECKED : BST_UNCHECKED;
+    } else if (message == WM_GETOBJECT && (IsSwitchId(GetDlgCtrlID(window)) || GetDlgCtrlID(window) == kIdShowOverlay)) {
+        NameSwitch(window, SendMessageW(window, BM_GETCHECK, 0, 0) == BST_CHECKED);   // One that is scrolled out of sight was never drawn.
     } else if (message == spikebuster::dialogs::kUnboxedMessage) {
         return IsSwitchId(GetDlgCtrlID(window)) ? 3 : IsCheckId(GetDlgCtrlID(window)) ? 1 : IsGroupId(GetDlgCtrlID(window)) ? 2 : 0;
     }
