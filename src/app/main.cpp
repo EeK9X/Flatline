@@ -206,6 +206,7 @@ enum : int {
     // 1.21: "Not a game" shortcut; what anti-cheat games use.
     kIdNotGameHotkeyLabel = 1680, kIdNotGameHotkey, kIdAntiCheatLabel, kIdAntiCheatEngine,
     kIdOpenHotkeyLabel, kIdOpenHotkey,   // 2.24
+    kIdCpuSourceLabel, kIdCpuSource,     // 2.24: where the CPU temperature comes from.
     // 1.22 Overlay: cards only, GPU and CPU titles, vendor colors, latency source, input lag.
     kIdCardsOnly = 1700, kIdHwTitleLabel, kIdHwTitle, kIdBrandColors, kIdLatencySourceLabel, kIdLatencySourceUnused, kIdOverlayLatencyInput,
     kIdStutterLine,                      // 2.14
@@ -311,6 +312,7 @@ struct Settings {
     bool cardsOnly = false;       // Classic: the group cards alone, no panel around them.
     int hwTitle = 0;              // core::OsdHwTitle for the GPU and CPU titles.
     bool brandColors = false;     // GPU and CPU titles in the vendor's color.
+    int cpuTempSource = 0;        // 2.24, Experimental: 0 a monitoring tool when one runs, else Windows; 1 Windows only.
     std::array<int, core::kOsdGroupCount> groupScale{100, 100, 100, 100, 100};   // Text size per group, % (core::OsdGroup order).
     int latencyShow = 0;          // Overlay LATENCY rows (1.30): one bit per core::LatencyMetric, 0 automatic.
     int overlayRate = 0;          // Redraws a second: 0 10/s, 1 5/s, 2 2/s, 3 1/s (core::OsdRateTicks).
@@ -464,7 +466,7 @@ struct Controls {
     HWND cornerLabel{}, marginLabel{}, marginSlider{}, marginReadout{}, textLabel{}, textSlider{}, textReadout{};
     HWND bgLabel{}, bgSlider{}, bgReadout{}, spanLabel{}, itemsHeader{}, resetItems{};
     std::array<HWND, 4> corners{};
-    HWND layoutLabel{}, presetLabel{}, overlayMore{}, styleHeader{}, fpsSizeLabel{}, compactRows{}, tooTall{}, cpuTempNote{};
+    HWND layoutLabel{}, presetLabel{}, overlayMore{}, styleHeader{}, fpsSizeLabel{}, compactRows{}, tooTall{}, cpuTempNote{}, cpuSourceLabel{}, cpuSource{};
     std::array<HWND, 2> fpsSizes{};
     std::array<HWND, 2> layouts{};
     std::array<HWND, 3> spans{};
@@ -674,7 +676,7 @@ std::wstring g_sessionProcess;
 std::string g_sessionStarted;
 int g_analyzerTicks{};
 UINT g_analyzerIntervalMs{};
-bool g_cpuTempMissing{};   // No tool gives the CPU temperature (said on the Overlay tab, 2.24).
+const wchar_t* g_cpuTempNote = L"";   // What the Overlay tab says under Read from (2.24).
 bool g_overlayTooTall{};   // The overlay is taller than its screen (shown on the Overlay tab).
 // Built-in comparison with PresentMon's console tool.
 HANDLE g_verifyProcess{};
@@ -902,6 +904,7 @@ constexpr SavedNumber kSavedNumbers[]{
     {L"closedGroups", &Settings::closedGroups, 0, 511}, {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
     {L"overlayTheme", &Settings::overlayTheme, 0, core::kOsdThemeCount - 1}, {L"classicTheme", &Settings::classicTheme, 0, core::kOsdThemeCount},
     {L"hwTitle", &Settings::hwTitle, 0, core::kOsdHwTitleCount - 1}, {L"overlayRate", &Settings::overlayRate, 0, core::kOsdRateCount - 1},
+    {L"cpuTempSource", &Settings::cpuTempSource, 0, 1},
     {L"powerYellowW", &Settings::powerYellowW, 0, 1000}, {L"powerRedW", &Settings::powerRedW, 0, 1000}, {L"powerAlertW", &Settings::powerAlertW, 0, 1000},
     {L"powerCapFps", &Settings::powerCapFps, 20, 240}, {L"powerAlertDelay", &Settings::powerAlertDelay, 1, 600},
     {L"powerCapDelay", &Settings::powerCapDelay, 1, 600}, {L"powerCloseDelay", &Settings::powerCloseDelay, 1, 600},
@@ -2185,9 +2188,10 @@ void AddHardwareBlocks(std::vector<OsdBlockRows>& blocks, core::OsdMask mask, bo
     const auto v = LatestSensors();
     const std::wstring none = L"—";
     auto shows = [&](OsdItem item) { return core::OsdShows(mask, item); };
+    const bool toolTemp = kExperimentalBuild && g_settings.cpuTempSource == 0 && (v.cpuTempC < 0 || v.cpuTempTool != core::CpuTempTool::None);
     auto add = [&](OsdBlockRows& block, OsdItem item, bool have, const std::wstring& text) {
         if (!shows(item)) return false;
-        OsdRow row{kExperimentalBuild && item == OsdItem::CpuTemp ? core::kOsdCpuTempToolLabel : core::OsdItemLabel(item), have ? text : none};
+        OsdRow row{item == OsdItem::CpuTemp && toolTemp ? core::kOsdCpuTempToolLabel : core::OsdItemLabel(item), have ? text : none};
         row.item = static_cast<int>(item);
         block.rows.push_back(row);
         return true;
@@ -2232,9 +2236,10 @@ void UpdateSensorRequest(bool overlayVisible) {
     request.gpuPower = core::OsdShows(mask, OsdItem::GpuPower) || PowerWatchWanted();   // Power safety reads it even when not shown.
     request.gpuVoltage = core::OsdShows(mask, OsdItem::GpuVoltage);
     request.cpu = (mask & core::kOsdCpuItems) != 0;
-    // Also while the Overlay tab is open, which says so when no tool gives one.
-    request.cpuTemp = kExperimentalBuild && core::OsdShows(g_settings.overlayItems, OsdItem::CpuTemp) &&
-        (overlayVisible || (g_settingsWindow && g_activeTab == kOverlayTab && IsWindowVisible(g_settingsWindow) && !IsIconic(g_settingsWindow)));
+    // Also while the Overlay tab is open, which says when no tool gives one.
+    request.cpuTempTools = kExperimentalBuild && g_settings.cpuTempSource == 0;
+    request.cpuTemp = core::OsdShows(g_settings.overlayItems, OsdItem::CpuTemp) &&
+        (overlayVisible || (kExperimentalBuild && g_settingsWindow && g_activeTab == kOverlayTab && IsWindowVisible(g_settingsWindow) && !IsIconic(g_settingsWindow)));
     spikebuster::sensors::SetRequest(request);
 }
 
@@ -6664,12 +6669,20 @@ bool CancelPowerSafeguard() {
 }
 
 // Once a second: GPU power against the alert level (see PowerGuard).
+void SyncCpuTempNote() {
+    const auto v = spikebuster::sensors::Latest();
+    const wchar_t* note = g_settings.cpuTempSource == 1 ? L"May show nothing, or the motherboard's temperature."
+        : !v.cpuTempRead || v.cpuTempTool != core::CpuTempTool::None ? L""
+        : v.cpuTempC >= 0 ? L"Windows' sensor, often the motherboard's. For the CPU's, start a tool from the Guide." : L"No reading. Start a monitoring tool listed in the Guide.";
+    if (!g_settingsWindow || std::wcscmp(note, g_cpuTempNote) == 0) return;
+    g_cpuTempNote = note;
+    SetWindowTextW(g_controls.cpuTempNote, note);
+    LayoutScrollPage(kOverlayTab);
+}
+
 void PowerGuardTick() {
     UpdateSensorRequest(g_monitoring && g_gameForeground && g_settings.overlayShown && g_snapshot.valid);
-    if (const auto latest = spikebuster::sensors::Latest(); latest.cpuTempRead && (latest.cpuTempC < 0) != g_cpuTempMissing) {
-        g_cpuTempMissing = latest.cpuTempC < 0;
-        LayoutScrollPage(kOverlayTab);
-    }
+    SyncCpuTempNote();
     auto& p = g_power;
     const ULONGLONG now = GetTickCount64();
     if (p.capPid && !IsProcessAlive(p.capPid)) p.capPid = 0;
@@ -9012,8 +9025,11 @@ int LayoutOverlayPage(int w) {
         const auto items = core::OsdGroupItems(group, kOsdMotionOffered);
         for (const auto item : items) SetVisible(c.items[static_cast<size_t>(item)], open);
         SetVisible({c.groupScaleLabels[g], c.groupScales[g], c.groupScaleReadouts[g]}, open);
-        const bool noTool = open && group == core::OsdGroup::Cpu && g_cpuTempMissing && core::OsdShows(g_settings.overlayItems, OsdItem::CpuTemp);
-        if (group == core::OsdGroup::Cpu) SetVisible(c.cpuTempNote, noTool);
+        const bool cpuSource = kExperimentalBuild && open && group == core::OsdGroup::Cpu && core::OsdShows(g_settings.overlayItems, OsdItem::CpuTemp);
+        if (group == core::OsdGroup::Cpu) {
+            SetVisible({c.cpuSourceLabel, c.cpuSource}, cpuSource);
+            SetVisible(c.cpuTempNote, cpuSource && *g_cpuTempNote);
+        }
         const bool frames = group == core::OsdGroup::Frames;
         const bool graphRows = open && core::OsdShows(g_settings.overlayItems, OsdItem::Graph);
         const bool latencyRows = open && core::OsdShows(g_settings.overlayItems, OsdItem::Latency);
@@ -9032,10 +9048,16 @@ int LayoutOverlayPage(int w) {
                 y += perColumn * itemH;
             };
             grid(items.size(), [&](int i) { return c.items[static_cast<size_t>(items[static_cast<size_t>(i)])]; });
-            if (noTool) {
-                const int noteH = UiWrappedTextHeight(ControlText(c.cpuTempNote), w - indent);
-                Place(c.cpuTempNote, indent, y + Ui(4) + slide, w - indent, noteH);
-                y += Ui(4) + noteH;
+            if (cpuSource) {
+                y += Ui(4);
+                Place(c.cpuSourceLabel, indent, y + slide, labelW - indent, row);
+                PlaceCombo(c.cpuSource, labelW, y + slide, ctrlW, row);
+                y += row + Ui(4);
+                if (*g_cpuTempNote) {
+                    const int noteH = UiWrappedTextHeight(g_cpuTempNote, w - indent);
+                    Place(c.cpuTempNote, indent, y + slide, w - indent, noteH);
+                    y += noteH + Ui(4);
+                }
             }
             y += Ui(4);
             // The group's own text size (1.22). Its slider lines up with the ones above.
@@ -14046,7 +14068,11 @@ void CreateSettingsControls(HWND window) {
         c.bgSlider = AddSlider(p, kIdBgSlider, 0, 100, g_settings.overlayOpacityPct, 5);
         c.bgReadout = AddLabel(p, kIdBgReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.tooTall = AddText(p, kIdTooTall, L"Taller than the screen: use smaller text or fewer items.", true);
-        c.cpuTempNote = AddText(p, kIdCpuTempNote, L"No reading. Start a supported monitoring tool. The Guide shows its setup.", true);
+        c.cpuSourceLabel = AddLabel(p, kIdCpuSourceLabel, L"Read from");
+        c.cpuSource = AddCombo(p, kIdCpuSource);
+        for (const wchar_t* source : {L"Automatic", L"Windows only"}) SendMessageW(c.cpuSource, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(source));
+        SendMessageW(c.cpuSource, CB_SETCURSEL, static_cast<WPARAM>(g_settings.cpuTempSource), 0);
+        c.cpuTempNote = AddText(p, kIdCpuTempNote, g_cpuTempNote, true);
         c.itemsHeader = AddButton(p, kIdItemsHeader, L"Items");
         c.presetLabel = AddLabel(p, kIdOverlayPresetLabel, L"Preset");
         for (int i = 0; i < core::kOsdPresetCount; ++i)
@@ -14480,7 +14506,8 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.groupAll[static_cast<size_t>(core::OsdGroup::Gpu)], L"All except power and voltage.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::GpuPower)], L"May cause stutter.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::GpuVoltage)], L"May cause stutter.");
-    AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuTemp)], kExperimentalBuild ? L"Needs a running monitoring tool: HWiNFO, Core Temp, MSI Afterburner, AIDA64, Libre Hardware Monitor or GPU-Z." : L"Motherboard sensor, often unlike the CPU core reading.");
+    if (!kExperimentalBuild) AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuTemp)], L"Motherboard sensor, often unlike the CPU core reading.");
+    AddTooltip(c.cpuSource, L"Automatic uses HWiNFO, Core Temp, MSI Afterburner, AIDA64, Libre Hardware Monitor or GPU-Z, else Windows.");
     {
         static std::wstring frameGenTip;
         frameGenTip = FrameGenTip();
@@ -15110,8 +15137,8 @@ std::wstring DiagnosticsReport() {
                 << (v.voltageMv >= 0 ? FormatNumber(v.voltageMv, 0) + L" mV" : L"not read") << L"\n";
             out << L"CPU " << v.cpuUsagePct << L"% (busiest core " << v.cpuBusiestCorePct << L"%), " << v.cpuClockMhz << L" MHz, RAM "
                 << FormatNumber(v.ramUsedGb, 1) << L" / " << FormatNumber(v.ramTotalGb, 1) << L" GB\n";
-            if (kExperimentalBuild) out << L"CPU temperature " << (v.cpuTempC >= 0 ? std::to_wstring(v.cpuTempC) + L" C, from " + core::CpuTempToolName(v.cpuTempTool)
-                                                                  : v.cpuTempRead ? L"not found: no tool gives one" : L"not read") << L"\n";
+            if (kExperimentalBuild) out << L"CPU temperature " << (v.cpuTempC >= 0 ? std::to_wstring(v.cpuTempC) + L" C, from " + (v.cpuTempTool == core::CpuTempTool::None ? L"Windows" : core::CpuTempToolName(v.cpuTempTool))
+                                                                  : v.cpuTempRead ? L"not found" : L"not read") << (g_settings.cpuTempSource ? L" (Windows only)" : L"") << L"\n";
         }
     }
     out << L"\n== Flatline CPU use ==\n" << CpuUseReport();
@@ -16430,7 +16457,7 @@ void FillPreviewData() {
     auto& v = g_previewSensors;
     v.gpuAvailable = true; v.gpuName = L"NVIDIA GeForce RTX 4090"; v.gpuUsagePct = 87; v.gpuTempC = 61; v.gpuClockMhz = 2715; v.memClockMhz = 10501;
     v.fanPct = 42; v.vramUsedMb = 11.9 * 1024; v.vramTotalMb = 24 * 1024; v.powerW = 318; v.voltageMv = 1000;
-    v.cpuUsagePct = 23; v.cpuBusiestCorePct = 71; v.cpuClockMhz = 5250; v.cpuTempC = 48; v.ramUsedGb = 15.7; v.ramTotalGb = 32; v.tick = 1;
+    v.cpuUsagePct = 23; v.cpuBusiestCorePct = 71; v.cpuClockMhz = 5250; v.cpuTempC = 48; v.cpuTempTool = core::CpuTempTool::HwInfo; v.ramUsedGb = 15.7; v.ramTotalGb = 32; v.tick = 1;
     g_previewCpuName = L"AMD Ryzen 7 9800X3D 8-Core Processor";
     // Latency: a Phosphor comparison with input tracking on (sample values).
     g_settings.latencyInput = true;
@@ -17571,6 +17598,13 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             ScheduleSave(); RenderOverlay();
         }
         return true;
+    case kIdCpuSource:
+        if (code == CBN_SELCHANGE) {
+            g_settings.cpuTempSource = SendMessageW(control, CB_GETCURSEL, 0, 0) == 1 ? 1 : 0;
+            SyncCpuTempNote();
+            ScheduleSave(); RenderOverlay();
+        }
+        return true;
     case kIdCompactRows:
         if (click) {
             bool& compact = g_settings.overlayLayout == 1 ? g_settings.compactTwo : g_settings.compactOne;
@@ -17592,6 +17626,8 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
                 g_settings.classicTheme = defaults.classicTheme; g_settings.cardsOnly = defaults.cardsOnly; g_settings.hwTitle = defaults.hwTitle;
                 g_settings.brandColors = defaults.brandColors; g_settings.groupScale = defaults.groupScale; g_settings.latencyShow = defaults.latencyShow;
                 SendMessageW(g_controls.hwTitle, CB_SETCURSEL, static_cast<WPARAM>(g_settings.hwTitle), 0);
+                g_settings.cpuTempSource = defaults.cpuTempSource;
+                SendMessageW(g_controls.cpuSource, CB_SETCURSEL, static_cast<WPARAM>(g_settings.cpuTempSource), 0);
                 for (size_t g = 0; g < g_controls.groupScales.size(); ++g) {
                     SendMessageW(g_controls.groupScales[g], TBM_SETPOS, TRUE, g_settings.groupScale[g]);
                     InvalidateRect(g_controls.groupScales[g], nullptr, FALSE);

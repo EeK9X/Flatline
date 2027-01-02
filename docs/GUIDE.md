@@ -56,7 +56,14 @@ Fewer updates a second cost a little less CPU, which can keep frame times flatte
 
 ### CPU temperature
 
-Experimental build only. Flatline reads the CPU temperature from a monitoring tool you keep running, and there is nothing to set in Flatline. With several running, it uses the first one in this list that has a CPU reading.
+Experimental build only. **Read from** sets where the reading comes from.
+
+- **Automatic**, the default, uses a monitoring tool you keep running, and Windows' own sensor when none runs.
+- **Windows only** never looks at other tools.
+
+The overlay says **CPU TEMP** for a tool's reading and **SYS TEMP** for Windows' sensor. On many desktops Windows' sensor gives nothing. On other PCs it often reads the motherboard.
+
+With several tools running, Flatline uses the first one in this list that has a CPU reading.
 
 | Tool | What to turn on |
 |---|---|

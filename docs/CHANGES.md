@@ -11,7 +11,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - Change or clear the shortcut in Settings > Shortcuts. It starts empty if Alt+O is already one of your Flatline shortcuts
 
 ### Experimental
-- The overlay's CPU group has CPU temperature, replacing System temp (ACPI). It needs HWiNFO, Core Temp, MSI Afterburner, AIDA64, Libre Hardware Monitor or GPU-Z running
+- The overlay's CPU group has CPU temperature, read from HWiNFO, Core Temp, MSI Afterburner, AIDA64, Libre Hardware Monitor or GPU-Z, else Windows' sensor. Or pick Windows only
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
 - Includes everything in Stable 2.24
 

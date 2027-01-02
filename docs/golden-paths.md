@@ -248,7 +248,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     the tray. The keys stay free without a game, and aren't taken from another Flatline shortcut (2.24).
     UI: the AMD run ("Open shortcut" checks), Experimental section. Unit: OpenShortcutIsNotTakenFromAnotherShortcut.
 80. Experimental: the overlay's CPU temperature comes from the monitoring tool that runs (HWiNFO, Core Temp, MSI
-    Afterburner, AIDA64, Libre Hardware Monitor, GPU-Z), and the Overlay tab says when none gives one (2.24).
+    Afterburner, AIDA64, Libre Hardware Monitor, GPU-Z), or from Windows' sensor when none runs or "Windows only" is picked, and
+    the Overlay tab says which (2.24).
     Unit: `tests/cpu_temp_tests.cpp`. UI: Overlay (a stand-in for Core Temp). The real tools: on a PC only.
 34. Features that moved to Stable in 1.88 (in-game shortcuts, NVIDIA driver low latency, Prefer layered) are off by
     default and keep the settings they had in the Experimental build; after going back to Stable they stay off.

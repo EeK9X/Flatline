@@ -1,7 +1,6 @@
 #include "sensors.h"
 
 #include "cpu_temp_reader.h"
-#include "version.h"
 
 #include <nvapi.h>
 #include <pdh.h>
@@ -199,6 +198,7 @@ struct Cpu {
     PDH_HCOUNTER performance{}, frequency{};
     // ACPI thermal zones (no driver needed). Often the CPU package sensor; on some
     // boards a fixed motherboard value.
+    bool thermalTried = false;
     PDH_HQUERY thermal{};
     PDH_HCOUNTER zones{};
 };
@@ -215,12 +215,6 @@ void OpenCpu() {
             PdhAddEnglishCounterW(g_cpu.pdh, L"\\Processor Information(_Total)\\Processor Frequency", 0, &g_cpu.frequency) == ERROR_SUCCESS;
         if (!ok) { PdhCloseQuery(g_cpu.pdh); g_cpu.pdh = nullptr; }
         // No sample here: ReadCpu takes the first one, and the clock shows from the second, a second later.
-    }
-    if (FLATLINE_EXPERIMENTAL_BUILD) return;   // Its CPU temperature comes from a tool (Worker).
-    if (PdhOpenQueryW(nullptr, 0, &g_cpu.thermal) == ERROR_SUCCESS) {
-        if (PdhAddEnglishCounterW(g_cpu.thermal, L"\\Thermal Zone Information(*)\\High Precision Temperature", 0, &g_cpu.zones) != ERROR_SUCCESS) {
-            PdhCloseQuery(g_cpu.thermal); g_cpu.thermal = nullptr;
-        }
     }
 }
 
@@ -269,27 +263,35 @@ void ReadCpu(Values& v) {
             frequency.doubleValue > 0)
             v.cpuClockMhz = static_cast<int>(std::lround(frequency.doubleValue * performance.doubleValue / 100.0));
     }
-    // Hottest thermal zone, in tenths of a kelvin. Values outside 1..125 °C are ignored.
-    if (g_cpu.thermal && PdhCollectQueryData(g_cpu.thermal) == ERROR_SUCCESS) {
-        DWORD bytes = 0, count = 0;
-        if (PdhGetFormattedCounterArrayW(g_cpu.zones, PDH_FMT_DOUBLE, &bytes, &count, nullptr) == PDH_MORE_DATA && bytes) {
-            std::vector<BYTE> buffer(bytes);
-            auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buffer.data());
-            if (PdhGetFormattedCounterArrayW(g_cpu.zones, PDH_FMT_DOUBLE, &bytes, &count, items) == ERROR_SUCCESS) {
-                double hottest = -1;
-                for (DWORD i = 0; i < count; ++i) {
-                    const double c = items[i].FmtValue.doubleValue / 10.0 - 273.15;
-                    if (items[i].FmtValue.CStatus == ERROR_SUCCESS && c > 1 && c < 125) hottest = std::max(hottest, c);
-                }
-                if (hottest > 0) v.cpuTempC = static_cast<int>(std::lround(hottest));
-            }
-        }
-    }
     MEMORYSTATUSEX memory{sizeof(memory)};
     if (GlobalMemoryStatusEx(&memory)) {
         v.ramTotalGb = static_cast<double>(memory.ullTotalPhys) / (1024.0 * 1024.0 * 1024.0);
         v.ramUsedGb = static_cast<double>(memory.ullTotalPhys - memory.ullAvailPhys) / (1024.0 * 1024.0 * 1024.0);
     }
+}
+
+// Hottest ACPI thermal zone, in tenths of a kelvin. -1 without one; values outside 1..125 °C are ignored.
+int ReadThermalZone() {
+    if (!g_cpu.thermalTried) {
+        g_cpu.thermalTried = true;
+        if (PdhOpenQueryW(nullptr, 0, &g_cpu.thermal) == ERROR_SUCCESS &&
+            PdhAddEnglishCounterW(g_cpu.thermal, L"\\Thermal Zone Information(*)\\High Precision Temperature", 0, &g_cpu.zones) != ERROR_SUCCESS) {
+            PdhCloseQuery(g_cpu.thermal);
+            g_cpu.thermal = nullptr;
+        }
+    }
+    DWORD bytes = 0, count = 0;
+    if (!g_cpu.thermal || PdhCollectQueryData(g_cpu.thermal) != ERROR_SUCCESS ||
+        PdhGetFormattedCounterArrayW(g_cpu.zones, PDH_FMT_DOUBLE, &bytes, &count, nullptr) != PDH_MORE_DATA || !bytes) return -1;
+    std::vector<BYTE> buffer(bytes);
+    auto* items = reinterpret_cast<PDH_FMT_COUNTERVALUE_ITEM_W*>(buffer.data());
+    if (PdhGetFormattedCounterArrayW(g_cpu.zones, PDH_FMT_DOUBLE, &bytes, &count, items) != ERROR_SUCCESS) return -1;
+    double hottest = -1;
+    for (DWORD i = 0; i < count; ++i) {
+        const double c = items[i].FmtValue.doubleValue / 10.0 - 273.15;
+        if (items[i].FmtValue.CStatus == ERROR_SUCCESS && c > 1 && c < 125) hottest = std::max(hottest, c);
+    }
+    return static_cast<int>(std::lround(hottest));
 }
 
 void Worker() {
@@ -302,9 +304,9 @@ void Worker() {
             if (request.gpu || request.gpuPower || request.gpuVoltage) ReadGpu(request, v);
             if (request.cpu) ReadCpu(v);
             if (request.cpuTemp) {
-                const auto reading = ReadCpuTemp();
+                const auto reading = request.cpuTempTools ? ReadCpuTemp() : CpuTempReading{};
                 v.cpuTempTool = reading.tool;
-                if (reading.celsius > 0) v.cpuTempC = static_cast<int>(std::lround(reading.celsius));
+                v.cpuTempC = reading.celsius > 0 ? static_cast<int>(std::lround(reading.celsius)) : ReadThermalZone();
                 v.cpuTempRead = true;
             }
             v.tick = GetTickCount64();
@@ -343,7 +345,7 @@ void SetRequest(const Request& request) {
     {
         std::lock_guard lock(g_mutex);
         const bool before = g_request.gpu || g_request.gpuPower || g_request.gpuVoltage || g_request.cpu || g_request.cpuTemp;
-        wake = !before || g_request.cpuTemp != request.cpuTemp || g_request.gpuPower != request.gpuPower || g_request.gpuVoltage != request.gpuVoltage;
+        wake = !before || g_request.cpuTemp != request.cpuTemp || g_request.cpuTempTools != request.cpuTempTools || g_request.gpuPower != request.gpuPower || g_request.gpuVoltage != request.gpuVoltage;
         g_request = request;
     }
     if (wake) g_wake.notify_all();
