@@ -233,6 +233,8 @@ enum : int {
     kIdTextSizeLabel = 1850, kIdTextSizeSlider = 1851, kIdTextSizeReadout = 1852,
     // 1.37: Settings > General: back to the default window size for the text size.
     kIdResetWindowSize = 1860,
+    // 2.25: Settings > General > View: Compact, Expanded. Then the titles of the expanded view's cards.
+    kIdViewLabel = 1862, kIdViewFirst = 1863, kIdCardTitle = 1866,
     // 1.38: G-SYNC tab: fixed refresh for apps that flicker on OLED VRR screens.
     kIdFlickerHeader = 1870, kIdFlickerHint, kIdFlickerAdd, kIdFlickerStatus, kIdFlickerRemove,
     kIdFlickerAppFirst = 1880,           // One check box per app, up to kMaxFlickerApps.
@@ -330,6 +332,7 @@ struct Settings {
     // App.
     bool darkMode = true;         // In effect now (from themeMode and, for Match Windows, Windows' app mode).
     int themeMode = 0;            // 0 Dark (default), 1 Light, 2 Match Windows.
+    bool expandedView = false;    // 2.25: the large window with every tab in two columns (Settings > General > View).
     int textSize = 100;           // 1.36: percent (70, 85, 100, 125, 150; 1.76). The window always opens at this size.
     bool closeToTray = true;
     // GPU power safety (12V-2x6 connector): alert level in watts (0 = off); amber
@@ -498,6 +501,7 @@ struct Controls {
     std::array<HWND, 5> presentationValues{};
     // Settings.
     std::array<HWND, kSectionCount> sections{};
+    HWND viewLabel{}, views[2]{};   // 2.25
     std::array<HWND, static_cast<size_t>(core::Guide::Count)> guides{};
     std::array<HWND, 3> themes{};
     HWND textSizeLabel{}, textSizeSlider{}, textSizeReadout{};
@@ -592,7 +596,7 @@ HFONT g_overlayValueFont{}, g_overlayLabelFont{}, g_overlaySmallFont{}, g_overla
 HFONT g_overlayTileLabelFont{};   // Tiles: labels at 0.62x, semibold.
 HFONT g_overlayHeroFont{};        // Tiles: the FPS hero, sized to its tile.
 int g_overlayHeroPx = 0;
-HBRUSH g_pageBrush{}, g_editBrush{};
+HBRUSH g_pageBrush{}, g_editBrush{}, g_cardBrush{};
 bool g_trayAdded{};
 UINT g_uiDpi = 96;                                // What the app's contents are drawn at: g_windowDpi x g_uiZoom.
 UINT g_windowDpi = 96;                            // 1.36: the window's own DPI (its monitor, or --osd-preview's): frame and 100% text.
@@ -602,6 +606,8 @@ bool g_zoomFollowsWidth = true;                   // --osd-preview turns it off 
 int g_sizingStartZoom = 100, g_sizingStartH = 0;  // Window drag: zoom and client height when it began.
 constexpr int kMinUiZoom = 80, kMaxUiZoom = 300;   // Dragging the window stays within these; the text size slider may go down to 70% (MinUiZoom).
 constexpr int kBaseClientW = 460, kBaseClientH = 530;   // Default client size at 100%, in DIPs. The width fits the Overview's rows at every text size (small fonts round up).
+constexpr int kExpandedClientW = 720, kExpandedClientH = 604;   // The expanded view's (2.25), the size of Phosphor's window.
+bool g_expanded = false;                          // The expanded view is on: chosen, and the screen is wide enough for it (ChooseView).
 constexpr const auto& kTextSizes = spikebuster::core::kTextSizeStops;   // 1.76: the slider's 5 stops, 100% is the default (the middle).
 constexpr int kDefaultTextSizeStop = spikebuster::core::kDefaultTextSizeStop;
 int TextSizeStop(int percent) { return spikebuster::core::TextSizeStopFor(percent); }
@@ -992,6 +998,7 @@ void LoadSettings() {
             else if (key.rfind(L"groupscale", 0) == 0 && key.size() == 11 && key[10] >= L'0' && key[10] < L'0' + core::kOsdGroupCount)
                 g_settings.groupScale[static_cast<size_t>(key[10] - L'0')] = std::clamp(std::stoi(value) / core::kOsdGroupScaleStep * core::kOsdGroupScaleStep, core::kOsdGroupScaleMin, core::kOsdGroupScaleMax);
             else if (key == L"darkmode") { g_settings.darkMode = std::stoi(value) != 0; if (!haveTheme) g_settings.themeMode = g_settings.darkMode ? 0 : 1; }
+            else if (key == L"view") g_settings.expandedView = value == L"expanded";
             else if (key == L"theme") { g_settings.themeMode = std::clamp(std::stoi(value), 0, 2); haveTheme = true; }
             else if (key == L"textsize") { const int v = std::stoi(value); g_settings.textSize = kTextSizes[static_cast<size_t>(TextSizeStop(v))]; }
             else if (key == L"startupmoveasked") g_settings.startupMoveAsked = std::stoi(value) != 0;
@@ -1077,6 +1084,7 @@ bool SaveSettings() {
     for (size_t g = 0; g < g_settings.groupScale.size(); ++g) file << L"groupScale" << g << L"=" << g_settings.groupScale[g] << L"\n";
     file << L"darkMode=" << g_settings.darkMode << L"\n"
          << L"theme=" << g_settings.themeMode << L"\n"
+         << L"view=" << (g_settings.expandedView ? L"expanded" : L"compact") << L"\n"
          << L"textSize=" << g_settings.textSize << L"\n";
     if (g_settings.gsyncKnown) {
         for (size_t i = 0; i < g_settings.gsyncChoice.size(); ++i) file << L"gsync" << i << L"=" << g_settings.gsyncChoice[i] << L"\n";
@@ -4372,6 +4380,28 @@ void Frame(HDC dc, const RECT& r, COLORREF color, int thickness = 1) {
     DeleteObject(brush);
 }
 
+// What a page draws behind its controls, in the page's own coordinates at the top of its scroll: the expanded view's cards
+// (2.25) and the line around Flicker fix's list. Set by the layout (FinishBoxes).
+std::map<int, HWND> g_cardTitles;            // Titles of the cards, by the id of the compact page's title or a number of their own.
+struct PageBox { RECT r; bool card; };
+std::array<std::vector<PageBox>, kTabCount> g_pageBoxes;
+
+// What is behind a control: a card, or the page.
+bool InCard(HWND control) {
+    if (!g_expanded) return false;
+    const HWND page = GetParent(control);
+    for (size_t tab = 0; tab < g_pageBoxes.size(); ++tab) {
+        if (g_controls.pages[tab] != page) continue;
+        RECT r{}; GetWindowRect(control, &r);
+        MapWindowPoints(nullptr, page, reinterpret_cast<POINT*>(&r), 2);
+        const POINT middle{(r.left + r.right) / 2, (r.top + r.bottom) / 2 + g_scroll[tab]};
+        return std::any_of(g_pageBoxes[tab].begin(), g_pageBoxes[tab].end(), [&](const PageBox& box) { return box.card && PtInRect(&box.r, middle); });
+    }
+    return false;
+}
+COLORREF Behind(HWND control) { return InCard(control) ? SurfaceBg() : PageBg(); }
+COLORREF CardLine() { return g_settings.darkMode ? RGB(56, 61, 72) : RGB(216, 221, 228); }   // Only groups, so fainter than a control's border.
+
 // Tooltips (1.30): dark in dark mode, in the app's own colors and font. They use the
 // tooltip control's documented color and margin messages, drawn only while a tip is
 // shown, so they cost nothing while Flatline runs or a game plays. High contrast keeps
@@ -4566,6 +4596,7 @@ bool IsLayoutId(int id) { return id >= kIdLayoutFirst && id < kIdLayoutFirst + 2
 bool IsFpsSizeId(int id) { return id >= kIdFpsSizeFirst && id < kIdFpsSizeFirst + 2; }
 bool IsDesignId(int id) { return id >= kIdDesignFirst && id < kIdDesignFirst + core::kOsdDesignCount; }
 bool IsRateId(int id) { return id >= kIdRateFirst && id < kIdRateFirst + core::kOsdRateCount; }
+bool IsViewId(int id) { return id == kIdViewFirst || id == kIdViewFirst + 1; }
 bool IsThemeId(int id) { return id >= kIdThemeFirst && id < kIdThemeFirst + 3; }
 // A group's title that closes and opens it: its bit in closedGroups, 0 for anything else. Saved, so never renumbered.
 int GroupTitleBit(int id) {
@@ -4584,11 +4615,17 @@ int GroupTitleBit(int id) {
 }
 // 2.25: groups that stay closed until they are opened: their bit in openGroups.
 int ClosedGroupBit(int id) { return id == kIdMotionDisplayHeader ? 1 : id == kIdMotionGamesHeader ? 2 : 0; }
-bool GroupOpen(int titleId) { return ClosedGroupBit(titleId) ? (g_settings.openGroups & ClosedGroupBit(titleId)) != 0 : (g_settings.closedGroups & GroupTitleBit(titleId)) == 0; }
+bool GroupOpen(int titleId) { return g_expanded || (ClosedGroupBit(titleId) ? (g_settings.openGroups & ClosedGroupBit(titleId)) != 0 : (g_settings.closedGroups & GroupTitleBit(titleId)) == 0); }   // The expanded view has room for all of them.
 bool IsCornerId(int id) { return id >= kIdCornerFirst && id < kIdCornerFirst + 4; }
 bool IsItemId(int id) { return id >= kIdItemFirst && id < kIdItemFirst + core::kOsdItemCount; }
 bool IsLatencyShowId(int id) { return id >= kIdLatencyShowFirst && id <= kIdLatencyShowFirst + core::kLatencyMetricCount; }
 bool IsSectionId(int id) { return id >= kIdSectionFirst && id < kIdSectionFirst + kSectionCount; }
+// The expanded view shows one section: the first open one, else General.
+bool SectionOpen(int index) {
+    if (!g_expanded) return g_sectionOpen[static_cast<size_t>(index)];
+    const auto open = std::find(g_sectionOpen.begin(), g_sectionOpen.end(), true);
+    return index == (open == g_sectionOpen.end() ? 0 : static_cast<int>(open - g_sectionOpen.begin()));
+}
 bool IsPresetId(int id) { return id >= kIdPresetFirst && id < kIdPresetFirst + core::kOsdPresetCount; }
 bool IsGroupId(int id) { return id >= kIdGroupFirst && id < kIdGroupFirst + core::kOsdGroupCount; }
 bool IsGroupAllId(int id) { return id >= kIdGroupAllFirst && id < kIdGroupAllFirst + core::kOsdGroupCount; }
@@ -4606,12 +4643,28 @@ bool IsCheckId(int id) { return id == kIdPacingAuto || id == kIdHideTearing || I
 int OverviewMinHeight();
 void SetVisible(HWND control, bool visible);
 
+// The expanded view (2.25): every page in cards, two columns where they fit. Card padding, the gap between cards and
+// the window's own margin, in DIP as everything else.
+int CardPad() { return Ui(12); }
+int CardGap() { return Ui(12); }
+int PageMargin() { return Ui(g_expanded ? 20 : 12); }
+int BaseW() { return g_expanded ? kExpandedClientW : kBaseClientW; }
+int BaseH() { return g_expanded ? kExpandedClientH : kBaseClientH; }
+int TabRowH() { return g_expanded ? Ui(44) : RowH(); }
+int PagesTop() { return g_expanded ? TabRowH() + Ui(16) : Ui(12) + RowH() + Ui(12); }
+int TabW(int tab) { return TextWidth(TabLabel(tab), g_boldFont) + Ui(22); }   // In the expanded view.
+
 int GsyncSideBySideWidth();
 int ComboWidthForText(int textW);
+int ExperimentalCardW();
+int FlickerCardW();
 // 1.90: the load-based cap's row (Experimental build only).
 constexpr int kSwitchW = 40;
 constexpr const wchar_t* kHideTearingText = L"Hide tearing (experimental)";   // 2.24, the same.
 constexpr const wchar_t* kLoadCapText = L"Lower the cap (experimental)";
+constexpr const wchar_t* kBanWarning = L"Warning: may trigger anti-cheat in online games";
+constexpr const wchar_t* kHideTearingShort = L"Hide tearing";   // In the expanded view's card Experimental.
+constexpr const wchar_t* kLoadCapShort = L"Lower the cap";
 std::wstring LoadCapLowText(int fps) { return L"to " + std::to_wstring(fps) + L" fps"; }
 
 bool WindowsHdrOn();   // The HDR tab's switch.
@@ -4625,6 +4678,14 @@ int LoadCapColumn();
 int MinimumClientWidth() {
     const int labelW = OverviewColumn();
     const int limiterRow = labelW + 3 * std::max({Ui(56), UiTextWidth(L"NVIDIA") + Ui(20), TextWidth(L"Low latency", g_boldFont) + Ui(12), TextWidth(L"Recommended", g_boldFont) + Ui(12)});
+    if (g_expanded) {
+        // The Overview's two cards, the tabs, and the G-SYNC tab's lists beside Flicker fix.
+        int tabs = 0;
+        if (g_settingsWindow && g_boldFont) for (int i = 0; i < kTabCount; ++i) tabs += TabW(i);
+        const int overview = limiterRow + 2 * CardPad() + (kExperimentalBuild ? CardGap() + ExperimentalCardW() : 0);
+        const int gsync = g_settingsWindow && g_uiFont ? GsyncSideBySideWidth() + 2 * CardPad() + CardGap() + FlickerCardW() : 0;
+        return std::max({Ui(320), tabs, overview, gsync}) + 2 * PageMargin();
+    }
     const int bottomRow = 2 * std::max(ButtonW(L"Find conflicts"), TextWidth(L"Update to 99.99.9999", g_boldFont) + Ui(24)) + Ui(8);   // Two equal buttons.
     // 1.41: every tab label (bold, as when selected) with a little room around it.
     int tabRow = 0;
@@ -4639,7 +4700,7 @@ int MinimumClientWidth() {
 
 // Smallest client size: that width and the Overview stack (OverviewMinHeight).
 SIZE MinimumClientSize() {
-    return {MinimumClientWidth(), Ui(12) + RowH() + Ui(12) + OverviewMinHeight() + Ui(16)};
+    return {MinimumClientWidth(), PagesTop() + OverviewMinHeight() + Ui(16)};
 }
 
 using SetPreferredAppModeFn = int (WINAPI*)(int);
@@ -4695,8 +4756,10 @@ void RecreateUiFont() {
     if (g_controls.motionList) SendMessageW(g_controls.motionList, LB_SETITEMHEIGHT, 0, MotionRowH());
     for (HWND list : {g_controls.exclusions, g_controls.allow}) if (list) SendMessageW(list, LB_SETITEMHEIGHT, 0, RowH());
     SyncUpdateButton();   // Bold while it names a newer version.
+    for (const auto& [key, title] : g_cardTitles) SendMessageW(title, WM_SETFONT, reinterpret_cast<WPARAM>(g_headFont), FALSE);
+    if (!g_expanded) for (HWND bold : {g_controls.hdrModsHeader, g_controls.presetHeader}) if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);   // Names of rows in the expanded view.
     for (HWND bold : {g_controls.gameName, g_controls.presentationGrade, g_controls.exclusionsLabel, g_controls.allowLabel,
-                      g_controls.hdrGameHeader, g_controls.hdrModsHeader, g_controls.presetHeader})
+                      g_controls.hdrGameHeader})
         if (bold) SendMessageW(bold, WM_SETFONT, reinterpret_cast<WPARAM>(g_boldFont), FALSE);
     // Owner-drawn combo boxes (all of them, 1.22): the closed box and the list rows follow the font. Sliders (all, 2.15): the circle.
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM) -> BOOL {
@@ -4740,10 +4803,10 @@ int MinimumClientWidthAt100() {
     if (g_uiZoom == 100 || !g_uiFont) return MinimumClientWidth();
     static UINT cachedDpi = 0;
     static std::wstring cachedKeys;
-    static bool cachedTabs = false;
+    static bool cachedTabs = false, cachedExpanded = false;
     static int cached = 0;
     const bool tabs = g_settingsWindow && g_boldFont;
-    if (cached && cachedDpi == g_windowDpi && cachedKeys == g_settings.hotkey && cachedTabs == tabs) return cached;
+    if (cached && cachedDpi == g_windowDpi && cachedKeys == g_settings.hotkey && cachedTabs == tabs && cachedExpanded == g_expanded) return cached;
     const UINT dpi = g_uiDpi;
     HFONT ui = g_uiFont, bold = g_boldFont;
     g_uiDpi = g_windowDpi;
@@ -4753,27 +4816,27 @@ int MinimumClientWidthAt100() {
     if (g_uiFont) DeleteObject(g_uiFont);
     if (g_boldFont) DeleteObject(g_boldFont);
     g_uiDpi = dpi; g_uiFont = ui; g_boldFont = bold;
-    cachedDpi = g_windowDpi; cachedKeys = g_settings.hotkey; cachedTabs = tabs; cached = width;
+    cachedDpi = g_windowDpi; cachedKeys = g_settings.hotkey; cachedTabs = tabs; cachedExpanded = g_expanded; cached = width;
     return width;
 }
 
-// Client width at 100%, in pixels at the window's DPI: kBaseClientW, or wider when the
+// Client width at 100%, in pixels at the window's DPI: BaseW, or wider when the
 // tab row or the Overview's fixed rows need it (a long shortcut name). 1.63: the
 // width at 100% counts at every text size, so the window at 125% is at least 125%
 // as wide as at 100% (with the short Alt+F shortcut the tab row sets the width,
 // and its bold text grows by less than the text size); and wider still where the
 // text at this size needs more than that.
 int BaseClientWidth() {
-    const int at100 = std::max(MulDiv(kBaseClientW, static_cast<int>(g_windowDpi), 96), MinimumClientWidthAt100());
-    const int here = MulDiv(std::max(Ui(kBaseClientW), MinimumClientWidth()), 100, g_uiZoom);
+    const int at100 = std::max(MulDiv(BaseW(), static_cast<int>(g_windowDpi), 96), MinimumClientWidthAt100());
+    const int here = MulDiv(std::max(Ui(BaseW()), MinimumClientWidth()), 100, g_uiZoom);
     return std::max({1, at100, here});
 }
 
 // Height that shows the whole Overview at the current zoom. Shorter windows scroll it.
-int FullClientHeight() { return std::max(Ui(kBaseClientH), static_cast<int>(MinimumClientSize().cy)); }
+int FullClientHeight() { return std::max(Ui(BaseH()), static_cast<int>(MinimumClientSize().cy)); }
 
 // Shortest the window may get at the current zoom: the tabs and a few rows of the page.
-int SmallestClientHeight() { return Ui(12) + RowH() + Ui(12) + Ui(140) + Ui(16); }
+int SmallestClientHeight() { return PagesTop() + Ui(140) + Ui(16); }
 
 // Largest zoom whose width fits the screen the window is on.
 int MaxUiZoom(HWND window) {
@@ -4798,11 +4861,25 @@ void ApplyUiZoom(int zoom) {
     RecreateUiFont();
 }
 
+void SyncView();
+
+// The expanded view, or the compact one where the screen is too narrow for it even at the smallest size a window is
+// dragged to (80%). True when the view changed.
+bool ChooseView(HWND window) {
+    const bool was = g_expanded;
+    g_expanded = g_settings.expandedView;
+    const RECT work = WorkAreaOf(window);
+    if (g_expanded && !core::ViewFits(static_cast<int>(work.right - work.left) - FrameExtra(window).cx, BaseClientWidth(), kMinUiZoom)) g_expanded = false;
+    if (g_expanded != was) SyncView();
+    return g_expanded != was;
+}
+
 // The window at its default size for the text size: the whole Overview, as tall as the
 // screen allows. anchorBottomRight keeps the bottom-right corner (the default place);
 // otherwise the top-left corner stays. Always inside the work area.
 void ApplyDefaultWindowSize(HWND window, bool anchorBottomRight) {
     if (!window || !g_controls.tabs[0]) return;
+    ChooseView(window);
     ApplyUiZoom(std::min(g_settings.textSize, MaxUiZoom(window)));
     const SIZE extra = FrameExtra(window);
     const RECT work = WorkAreaOf(window);
@@ -4866,7 +4943,7 @@ void PaintButton(const DRAWITEMSTRUCT* draw) {
     const bool pressed = (draw->itemState & ODS_SELECTED) != 0;
     const bool disabled = (draw->itemState & ODS_DISABLED) != 0;
     const bool hovered = draw->hwndItem == g_hoverButton && !disabled;
-    Fill(draw->hDC, draw->rcItem, PageBg());
+    Fill(draw->hDC, draw->rcItem, Behind(draw->hwndItem));
     COLORREF fill = hovered ? HoverBg() : SurfaceBg();
     if (pressed) fill = g_settings.darkMode ? RGB(34, 38, 45) : RGB(214, 219, 226);
     const bool accent = draw->CtlID == kIdUpdate && UpdateOffered();   // Solid blue while there is a newer version.
@@ -5106,7 +5183,7 @@ void PaintCheck(const DRAWITEMSTRUCT* draw) {
     // Soft-disabled (1.38): looks unavailable but keeps its tooltip, which says why.
     const bool unavailable = (draw->itemState & ODS_DISABLED) != 0 || IsSoftDisabled(id);
     const bool hovered = draw->hwndItem == g_hoverButton && !IsSoftDisabled(id);
-    Fill(draw->hDC, draw->rcItem, PageBg());
+    Fill(draw->hDC, draw->rcItem, Behind(draw->hwndItem));
     const int box = Ui(16);
     const int top = (draw->rcItem.top + draw->rcItem.bottom - box) / 2;
     // 2.13: at the row's left edge, in line with the labels above and below it.
@@ -5131,6 +5208,20 @@ void PaintCheck(const DRAWITEMSTRUCT* draw) {
 // Settings section header: chevron and title; the whole row toggles the section.
 void PaintSection(const DRAWITEMSTRUCT* draw, bool open) {
     const bool hovered = draw->hwndItem == g_hoverButton;
+    if (g_expanded && IsSectionId(static_cast<int>(draw->CtlID))) {   // The list of sections at the left of the page.
+        Fill(draw->hDC, draw->rcItem, PageBg());
+        const COLORREF fill = open ? (g_settings.darkMode ? RGB(58, 66, 82) : RGB(214, 226, 245)) : hovered ? HoverBg() : PageBg();
+        RoundFill(draw->hDC, draw->rcItem, fill, fill, Ui(6));
+        if (open) Fill(draw->hDC, RECT{draw->rcItem.left, draw->rcItem.top + Ui(9), draw->rcItem.left + Ui(3), draw->rcItem.bottom - Ui(9)}, AccentColor());
+        SetBkMode(draw->hDC, TRANSPARENT);
+        SetTextColor(draw->hDC, TextColor());
+        HGDIOBJ old = SelectObject(draw->hDC, open ? g_boldFont : g_uiFont);
+        RECT label = draw->rcItem; label.left += Ui(12); label.right -= Ui(4);
+        DrawTextW(draw->hDC, ControlText(draw->hwndItem).c_str(), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        SelectObject(draw->hDC, old);
+        if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) FocusRing(draw->hDC, draw->rcItem);
+        return;
+    }
     Fill(draw->hDC, draw->rcItem, hovered ? HoverBg() : SurfaceBg());
     SetBkMode(draw->hDC, TRANSPARENT);
     SetTextColor(draw->hDC, MutedColor());
@@ -5148,7 +5239,7 @@ void PaintSection(const DRAWITEMSTRUCT* draw, bool open) {
 // A group on the Overlay tab (2.15): "3 of 11" and a chevron at the right; a click shows or hides its items.
 void PaintGroupOpener(const DRAWITEMSTRUCT* draw, int group) {
     const bool hovered = draw->hwndItem == g_hoverButton;
-    Fill(draw->hDC, draw->rcItem, PageBg());
+    Fill(draw->hDC, draw->rcItem, Behind(draw->hwndItem));
     SetBkMode(draw->hDC, TRANSPARENT);
     SetTextColor(draw->hDC, hovered ? TextColor() : MutedColor());
     int on = 0, all = 0;
@@ -5165,7 +5256,7 @@ void PaintGroupOpener(const DRAWITEMSTRUCT* draw, int group) {
 void PaintCorner(const DRAWITEMSTRUCT* draw, int index) {
     const bool selected = static_cast<int>(g_settings.corner) == index;
     const bool hovered = draw->hwndItem == g_hoverButton;
-    Fill(draw->hDC, draw->rcItem, PageBg());
+    Fill(draw->hDC, draw->rcItem, Behind(draw->hwndItem));
     Fill(draw->hDC, draw->rcItem, selected ? AccentFill() : hovered ? HoverBg() : SurfaceBg());
     Frame(draw->hDC, draw->rcItem, selected ? AccentFill() : BorderColor(), std::max(1, Ui(1)));
     const int dot = Ui(6), inset = Ui(4);
@@ -5320,10 +5411,10 @@ void PaintSwitchRow(const DRAWITEMSTRUCT* draw) {
     if (IsOverlaySwitchId(id)) left = OverlayColumn();
     if (id == kIdPacingAuto) left = OverviewColumn();
     if (id == kIdHideTearing || id == kIdLoadCap) left = LoadCapColumn();
-    if (IsFlickerAppId(id)) left = draw->rcItem.right - draw->rcItem.left - Ui(kSwitchW);   // A list of names and switches: at its right edge.
+    if (IsFlickerAppId(id) || (g_expanded && (id == kIdHideTearing || id == kIdLoadCap))) left = draw->rcItem.right - draw->rcItem.left - Ui(kSwitchW);   // A list of names and switches: at its right edge.
     if (IsSettingsSwitchId(id)) left = SettingsColumn(id == kIdAboutAuto ? kAboutSection : id == kIdInGameKeysOn ? 1 : id == kIdCapNewGames || id == kIdGpuCut ? 5 : 0);
     if (id == kIdExpOverlayBlock || id == kIdExpBgApps) left = MaxTextWidth({kExpOverlayBlockName, kExpBgAppsName}) + Ui(14);
-    Fill(draw->hDC, draw->rcItem, PageBg());
+    Fill(draw->hDC, draw->rcItem, Behind(draw->hwndItem));
     RECT name = draw->rcItem;
     name.right = name.left + left - Ui(8);
     SetBkMode(draw->hDC, TRANSPARENT);
@@ -5343,7 +5434,7 @@ LRESULT CustomDrawSlider(NMCUSTOMDRAW* draw) {
     if (draw->dwItemSpec == TBCD_TICS) return CDRF_SKIPDEFAULT;
     if (draw->dwItemSpec == TBCD_CHANNEL) {
         RECT client{}; GetClientRect(slider, &client);
-        Fill(draw->hdc, client, PageBg());
+        Fill(draw->hdc, client, Behind(slider));
         RECT thumb{}; SendMessageW(slider, TBM_GETTHUMBRECT, 0, reinterpret_cast<LPARAM>(&thumb));
         const int mid = (draw->rc.top + draw->rc.bottom) / 2;
         const int half = std::max(1, Ui(2));
@@ -5599,7 +5690,7 @@ LRESULT CALLBACK WheelToPageSubclassProc(HWND window, UINT message, WPARAM wPara
 }
 
 void PaintGroupDragGap(HDC dc);
-void PaintFlickerBox(HDC dc);
+void PaintPageBoxes(HDC dc, int tab);
 std::array<std::vector<std::wstring>, 2> g_listedApps;   // The rows: ignored, never ignored.
 void GroupAnimTick();
 constexpr UINT_PTR kGroupAnimTimerId = 77;
@@ -5631,9 +5722,22 @@ LRESULT CALLBACK PageSubclassProc(HWND window, UINT message, WPARAM wParam, LPAR
     }
     if (message == WM_ERASEBKGND) {
         RECT rect{}; GetClientRect(window, &rect);
-        FillRect(reinterpret_cast<HDC>(wParam), &rect, g_pageBrush);
-        if (tab == kOverlayTab) PaintGroupDragGap(reinterpret_cast<HDC>(wParam));
-        if (tab == kGsyncTab) PaintFlickerBox(reinterpret_cast<HDC>(wParam));
+        HDC dc = reinterpret_cast<HDC>(wParam);
+        const auto paint = [&](HDC to) {
+            FillRect(to, &rect, g_pageBrush);
+            PaintPageBoxes(to, tab);
+            if (tab == kOverlayTab) PaintGroupDragGap(to);
+        };
+        if (!g_expanded) { paint(dc); return 1; }
+        // The cards cover most of the page: drawn off screen first, so that it never shows without them.
+        RECT clip{}; if (GetClipBox(dc, &clip) == NULLREGION) return 1;
+        HDC memory = CreateCompatibleDC(dc);
+        HBITMAP bitmap = CreateCompatibleBitmap(dc, std::max(1L, clip.right - clip.left), std::max(1L, clip.bottom - clip.top));
+        HGDIOBJ old = SelectObject(memory, bitmap);
+        SetViewportOrgEx(memory, -clip.left, -clip.top, nullptr);
+        paint(memory);
+        BitBlt(dc, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top, memory, clip.left, clip.top, SRCCOPY);
+        SelectObject(memory, old); DeleteObject(bitmap); DeleteDC(memory);
         return 1;
     }
     if (message == WM_TIMER && wParam == kGroupAnimTimerId) { GroupAnimTick(); return 0; }
@@ -8261,8 +8365,9 @@ void PaintStatsTable(HWND window, HDC target) {
     HBITMAP bitmap = CreateCompatibleBitmap(target, width, height);
     HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
     const bool dark = g_settings.darkMode;
-    const COLORREF background = dark ? RGB(30, 33, 39) : GetSysColor(COLOR_WINDOW);
-    const COLORREF stripe = dark ? RGB(38, 42, 50) : RGB(240, 242, 245);
+    const bool card = InCard(window);
+    const COLORREF background = card ? SurfaceBg() : dark ? RGB(30, 33, 39) : GetSysColor(COLOR_WINDOW);
+    const COLORREF stripe = card ? HoverBg() : dark ? RGB(38, 42, 50) : RGB(240, 242, 245);
     const COLORREF muted = dark ? RGB(166, 174, 187) : RGB(88, 94, 104);
     const COLORREF neutral = dark ? RGB(238, 241, 245) : GetSysColor(COLOR_WINDOWTEXT);
     const COLORREF rule = dark ? RGB(62, 68, 78) : RGB(214, 218, 224);
@@ -8371,8 +8476,9 @@ void PaintLatencyTable(HWND window, HDC target) {
     HBITMAP bitmap = CreateCompatibleBitmap(target, width, height);
     HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
     const bool dark = g_settings.darkMode;
-    const COLORREF background = dark ? RGB(30, 33, 39) : GetSysColor(COLOR_WINDOW);
-    const COLORREF stripe = dark ? RGB(38, 42, 50) : RGB(240, 242, 245);
+    const bool card = InCard(window);
+    const COLORREF background = card ? SurfaceBg() : dark ? RGB(30, 33, 39) : GetSysColor(COLOR_WINDOW);
+    const COLORREF stripe = card ? HoverBg() : dark ? RGB(38, 42, 50) : RGB(240, 242, 245);
     const COLORREF muted = dark ? RGB(166, 174, 187) : RGB(88, 94, 104);
     const COLORREF neutral = dark ? RGB(238, 241, 245) : GetSysColor(COLOR_WINDOWTEXT);
     const COLORREF rule = dark ? RGB(62, 68, 78) : RGB(214, 218, 224);
@@ -8567,7 +8673,7 @@ void PaintBuffered(HWND window, HDC target, Painter paint) {
     HDC dc = CreateCompatibleDC(target);
     HBITMAP bitmap = CreateCompatibleBitmap(target, client.right, client.bottom);
     HGDIOBJ oldBitmap = SelectObject(dc, bitmap);
-    Fill(dc, client, PageBg());
+    Fill(dc, client, Behind(window));
     SetBkMode(dc, TRANSPARENT);
     paint(dc, client);
     BitBlt(target, 0, 0, client.right, client.bottom, dc, 0, 0, SRCCOPY);
@@ -8838,6 +8944,7 @@ void UpdatePresentationPage() {
     if (!g_controls.presentationGrade) return;
     SetTextIfChanged(g_controls.presentationGrade, PresentationHeading(g_snapshot));
     SetTextIfChanged(g_controls.presentationSummary, PresentationSummary(g_snapshot));
+    SetTip({g_controls.presentationGrade}, g_expanded ? PresentationSummary(g_snapshot) : std::wstring());
     const std::wstring model = PresentationModelDisplay(g_snapshot);
     const std::wstring runtime = g_snapshot.presentRuntime.empty() ? L"Unavailable" : g_snapshot.presentRuntime;
     const std::wstring mpo = g_snapshot.mpoReported ? (g_snapshot.mpoActive ? L"Active" : L"Inactive") : L"Unavailable";
@@ -8859,9 +8966,13 @@ void UpdatePresentationPage() {
 // ---------------------------------------------------------------------------
 
 int g_placeDy = 0;   // 1.36: LayoutOverview moves everything up by the Overview's scroll position.
+int g_placeDx = 0;   // 2.25: where the card being laid out starts (BeginCard).
+int g_placedBottom = 0;   // The lowest edge placed since BeginCard, before g_placeDy.
 
 void Place(HWND control, int x, int y, int w, int h) {
     if (!control) return;
+    g_placedBottom = std::max(g_placedBottom, y + h);
+    x += g_placeDx;
     y += g_placeDy;
     RECT r{};
     GetWindowRect(control, &r);
@@ -8898,6 +9009,114 @@ void SetVisible(HWND control, bool visible) {
 
 void SetVisible(std::initializer_list<HWND> controls, bool visible) {
     for (HWND control : controls) SetVisible(control, visible);
+}
+
+// ---- The expanded view's cards (2.25). A layout calls BeginCard, places a section as it does on a compact page (from 0,
+// as wide as BeginCard says), then EndCard.
+std::vector<PageBox> g_newBoxes;             // Of the layout under way.
+std::set<int> g_titlesUsed;
+enum CardTitleKey { kExperimentalTitle = 1, kEveryGameTitle, kMotionGameTitle };
+
+int BoxScroll() { return g_activeTab == kOverviewTab ? 0 : g_scroll[static_cast<size_t>(g_activeTab)]; }   // The Overview's y is never scrolled.
+
+int BeginCard(int x, int w, int& y) {
+    g_newBoxes.push_back({{x, y + BoxScroll(), x + w, 0}, true});
+    g_placeDx = x + CardPad();
+    g_placedBottom = y;
+    y += Ui(10);
+    return w - 2 * CardPad();
+}
+
+// Returns the card's place in the list, for StretchCard. y: where the next card starts.
+size_t EndCard(int& y) {
+    const int bottom = g_placedBottom + Ui(10);
+    g_placeDx = 0;
+    size_t card = g_newBoxes.size() - 1;
+    while (!g_newBoxes[card].card) --card;
+    g_newBoxes[card].r.bottom = bottom + BoxScroll();
+    y = bottom + CardGap();
+    return card;
+}
+
+void StretchCard(size_t card, int bottom) {
+    auto& r = g_newBoxes[card].r;
+    r.bottom = std::max(r.bottom, static_cast<LONG>(bottom + BoxScroll()));
+}
+
+// Cards beside each other end at the same height, unless one is so much longer that the other would be mostly empty.
+void LevelCards(size_t a, size_t b) {
+    const LONG first = g_newBoxes[a].r.bottom, second = g_newBoxes[b].r.bottom;
+    if (std::abs(first - second) > Ui(200)) return;
+    g_newBoxes[a].r.bottom = g_newBoxes[b].r.bottom = std::max(first, second);
+}
+
+// The card's title: on a compact page its group's button, here plain text, because the group is always open.
+void CardTitle(int key, const std::wstring& text, int& y, int w) {
+    HWND& title = g_cardTitles[key];
+    if (!title) {
+        title = AddControl(L"STATIC", L"", SS_LEFT | SS_CENTERIMAGE | SS_NOPREFIX | SS_ENDELLIPSIS, 0, 0, 10, 10, g_controls.pages[static_cast<size_t>(g_activeTab)], kIdCardTitle);
+        SendMessageW(title, WM_SETFONT, reinterpret_cast<WPARAM>(g_headFont), FALSE);
+    }
+    g_titlesUsed.insert(key);
+    SetTextIfChanged(title, text);
+    SetVisible(title, true);
+    Place(title, 0, y, w, RowH());
+    y += RowH() + Ui(4);
+}
+
+// A group's title on either view: the button that closes it, or the card's title.
+void GroupTitle(HWND bar, int& y, int w) {
+    SetVisible(bar, !g_expanded);
+    if (g_expanded) { CardTitle(GetDlgCtrlID(bar), ControlText(bar), y, w); return; }
+    Place(bar, 0, y, w, RowH());
+    y += RowH() + RowGap();
+}
+
+void StartBoxes() { g_newBoxes.clear(); g_titlesUsed.clear(); g_placeDx = 0; }
+
+// After a page's layout: its boxes as they are now, redrawn where they changed, and the titles of cards that left.
+void FinishBoxes(int tab) {
+    for (const auto& [key, title] : g_cardTitles) if (GetParent(title) == g_controls.pages[static_cast<size_t>(tab)] && !g_titlesUsed.count(key)) SetVisible(title, false);
+    auto& shown = g_pageBoxes[static_cast<size_t>(tab)];
+    const auto same = [](const PageBox& a, const PageBox& b) { return EqualRect(&a.r, &b.r) && a.card == b.card; };
+    const auto redraw = [&](const std::vector<PageBox>& boxes, const std::vector<PageBox>& others) {
+        for (PageBox box : boxes) {
+            if (std::any_of(others.begin(), others.end(), [&](const PageBox& other) { return same(box, other); })) continue;
+            OffsetRect(&box.r, 0, -g_scroll[static_cast<size_t>(tab)]);
+            InvalidateRect(g_controls.pages[static_cast<size_t>(tab)], &box.r, TRUE);
+        }
+    };
+    redraw(shown, g_newBoxes);
+    redraw(g_newBoxes, shown);
+    shown = g_newBoxes;
+}
+
+void PaintPageBoxes(HDC dc, int tab) {
+    for (PageBox box : g_pageBoxes[static_cast<size_t>(tab)]) {
+        OffsetRect(&box.r, 0, -g_scroll[static_cast<size_t>(tab)]);
+        if (box.card) RoundFill(dc, box.r, SurfaceBg(), CardLine(), Ui(12));
+        else if (g_expanded) Fill(dc, box.r, CardLine());   // The line over the games.
+        else Frame(dc, box.r, BorderColor(), 1);
+    }
+}
+
+// Controls whose text, font or state differs between the views.
+void SyncView() {
+    auto& c = g_controls;
+    for (auto& boxes : g_pageBoxes) boxes.clear();
+    for (const auto& [key, title] : g_cardTitles) SetVisible(title, false);
+    for (HWND bar : {c.screenHeader, c.styleHeader, c.itemsHeader, c.overlayMore, c.presentHeader, c.flickerHeader, c.amdCapHeader, c.hdrDisplayHeader, c.sdrHdrHeader, c.hdrFixHeader, c.hdrMore,
+                     c.motionDisplayHeader, c.motionGamesHeader}) SetVisible(bar, !g_expanded);
+    if (c.hideTearing) SetWindowTextW(c.hideTearing, g_expanded ? kHideTearingShort : kHideTearingText);
+    if (c.loadCap) SetWindowTextW(c.loadCap, g_expanded ? kLoadCapShort : kLoadCapText);
+    for (HWND name : {c.presetHeader, c.hdrModsHeader}) if (name) SendMessageW(name, WM_SETFONT, reinterpret_cast<WPARAM>(g_expanded ? g_uiFont : g_boldFont), FALSE);
+    if (c.motionList) {   // In a card it has no box of its own.
+        const LONG_PTR style = GetWindowLongPtrW(c.motionList, GWL_STYLE);
+        SetWindowLongPtrW(c.motionList, GWL_STYLE, g_expanded ? style & ~static_cast<LONG_PTR>(WS_BORDER) : style | WS_BORDER);
+        SetWindowPos(c.motionList, nullptr, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    }
+    g_latencyOpen = !g_expanded;   // Both can be closed and opened; what is open at first fits the window.
+    g_presentationOpen = g_expanded;
 }
 
 // Combo boxes size themselves to their item height: center the closed box in its row.
@@ -8954,7 +9173,9 @@ void PlaceCombo(HWND combo, int x, int y, int w, int row) {
     const int closed = r.bottom - r.top > 0 ? static_cast<int>(r.bottom - r.top) : row;
     const int count = std::clamp(static_cast<int>(SendMessageW(combo, CB_GETCOUNT, 0, 0)), 1, 12);
     const int listH = count * ComboListItemHeight() + 2 * GetSystemMetricsForDpi(SM_CYFIXEDFRAME, g_windowDpi) + Ui(2);
+    const int bottom = std::max(g_placedBottom, y + row);
     Place(combo, x, y + std::max(0, (row - closed) / 2), w, closed + listH);
+    g_placedBottom = bottom;   // Its height holds the list that drops down.
     const int dropW = std::max(w, ComboFitWidth(combo));
     if (SendMessageW(combo, CB_GETDROPPEDWIDTH, 0, 0) != dropW) SendMessageW(combo, CB_SETDROPPEDWIDTH, static_cast<WPARAM>(dropW), 0);
     SendMessageW(combo, CB_SETMINVISIBLE, static_cast<WPARAM>(count), 0);
@@ -8968,7 +9189,12 @@ int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font) {
 
 // Header, tiles, sparkline (68 DIP at least), limiter, cap slider, method, auto pacing, pacing, status and the bottom row, with 8/16 gaps.
 // 1.90: and the load-based cap's row in the Experimental build.
-int OverviewMinHeight() { return Ui(224) + RowH() * 6 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? 2 * (RowH() + Ui(8)) : 0); }
+int ExperimentalCardW() { return MaxTextWidth({kHideTearingShort, kLoadCapShort, L"Experimental"}) + Ui(28) + Ui(kSwitchW) + 2 * CardPad(); }
+int OverviewCardH() { return 2 * Ui(10) + 5 * RowH() + 4 * RowGap(); }
+int OverviewMinHeight() {
+    if (g_expanded) return 2 * RowH() + Ui(44) + Ui(68) + 5 * Ui(12) + OverviewCardH() + UiTextHeight() + Ui(2);
+    return Ui(224) + RowH() * 6 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? 2 * (RowH() + Ui(8)) : 0);
+}
 
 void LayoutOverviewRows(int w, int h);
 
@@ -9045,11 +9271,65 @@ void PlaceHeader() {
     SetVisible(c.notGame, canMark);
 }
 
+// The expanded view: the limiter in one card, the Experimental build's two switches in another beside it.
+void LayoutOverviewCards(int w, int h) {
+    auto& c = g_controls;
+    const int row = RowH(), gap = CardGap();
+    int y = row + gap;
+    Place(c.tiles, 0, y, w, Ui(44));
+    y += Ui(44) + gap;
+    const int sparkH = Ui(68) + std::max(0, h - OverviewMinHeight());
+    Place(c.sparkline, 0, y, w, sparkH);
+    y += sparkH + gap;
+    const int top = y;
+    const int sideW = c.loadCap ? std::max(ExperimentalCardW(), (w - gap) / 3) : 0;
+    const int inner = BeginCard(0, sideW ? w - gap - sideW : w, y);
+    const int labelW = OverviewColumn(), ctrlW = inner - labelW;
+    const auto next = [&] { y += row + RowGap(); };
+    const auto choices = [&](HWND label, HWND* buttons, int count) {
+        Place(label, 0, y, labelW, row);
+        for (int i = 0; i < count; ++i) Place(buttons[i], labelW + i * ctrlW / count, y, (i + 1) * ctrlW / count - i * ctrlW / count, row);
+        next();
+    };
+    choices(c.limiterLabel, c.modes.data(), 3);
+    const int readW = Ui(64);
+    Place(c.capLabel, 0, y, labelW, row);
+    PlaceSlider(c.capSlider, labelW, y, ctrlW - readW - RowGap(), row);
+    Place(c.capReadout, inner - readW, y, readW, row);
+    Place(c.capEdit, inner - readW, y, readW, row);
+    next();
+    choices(c.engineLabel, c.engines.data(), 3);
+    Place(c.pacingAuto, 0, y, labelW + Ui(kSwitchW), row);
+    next();
+    choices(c.pacingLabel, c.pacings.data(), NvidiaDriverHere() ? 3 : 2);
+    const size_t limiter = EndCard(y);
+    if (sideW) {
+        int sideY = top;
+        const int side = BeginCard(w - sideW, sideW, sideY);
+        CardTitle(kExperimentalTitle, L"Experimental", sideY, side);
+        Place(c.hideTearing, 0, sideY, side, row);
+        sideY += row + RowGap();
+        Place(c.loadCap, 0, sideY, side, row);
+        sideY += row + RowGap();
+        const int lowW = std::min(side, ComboFitWidth(c.loadCapLow));   // Its lowest cap, under its switch while it is on.
+        PlaceCombo(c.loadCapLow, side - lowW, sideY, lowW, row);
+        SetVisible(c.loadCapLow, LimiterHasGame() && CheckState(kIdLoadCap));
+        LevelCards(limiter, EndCard(sideY));
+    }
+    Place(c.limiterStatus, 0, y, w, UiTextHeight() + Ui(2));
+    y = h - row;
+    const int half = (w - RowGap()) / 2;
+    Place(c.checkOverlays, 0, y, half, row);
+    Place(c.update, w - half, y, half, row);
+}
+
 void LayoutOverviewRows(int w, int h) {
     auto& c = g_controls;
     const int row = RowH();
     g_overviewWidth = w;
+    StartBoxes();
     PlaceHeader();
+    if (g_expanded) { LayoutOverviewCards(w, h); FinishBoxes(kOverviewTab); return; }
     int y = row + Ui(8);
     Place(c.tiles, 0, y, w, Ui(44));
     y += Ui(44) + Ui(8);
@@ -9109,6 +9389,7 @@ struct GroupDrag {
     int shadow = 0;            // Ghost margin for the shadow.
 } g_groupDrag;
 
+int g_groupLeft = 0, g_groupRight = 0;   // All of them, in the page.
 std::array<int, core::kOsdGroupCount> g_groupTop{}, g_groupBottom{};    // Content coordinates (set by the layout).
 std::array<int, core::kOsdGroupCount> g_groupAnimFrom{};                // Start offset of each group's slide.
 ULONGLONG g_groupAnimStart = 0;
@@ -9136,6 +9417,11 @@ int LayoutOverlayPage(int w) {
     auto& c = g_controls;
     const int row = RowH();
     int y = -g_scroll[kOverlayTab];
+    // The expanded view: two columns of cards, the overlay and its look at the left, its items and the rest at the right.
+    const int columnW = (w - CardGap()) / 2, rightX = w - columnW, top = y;
+    if (g_expanded) w = columnW - 2 * CardPad();
+    const auto begin = [&](int x) { if (g_expanded) BeginCard(x, columnW, y); };
+    size_t lookCard = 0;
     const int indent = Ui(24);   // Under a group's check box text.
     const int labelW = OverlayColumn();
     const int ctrlW = std::max(Ui(140), w - labelW);
@@ -9166,13 +9452,13 @@ int LayoutOverlayPage(int w) {
     // A group's title: a click closes or opens it. Returns whether it is open.
     auto title = [&](HWND bar, std::initializer_list<HWND> rows) {
         const bool open = GroupOpen(GetDlgCtrlID(bar));
-        Place(bar, 0, y, w, row);
-        y += row + RowGap();
+        GroupTitle(bar, y, w);
         SetVisible(rows, open);
         return open;
     };
     const bool tiles = g_settings.overlayDesign == static_cast<int>(core::OsdDesign::Tiles);
     const int slot = core::OsdStyleSlot(g_settings.overlayItems);
+    begin(0);
     if (title(c.screenHeader, {c.showOverlayLabel, c.showOverlay, c.cornerLabel, c.corners[0], c.corners[1], c.corners[2], c.corners[3], c.marginLabel, c.marginSlider, c.marginReadout})) {
         Place(c.showOverlayLabel, 0, y, labelW, row);
         Place(c.showOverlay, labelW, y, Ui(kSwitchW), row);
@@ -9187,6 +9473,8 @@ int LayoutOverlayPage(int w) {
         slider(c.marginLabel, c.marginSlider, c.marginReadout);
         y += Ui(8);
     }
+    if (g_expanded) EndCard(y);
+    begin(0);
     const bool lookOpen = title(c.styleHeader, {c.designLabel, c.designs[0], c.designs[1], c.tileThemeLabel, c.tileTheme, c.textLabel, c.textSlider, c.textReadout, c.bgLabel, c.bgSlider, c.bgReadout});
     SetVisible(c.tooTall, lookOpen && g_overlayTooTall);
     if (lookOpen) {
@@ -9201,6 +9489,10 @@ int LayoutOverlayPage(int w) {
         }
         y += Ui(8);
     }
+    if (g_expanded) lookCard = EndCard(y);
+    const int leftEnd = y;
+    if (g_expanded) y = top;
+    begin(rightX);
     const bool itemsOpen = title(c.itemsHeader, {c.presetLabel, c.presets[0], c.presets[1], c.presets[2]});
     if (itemsOpen) segments(c.presetLabel, c.presets);   // Selected while the items match it exactly.
     int widest = 0;
@@ -9294,6 +9586,7 @@ int LayoutOverlayPage(int w) {
         if (!itemsOpen) y = groupTop;
         g_groupTop[g] = groupTop + g_scroll[kOverlayTab];
         g_groupBottom[g] = y + g_scroll[kOverlayTab];
+        g_groupLeft = g_placeDx; g_groupRight = g_placeDx + w;
         if (lifted) {
             // Out of sight while its copy follows the pointer; the handle keeps the mouse capture.
             Place(c.groupLines[g], 0, 0, 0, 0);
@@ -9308,12 +9601,13 @@ int LayoutOverlayPage(int w) {
             }
         }
     }
-    if (itemsOpen) y += Ui(16);
-    Place(c.overlayMore, 0, y, w, row);
-    y += row + RowGap();
+    if (g_expanded) EndCard(y);
+    else if (itemsOpen) y += Ui(16);
+    begin(rightX);
+    GroupTitle(c.overlayMore, y, w);
     // Rarely changed. Tiles have their own grid, so Classic's rows show only there; two columns
     // need the longer lists, and always show a large FPS number.
-    const bool more = g_overlayMoreOpen;
+    const bool more = g_expanded || g_overlayMoreOpen;
     const bool layoutRow = more && !tiles && slot >= 2, sizeRow = more && !tiles && g_settings.overlayLayout == 0;
     const bool compactRow = more && !tiles && slot != 0, cardsRow = more && !tiles;
     SetVisible({c.layoutLabel, c.layouts[0], c.layouts[1]}, layoutRow);
@@ -9331,6 +9625,14 @@ int LayoutOverlayPage(int w) {
         if (cardsRow) check(c.cardsOnly);
         check(c.brandColors);
         check(c.oledShift);
+    }
+    if (g_expanded) {
+        // Reset under the look, level with the end of the right column where that is a little longer.
+        EndCard(y);
+        const int rightEnd = y - CardGap(), resetY = rightEnd - row > leftEnd && rightEnd - row < leftEnd + Ui(200) ? rightEnd - row : leftEnd;
+        StretchCard(lookCard, resetY - CardGap());
+        Place(c.resetItems, 0, resetY, columnW, row);
+        return std::max(rightEnd, resetY + row) + g_scroll[kOverlayTab];
     }
     // Reset sits at the end of the page, after everything it resets.
     y += Ui(8);
@@ -9370,6 +9672,9 @@ int FlowButtons(const std::vector<HWND>& buttons, int y, int w) {
     return y - gap;
 }
 
+// How much of the page on screen shows at once.
+int PageViewH() { RECT r{}; GetClientRect(g_controls.pages[static_cast<size_t>(g_activeTab)], &r); return r.bottom; }
+
 int LayoutAnalyzerPage(int w) {
     auto& c = g_controls;
     const int row = RowH(), line = UiTextHeight();
@@ -9377,12 +9682,30 @@ int LayoutAnalyzerPage(int w) {
     const int statusH = UiWrappedTextHeight(ControlText(c.analyzerStatus), w);
     Place(c.analyzerStatus, 0, y, w, statusH);
     y += statusH + Ui(8);
-    Place(c.analyzerGraph, 0, y, w, Ui(120));
-    y += Ui(120) + Ui(8);
-    Place(c.analyzerLive, 0, y, w, StatsTableHeight());
-    y += StatsTableHeight() + Ui(12);
-    y = FlowButtons({c.analyzerVerify, c.analyzerExport, c.analyzerOpenLog, c.analyzerReset}, y, w) + Ui(16);
+    const std::vector<HWND> buttons{c.analyzerVerify, c.analyzerExport, c.analyzerOpenLog, c.analyzerReset};
+    // The expanded view: the graph as tall as the table leaves room for, the table in a card, the rest at its right.
+    const int full = w, sideW = (w - CardGap()) * 36 / 100, tableH = StatsTableHeight() + 2 * Ui(10);
+    // Latency closed, Presentation open and the buttons under them: what the right column takes at first.
+    const int factH = line + Ui(6), sideInner = sideW - 2 * CardPad();
+    const int sideH = 2 * (row + Ui(8)) + Ui(8) + UiWrappedTextHeight(ControlText(c.presentationGrade), sideInner, g_boldFont) + Ui(8) + 5 * factH + Ui(6) + 2 * CardGap() + 2 * row + RowGap();
+    const int graphH = g_expanded ? std::max(Ui(120), PageViewH() - (y + g_scroll[kAnalyzerTab]) - CardGap() - std::max(tableH, sideH)) : Ui(120);
+    Place(c.analyzerGraph, 0, y, w, graphH);
+    y += graphH + (g_expanded ? CardGap() : Ui(8));
+    int tableEnd = 0;
+    const auto begin = [&] { if (g_expanded) { w = BeginCard(full - sideW, sideW, y); y -= Ui(6); } };
+    if (g_expanded) {
+        int tableY = y;
+        const int inner = BeginCard(0, full - CardGap() - sideW, tableY);
+        Place(c.analyzerLive, 0, tableY, inner, StatsTableHeight());
+        EndCard(tableY);
+        tableEnd = tableY - CardGap();
+    } else {
+        Place(c.analyzerLive, 0, y, w, StatsTableHeight());
+        y += StatsTableHeight() + Ui(12);
+        y = FlowButtons(buttons, y, w) + Ui(16);
+    }
     // Latency (1.19).
+    begin();
     Place(c.latencyHeader, 0, y, w, row);
     y += row;
     const bool latencyOpen = g_latencyOpen;
@@ -9400,26 +9723,42 @@ int LayoutAnalyzerPage(int w) {
         y += hintH + Ui(8);
         y = LatencyAuto() ? FlowButtons({c.latencyClear}, y, w) : FlowButtons({c.latencyBefore, c.latencyAfter, c.latencyClear}, y, w);
     }
-    y += Ui(16);
+    if (g_expanded) { g_placedBottom -= latencyOpen ? 0 : Ui(6); EndCard(y); }
+    else y += Ui(16);
+    begin();
     Place(c.presentationHeader, 0, y, w, row);
     y += row;
     const bool open = g_presentationOpen;
-    SetVisible({c.presentationGrade, c.presentationSummary}, open);
+    SetVisible(c.presentationGrade, open);
+    SetVisible(c.presentationSummary, open && !g_expanded);   // There it is the grade's tooltip (UpdatePresentationPage).
     for (size_t i = 0; i < c.presentationLabels.size(); ++i) SetVisible({c.presentationLabels[i], c.presentationValues[i]}, open);
     if (open) {
         y += Ui(8);
         const int gradeH = UiWrappedTextHeight(ControlText(c.presentationGrade), w, g_boldFont);
         Place(c.presentationGrade, 0, y, w, gradeH);
-        y += gradeH + Ui(4);
-        const int summaryH = UiWrappedTextHeight(ControlText(c.presentationSummary), w);
-        Place(c.presentationSummary, 0, y, w, summaryH);
-        y += summaryH + Ui(8);
+        y += gradeH + (g_expanded ? Ui(8) : Ui(4));
+        if (!g_expanded) {
+            const int summaryH = UiWrappedTextHeight(ControlText(c.presentationSummary), w);
+            Place(c.presentationSummary, 0, y, w, summaryH);
+            y += summaryH + Ui(8);
+        }
         const int labelW = MaxTextWidth({L"Model", L"Runtime", L"MPO", L"MPO policy", L"Collector"}) + Ui(12);
         for (size_t i = 0; i < c.presentationLabels.size(); ++i) {
             Place(c.presentationLabels[i], 0, y, labelW, line + Ui(6));
             Place(c.presentationValues[i], labelW, y, w - labelW, line + Ui(6));
             y += line + Ui(6);
         }
+    }
+    if (g_expanded) {
+        // The buttons at the end of the right column, level with the table's end.
+        g_placedBottom -= open ? 0 : Ui(6);
+        EndCard(y);
+        y = std::max(y, tableEnd - 2 * row - RowGap());
+        for (int i = 0; i < 4; ++i) {
+            const int buttonW = (sideW - RowGap()) / 2, x = full - sideW + i % 2 * (sideW - buttonW);
+            Place(buttons[static_cast<size_t>(i)], x, y + i / 2 * (row + RowGap()), buttonW, row);
+        }
+        return std::max(y + 2 * row + RowGap(), tableEnd) + g_scroll[kAnalyzerTab];
     }
     y += Ui(8);
     return y + g_scroll[kAnalyzerTab];
@@ -10480,8 +10819,25 @@ int LayoutSettingsPage(int w) {
     const int row = RowH(), line = UiTextHeight();
     int y = -g_scroll[kSettingsTab];
     int labelW = 0, ctrlW = 0;   // Each section's own.
+    // The expanded view: the list of sections at the left, the chosen one in a card beside it.
+    const int listW = Ui(140), top = y;
+    int listEnd = y;
+    if (g_expanded)
+        for (const int index : {0, 1, 2, 3, 4, 5, 6, kAboutSection, kExperimentalSection}) {
+            if (index == kExperimentalSection && !kExperimentalBuild) continue;
+            Place(c.sections[static_cast<size_t>(index)], 0, listEnd, listW, Ui(36));
+            listEnd += Ui(38);
+        }
     auto header = [&](int index) {
         labelW = SettingsColumn(index);
+        if (g_expanded) {
+            if (!SectionOpen(index)) return false;
+            y = top;
+            w = BeginCard(listW + CardGap(), w - listW - CardGap(), y);
+            CardTitle(kIdSectionFirst, kSectionTitles[static_cast<size_t>(index)], y, w);
+            ctrlW = w - labelW;
+            return true;
+        }
         ctrlW = std::max(Ui(140), w - labelW);
         if (index > 0) y += Ui(10);
         Place(c.sections[static_cast<size_t>(index)], 0, y, w, row);
@@ -10497,6 +10853,7 @@ int LayoutSettingsPage(int w) {
     };
 
     bool open = header(0);
+    SetVisible({c.viewLabel, c.views[0], c.views[1]}, open);
     SetVisible({c.textSizeLabel, c.textSizeSlider, c.textSizeReadout, c.resetWindowSize}, open);
     SetVisible({c.themeLabel, c.themes[0], c.themes[1], c.themes[2], c.closeToTray, c.startWithWindows, c.openProfiles, c.uninstall}, open);
     SetVisible({c.restoreSettings, c.openProfilesLabel, c.restoreLabel, c.uninstallLabel}, open);
@@ -10512,6 +10869,9 @@ int LayoutSettingsPage(int w) {
         Place(c.themes[0], x, y, segW, row);
         Place(c.themes[1], x + segW, y, segW, row);
         Place(c.themes[2], x + segW * 2, y, w - x - segW * 2, row);
+        y += row + RowGap();
+        Place(c.viewLabel, 0, y, labelW, row);   // 2.25
+        for (int i = 0; i < 2; ++i) Place(c.views[i], labelW + i * ctrlW / 2, y, (i + 1) * ctrlW / 2 - i * ctrlW / 2, row);
         y += row + RowGap();
         // Text size (1.73): a slider with 5 stops and the chosen size beside it.
         {
@@ -10766,23 +11126,25 @@ int LayoutSettingsPage(int w) {
             placeLinks({c.aboutNotices});
         }
     }
+    if (g_expanded) { EndCard(y); return std::max(y - CardGap(), listEnd) + g_scroll[kSettingsTab]; }
     y += Ui(8);
     return y + g_scroll[kSettingsTab];
 }
 
 // G-SYNC tab: the driver values that decide frame doubling (LFC) and smoothing.
-RECT g_flickerBox{};   // The line around Flicker fix's list, drawn by the page.
 constexpr int kSwitchListMax = 450;   // In a wider list the switches would sit too far from their names.
 
-void PaintFlickerBox(HDC dc) {
-    if (IsRectEmpty(&g_flickerBox)) return;
-    Frame(dc, g_flickerBox, BorderColor(), 1);
-}
+int FlickerCardW() { return std::max(Ui(240), 2 * CardPad() + MaxTextWidth({L"Google Chrome", L"Microsoft Edge"}) + Ui(28) + Ui(kSwitchW)); }
 
 int LayoutGsyncPage(int w) {
     auto& c = g_controls;
     const int row = RowH();
-    int y = -g_scroll[kGsyncTab] + Ui(4);
+    int y = -g_scroll[kGsyncTab] + (g_expanded ? 0 : Ui(4));
+    // The expanded view: the driver's settings at the left, Flicker fix at the right.
+    const int top = y, sideX = w - FlickerCardW(), leftW = sideX - CardGap();
+    size_t leftCard = 0;
+    const auto begin = [&](int x, int cardW) { if (g_expanded) w = BeginCard(x, cardW, y); };
+    begin(0, leftW);
     const bool missing = GsyncMissing();
     SetVisible(c.gsyncApplyAgain, missing);
     // 1.93: an AMD or Intel card shows what its driver says, and only what works there.
@@ -10801,6 +11163,7 @@ int LayoutGsyncPage(int w) {
         }
     } else {
         SetVisible(c.gsyncHint, false);
+        if (g_expanded) CardTitle(kEveryGameTitle, L"Every game", y, w);
         const int gsyncLabelW = GsyncLabelColumnWidth();
         int comboW = 0, shownW = 0;
         for (HWND combo : c.gsyncCombos) { comboW = std::max(comboW, ComboFitWidth(combo)); shownW = std::max(shownW, ComboSelectedWidth(combo)); }
@@ -10840,9 +11203,10 @@ int LayoutGsyncPage(int w) {
     }
     // Vulkan/OpenGL present method (1.53): its own group, like Flicker fix.
     if (c.presentHeader && !other) {
-        y += Ui(8);
-        Place(c.presentHeader, 0, y, w, row);
-        y += row + RowGap();
+        if (g_expanded) leftCard = EndCard(y);
+        else y += Ui(8);
+        begin(0, leftW);
+        GroupTitle(c.presentHeader, y, w);
     }
     if (c.presentHeader && presentOpen) {
         if (const auto status = ControlText(c.presentStatus); !status.empty()) {
@@ -10857,18 +11221,18 @@ int LayoutGsyncPage(int w) {
         }
     }
     // Flicker fix (1.38): its own group, a boxed list of names and switches, the switches at its right edge (2.25, EeK).
-    const RECT oldBox = g_flickerBox;
-    g_flickerBox = {};
     const bool flicker = !other || AmdSwitchesAvailable();
+    int leftEnd = y;
     const bool flickerOpen = flicker && GroupOpen(kIdFlickerHeader);
-    SetVisible(c.flickerHeader, flicker);
+    if (!flicker) SetVisible(c.flickerHeader, false);
     SetVisible(c.flickerHint, flickerOpen && other);
     SetVisible(c.flickerAdd, flickerOpen);
     for (HWND check : c.flickerApps) SetVisible(check, flickerOpen);
     if (flicker) {
-        y += Ui(8);
-        Place(c.flickerHeader, 0, y, w, row);
-        y += row + RowGap();
+        if (g_expanded) { leftCard = EndCard(y); leftEnd = y; y = top; }
+        else y += Ui(8);
+        begin(sideX, FlickerCardW());
+        GroupTitle(c.flickerHeader, y, w);
     }
     if (!flickerOpen) {
         SetVisible(c.flickerRemove, false);
@@ -10879,13 +11243,16 @@ int LayoutGsyncPage(int w) {
             Place(c.flickerHint, 0, y, w, hintH);
             y += hintH + Ui(8);
         }
-        const int itemH = RowH(), pad = Ui(12), top = y;
-        y += Ui(4);
-        for (HWND check : c.flickerApps) { Place(check, pad, y, std::min(w, Ui(kSwitchListMax)) - 2 * pad, itemH); y += itemH; }
-        y += Ui(4);
-        if (!c.flickerApps.empty()) g_flickerBox = {0, top, w, y};
+        const int itemH = RowH(), pad = g_expanded ? 0 : Ui(12), listTop = y;
+        if (!g_expanded) y += Ui(4);
+        for (HWND check : c.flickerApps) { Place(check, pad, y, std::min(w, Ui(kSwitchListMax)) - 2 * pad, itemH); y += itemH + (g_expanded ? RowGap() : 0); }
+        if (!g_expanded) y += Ui(4);
+        if (!g_expanded && !c.flickerApps.empty()) g_newBoxes.push_back({{0, listTop + BoxScroll(), w, y + BoxScroll()}, false});
         SetVisible(c.flickerRemove, FlickerRemovable());
-        y = FlickerRemovable() ? FlowButtons({c.flickerAdd, c.flickerRemove}, y + RowGap(), w) : FlowButtons({c.flickerAdd}, y + RowGap(), w);
+        if (g_expanded) {   // One below the other, as wide as the card.
+            for (HWND button : {c.flickerAdd, c.flickerRemove}) if (button == c.flickerAdd || FlickerRemovable()) { Place(button, 0, y, w, row); y += row + RowGap(); }
+            y -= RowGap();
+        } else y = FlickerRemovable() ? FlowButtons({c.flickerAdd, c.flickerRemove}, y + RowGap(), w) : FlowButtons({c.flickerAdd}, y + RowGap(), w);
         const auto status = ControlText(c.flickerStatus);
         SetVisible(c.flickerStatus, !status.empty());
         if (!status.empty()) {
@@ -10895,18 +11262,24 @@ int LayoutGsyncPage(int w) {
         }
         y += Ui(8);
     }
-    if (!EqualRect(&oldBox, &g_flickerBox))
-        for (RECT box : {oldBox, g_flickerBox}) InvalidateRect(c.pages[kGsyncTab], &box, TRUE);
+    if (g_expanded) {
+        const size_t last = EndCard(y);
+        if (flicker && !(c.amdCap && AmdSwitchesAvailable())) LevelCards(leftCard, last);
+        y = std::max(y, leftEnd);
+    }
     // Driver cap on an AMD card (1.93).
     if (c.amdCap) {
         const bool shown = AmdSwitchesAvailable();
         const bool open = shown && GroupOpen(kIdAmdCapHeader);
-        SetVisible(c.amdCapHeader, shown);
+        if (!shown) SetVisible(c.amdCapHeader, false);
         SetVisible({c.amdCap, c.amdCapHint}, open);
         if (shown) {
-            y += Ui(8);
-            Place(c.amdCapHeader, 0, y, w, row);
-            y += row + RowGap();
+            const int rightEnd = y;
+            if (g_expanded) y = leftEnd;
+            else y += Ui(8);
+            begin(0, leftW);
+            GroupTitle(c.amdCapHeader, y, w);
+            leftEnd = rightEnd;
         }
         if (open) {
             const int hintH = UiWrappedTextHeight(ControlText(c.amdCapHint), w);
@@ -10916,7 +11289,9 @@ int LayoutGsyncPage(int w) {
             Place(c.amdCap, 0, y, w, itemH);
             y += itemH + Ui(8);
         }
+        if (shown && g_expanded) { EndCard(y); y = std::max(y, leftEnd); }
     }
+    if (g_expanded) return y - CardGap() + g_scroll[kGsyncTab];
     y += Ui(8);
     return y + g_scroll[kGsyncTab];
 }
@@ -11933,6 +12308,12 @@ MotionRowParts MotionRowPartsFor(int width) {
     p.arrowX = width - Ui(24);
     p.modeX = p.arrowX - Ui(4) - MaxTextWidth({L"Steady Motion", L"Black Frames", L"CRT Beam", L"Display Strobing"});
     p.switchX = p.modeX - Ui(12) - Ui(kSwitchW);
+    if (g_expanded) {   // Wide: the switches in a column right after the longest name, then the modes.
+        int longest = Ui(140);
+        for (const auto& game : g_motionGames) longest = std::max(longest, UiTextWidth(game.name.c_str()));
+        p.switchX = std::min(p.switchX, Ui(12) + longest + Ui(20));
+        p.modeX = p.switchX + Ui(kSwitchW) + Ui(24);
+    }
     p.nameW = p.switchX - Ui(12) - Ui(8);
     return p;
 }
@@ -11956,7 +12337,7 @@ void PaintMotionRow(const DRAWITEMSTRUCT* draw) {
     if (index >= g_motionGames.size()) return;
     const auto& game = g_motionGames[index];
     PaintRow(draw, [&](HDC dc, const RECT& r) {
-        Fill(dc, r, g_hotRow == std::pair(draw->hwndItem, static_cast<int>(index)) ? HoverBg() : PageBg());
+        Fill(dc, r, g_hotRow == std::pair(draw->hwndItem, static_cast<int>(index)) ? HoverBg() : Behind(draw->hwndItem));
         const auto parts = MotionRowPartsFor(r.right);
         const auto text = [&](const std::wstring& what, int left, int right, COLORREF color) {
             RECT at{left, 0, right, r.bottom};
@@ -11982,7 +12363,7 @@ void PaintListedApp(const DRAWITEMSTRUCT* draw) {
     if (!none && draw->itemID >= rows.size()) return;
     PaintRow(draw, [&](HDC dc, const RECT& r) {
         const bool hot = !none && g_hotRow == std::pair(draw->hwndItem, static_cast<int>(draw->itemID));
-        Fill(dc, r, hot ? HoverBg() : PageBg());
+        Fill(dc, r, hot ? HoverBg() : Behind(draw->hwndItem));
         const int box = Ui(16), top = (r.top + r.bottom - box) / 2;
         RECT text{r.left + Ui(12), r.top, r.right - Ui(8), r.bottom};
         if (!none) {
@@ -12317,7 +12698,7 @@ void SetUpDisplayStrobe() {
 int LayoutMotionPage(int w) {
     auto& c = g_controls;
     const int row = RowH(), line = UiTextHeight(), head = UiWrappedTextHeight(L"A", w, g_headFont);
-    int y = -g_scroll[kMotionTab] + Ui(4);
+    int y = -g_scroll[kMotionTab] + (g_expanded ? 0 : Ui(4));
     auto text = [&](HWND control, int gap) {
         const int h = UiWrappedTextHeight(ControlText(control), w);
         Place(control, 0, y, w, h);
@@ -12325,6 +12706,7 @@ int LayoutMotionPage(int w) {
     };
     const int titleW = TextWidth(ControlText(c.motionTitle), g_headFont) + Ui(1);
     Place(c.motionTitle, 0, y, titleW, head);
+    const int titleY = y;
     y += head + PlaceLearnMore(core::Guide::Motion, titleW - Ui(1), y, head, w, g_headFont) + Ui(6);
     SetVisible(c.motionHint, !MotionClarityAvailable());
     if (!MotionClarityAvailable()) {
@@ -12335,7 +12717,15 @@ int LayoutMotionPage(int w) {
         text(c.motionHint, Ui(8));
         return y + g_scroll[kMotionTab];
     }
-    text(c.motionBan, Ui(10));
+    const int banX = titleW + Ui(12) + UiTextWidth(ControlText(GuideLink(core::Guide::Motion)).c_str()) + Ui(20), banW = UiTextWidth(kBanWarning) + Ui(2);
+    if (g_expanded && banX + banW <= w) {   // On the title's line, its capitals level with the title's.
+        Place(c.motionBan, banX, titleY + (head - line) / 2 + static_cast<int>(std::lround(CapitalsDrop(g_headFont) - CapitalsDrop(g_uiFont))), banW, line);
+        y += Ui(6);
+    } else text(c.motionBan, Ui(10));
+    // The expanded view: the game and the display's settings side by side, the other games below them.
+    const int full = w, columnW = (w - CardGap()) / 2, top = y;
+    size_t gameCard = 0;
+    if (g_expanded) w = BeginCard(0, columnW, y);
     const auto game = MotionGame();
     const auto mode = ShownMotionMode();
     const bool on = mode != core::MotionMode::Off, strobes = core::MotionStrobes(mode);   // Steady Motion has none of the strobing settings.
@@ -12358,7 +12748,7 @@ int LayoutMotionPage(int w) {
                 rateTextW = std::max(rateTextW, UiTextWidth(core::MotionRateLabel(m, rate).c_str()));
     int comboW = std::max({ComboFitWidth(c.motionMode), ComboWidthForText(rateTextW), ComboFitWidth(c.motionScan), ComboFitWidth(c.motionGamma), ComboFitWidth(c.motionPanel)});
     const int labelW = MotionColumn();
-    const bool stacked = labelW + comboW > w;
+    const bool stacked = !g_expanded && labelW + comboW > w;   // The expanded view's cards have room for what is chosen; its list opens wider.
     comboW = stacked ? w : w - labelW;   // To the page's right edge, as on the other tabs.
     auto pair = [&](HWND label, HWND control) {
         if (stacked) {
@@ -12393,11 +12783,17 @@ int LayoutMotionPage(int w) {
         if (gainInfo) text(c.motionGainInfo, Ui(10));
     }
     auto section = [&](HWND header, int id) {
-        y += Ui(2);
-        Place(header, 0, y, w, row);
-        y += row + RowGap();
+        if (!g_expanded) y += Ui(2);
+        GroupTitle(header, y, w);
         return GroupOpen(id);
     };
+    int gameEnd = y;
+    if (g_expanded) {
+        gameCard = EndCard(y);
+        gameEnd = y;
+        y = top;
+        BeginCard(full - columnW, columnW, y);
+    }
     const bool display = section(c.motionDisplayHeader, kIdMotionDisplayHeader);
     SetVisible({c.motionPanelLabel, c.motionPanel, c.motionGammaLabel, c.motionGamma, c.motionStrobeLine, c.motionStrobeSetup, c.motionTest, GuideLink(core::Guide::Strobing)}, display);
     const bool compare = display && MotionRuns(game) != core::MotionMode::Off;
@@ -12412,22 +12808,40 @@ int LayoutMotionPage(int w) {
         y += line + PlaceLearnMore(core::Guide::Strobing, strobeH > line ? w : strobeW - Ui(1), y, line, w) + Ui(8);
         for (HWND button : {c.motionStrobeSetup, c.motionTest}) { Place(button, 0, y, w, row); y += row + RowGap(); }
     }
+    if (g_expanded) {
+        const size_t displayCard = EndCard(y);
+        LevelCards(gameCard, displayCard);
+        y = std::max(y, gameEnd);
+    }
     const int games = MotionGamesCount();
-    SetVisible(c.motionGamesHeader, games > 0);
+    if (games <= 0) SetVisible(c.motionGamesHeader, false);
+    if (games > 0 && g_expanded) w = BeginCard(0, full, y);
+    const int listTitleY = y;
     const bool list = games > 0 && section(c.motionGamesHeader, kIdMotionGamesHeader);
     const int shown = static_cast<int>(g_motionGames.size());
     SetVisible(c.motionSort, list);
     SetVisible(c.motionList, list && shown > 0);
     SetVisible(c.motionListEmpty, list && shown == 0);
     if (list) {
-        Place(c.motionSort, 0, y, w, row);
-        y += row + RowGap();
+        // In the expanded view the sorting is in the title's line, and the list takes what the page has left.
+        if (g_expanded) { const int sortW = std::min(w / 2, columnW - CardPad()); Place(g_cardTitles[kIdMotionGamesHeader], 0, listTitleY, w - sortW - Ui(12), row); Place(c.motionSort, w - sortW, listTitleY, sortW, row); }
+        else { Place(c.motionSort, 0, y, w, row); y += row + RowGap(); }
         if (shown > 0) {
-            const int h = std::min(shown, 6) * MotionRowH() + 2;
-            Place(c.motionList, 0, y, w, h);
-            y += h + RowGap();
+            if (g_expanded) {   // From edge to edge of its card, under a line.
+                const int rule = std::max(1, Ui(1)), room = PageViewH() - (y + g_scroll[kMotionTab]) - rule - Ui(6);
+                const int h = std::min(shown, std::max(3, room / MotionRowH())) * MotionRowH();
+                g_newBoxes.push_back({{0, y + BoxScroll(), full, y + BoxScroll() + rule}, false});
+                Place(c.motionList, rule - CardPad(), y + rule, full - 2 * rule, h);
+                y += rule + h;
+                g_placedBottom = y - Ui(4);   // EndCard adds its 10: 6 is what the corners take.
+            } else {
+                const int h = std::min(shown, 6) * MotionRowH() + 2;
+                Place(c.motionList, 0, y, w, h);
+                y += h + RowGap();
+            }
         } else text(c.motionListEmpty, RowGap());
     }
+    if (g_expanded) { if (games > 0) EndCard(y); return y - CardGap() + g_scroll[kMotionTab]; }
     return y + Ui(8) + g_scroll[kMotionTab];
 }
 
@@ -13243,7 +13657,7 @@ int LayoutHdrPage(int w) {
     auto& c = g_controls;
     const int row = RowH();
     const int line = UiTextHeight();
-    int y = -g_scroll[kHdrTab] + Ui(4);
+    int y = -g_scroll[kHdrTab] + (g_expanded ? 0 : Ui(4));
     auto text = [&](HWND control, int gap) {
         const auto value = ControlText(control);
         SetVisible(control, !value.empty());
@@ -13257,19 +13671,41 @@ int LayoutHdrPage(int w) {
         y += line + Ui(6);
     };
     // The game first, like the Motion tab, then groups that close with their title (2.15).
+    auto title = [&](HWND bar) {
+        GroupTitle(bar, y, w);
+        return GroupOpen(GetDlgCtrlID(bar));
+    };
+    // The expanded view: Windows HDR on top, then the game, then two columns of cards.
+    const int full = w, columnW = (w - CardGap()) / 2;
+    SetVisible({c.hdrSwitch, c.hdrSwitchNote, c.hdrNotes, c.hdrCalibrate, c.hdrWindowsSettings}, GroupOpen(kIdHdrDisplayHeader));
+    if (g_expanded) {
+        SetVisible(c.hdrDisplayHeader, false);
+        w = BeginCard(0, full, y);
+        const int buttonW = std::max(ButtonW(L"Calibrate again"), ButtonW(ControlText(c.hdrWindowsSettings).c_str()));
+        Place(c.hdrSwitch, 0, y, HdrColumn() + Ui(kSwitchW), row);
+        Place(c.hdrCalibrate, w - 2 * buttonW - RowGap(), y, buttonW, row);
+        Place(c.hdrWindowsSettings, w - buttonW, y, buttonW, row);
+        y += row + RowGap();
+        text(c.hdrSwitchNote, Ui(8));
+        text(c.hdrNotes, Ui(8));
+        EndCard(y);
+        w = full;
+    }
     text(c.hdrWarnings, Ui(14));
     Place(c.hdrGameHeader, 0, y, w, line + Ui(4));
+    if (g_expanded) {   // One warning for both cards of game settings, beside the game's name where there is room.
+        const int nameW = TextWidth(ControlText(c.hdrGameHeader), g_boldFont) + Ui(2), warnW = UiTextWidth(kBanWarning) + Ui(2);
+        const bool beside = nameW + Ui(20) + warnW <= w;
+        if (beside) Place(c.hdrGameHeader, 0, y, nameW, line + Ui(4));
+        else y += line + Ui(6);
+        SetVisible(c.sdrHdrHint, true);
+        Place(c.sdrHdrHint, beside ? nameW + Ui(20) : 0, y + Ui(2), warnW, line);
+    }
     y += line + Ui(6);
     text(c.hdrGame, Ui(8));
     text(c.hdrGameNotes, Ui(8));
     y += Ui(4);
-    auto title = [&](HWND bar) {
-        Place(bar, 0, y, w, row);
-        y += row + RowGap();
-        return GroupOpen(GetDlgCtrlID(bar));
-    };
-    const bool displayOpen = title(c.hdrDisplayHeader);
-    SetVisible({c.hdrSwitch, c.hdrSwitchNote, c.hdrNotes, c.hdrCalibrate, c.hdrWindowsSettings}, displayOpen);
+    const bool displayOpen = !g_expanded && title(c.hdrDisplayHeader);
     if (displayOpen) {
         Place(c.hdrSwitch, 0, y, w, row);
         y += row + RowGap();
@@ -13284,7 +13720,7 @@ int LayoutHdrPage(int w) {
     const int labelW = HdrColumn() - indent;
     auto check = [&](HWND control, int left) { Place(control, left, y, w - left, row); y += row; };
     auto label = [&](HWND control, int controlW) {   // Returns where its control starts.
-        const bool stacked = indent + labelW + controlW > w;
+        const bool stacked = !g_expanded && indent + labelW + controlW > w;
         Place(control, indent, y, stacked ? w - indent : labelW, stacked ? line + Ui(4) : row);
         if (stacked) y += line + Ui(6);
         return stacked ? indent : indent + labelW;
@@ -13311,12 +13747,16 @@ int LayoutHdrPage(int w) {
         SetVisible(control, !value.empty());
         if (!value.empty()) note(control);
     };
+    const int top = y;
+    size_t sdrCard = 0;
+    if (g_expanded) w = BeginCard(0, columnW, y);
     // SDR to HDR (1.43).
     {
         const bool open = title(c.sdrHdrHeader);
-        SetVisible({c.sdrHdrHint, c.sdrHdrOn, c.sdrHdrStatus, GuideLink(core::Guide::Hdr)}, open);
+        if (!g_expanded) SetVisible(c.sdrHdrHint, open);
+        SetVisible({c.sdrHdrOn, c.sdrHdrStatus, GuideLink(core::Guide::Hdr)}, open);
         if (open) {
-            text(c.sdrHdrHint, Ui(4));
+            if (!g_expanded) text(c.sdrHdrHint, Ui(4));
             Place(c.sdrHdrOn, 0, y, std::min(w, HdrColumn() + Ui(kSwitchW)), row);
             y += row + PlaceLearnMore(core::Guide::Hdr, HdrColumn() + Ui(kSwitchW), y, row, w);
             y += RowGap();
@@ -13337,12 +13777,20 @@ int LayoutHdrPage(int w) {
         }
         if (open) y += Ui(8);
     }
+    int leftEnd = y;
+    if (g_expanded) {
+        sdrCard = EndCard(y);
+        leftEnd = y;
+        y = top;
+        BeginCard(full - columnW, columnW, y);
+    }
     // Fixes for HDR games (1.42).
     {
         const bool open = title(c.hdrFixHeader);
-        SetVisible({c.hdrFixHint, c.hdrFixOn, c.hdrFixStatus}, open);
+        SetVisible(c.hdrFixHint, open && !g_expanded);
+        SetVisible({c.hdrFixOn, c.hdrFixStatus}, open);
         if (open) {
-            text(c.hdrFixHint, Ui(4));
+            if (!g_expanded) text(c.hdrFixHint, Ui(4));
             check(c.hdrFixOn, 0);
             y += RowGap();
             status(c.hdrFixStatus);
@@ -13364,20 +13812,30 @@ int LayoutHdrPage(int w) {
         if (open) y += Ui(8);
     }
     // Files made by others, one step away (2.15): ReShade presets (1.44) and HDR mods (1.41).
-    Place(c.hdrMore, 0, y, w, row);
-    y += row + RowGap();
-    SetVisible({c.presetHeader, c.presetImport, c.presetStatus, c.hdrModsHeader, c.hdrFind, c.hdrModsStatus, c.hdrModsWarnings}, g_hdrMoreOpen);
-    if (!g_hdrMoreOpen) for (HWND link : c.hdrModLinks) SetVisible(link, false);
-    if (g_hdrMoreOpen) {
-        header(c.presetHeader);
+    if (g_expanded) { EndCard(y); BeginCard(full - columnW, columnW, y); }
+    const bool moreOpen = g_expanded || g_hdrMoreOpen;
+    GroupTitle(c.hdrMore, y, w);
+    SetVisible({c.presetHeader, c.presetImport, c.presetStatus, c.hdrModsHeader, c.hdrFind, c.hdrModsStatus, c.hdrModsWarnings}, moreOpen);
+    if (!moreOpen) for (HWND link : c.hdrModLinks) SetVisible(link, false);
+    const int nameW = MaxTextWidth({L"ReShade presets", L"HDR mods"}) + Ui(14);   // In front of their buttons, in the expanded view.
+    const auto named = [&](HWND name, HWND button) {
+        Place(name, 0, y, nameW, row);
+        Place(button, nameW, y, w - nameW, row);
+        y += row + RowGap();
+    };
+    if (moreOpen) {
+        if (!g_expanded) header(c.presetHeader);
         const int single = std::min(w, std::max(ButtonW(ControlText(c.presetImport).c_str()), ButtonW(ControlText(c.hdrFind).c_str())));   // Each alone in its row, equally wide (2.19).
-        Place(c.presetImport, 0, y, single, row);
-        y += row + Ui(8);
+        if (g_expanded) named(c.presetHeader, c.presetImport);
+        else { Place(c.presetImport, 0, y, single, row); y += row + Ui(8); }
         text(c.presetStatus, Ui(8));
-        y += Ui(12);
-        header(c.hdrModsHeader);
-        Place(c.hdrFind, 0, y, single, row);
-        y += row + Ui(8);
+        if (g_expanded) named(c.hdrModsHeader, c.hdrFind);
+        else {
+            y += Ui(12);
+            header(c.hdrModsHeader);
+            Place(c.hdrFind, 0, y, single, row);
+            y += row + Ui(8);
+        }
         text(c.hdrModsStatus, Ui(8));
         std::vector<HWND> links;
         for (size_t i = 0; i < c.hdrModLinks.size(); ++i) {
@@ -13388,11 +13846,16 @@ int LayoutHdrPage(int w) {
         if (!links.empty()) y = FlowButtons(links, y, w) + Ui(8);   // Equally wide (2.19); a mod's name that is longer ends in "…".
         text(c.hdrModsWarnings, Ui(8));
     }
+    if (g_expanded) {
+        LevelCards(sdrCard, EndCard(y));
+        return std::max(y, leftEnd) - CardGap() + g_scroll[kHdrTab];
+    }
     y += Ui(12);
     return y + g_scroll[kHdrTab];
 }
 
 int LayoutScrollContent(int tab, int w) {
+    StartBoxes();
     switch (tab) {
     case kOverlayTab: return LayoutOverlayPage(w);
     case kAnalyzerTab: return LayoutAnalyzerPage(w);
@@ -13418,7 +13881,8 @@ void LayoutScrollPage(int tab) {
         // The scroll bar hides when everything fits, but keeps its width, so nothing moves sideways when a
         // section opens. Content stops 16 DIP short of it, so right-aligned text never touches it.
         const int beside = static_cast<int>(whole.right - whole.left) - GetSystemMetricsForDpi(SM_CXVSCROLL, g_windowDpi);
-        const int content = LayoutScrollContent(tab, std::max(Ui(40), beside - Ui(16)));
+        const int bar = static_cast<int>(whole.right - whole.left) - beside;   // The expanded view: the same margin at both sides, the scroll bar inside it.
+        const int content = LayoutScrollContent(tab, std::max(Ui(40), g_expanded ? beside + bar - std::max(PageMargin(), bar + Ui(3)) : beside - Ui(16)));
         g_contentHeight[static_cast<size_t>(tab)] = content;
         const int clamped = std::clamp(scroll, 0, std::max(0, content - static_cast<int>(before.bottom)));
         SCROLLINFO info{sizeof(info), SIF_RANGE | SIF_PAGE | SIF_POS};
@@ -13432,6 +13896,7 @@ void LayoutScrollPage(int tab) {
         scroll = clamped;
         if (stable) break;
     }
+    FinishBoxes(tab);
 }
 
 void ScrollPage(int tab, int position) {
@@ -13456,7 +13921,7 @@ void LayoutSettingsControls(HWND window) {
     if (!g_controls.tabs[0]) return;
     RECT client{}; GetClientRect(window, &client);
     const int width = client.right, height = client.bottom;
-    const int pad = Ui(12), row = RowH();
+    const int pad = PageMargin(), row = RowH();
     // Each tab as wide as its bold label, plus an equal share of what is left.
     std::array<int, kTabCount> labelW{};
     int used = 0;
@@ -13464,11 +13929,11 @@ void LayoutSettingsControls(HWND window) {
     const int spare = std::max(0, width - pad * 2 - used) / kTabCount;
     int x = pad;
     for (int i = 0; i < kTabCount; ++i) {
-        const int tabW = i == kTabCount - 1 ? width - pad - x : labelW[static_cast<size_t>(i)] + spare;
-        Place(g_controls.tabs[static_cast<size_t>(i)], x, pad, tabW, row);
+        const int tabW = g_expanded ? TabW(i) : i == kTabCount - 1 ? width - pad - x : labelW[static_cast<size_t>(i)] + spare;
+        Place(g_controls.tabs[static_cast<size_t>(i)], g_expanded ? x - Ui(11) : x, g_expanded ? 0 : pad, tabW, TabRowH());   // Expanded: the first name in line with the page.
         x += tabW;
     }
-    const int pageY = pad + row + Ui(12);
+    const int pageY = PagesTop();
     // 16 DIP under the pages (1.36): room for the resize grip in the bottom-right corner.
     const int pageW = width - pad * 2, pageH = std::max(0, height - pageY - Ui(16));
     // Scrolling pages run to the window's right edge, so their scroll bar sits there.
@@ -13510,7 +13975,9 @@ void ApplyDarkMode() {
     if (g_allowDarkModeForWindow) g_allowDarkModeForWindow(g_settingsWindow, enabled);
     if (g_pageBrush) DeleteObject(g_pageBrush);
     if (g_editBrush) DeleteObject(g_editBrush);
+    if (g_cardBrush) DeleteObject(g_cardBrush);
     g_pageBrush = CreateSolidBrush(PageBg());
+    g_cardBrush = CreateSolidBrush(SurfaceBg());
     g_editBrush = CreateSolidBrush(g_settings.darkMode ? SurfaceBg() : RGB(255, 255, 255));
     ApplyTooltipTheme(g_tooltip);
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM) -> BOOL {
@@ -14016,9 +14483,8 @@ void GroupAnimTick() {
 void PaintGroupDragGap(HDC dc) {
     if (!g_groupDrag.active) return;
     const size_t g = static_cast<size_t>(g_groupDrag.group);
-    RECT page{}; GetClientRect(g_controls.pages[kOverlayTab], &page);
     const int top = g_groupTop[g] + GroupAnimOffset(g) - g_scroll[kOverlayTab] + Ui(4);
-    const RECT gap{0, top, page.right, top + g_groupDrag.groupH - Ui(4)};
+    const RECT gap{g_groupLeft, top, g_groupRight, top + g_groupDrag.groupH - Ui(4)};
     const COLORREF a = AccentColor(), b = PageBg();
     const COLORREF color = RGB((GetRValue(a) * 4 + GetRValue(b) * 6) / 10, (GetGValue(a) * 4 + GetGValue(b) * 6) / 10, (GetBValue(a) * 4 + GetBValue(b) * 6) / 10);
     const int t = std::max(1, Ui(1)), dash = Ui(4), space = Ui(3);
@@ -14098,8 +14564,7 @@ void BeginGroupDrag() {
     auto& d = g_groupDrag;
     const size_t g = static_cast<size_t>(d.group);
     HWND page = g_controls.pages[kOverlayTab];
-    RECT page_{}; GetClientRect(page, &page_);
-    RECT r{0, g_groupTop[g] - g_scroll[kOverlayTab] + Ui(4), page_.right, g_groupBottom[g] - g_scroll[kOverlayTab]};
+    RECT r{g_groupLeft, g_groupTop[g] - g_scroll[kOverlayTab] + Ui(4), g_groupRight, g_groupBottom[g] - g_scroll[kOverlayTab]};
     d.groupH = g_groupBottom[g] - g_groupTop[g];
     MapWindowPoints(page, nullptr, reinterpret_cast<POINT*>(&r), 2);
     d.grabY = d.press.y - r.top;
@@ -14217,11 +14682,11 @@ LRESULT CALLBACK GroupGripSubclassProc(HWND window, UINT message, WPARAM wParam,
         PAINTSTRUCT ps{};
         HDC dc = BeginPaint(window, &ps);
         RECT r{}; GetClientRect(window, &r);
-        Fill(dc, r, PageBg());
+        Fill(dc, r, Behind(window));
         const bool hot = GetCapture() == window || window == g_hoverButton;
         if (hot) {
             // A subtle fill behind the dots while it can be grabbed.
-            const COLORREF a = TextColor(), b = PageBg();
+            const COLORREF a = TextColor(), b = Behind(window);
             const COLORREF fill = RGB((GetRValue(a) + GetRValue(b) * 9) / 10, (GetGValue(a) + GetGValue(b) * 9) / 10, (GetBValue(a) + GetBValue(b) * 9) / 10);
             HBRUSH brush = CreateSolidBrush(fill);
             HGDIOBJ oldBrush = SelectObject(dc, brush), oldPen = SelectObject(dc, GetStockObject(NULL_PEN));
@@ -14257,7 +14722,6 @@ LRESULT CALLBACK HandCursorSubclassProc(HWND window, UINT message, WPARAM wParam
 
 // A warning that is always there (2.25, EeK): only the word Warning in yellow, the rest muted.
 constexpr const wchar_t* kWarningWord = L"Warning:";
-constexpr const wchar_t* kBanWarning = L"Warning: may trigger anti-cheat in online games";
 COLORREF WarningColor() { return g_settings.darkMode ? kOsdWarning : FlickerRiskColorOnPage(core::FlickerRisk::Moderate); }
 
 LRESULT CALLBACK WarningSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR) {
@@ -14275,7 +14739,7 @@ LRESULT CALLBACK WarningSubclassProc(HWND window, UINT message, WPARAM wParam, L
         if (text.rfind(kWarningWord, 0) == 0) {   // Drawn again over its own place.
             RECT word = client;
             DrawTextW(dc, kWarningWord, -1, &word, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX | DT_CALCRECT);
-            Fill(dc, word, PageBg());
+            Fill(dc, word, Behind(window));
             SetTextColor(dc, WarningColor());
             DrawTextW(dc, kWarningWord, -1, &word, DT_LEFT | DT_SINGLELINE | DT_NOPREFIX);
         }
@@ -14626,6 +15090,9 @@ void CreateSettingsControls(HWND window) {
         c.themes[0] = AddButton(p, kIdThemeFirst, L"Dark");
         c.themes[1] = AddButton(p, kIdThemeFirst + 1, L"Light");
         c.themes[2] = AddButton(p, kIdThemeFirst + 2, L"Match Windows");
+        c.viewLabel = AddLabel(p, kIdViewLabel, L"View");
+        c.views[0] = AddButton(p, kIdViewFirst, L"Compact");
+        c.views[1] = AddButton(p, kIdViewFirst + 1, L"Expanded");
         c.textSizeLabel = AddLabel(p, kIdTextSizeLabel, L"Text size");
         c.textSizeSlider = AddSlider(p, kIdTextSizeSlider, 0, static_cast<int>(kTextSizes.size()) - 1, TextSizeStop(g_settings.textSize), 1);
         c.textSizeReadout = AddLabel(p, kIdTextSizeReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
@@ -15025,6 +15492,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.closeToTray, L"Closing hides Flatline next to the clock.");
     AddTooltip(c.startWithWindows, L"Starts in the tray at sign-in.");
     AddTooltip(c.aboutAuto, L"Daily GitHub check (sees your IP). Never auto-installs.");
+    for (HWND view : c.views) AddTooltip(view, L"Window size and layout. Settings are the same in both.");
     AddTooltip(c.textSizeSlider, L"Text and window size.");
     AddTooltip(c.resetWindowSize, L"Back to default size.");
     AddTooltip(c.openProfiles, L"Settings and per-game files.");
@@ -15084,6 +15552,8 @@ void CreateSettingsControls(HWND window) {
     UpdatePresentationPage();
     UpdateAnalyzerPage(true);
     UpdateLimiterUi();
+    g_cardTitles.clear();   // Of a window that was closed.
+    SyncView();
 }
 
 bool RegisterNotGameHotkey(bool showError);
@@ -17891,7 +18361,8 @@ RECT InitialWindowRect(DWORD style, DWORD exStyle) {
     const int workW = work.right - work.left, workH = work.bottom - work.top;
     // 1.36: always the default size for the text size (a dragged size is not kept). This is a first
     // guess; ApplyDefaultWindowSize sets the exact size once the controls exist.
-    RECT frame{0, 0, MulDiv(kBaseClientW, dpi * g_settings.textSize / 100, 96), MulDiv(kBaseClientH, dpi * g_settings.textSize / 100, 96)};
+    RECT frame{0, 0, MulDiv(g_settings.expandedView ? kExpandedClientW : kBaseClientW, dpi * g_settings.textSize / 100, 96),
+               MulDiv(g_settings.expandedView ? kExpandedClientH : kBaseClientH, dpi * g_settings.textSize / 100, 96)};
     AdjustWindowRectExForDpi(&frame, style, FALSE, exStyle, static_cast<UINT>(dpi));
     int width = frame.right - frame.left;
     int height = frame.bottom - frame.top;
@@ -18048,6 +18519,14 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
     }
     if (IsSectionId(id) && click) {
         auto& open = g_sectionOpen[static_cast<size_t>(id - kIdSectionFirst)];
+        if (g_expanded) {
+            g_sectionOpen = {};
+            open = true;
+            g_listedApps = {};
+            g_scroll[kSettingsTab] = 0;
+            RefreshPage(kSettingsTab);
+            return true;
+        }
         open = !open;
         InvalidateRect(control, nullptr, FALSE);
         LayoutSettingsControls(window);
@@ -18068,6 +18547,18 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
         ApplyDarkMode();
         InvalidateAll({g_controls.themes[0], g_controls.themes[1], g_controls.themes[2]});
         SaveSettings();
+        return true;
+    }
+    if (IsViewId(id) && click) {
+        const bool expanded = id == kIdViewFirst + 1;
+        if (expanded == g_settings.expandedView) return true;
+        g_settings.expandedView = expanded;
+        SaveSettings();
+        ApplyDefaultWindowSize(window, true);   // The bottom-right corner stays, where Flatline opens.
+        ScrollFocusIntoView();
+        InvalidateAll({g_controls.views[0], g_controls.views[1]});
+        if (expanded && !g_expanded)
+            spikebuster::dialogs::ThemedMessageBox(window, L"This screen is too narrow for the expanded view. Flatline opens it on a wider one.", L"Flatline", MB_OK | MB_ICONINFORMATION);
         return true;
     }
     switch (id) {
@@ -18587,9 +19078,9 @@ HBRUSH ColorStatic(HDC dc, HWND control) {
     else if (std::find(g_mutedText.begin(), g_mutedText.end(), control) != g_mutedText.end()) color = MutedColor();
     if (!ControlEnabled(control)) color = DisabledColor();   // Labels dim this way, never disabled (EnableControl).
     SetTextColor(dc, color);
-    SetBkColor(dc, PageBg());
+    SetBkColor(dc, Behind(control));
     SetBkMode(dc, TRANSPARENT);
-    return g_pageBrush;
+    return InCard(control) ? g_cardBrush : g_pageBrush;
 }
 
 // What is only in memory until Flatline closes: the window's place, a change waiting for kSaveTimer.
@@ -18613,7 +19104,7 @@ void PaintOwnerDrawn(const DRAWITEMSTRUCT* draw) {
     if (TabIndexForId(id) >= 0) PaintTab(draw, TabIndexForId(id));
     else if (IsModeId(id) || IsEngineId(id)) PaintSegment(draw, GetWindowLongPtrW(draw->hwndItem, GWLP_USERDATA) != 0);
     else if (IsPacingId(id)) PaintSegment(draw, id - kIdPacingFirst == EffectivePacing());   // Under Auto, the one in use.
-    else if (id == kIdShowOverlay) { Fill(draw->hDC, draw->rcItem, PageBg()); DrawSwitch(draw, draw->rcItem.left, g_settings.overlayShown); }
+    else if (id == kIdShowOverlay) { Fill(draw->hDC, draw->rcItem, Behind(draw->hwndItem)); DrawSwitch(draw, draw->rcItem.left, g_settings.overlayShown); }
     else if (GroupTitleBit(id) || ClosedGroupBit(id)) PaintSection(draw, GroupOpen(id));
     else if (id == kIdMotionSort) PaintListButton(draw);
     else if (IsPresetId(id)) PaintSegment(draw, g_settings.overlayItems == core::OsdPresetMask(static_cast<core::OsdPreset>(id - kIdPresetFirst)));
@@ -18623,10 +19114,11 @@ void PaintOwnerDrawn(const DRAWITEMSTRUCT* draw) {
     else if (IsFpsSizeId(id)) PaintSegment(draw, (id - kIdFpsSizeFirst == 1) == FpsLargeSetting());
     else if (IsSpanId(id)) PaintSegment(draw, std::array<int, 3>{5, 10, 20}[static_cast<size_t>(id - kIdSpanFirst)] == g_settings.graphSpan);
     else if (IsThemeId(id)) PaintSegment(draw, id - kIdThemeFirst == g_settings.themeMode);
+    else if (IsViewId(id)) PaintSegment(draw, (id - kIdViewFirst == 1) == g_settings.expandedView);
     else if (IsCornerId(id)) PaintCorner(draw, id - kIdCornerFirst);
     else if (IsSwitchId(id)) PaintSwitchRow(draw);
     else if (IsCheckId(id)) PaintCheck(draw);
-    else if (IsSectionId(id)) PaintSection(draw, g_sectionOpen[static_cast<size_t>(id - kIdSectionFirst)]);
+    else if (IsSectionId(id)) PaintSection(draw, SectionOpen(id - kIdSectionFirst));
     else if (id == kIdPresentationHeader) PaintSection(draw, g_presentationOpen);
     else if (id == kIdLatencyHeader) PaintSection(draw, g_latencyOpen);
     else if (id == kIdOverlayMore) PaintSection(draw, g_overlayMoreOpen);
@@ -18659,6 +19151,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
     case WM_ERASEBKGND: {
         RECT rect{}; GetClientRect(window, &rect);
         FillRect(reinterpret_cast<HDC>(wParam), &rect, g_pageBrush ? g_pageBrush : static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+        if (g_expanded) Fill(reinterpret_cast<HDC>(wParam), RECT{0, TabRowH(), rect.right, TabRowH() + std::max(1, Ui(1))}, CardLine());
         return 1;
     }
     case WM_GETMINMAXINFO: {
@@ -18678,7 +19171,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         AdjustWindowRectExForDpi(&frame, style, FALSE, exStyle, dpi ? dpi : 96);
         info->ptMinTrackSize.x = frame.right - frame.left;
         info->ptMinTrackSize.y = frame.bottom - frame.top;
-        RECT widest{0, 0, std::max(static_cast<int>(minimum.cx), MulDiv(640, static_cast<int>(dpi ? dpi : 96), 96)), 0};
+        RECT widest{0, 0, std::max({static_cast<int>(minimum.cx), MulDiv(640, static_cast<int>(dpi ? dpi : 96), 96), g_settingsWindow ? MulDiv(BaseClientWidth(), g_uiZoom, 100) : 0}), 0};
         AdjustWindowRectExForDpi(&widest, style, FALSE, exStyle, dpi ? dpi : 96);
         info->ptMaxTrackSize.x = widest.right - widest.left;
         if (g_forcedUiDpi) { info->ptMaxTrackSize.x = 4000; info->ptMaxTrackSize.y = 4000; }   // --osd-preview at 300% on a small screen.
@@ -18857,6 +19350,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         const RECT* suggested = reinterpret_cast<const RECT*>(lParam);
         SetWindowPos(window, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
             suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        if (g_zoomFollowsWidth && ChooseView(window)) { ApplyDefaultWindowSize(window, false); return 0; }
         LayoutSettingsControls(window);
         RedrawWindow(window, nullptr, nullptr, RDW_INVALIDATE | RDW_ALLCHILDREN | RDW_ERASE);
         return 0;
@@ -18866,6 +19360,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         return reinterpret_cast<LRESULT>(ColorStatic(reinterpret_cast<HDC>(wParam), reinterpret_cast<HWND>(lParam)));
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORLISTBOX:
+        if (message == WM_CTLCOLORLISTBOX && InCard(reinterpret_cast<HWND>(lParam))) return reinterpret_cast<LRESULT>(g_cardBrush);
         if (g_settings.darkMode) {
             HDC dc = reinterpret_cast<HDC>(wParam);
             SetTextColor(dc, TextColor());
