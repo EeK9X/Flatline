@@ -313,7 +313,7 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
     target_include_directories(flatline_ui_test PRIVATE third_party/vulkan/include)
     target_compile_definitions(flatline_ui_test PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
     target_compile_options(flatline_ui_test PRIVATE /W4 /WX /EHsc /utf-8 /permissive-)
-    target_link_libraries(flatline_ui_test PRIVATE dwmapi shell32 ole32 oleaut32 user32 gdi32)
+    target_link_libraries(flatline_ui_test PRIVATE dwmapi shell32 ole32 oleaut32 oleacc user32 gdi32)
     target_compile_features(flatline_ui_test PRIVATE cxx_std_20)
     # Stand-in AMD and Intel driver for the UI test's --other-gpu run. Not shipped.
     add_library(fake_gpu_driver SHARED tests/ui/fake_gpu_driver.cpp)

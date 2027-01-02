@@ -25,6 +25,7 @@ none
 - Fixed: with Steady motion, menu highlights, scrolling text and parts of pixel art characters juddered when moving up or down
 - Fixed: the display check of Black frames and CRT beam could end early because of a stumble right after you pick a mode. A failing check takes about half a minute
 - Fixed: starting a game with "Make this game HDR" on now turns Windows HDR on, instead of asking you to restart every time
+- Switches no longer have the word "On" or "Off" beside them. Screen readers still say it
 - Fixed: buttons, check boxes and switches flickered when the pointer moved over them
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
 - Includes everything in Stable 2.19

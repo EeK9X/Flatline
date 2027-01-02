@@ -8,6 +8,7 @@
 #include <uxtheme.h>
 #include <shlobj.h>
 #include <shobjidl.h>
+#include <oleacc.h>
 #include <taskschd.h>
 #include <tlhelp32.h>
 #include <psapi.h>
@@ -5193,7 +5194,23 @@ void FillDisc(HDC dc, double cx, double cy, double radius, COLORREF color) {
     }
 }
 
-// An on / off switch, 40 by 20, with its state in words next to it. In the middle of the row, starting at `left`.
+// A switch shows its state only by its look (2.24, EeK), so screen readers get it in the name: "Close to tray, on".
+void NameSwitch(HWND control, bool on) {
+    static std::map<HWND, std::wstring> given;
+    const std::wstring name = ControlText(control) + (on ? L", on" : L", off");
+    if (given[control] == name) return;
+    given[control] = name;
+    static IAccPropServices* names = [] {
+        IAccPropServices* made = nullptr;
+        return SUCCEEDED(CoCreateInstance(__uuidof(CAccPropServices), nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&made))) ? made : nullptr;
+    }();
+    if (!names) return;
+    constexpr GUID kName{0x608d3df8, 0x8128, 0x4aa7, {0xa4, 0x28, 0xf5, 0x5e, 0x49, 0x26, 0x72, 0x91}};   // PROPID_ACC_NAME.
+    names->SetHwndPropStr(control, static_cast<DWORD>(OBJID_CLIENT), CHILDID_SELF, kName, name.c_str());
+    NotifyWinEvent(EVENT_OBJECT_NAMECHANGE, control, OBJID_CLIENT, CHILDID_SELF);
+}
+
+// An on / off switch, 40 by 20. In the middle of the row, starting at `left`.
 constexpr int kSwitchW = 40;
 void DrawSwitch(const DRAWITEMSTRUCT* draw, int left, bool on) {
     HDC dc = draw->hDC;
@@ -5206,18 +5223,12 @@ void DrawSwitch(const DRAWITEMSTRUCT* draw, int left, bool on) {
         FillDisc(dc, left + w - h / 2.0, cy, radius, color);
         Fill(dc, RECT{left + h / 2, top + inset, left + w - h / 2, top + h - inset}, color);
     };
-    pill(0, filled ? AccentFill() : disabled ? DisabledColor() : BorderColor());
-    if (!filled) pill(std::max(1, Ui(1)), draw->hwndItem == g_hoverButton && !disabled ? HoverBg() : SurfaceBg());
+    const bool focus = (draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT);   // A thicker edge, like a slider's circle.
+    pill(0, focus ? TextColor() : filled ? AccentFill() : disabled ? DisabledColor() : BorderColor());
+    if (filled) { if (focus) pill(std::max(1, Ui(2)), AccentFill()); }
+    else pill(std::max(1, Ui(focus ? 2 : 1)), draw->hwndItem == g_hoverButton && !disabled ? HoverBg() : SurfaceBg());
     FillDisc(dc, on ? left + w - h / 2.0 : left + h / 2.0, top + h / 2.0, Ui(6), filled ? RGB(255, 255, 255) : disabled ? DisabledColor() : MutedColor());
-    SetBkMode(dc, TRANSPARENT);
-    SetTextColor(dc, disabled ? DisabledColor() : TextColor());
-    RECT state = row; state.left = left + w + Ui(12);
-    DrawTextW(dc, on ? L"On" : L"Off", -1, &state, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
-    if ((draw->itemState & ODS_FOCUS) && !(draw->itemState & ODS_NOFOCUSRECT)) {   // Around the word, like a check box.
-        state.right = std::min<LONG>(row.right, state.left + UiTextWidth(L"Off") + Ui(6));
-        state.left -= Ui(6);
-        FocusRing(dc, state, CLR_INVALID, 0);
-    }
+    NameSwitch(draw->hwndItem, on);
 }
 
 int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font = nullptr);
@@ -8550,7 +8561,7 @@ void SyncShowOverlay() {
     const std::wstring name = key.empty() || UiTextWidth(full.c_str()) > Ui(130) ? std::wstring(L"Overlay") : full;
     const bool renamed = ControlText(g_controls.showOverlayLabel) != name;
     SetTextIfChanged(g_controls.showOverlayLabel, name);
-    SetTextIfChanged(g_controls.showOverlay, g_settings.overlayShown ? L"On" : L"Off");
+    SetTextIfChanged(g_controls.showOverlay, name);   // Not drawn: for screen readers.
     InvalidateRect(g_controls.showOverlay, nullptr, FALSE);
     if (renamed && g_activeTab == kOverlayTab) LayoutSettingsControls(g_settingsWindow);   // The names' column follows the longest.
 }
@@ -8949,14 +8960,14 @@ void LayoutOverviewRows(int w, int h) {
     Place(c.engineLabel, 0, y, labelW, row);
     for (int i = 0; i < 3; ++i) Place(c.engines[static_cast<size_t>(i)], labelW + i * segW, y, i == 2 ? w - labelW - 2 * segW : segW, row);
     y += row + Ui(8);
-    Place(c.pacingAuto, 0, y, labelW + Ui(kSwitchW) + Ui(12) + UiTextWidth(L"Off") + Ui(8), row);
+    Place(c.pacingAuto, 0, y, labelW + Ui(kSwitchW), row);
     y += row + Ui(8);
     Place(c.pacingLabel, 0, y, labelW, row);
     const int choices = NvidiaDriverHere() ? 3 : 2, choiceW = choices == 3 ? segW : (w - labelW) / 2;
     for (int i = 0; i < choices; ++i) Place(c.pacings[static_cast<size_t>(i)], labelW + i * choiceW, y, i == choices - 1 ? w - labelW - i * choiceW : choiceW, row);
     y += row + Ui(8);
     if (c.hideTearing) {
-        Place(c.hideTearing, 0, y, UiTextWidth(kHideTearingText) + Ui(14) + Ui(kSwitchW) + Ui(12) + UiTextWidth(L"Off") + Ui(8), row);
+        Place(c.hideTearing, 0, y, UiTextWidth(kHideTearingText) + Ui(14) + Ui(kSwitchW), row);
         y += row + Ui(8);
     }
     if (c.loadCap) {
@@ -9053,7 +9064,7 @@ int LayoutOverlayPage(int w) {
     const int slot = core::OsdStyleSlot(g_settings.overlayItems);
     if (title(c.screenHeader, {c.showOverlayLabel, c.showOverlay, c.cornerLabel, c.corners[0], c.corners[1], c.corners[2], c.corners[3], c.marginLabel, c.marginSlider, c.marginReadout})) {
         Place(c.showOverlayLabel, 0, y, labelW, row);
-        Place(c.showOverlay, labelW, y, Ui(kSwitchW) + Ui(12) + MaxTextWidth({L"On", L"Off"}) + Ui(8), row);   // The switch and its text.
+        Place(c.showOverlay, labelW, y, Ui(kSwitchW), row);
         y += row + RowGap();
         // Four small squares, placed like the screen's corners.
         const int cornerW = Ui(28), cornerH = Ui(20), cornerGap = Ui(4), cornersH = 2 * cornerH + cornerGap;
@@ -14166,7 +14177,7 @@ void CreateSettingsControls(HWND window) {
         // Made in the order they are read, which is the Tab key's order too.
         c.screenHeader = AddButton(p, kIdScreenHeader, L"On-Screen Display");
         c.showOverlayLabel = AddLabel(p, kIdShowOverlayLabel, L"Overlay");
-        c.showOverlay = AddButton(p, kIdShowOverlay, L"On");
+        c.showOverlay = AddButton(p, kIdShowOverlay, L"Overlay");
         c.cornerLabel = AddLabel(p, kIdCornerLabel, L"Position");
         for (int i = 0; i < 4; ++i) c.corners[static_cast<size_t>(i)] = AddButton(p, kIdCornerFirst + i, L"");
         c.marginLabel = AddLabel(p, kIdMarginLabel, L"Margin");

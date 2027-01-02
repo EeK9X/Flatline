@@ -20,6 +20,7 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <taskschd.h>
+#include <oleacc.h>
 
 #include <cstdio>
 #include <cwctype>
@@ -315,6 +316,21 @@ int Shot(HWND hwnd, const std::wstring& name) {
     return n ? static_cast<int>(sum / n / 100) : -1;
 }
 
+// The name a screen reader gets for a control.
+std::wstring SpokenName(HWND hwnd) {
+    IAccessible* accessible = nullptr;
+    if (FAILED(AccessibleObjectFromWindow(hwnd, static_cast<DWORD>(OBJID_CLIENT), IID_PPV_ARGS(&accessible))) || !accessible) return L"";
+    VARIANT self{};
+    self.vt = VT_I4;
+    self.lVal = CHILDID_SELF;
+    BSTR name = nullptr;
+    accessible->get_accName(self, &name);
+    accessible->Release();
+    const std::wstring text = name ? name : L"";
+    SysFreeString(name);
+    return text;
+}
+
 // How many light lines 1 to 40 pixels wide cross a window's row at `percent` of its height (0 when one is wider).
 int LightLines(HWND hwnd, int percent) {
     int w = 0, h = 0;
@@ -476,6 +492,50 @@ int WordCount(const std::wstring& text) {
     int count = 0;
     for (std::wstring word; in >> word;) count += std::any_of(word.begin(), word.end(), [](wchar_t c) { return iswalnum(c) != 0; });
     return count;
+}
+
+// 2.24 (EeK): a switch has no "On" or "Off" beside it, so the last thing drawn in its row is the 40 DIP switch itself, and
+// a screen reader gets the state in its name. Gives one line per miss; `seen` counts the switches looked at.
+std::vector<std::wstring> SwitchProblems(HWND main, HWND page, UINT dpi, int& seen) {
+    LayoutPage p{page, {}};
+    EnumChildWindows(page, CollectLayout, reinterpret_cast<LPARAM>(&p));
+    int w = 0, h = 0;
+    const auto pixels = Capture(main, w, h);
+    RECT window{};
+    GetWindowRect(main, &window);
+    std::vector<std::wstring> problems;
+    for (const auto& item : p.items) {
+        if (!item.onOff && item.id != kIdShowOverlay) continue;
+        ++seen;
+        HWND control = Control(main, item.id);
+        const std::wstring state = SendMessageW(control, BM_GETCHECK, 0, 0) == BST_CHECKED ? L", on" : L", off", spoken = SpokenName(control);
+        const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;   // Wine can't give a control another name.
+        if (!wine && spoken != item.label + state) problems.push_back(L"\"" + item.label + L"\" is read as \"" + spoken + L"\"");
+        RECT r{}, visible{};
+        GetWindowRect(control, &r);
+        GetWindowRect(page, &visible);
+        if (pixels.empty() || r.top < visible.top || r.bottom > visible.bottom) continue;   // Scrolled out of sight.
+        OffsetRect(&r, -window.left, -window.top);
+        if (r.left < 0 || r.top < 0 || r.right > w || r.bottom > h) continue;
+        const auto at = [&](LONG x, LONG y) { return pixels[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)]; };
+        const uint32_t empty = at(r.right - 1, r.top + 1);
+        const auto drawn = [&](LONG x) {
+            for (LONG y = r.top + 1; y < r.bottom - 1; ++y) {
+                const uint32_t c = at(x, y);
+                int off = 0;
+                for (int shift : {0, 8, 16}) off += std::abs(static_cast<int>((c >> shift) & 255) - static_cast<int>((empty >> shift) & 255));
+                if (off > 24) return true;
+            }
+            return false;
+        };
+        LONG end = r.right;
+        while (end > r.left && !drawn(end - 1)) --end;
+        LONG start = end;
+        while (start > r.left && drawn(start - 1)) --start;
+        const int dips = MulDiv(static_cast<int>(end - start), 96, static_cast<int>(dpi));
+        if (dips < 36 || dips > 44) problems.push_back(std::to_wstring(dips) + L" DIP wide is the last thing in the row of \"" + item.label + L"\", not the switch");
+    }
+    return problems;
 }
 
 // The circle's size of every slider, on screen or not (2.15: the HDR tab's had their own).
@@ -1630,12 +1690,11 @@ int wmain(int argc, wchar_t** argv) {
         Check(across > 0 && across == down && corners[0].top == corners[1].top && corners[0].left == corners[2].left && corners[3].left == corners[1].left && corners[3].top == corners[2].top
                   && corners[0].left == top(kIdDesignFirst).left, L"Overlay: the four corners are an even square that starts where the rows start");
         const auto shows = [&] { return SendMessageW(Control(main, kIdShowOverlay), BM_GETCHECK, 0, 0) == BST_CHECKED; };
-        const auto says = [&](const wchar_t* text) { return Text(Control(main, kIdShowOverlay)) == text; };
-        const bool before = shows() && says(L"On");
+        const bool before = shows();
         Click(main, kIdShowOverlay, 800);
-        Check(before && !shows() && says(L"Off"), L"Overlay: its switch turns the overlay off and says Off");
+        Check(before && !shows(), L"Overlay: its switch turns the overlay off");
         Click(main, kIdShowOverlay, 800);
-        Check(shows() && says(L"On"), L"Overlay: its switch turns the overlay on again");
+        Check(shows(), L"Overlay: its switch turns the overlay on again");
         // Each group closes with its title. All start open.
         const int titles[][2] = {{kIdScreenHeader, kIdCornerLabel}, {kIdLookHeader, kIdDesignFirst}, {kIdItemsHeader, kIdGroupFirst}};
         for (const auto& [group, inside] : titles) {
@@ -1780,6 +1839,10 @@ int wmain(int argc, wchar_t** argv) {
             const auto problems = LayoutProblems(page, dpi);
             Check(page && problems.empty(), L"layout, " + what + L": spacing, sizes, edges, columns and text length (" + std::to_wstring(problems.size()) + L" misses)");
             for (const auto& problem : problems) Log(L"    " + problem);
+            int switches = 0;
+            const auto wrong = SwitchProblems(main, page, dpi, switches);
+            if (switches) Check(wrong.empty(), L"switches, " + what + L": no word beside the " + std::to_wstring(switches) + L", and their state in their name");
+            for (const auto& problem : wrong) Log(L"    " + problem);
         };
         if (tab == kHdrTab || tab == kGsyncTab) {
             // 2.15: the groups close with their title, as on the Overlay tab.
@@ -2250,6 +2313,10 @@ int wmain(int argc, wchar_t** argv) {
         const auto motionLayout = LayoutProblems(motionPage, dpi);
         Check(motionPage && motionLayout.empty(), L"layout, Motion (on): spacing, sizes, edges, columns and text length (" + std::to_wstring(motionLayout.size()) + L" misses)");
         for (const auto& problem : motionLayout) Log(L"    " + problem);
+        int motionSwitches = 0;
+        const auto wrongSwitches = SwitchProblems(main, motionPage, dpi, motionSwitches);
+        Check(motionSwitches > 0 && wrongSwitches.empty(), L"switches, Motion (on): no word beside them, and their state in their name");
+        for (const auto& problem : wrongSwitches) Log(L"    " + problem);
         Shot(main, L"02-tab-4-motion-on-dark");
         Click(main, kIdExpMotion, 1000);
         Check(motionMode && !IsWindowVisible(motionMode) && motionHint && Contains(Text(motionHint), L"Motion clarity is off"), L"Motion: its switch turns it off again");

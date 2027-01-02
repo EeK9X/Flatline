@@ -153,7 +153,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     restart. The items are in groups that open with a click, a setting shows only while the item or style it belongs to is on,
     and the rest is under More options (2.15). UI: Overview and Overlay rows.
 74. On/off settings of their own are switches: the overlay, Windows HDR, the two HDR features of a game, motion clarity, the
-    in-game shortcuts, the two features that stop other apps, input lag, and the ones in More options, General, Limiter and About (2.15). UI: each one's own clicks.
+    in-game shortcuts, the two features that stop other apps, input lag, and the ones in More options, General, Limiter and About (2.15). No word says "On" or "Off" beside them; a screen reader gets it in the name (2.24).
+    UI: each one's own clicks, Every tab (switches).
 75. The HDR and G-SYNC tabs' groups close with their title too, a list or field starts right after its column's longest name,
     and Choose overlays shows only while its feature is on (2.15). UI: Every tab (layout), Experimental section.
 71. The overlay's graph marks a frame yellow, or red past its top, by the Analyzer's spike rule, against the frames before it: a
