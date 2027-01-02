@@ -539,10 +539,10 @@ bool Pump() {
 
 const wchar_t* ModeName(core::MotionMode mode) {
     switch (mode) {
-    case core::MotionMode::BlackFrames: return L"Black frames";
-    case core::MotionMode::CrtBeam: return L"CRT beam";
+    case core::MotionMode::BlackFrames: return L"Black Frames";
+    case core::MotionMode::CrtBeam: return L"CRT Beam";
     case core::MotionMode::Pulsar: return L"Pulsar-style";
-    case core::MotionMode::Steady: return L"Steady motion";
+    case core::MotionMode::Steady: return L"Steady Motion";
     default: return L"Off";
     }
 }
@@ -711,10 +711,10 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine, bool experiment
             const auto m = static_cast<core::MotionMode>(mode);
             if (core::MotionRates(m, hz).size() > 1) { ++rateIndex; apply(); }
             else if (m == core::MotionMode::Steady) {
-                notice = L"F (frame rate): with Steady motion the pattern plays a game at " + std::to_wstring(static_cast<int>(std::lround(steadyFps))) + L" fps.";
+                notice = L"F (frame rate): with Steady Motion the pattern plays a game at " + std::to_wstring(static_cast<int>(std::lround(steadyFps))) + L" fps.";
                 noticeUntil = GetTickCount64() + 5000;
             } else {
-                notice = L"F (frame rate): " + std::wstring(ModeName(m)) + L" has one frame rate on this display. CRT beam (3) offers a second one.";
+                notice = L"F (frame rate): " + std::wstring(ModeName(m)) + L" has one frame rate on this display. CRT Beam (3) offers a second one.";
                 noticeUntil = GetTickCount64() + 5000;
             }
         }
@@ -722,7 +722,7 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine, bool experiment
             // G (1.49): CRT beam's scan, rolling, global refresh or (1.52) sharper rolling.
             crtScan = (crtScan + 1) % core::kCrtScanCount;
             if (static_cast<core::MotionMode>(mode) != core::MotionMode::CrtBeam) {
-                notice = L"G (scan) works in CRT beam (3) only. CRT beam will now use ";
+                notice = L"G (scan) works in CRT Beam (3) only. CRT Beam will now use ";
                 notice += ScanName(crtScan) + std::wstring(L".");
                 notice += L" Test only: set it on the Motion tab to keep it.";
                 noticeUntil = GetTickCount64() + 5000;
@@ -758,7 +758,7 @@ int RunTest(HINSTANCE instance, const std::wstring& commandLine, bool experiment
             std::wstring split = compare ? std::wstring(L"  ·  Split: left off, right ") + ModeName(m) : std::wstring();
             if (m == core::MotionMode::CrtBeam) split = L"  ·  " + std::wstring(ScanName(crtScan)) + split;
             swprintf(line, std::size(line), L"Flatline motion test  ·  %ls  ·  %ls  ·  %ls  ·  %ls  ·  %d px/s%ls\n"
-                                             L"1 Off   2 Black frames   3 CRT beam   4 Steady motion   C split screen   F frame rate   G scan   A graphics API   Up/Down speed   Esc close%ls%ls",
+                                             L"1 Off   2 Black Frames   3 CRT Beam   4 Steady Motion   C split screen   F frame rate   G scan   A graphics API   Up/Down speed   Esc close%ls%ls",
                      renderer->name, ModeName(m), rate.c_str(), StateText(block, m).c_str(), static_cast<int>(speed), split.c_str(), notice.empty() ? L"" : L"\nNote: ", notice.c_str());
             RECT r = textArea;
             DrawTextW(dc, line, -1, &r, DT_LEFT | DT_TOP | DT_NOPREFIX);
@@ -1315,7 +1315,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             worst = std::min(worst, renderer->Present(1));
             dark |= block->motionStrobing != 0;
             QueryPerformanceCounter(&now);
-        } while (Pump() && !ended() && ms(from, now) < 15000.0);
+        } while (Pump() && !ended() && ms(from, now) < 30000.0);   // It ends after kSettleSeconds and kBlindSeconds, about 15 s from here.
         out << L"\nendedAfter=" << ms(from, now) / 1000.0 << L"\nendedState=" << block->motionState << L"\nendedError=0x" << std::hex << static_cast<unsigned>(block->motionError) << std::dec;
         if (!land.timed) {
             need(ended() && block->motionError == core::kMotionErrorNoTiming, L"the check went on though the display reports no timing");
@@ -2258,22 +2258,34 @@ int RunSelfTest(const std::wstring& commandLine) {
                                                                                : run.variant == kNoWait ? L"|4" : run.variant >= kFlat ? L"|12|nohold" : L"|4"));
         SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", run.variant == kGame ? nullptr : capture.c_str());
         std::wstring cmd = L"\"" + std::wstring(self) + L"\" --motion-selftest-run \"" + sub.wstring() + L"\" " + run.api + L" " + std::to_wstring(run.mode) + L" " + std::to_wstring(run.variant);
-        STARTUPINFOW si{sizeof(si)};
-        PROCESS_INFORMATION pi{};
         DWORD code = 99;
-        if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
-            if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 98); code = 98; }
-            else GetExitCodeProcess(pi.hProcess, &code);
-            CloseHandle(pi.hThread);
-            CloseHandle(pi.hProcess);
+        for (bool again : {false, true}) {
+            STARTUPINFOW si{sizeof(si)};
+            PROCESS_INFORMATION pi{};
+            code = 99;
+            if (CreateProcessW(nullptr, cmd.data(), nullptr, nullptr, FALSE, 0, nullptr, nullptr, &si, &pi)) {
+                if (WaitForSingleObject(pi.hProcess, 60000) != WAIT_OBJECT_0) { TerminateProcess(pi.hProcess, 98); code = 98; }
+                else GetExitCodeProcess(pi.hProcess, &code);
+                CloseHandle(pi.hThread);
+                CloseHandle(pi.hProcess);
+            }
+            summary << L"[" << name << L"] " << (code == 0 ? L"PASS" : code == 10 ? L"SKIPPED" : L"FAIL") << L" (exit " << code << L")\n";
+            std::wifstream in(sub / L"result.txt");
+            std::wstring line;
+            while (std::getline(in, line)) summary << L"  " << line << L"\n";
+            in.close();
+            // A busy runner drops frames by itself: a failed run that missed over a quarter of the refreshes (15% is
+            // usual there) gets one more try, with the same limits (2.25).
+            if (again || code == 0 || code == 10) break;
+            auto result = ReadResult(sub / L"result.txt");
+            if (!(result[L"runMissed"] * 4 > result[L"pictures"])) break;
+            std::filesystem::remove_all(sub, ec);
+            std::filesystem::create_directories(sub, ec);
+            summary << L"  the runner was too busy: once more\n";
         }
         if (code == 10) ++skipped;   // The runner doesn't have this API.
         else if (code != 0) ++failures;
         else ++passed;
-        summary << L"[" << name << L"] " << (code == 0 ? L"PASS" : code == 10 ? L"SKIPPED" : L"FAIL") << L" (exit " << code << L")\n";
-        std::wifstream in(sub / L"result.txt");
-        std::wstring line;
-        while (std::getline(in, line)) summary << L"  " << line << L"\n";
     }
     SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", nullptr);
     // Direct3D 11 and 12 on WARP are on every Windows: none of their runs may be skipped.

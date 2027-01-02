@@ -110,8 +110,8 @@ AppVerdict ClassifyApp(const std::wstring& exePath, const std::wstring& windowsF
 
 std::wstring VerdictText(AppVerdict verdict, const std::wstring& exe) {
     switch (verdict) {
-    case AppVerdict::UserAllowed: return L"on your Always treat as games list";
-    case AppVerdict::UserBlocked: return L"on your Never treat as games list";
+    case AppVerdict::UserAllowed: return L"on your Never ignored list";
+    case AppVerdict::UserBlocked: return L"on your Ignored apps list";
     case AppVerdict::BuiltInGame: return L"built-in list (Emulators)";
     case AppVerdict::BuiltIn: {
         const auto* category = BuiltInCategory(exe);
@@ -248,27 +248,29 @@ bool LooksLikeWindowedGame(const std::wstring& exePath, const std::vector<std::w
     return signs.evidence == GameEvidence::Strong || signs.weak >= 2;
 }
 
-bool ToggleListItem(std::wstring& list, const std::wstring& name) {
-    const auto key = Lower(Trim(name));
-    if (key.empty()) return false;
-    std::vector<std::wstring> kept;
-    bool removed = false;
+std::vector<std::wstring> ListItems(const std::wstring& list) {
+    std::vector<std::wstring> items;
     std::wstring item;
-    auto flush = [&] {
-        const auto trimmed = Trim(item);
+    const auto flush = [&] {
+        if (auto trimmed = Trim(item); !trimmed.empty()) items.push_back(std::move(trimmed));
         item.clear();
-        if (trimmed.empty()) return;
-        if (Lower(trimmed) == key) { removed = true; return; }
-        kept.push_back(trimmed);
     };
     for (wchar_t c : list) {
         if (c == L',' || c == L';' || c == L'\n' || c == L'\r') flush();
         else item += c;
     }
     flush();
-    if (!removed) kept.push_back(Trim(name));
+    return items;
+}
+
+bool ToggleListItem(std::wstring& list, const std::wstring& name) {
+    const auto key = Lower(Trim(name));
+    if (key.empty()) return false;
+    auto items = ListItems(list);
+    const bool removed = std::erase_if(items, [&](const std::wstring& item) { return Lower(item) == key; }) > 0;
+    if (!removed) items.push_back(Trim(name));
     list.clear();
-    for (const auto& entry : kept) { if (!list.empty()) list += L", "; list += entry; }
+    for (const auto& entry : items) { if (!list.empty()) list += L", "; list += entry; }
     return !removed;
 }
 

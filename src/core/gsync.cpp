@@ -13,10 +13,10 @@ const std::array<GsyncTweak, kGsyncTweakCount>& GsyncTweaks() {
         {GsyncTweakId::Smoothing, L"enableVrrFrameSmoothing", 3, L"Frame smoothing",
          L"On: less flicker. Off: lowest latency.",
          {{L"On (NVIDIA default)", std::nullopt}, {L"Off", 0u}}},
-        {GsyncTweakId::SmoothingMax, L"vrrDeflickerMaxUs", 3000, L"Smoothing limit",
+        {GsyncTweakId::SmoothingMax, L"vrrDeflickerMaxUs", 3000, L"Limit",
          L"Max frame delay. Higher: steadier, more latency.",
          {{L"3 ms (NVIDIA default)", std::nullopt}, {L"1 ms", 1000u}, {L"2 ms", 2000u}, {L"5 ms", 5000u}, {L"8 ms", 8000u}}},
-        {GsyncTweakId::SmoothingStrength, L"vrrMonAdj", 50, L"Smoothing strength",
+        {GsyncTweakId::SmoothingStrength, L"vrrMonAdj", 50, L"Strength",
          L"How strongly uneven frames are evened.",
          {{L"50% (NVIDIA default)", std::nullopt}, {L"25%", 25u}, {L"75%", 75u}, {L"100%", 100u}}},
         {GsyncTweakId::CursorRate, L"minVrrCursorFPS", 30, L"Cursor refresh rate",
@@ -145,11 +145,16 @@ const wchar_t* PresentMethodName(int value) {
 }
 
 std::wstring PresentMethodStatus(int value) {
-    if (value < 0) return L"Vulkan/OpenGL present method: needs an NVIDIA driver.";
-    if (value == static_cast<int>(PresentMethod::Layered))
-        return L"Vulkan/OpenGL present method: \u2713 Already set: Prefer layered, the best setting, so there's no button.";
-    return std::wstring(L"Vulkan/OpenGL present method: ") + PresentMethodName(value) +
-           L". Prefer layered is better: check the box below.";
+    if (value < 0) return L"Needs an NVIDIA driver";
+    return value == static_cast<int>(PresentMethod::Layered) ? std::wstring(L"Already set to Prefer layered on DXGI swapchain, the best setting, so there's no switch") : std::wstring();   // Else the switch shows.
+}
+
+std::wstring FrameDoublingTip(double hz, double minHz, uint32_t split) {
+    if (hz <= minHz * 1.05) return GsyncTweakFor(GsyncTweakId::FrameDoubling).tip;
+    const auto below = [&](uint32_t value) { return FormatFps(LfcDoubling(hz, minHz, value).onFps) + L" FPS"; };
+    std::wstring text = L"On your " + FormatFps(hz) + L" Hz display it starts below " + below(kFrameSplitDefault) + L" (NVIDIA default) or " + below(kFrameSplitLowest) + L" (Only when needed).";
+    if (split != kFrameSplitDefault && split != kFrameSplitLowest) text += L" Now: " + below(split) + L".";   // Set by another tool.
+    return text;
 }
 
 const wchar_t* PresentMethodTip() {

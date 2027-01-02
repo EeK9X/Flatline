@@ -267,7 +267,7 @@ HdrSwitch HdrSwitchFor(const HdrDisplayFacts& d, bool phosphorHdr) {
 
 std::wstring HdrFixIdleText(const HdrGameFacts& g) {
     if (g.madeBy == HdrMadeBy::Flatline) return L"Not needed: Make this game HDR already does this.";
-    if (g.madeBy == HdrMadeBy::Phosphor) return L"Not needed: Phosphor already makes this game's HDR.";
+    if (g.madeBy == HdrMadeBy::Phosphor) return L"Not needed: Phosphor already converts this game to HDR.";
     const bool autoHdr = g.autoHdrForced || g.autoHdrGlobal;
     if (autoHdr || g.rtxHdr == 1)
         return std::wstring(autoHdr ? L"Windows Auto HDR" : L"RTX HDR") + L" makes this game's HDR, out of Flatline's reach. Turn it off and use Make this game HDR.";
@@ -277,7 +277,7 @@ std::wstring HdrFixIdleText(const HdrGameFacts& g) {
 HdrFixOffer HdrFixOfferFor(const HdrDisplayFacts& d, const HdrGameFacts& g, bool madeHdr) {
     const wchar_t* made = L"Not needed: Make this game HDR already does this.";
     if (g.madeBy == HdrMadeBy::Flatline) return {false, made};
-    if (g.madeBy == HdrMadeBy::Phosphor) return {false, L"Not needed: Phosphor already makes this game's HDR."};
+    if (g.madeBy == HdrMadeBy::Phosphor) return {false, L"Not needed: Phosphor already converts this game to HDR."};
     const bool mod = g.tools.count(HdrTool::RenoDx) || g.tools.count(HdrTool::Luma) || g.tools.count(HdrTool::AutoHdrAddon) || g.tools.count(HdrTool::SpecialK);
     if (mod || g.signal == HdrSignal::Hdr10 || g.signal == HdrSignal::Scrgb) return {true, {}};
     if (madeHdr) return {false, made};
@@ -292,7 +292,7 @@ std::wstring HdrGameSummary(const HdrGameFacts& g) {
     switch (g.signal) {
     case HdrSignal::Sdr: s += L"SDR"; break;
     case HdrSignal::Scrgb:
-        s += g.madeBy == HdrMadeBy::Flatline ? L"HDR, made by Flatline" : g.madeBy == HdrMadeBy::Phosphor ? L"HDR, made by Phosphor" : L"HDR";
+        s += g.madeBy == HdrMadeBy::Flatline ? L"HDR, converted by Flatline" : g.madeBy == HdrMadeBy::Phosphor ? L"HDR, converted by Phosphor" : L"HDR";
         break;
     case HdrSignal::Hdr10: s += g.signalGuessed ? L"HDR10 (probably)" : L"HDR10"; break;
     default: s += L"known once Flatline's limiter runs in it"; break;

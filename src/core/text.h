@@ -17,10 +17,10 @@ std::vector<std::wstring> SplitList(const std::wstring& list);
 // 1.65: the list without `item` (any case), as SplitList items joined by ", ".
 std::wstring RemoveFromList(const std::wstring& list, const std::wstring& item);
 // 2.05: going back to Stable ends motion clarity, so the games it set fixed refresh for (`listed`, motionFixedApps) get G-SYNC
-// back. `fixed`: every app with fixed refresh now. Apps the user checked in "Apps that flicker" aren't in `listed` and stay.
+// back. `fixed`: every app with fixed refresh now. Apps the user turned on in "Flicker fix" aren't in `listed` and stay.
 std::vector<std::wstring> MotionFixedToUndo(const std::wstring& listed, const std::vector<std::wstring>& fixed);
 
-// 1.69: the Apps that flicker list, lower-case, no repeats, at most `max`: the common apps except those
+// 1.69: the Flicker fix list, lower-case, no repeats, at most `max`: the common apps except those
 // the user hid, then the apps the user added, then any app the driver still has set (so a hidden or
 // removed app stays visible until its setting is undone).
 std::vector<std::wstring> FlickerAppList(const std::vector<std::wstring>& common, const std::wstring& added,

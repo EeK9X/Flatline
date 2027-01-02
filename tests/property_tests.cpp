@@ -47,6 +47,10 @@ GameRule RandomRule() {
     r.loadTold = Pick(0, 1) != 0;
     r.pacing = Pick(-1, 2);
     r.motionMode = Pick(0, 4);
+    r.motionKept = Pick(0, 5);
+    r.motionAdded = Pick(0, 40000000);
+    r.lastPlayed = Pick(0, 40000000);
+    r.name = Pick(0, 1) ? L"Game.exe" : L"";
     r.motionFps = Pick(0, 1000);
     r.motionHz = Pick(0, 1) ? 120 : 0;
     r.hdrFix = Pick(0, 1) != 0;
@@ -75,13 +79,14 @@ bool SameRule(const GameRule& a, const GameRule& b) {
            a.hdrBrightness == b.hdrBrightness && a.hdrGamePeakNits == b.hdrGamePeakNits && a.sdrHdr == b.sdrHdr &&
            a.sdrHdrPeakNits == b.sdrHdrPeakNits && a.sdrHdrLimit == b.sdrHdrLimit && a.sdrHdrSrgb == b.sdrHdrSrgb &&
            a.sdrHdrHighlights == b.sdrHdrHighlights && a.loadCap == b.loadCap && a.loadCapLow == b.loadCapLow && a.loadTold == b.loadTold &&
-           a.sdrHdrColors == b.sdrHdrColors && a.hideTearing == b.hideTearing;
+           a.sdrHdrColors == b.sdrHdrColors && a.hideTearing == b.hideTearing &&
+           a.motionKept == b.motionKept && a.motionAdded == b.motionAdded && a.lastPlayed == b.lastPlayed && a.name == b.name;
 }
 
 bool InRange(const GameRule& r) {
     return static_cast<int>(r.mode) >= 0 && static_cast<int>(r.mode) <= 2 && r.manualFps >= 0 && r.manualFps <= 1000 &&
            static_cast<int>(r.engine) >= 0 && static_cast<int>(r.engine) <= 3 && r.pacing >= -1 && r.pacing <= 2 &&
-           r.motionMode >= 0 && r.motionMode <= 5 && r.motionFps >= 0 && r.motionFps <= 1000 &&
+           r.motionMode >= 0 && r.motionMode <= 5 && r.motionKept >= 0 && r.motionKept <= 5 && r.motionAdded >= 0 && r.lastPlayed >= 0 && r.motionFps >= 0 && r.motionFps <= 1000 &&
            (r.motionHz == 0 || r.motionHz == 120) && r.hdrPeakNits >= 0 && r.hdrPeakNits <= 10000 &&
            r.hdrBrightness >= 50 && r.hdrBrightness <= 200 && r.hdrGamePeakNits >= -1 && r.hdrGamePeakNits <= 10000 &&
            r.sdrHdrPeakNits >= 0 && r.sdrHdrPeakNits <= 10000 && r.sdrHdrHighlights >= 0 && r.sdrHdrHighlights <= 2 &&

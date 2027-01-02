@@ -27,4 +27,9 @@ inline int TextSizeAtStop(int stop) {
     return kTextSizeStops[static_cast<size_t>(stop)];
 }
 
+// Whether a view `neededW` wide at 100% has room in `roomW` when it may shrink to `smallestPercent`.
+inline bool ViewFits(int roomW, int neededW, int smallestPercent) {
+    return static_cast<long long>(roomW) * 100 >= static_cast<long long>(neededW) * smallestPercent;
+}
+
 }  // namespace spikebuster::core

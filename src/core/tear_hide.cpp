@@ -158,7 +158,7 @@ const wchar_t* TearHideText(TearHideBlock block, TearHideState state, bool runni
     case TearHideBlock::MotionClarity: return L"Not needed: motion clarity doesn't tear.";
     case TearHideBlock::NvidiaPacing: return L"Doesn't work with NVIDIA pacing. Pick Smooth or Low latency.";
     case TearHideBlock::FrameGeneration: return L"Doesn't work with frame generation.";
-    case TearHideBlock::LoadCap: return L"Doesn't work with Lower the cap in heavy scenes.";
+    case TearHideBlock::LoadCap: return L"Doesn't work with Lower the cap.";
     case TearHideBlock::None: break;
     }
     switch (state) {

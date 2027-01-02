@@ -165,21 +165,13 @@ std::wstring MotionEndedStatus(int32_t error);
 constexpr bool MotionNeedsGameRestart(int64_t gsyncAppAtStart, bool fixedSetNow) { return fixedSetNow && gsyncAppAtStart == 0; }
 // 1.83: what to do with fixed refresh for the game in front. `want`: motion clarity is on for
 // it; `chosen`: turned on just now; `fixedNow`: set in its profile (by anyone); `listed`: set by
-// motion clarity (motionFixedApps); `declined`: unchecked in "Apps that flicker" since then. A game
+// motion clarity (motionFixedApps); `declined`: turned off in "Flicker fix" since then. A game
 // that had motion clarity on before 1.80 is set when it starts (1.80 only set it when turned on).
 enum class MotionFixedAction { None, Set, Clear };
 constexpr MotionFixedAction MotionFixedActionFor(bool want, bool chosen, bool fixedNow, bool listed, bool declined) {
     if (want) return !fixedNow && (chosen || !declined) ? MotionFixedAction::Set : MotionFixedAction::None;
     return listed ? MotionFixedAction::Clear : MotionFixedAction::None;
 }
-// 1.84: the Motion tab's line on what Flatline changed in the NVIDIA driver for the game
-// in front (EeK: it must say exactly what it changes). `on`: motion clarity on for it;
-// `fixed`: Fixed Refresh in its profile; `byMotion`: set by motion clarity. Empty without NVIDIA.
-// `cantRun` (2.23): motion clarity can't run in this game, so its G-SYNC is left alone.
-std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool cantRun, int64_t gsyncAppAtStart);
-// 1.84: the games with motion clarity on, "game.exe (Black frames), other.exe (CRT beam)"
-// in name order; "none" when there are none.
-std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstring>>& gameAndMode);
 // Added to motion clarity's in-game notice while MotionNeedsGameRestart.
 // 1.84: it names the driver change (EeK: say exactly what it changes).
 constexpr const wchar_t* kMotionRestartNotice = L" Flatline turned G-SYNC off for this game in the NVIDIA driver (Fixed Refresh): restart the game once so it applies.";
@@ -193,7 +185,7 @@ constexpr bool MotionPauseWorthTelling(int32_t wait, uint64_t pausedMs) {
             wait == static_cast<int32_t>(MotionWait::NoSize)) && pausedMs >= 3000;
 }
 // The report's line: `fixed` set in the game's profile now (or asked for), `byMotion` set by
-// Flatline for motion clarity (else from "Apps that flicker").
+// Flatline for motion clarity (else from "Flicker fix").
 std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, bool cantRun, int64_t gsyncAppAtStart);
 
 enum class MotionNotice { None, Showing, CantRun, Checking };
@@ -211,8 +203,8 @@ std::wstring MotionSplitLabel(MotionMode mode, bool checkOnly, int checkSeconds)
 
 // The overlay's MOTION row (1.63): there while a mode is picked for the game,
 // so the overlay itself says which mode and frame rate run and whether motion
-// clarity is showing: "CRT beam · 60 fps", "Black frames · not showing",
-// "CRT beam · can't run". `contentMilliHz` 0: no frame rate fits the display.
+// clarity is showing: "CRT Beam · 60 fps", "Black Frames · not showing",
+// "CRT Beam · can't run". `contentMilliHz` 0: no frame rate fits the display.
 // `inGame`: Flatline's limiter in the game reports (else it is still starting).
 enum class MotionOsdTone { Showing, Waiting, CantRun };
 struct MotionOsdRow {
@@ -227,7 +219,7 @@ MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, i
 struct MotionReport {
     bool setting = false;          // Motion clarity (experimental) is checked.
     bool game = false;             // The limiter follows a game.
-    std::wstring choice;           // This game's mode and frame rate ("CRT beam, 60 fps · display at 120 Hz"); empty: off.
+    std::wstring choice;           // This game's mode and frame rate ("CRT Beam, 60 fps · display at 120 Hz"); empty: off.
     bool loaded = false;           // FlatlinePacer.dll runs in the game.
     uint32_t dllVersion = 0;
     int32_t state = 0, error = 0;

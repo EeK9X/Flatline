@@ -3,6 +3,7 @@
 The longer explanations behind Flatline's tabs. The **Guide** links in the app open the matching section.
 
 - [Opening Flatline from a game](#opening-flatline-from-a-game)
+- [Window size](#window-size)
 - [Limiter](#limiter)
 - [Overlay](#overlay)
 - [G-SYNC and FreeSync](#g-sync-and-freesync)
@@ -15,6 +16,15 @@ The longer explanations behind Flatline's tabs. The **Guide** links in the app o
 Press Alt+O in a game to open Flatline on the Overview tab for that game, then press it again to go back. Flatline's window returns to how it was: in the tray, minimized or open. The game loses focus while Flatline is open, and a game in exclusive fullscreen may minimize, so borderless works best.
 
 The shortcut works only while a game is in front, so Alt+O stays free in other apps. Change it in **Settings > Shortcuts**, or press Backspace there to clear it. It starts empty if another Flatline shortcut already uses Alt+O.
+
+## Window size
+
+Settings > General > View has two choices:
+
+- **Compact**: a narrow window, one setting under another.
+- **Expanded**: a wider window with the settings side by side, so there is less to scroll and open.
+
+Both have the same settings. If your screen is too narrow for Expanded, Flatline opens in Compact there.
 
 ## Limiter
 
@@ -61,7 +71,7 @@ When the graphics card needs almost the whole refresh, one frame waits in line. 
 - **Whole frames** never tears in DirectX 10, 11, 12 and OpenGL games. In DirectX 9 and Vulkan games Flatline can't ask for whole frames yet and uses the tear line.
 - **Tear line, like RTSS** swaps frames in the short gap between two refreshes, where you can't see the tear. This has the least lag, but when the graphics card is maxed out the tear shows. If you see a line at the top or bottom, move it off the screen with the **Tear line** slider.
 
-It doesn't run together with NVIDIA pacing, motion clarity, frame generation or Lower the cap in heavy scenes.
+It doesn't run together with NVIDIA pacing, motion clarity, frame generation or Lower the cap.
 
 ## Overlay
 
@@ -100,12 +110,12 @@ Many OLED screens change brightness slightly when the refresh rate jumps, and yo
 | Setting | What it does |
 | --- | --- |
 | **Frame doubling** | At low frame rates the driver shows each frame twice, and the refresh rate jumps. NVIDIA starts doing that early: at 144 Hz with a 48 Hz minimum, below 52.5 fps. **Only when needed** waits until the game is below your screen's minimum. |
-| **Frame smoothing** | Holds a frame back slightly, so uneven frames come out even. Its limit is the most one frame may wait, and its strength is how much of each difference is evened out. Higher is steadier, with more latency. |
+| **Frame smoothing** | Holds a frame back slightly, so uneven frames come out even. **Limit** is the most one frame may wait, and **Strength** is how much of each difference is evened out. Higher is steadier, with more latency. |
 | **Cursor refresh rate** | How often the screen refreshes for the mouse while a game is stalled, such as on a loading screen. Lower flickers less, with a choppier cursor. |
 
 They apply to every game, after **Restart graphics driver** or a restart of Windows. Restarting the driver turns all screens black for a few seconds, and open games can crash, so close them first. Flatline saves NVIDIA's old values before it changes any, and **Restore NVIDIA defaults** puts them back.
 
-**Apps that flicker** turns G-SYNC off for the desktop apps you check, such as a browser or the Xbox app. Games keep it. An app picks the change up the next time it starts.
+**Flicker fix** turns G-SYNC off for the desktop apps you pick, such as a browser or the Xbox app. Games keep it. An app picks the change up the next time it starts.
 
 **Vulkan and OpenGL games**: with *Prefer layered on DXGI swapchain*, the driver shows these games the way DirectX games are shown. That means less latency, and G-SYNC in borderless windows. By hand, it is in NVIDIA Control Panel > Manage 3D settings.
 
@@ -113,34 +123,39 @@ On AMD and Intel cards this tab is called FreeSync or VRR and shows what the dri
 
 ## Motion clarity
 
-Motion clarity is experimental. It comes only in the Experimental build and is off until you turn on **Motion clarity (experimental)** and pick a mode for a game. It hasn't been tried on many displays yet.
+Motion clarity is experimental. It comes only in the Experimental build and is off until you turn it on for a game: start the game, then use the switch beside its name on the Motion tab. It hasn't been tried on many displays yet.
+
+Games you turned it on in stay in the list below, so you can switch them without starting them. Click a game there to change its settings.
 
 Pictures on an OLED or LCD stay lit until the next one arrives, and your eyes smear them while they follow something moving. These modes keep each picture up for a shorter time.
 
 | Mode | Sharpness | Brightness | Flicker |
 | --- | --- | --- | --- |
-| **Steady motion** | Better | Full | None |
-| **CRT beam** | Sharper | Dimmer | Some |
-| **Black frames** | Sharpest | Dimmer | Strongest |
+| **Steady Motion** | Better | Full | None |
+| **CRT Beam** | Sharper | Dimmer | Some |
+| **Black Frames** | Sharpest | Dimmer | Strongest |
 
-> **Flicker warning.** Black frames and CRT beam flash the whole screen, 72 times a second at 144 Hz. Don't use them if you have photosensitive epilepsy or are sensitive to flicker. Stop at once if you feel unwell. **Alt+M** turns motion clarity off in the game.
+> **Flicker warning.** Black Frames and CRT Beam flash the whole screen, 72 times a second at 144 Hz. Don't use them if you have photosensitive epilepsy or are sensitive to flicker. Stop at once if you feel unwell. **Alt+M** turns motion clarity off in the game. You can change the shortcut in **Settings > Shortcuts**.
 
-**Steady motion** shows a new picture on every refresh. It compares the game's last two frames and moves everything on to where it should be at that moment. The new pictures are a good guess, so look for small errors around the edges of fast things. The higher the game's own frame rate, the fewer there are.
+**Steady Motion** shows a new picture on every refresh. It compares the game's last two frames and moves everything on to where it should be at that moment. The new pictures are a good guess, so look for small errors around the edges of fast things. The higher the game's own frame rate, the fewer there are.
 
-**Black frames and CRT beam check your display first.** The picture keeps its normal brightness while you play, and the flashing starts by itself after 15 seconds without a missed refresh. The game keeps its frame rate during the check. If your display can't pass, Flatline turns the mode off after about half a minute, or a few minutes when it only misses now and then, and says why. The stumble right after you pick a mode doesn't count. **Steady motion** works on such displays. To check again, pick **Off**, then the mode. A miss after the flashing has started stops it with the next picture, and the check starts over with a longer wait. The third miss ends it until the game restarts. Switching to another window also starts the check over.
+**Black Frames and CRT Beam check your display first.** The picture keeps its normal brightness while you play, and the flashing starts by itself after 15 seconds without a missed refresh. The game keeps its frame rate during the check. If your display can't pass, Flatline turns the mode off after about half a minute, or a few minutes when it only misses now and then, and says why. The stumble right after you pick a mode doesn't count. **Steady Motion** works on such displays. To check again, turn the game's switch off and on. A miss after the flashing has started stops it with the next picture, and the check starts over with a longer wait. The third miss ends it until the game restarts. Switching to another window also starts the check over.
 
 ### What it changes on your PC
 
-On NVIDIA cards, Flatline turns G-SYNC off for each game you use it in, because the refresh rate has to stay still. It sets *Monitor Technology: Fixed Refresh* in that game's NVIDIA profile, and lists the game under **G-SYNC > Apps that flicker**. Picking **Off** for the game, unchecking the box at the top or uninstalling Flatline puts it back. The first time, restart the game. Games it can't run in, such as OpenGL games, keep G-SYNC.
+On NVIDIA cards, Flatline turns G-SYNC off for each game you use it in, because the refresh rate has to stay still. It sets *Monitor Technology: Fixed Refresh* in that game's NVIDIA profile, and lists the game under **G-SYNC > Flicker fix**. Turning motion clarity off for the game or uninstalling Flatline puts it back. The first time, restart the game. Games it can't run in, such as OpenGL games, keep G-SYNC.
 
 With **60 fps · display at 120 Hz**, the display switches to 120 Hz while the game runs, then back.
 
 ### Settings
 
 - **Brightness**: lower is sharper and dimmer. Higher is brighter, with more blur on bright areas such as skies and white text. HDR games always run at 100% and use the display's spare brightness.
-- **Scan** (CRT beam): *Top to bottom* flickers least. *Top to bottom, sharper* draws the picture in a few steps, so most of the screen is as sharp as with *Whole screen at once*. *Whole screen at once* never shows bands, and flickers most.
-- **Display gamma**: match your TV's setting. If you see faint horizontal bands, try another value or *Whole screen at once*.
-- **Display type**: on an LCD, Flatline now and then shifts which refresh is lit, so long sessions don't leave a faint ghost image. OLED, plasma and CRT don't need that.
+- **Scan** (CRT Beam): *Top to bottom* flickers least. *Top to bottom, sharper* draws the picture in a few steps, so most of the screen is as sharp as with *Whole screen at once*. *Whole screen at once* never shows bands, and flickers most.
+- **Gamma**: match your TV's setting. If you see faint horizontal bands, try another value or *Whole screen at once*.
+- **Type**: on an LCD, Flatline now and then shifts which refresh is lit, so long sessions don't leave a faint ghost image. OLED, plasma and CRT don't need that.
+- **Split screen**: shows one half with motion clarity and the other without, to compare. It is there while motion clarity is on in the running game.
+
+**Gamma**, **Type** and **Split screen** are under **Display settings**, because they are the same for every game.
 
 ### For the best result
 
@@ -156,12 +171,12 @@ With **60 fps · display at 120 Hz**, the display switches to 120 Hz while the g
 
 ### Displays that flash by themselves
 
-Some monitors and TVs have their own version of this: G-SYNC Pulsar, a flashing backlight (ULMB, ELMB, DyAc, PureXP, MPRT, Aim Stabilizer) or black frames (LED Clear Motion on Samsung, OLED Motion on LG, ELMB on ASUS). **Set up display strobing** adds a mode that works with it.
+Some monitors and TVs have their own version of this: G-SYNC Pulsar, a flashing backlight (ULMB, ELMB, DyAc, PureXP, MPRT, Aim Stabilizer) or black frames (LED Clear Motion on Samsung, OLED Motion on LG, ELMB on ASUS). **Set up strobing**, under **Display settings**, adds a mode that works with it.
 
 - **G-SYNC Pulsar** needs G-SYNC on and an NVIDIA card. It turns itself off below 90 fps, or 75 if you lower that in the monitor's menu. Keep a cap below the refresh rate, and update the monitor's firmware: updates in 2026 removed double images at low frame rates.
 - **60 fps games on a Pulsar monitor:** use ULMB2 60 Hz instead, which needs firmware 1.1.4 or later. Turn G-SYNC off in the NVIDIA app, pick 60 Hz in Windows, turn ULMB2 60 Hz on in the monitor's menu, and turn V-SYNC on in the game. Then set the display up again as a flashing backlight. It flickers more than Pulsar, most of all on still pictures.
 - **The others** need G-SYNC, FreeSync or VRR off, and a refresh rate they work at. A rate below the display's highest often leaves fewer ghost images. A shorter pulse width is sharper and darker.
-- Don't combine them with Black frames or CRT beam. Two kinds of flashing at once double or darken the picture.
+- Don't combine them with Black Frames or CRT Beam. Two kinds of flashing at once double or darken the picture.
 
 ## HDR
 
@@ -169,7 +184,7 @@ Some monitors and TVs have their own version of this: G-SYNC Pulsar, a flashing 
 
 **Make this game HDR** shows an SDR game in HDR. It works on the finished picture, so any kind of game can use it, pixel art too. Restart the game after you turn it on.
 
-With *Brighter highlights*, the brightest parts go up to the value you set. Menus that stay on screen get brighter too, so a lower value is easier on an OLED. With highlights off, it only fixes the washed-out look Windows gives SDR games in HDR. **Colors** makes colors stronger than SDR can show; 100% leaves them as the game drew them.
+With *Brighter* highlights, the brightest parts go up to the value you set. Menus that stay on screen get brighter too, so a lower value is easier on an OLED. With highlights off, it only fixes the washed-out look Windows gives SDR games in HDR. **Colors** makes colors stronger than SDR can show; 100% leaves them as the game drew them.
 
 In the Experimental build, Windows HDR goes on by itself when the game starts and off when it closes. If HDR was on before the game, it stays on. If you turn it off while you play, it stays off until the next start.
 
@@ -196,8 +211,8 @@ These come only in the Experimental build. Each one is off until you turn it on.
 | **Stop RGB and sensor apps** | Settings > Experimental | Stops the services and startup entries of the apps you pick. If one controls your fans or pump, they go back to their defaults, so check your temperatures afterward. |
 | **CPU temperature** | Overlay tab, under CPU | See [above](#cpu-temperature). |
 | **Motion clarity** | Motion tab | See [above](#motion-clarity). |
-| **Lower the cap in heavy scenes** | Overview, under Pacing | Steps the cap down when the game can't hold it, and back up after 15 seconds with room. Not in games with NVIDIA Reflex or frame generation, or with NVIDIA pacing. If the game lowers its own resolution in heavy scenes, use only one of the two. |
+| **Lower the cap** | Overview, under Pacing | Steps the cap down when the game can't hold it, and back up after 15 seconds with room. Not in games with NVIDIA Reflex or frame generation, or with NVIDIA pacing. If the game lowers its own resolution in heavy scenes, use only one of the two. |
 | **Hide tearing** | Overview, under Pacing | See [above](#hide-tearing). Tested with simulated screens only. |
-| **AMD switches** | FreeSync tab, on AMD cards | FreeSync off for apps that flicker, and Radeon Chill as the cap in games with anti-cheat. Turn off Radeon Anti-Lag and Radeon Boost first. Your own Chill setting comes back afterward. Not tried on a real AMD card yet. |
+| **AMD switches** | FreeSync tab, on AMD cards | FreeSync off for apps in Flicker fix, and Radeon Chill as the cap in games with anti-cheat. Turn off Radeon Anti-Lag and Radeon Boost first. Your own Chill setting comes back afterward. Not tried on a real AMD card yet. |
 
 **Before and after** compares each game's sessions from before and after your last change: 3 to 10 sessions of a minute or longer on each side. Differences under 15% count as about the same.

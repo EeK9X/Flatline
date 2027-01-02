@@ -4,8 +4,8 @@
 // tools, office and creative apps are never treated as games.
 //
 // Order of the rules, first match wins:
-//   1. "Always treat as games" (the user's own list).
-//   2. "Never treat as games" (the user's own list).
+//   1. "Never ignored" (the user's own list).
+//   2. "Ignored apps" (the user's own list).
 //   3. Built-in games: emulators, which show no other sign of a game (1.21).
 //   4. The built-in list below, by file name.
 //   5. Anything that runs from the Windows folder.
@@ -20,8 +20,8 @@ namespace spikebuster::core {
 
 enum class AppVerdict {
     Unlisted,        // On no list: Flatline decides from the window and its 3D runtime.
-    UserAllowed,     // "Always treat as games".
-    UserBlocked,     // "Never treat as games".
+    UserAllowed,     // "Never ignored".
+    UserBlocked,     // "Ignored apps".
     BuiltInGame,     // On the built-in list of emulators (1.21).
     BuiltIn,         // On the built-in list.
     WindowsFolder,   // Runs from the Windows folder (Explorer, Settings, Task Manager...).
@@ -91,6 +91,8 @@ bool HasGraphicsRuntime(const std::vector<std::wstring>& modules);
 // signs of a game (FindGameSignals). Built-in games (emulators) only need the runtime.
 bool LooksLikeWindowedGame(const std::wstring& exePath, const std::vector<std::wstring>& modules);
 
+// A list setting's names as they were written ("a.exe, B.exe", or one per line).
+std::vector<std::wstring> ListItems(const std::wstring& list);
 // Toggles a name in a list setting ("a.exe, b.exe"): removes it when present
 // (any case), else appends it. Returns true when it was added.
 bool ToggleListItem(std::wstring& list, const std::wstring& name);

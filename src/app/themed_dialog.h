@@ -29,6 +29,9 @@ constexpr UINT kExpandMessage = WM_APP + 0x3A2;
 constexpr UINT kClippedMessage = WM_APP + 0x3A3;
 // For the UI test's layout check: 1 for a check box, 2 for another button drawn without a border, 3 for a switch.
 constexpr UINT kUnboxedMessage = WM_APP + 0x3A4;
+// The same, to a page: its card number wParam (the expanded view), in the page's coordinates. lParam 0 gives left and top,
+// 1 right and bottom, 2 whether it is a card (0: a line); -1 when there is no such card.
+constexpr UINT kCardMessage = WM_APP + 0x3A5;
 
 // Colors follow the app: call when the theme changes.
 void SetDark(bool dark);
