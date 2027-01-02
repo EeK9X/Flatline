@@ -1,7 +1,7 @@
 {
-  "version": "2.22.645",
-  "zip": "Flatline-2.22.645-experimental-portable.zip",
-  "sha256": "75c21029db7af42f60747d7d49d8f6e1e2c3f14db95c33ae7568959bef14a32f",
+  "version": "2.23.664",
+  "zip": "Flatline-2.23.664-experimental-portable.zip",
+  "sha256": "f76a215101fc5a2bda00ec441a5376ac6d7baacdc16b9ee459ed70d746949594",
   "channel": "experimental",
-  "notes": "- NVIDIA pacing now works in Vulkan games: pick it on the Overview, under Pacing, and restart the game once. Tested only with a stand-in driver so far, not on a real NVIDIA card\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.19"
+  "notes": "- Fixed: motion clarity wouldn't start in some DirectX 11 and 12 games. Reported for Metroid Prime Origins, not tested in the game itself yet\n- Fixed: motion clarity turned G-SYNC off in games where it can't run, such as Vulkan games. Open the game once with Flatline running, then restart it to get G-SYNC back\n- Fixed: \"Fix this game's HDR\" did nothing in some DirectX 11 and 12 games\n- Fixed: the Motion tab called DirectX 10 games DirectX 12\n- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)\n- Includes everything in Stable 2.19"
 }
