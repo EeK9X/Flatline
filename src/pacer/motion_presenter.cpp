@@ -28,6 +28,7 @@
 #include "core/hdr_fix.h"
 #include "core/motion.h"
 #include "core/osd_share.h"
+#include "pacer/split_marks.h"
 #include "core/refresh_pacing.h"
 #include "core/steady_motion.h"
 #include "core/strobe_guard.h"
@@ -257,6 +258,9 @@ private:
     bool MakeOsdDrawing();
     void TakeOsd();
     bool DrawOsd(ID3D11RenderTargetView* target);
+    void DrawLayer(ID3D11RenderTargetView* target, ID3D11ShaderResourceView* picture, float x, float y, float width, float height);
+    void MakeSplitMarks();
+    void DrawSplitMarks(ID3D11RenderTargetView* target);
 
     IDXGIFactory2* m_factory = nullptr;
     ID3D11Device* m_dev = nullptr;
@@ -374,6 +378,11 @@ private:
     uint32_t m_osdSeq = 0;          // The picture in m_osdTexture.
     ULONGLONG m_osdAt = 0;          // When it came.
     std::vector<uint32_t> m_osdPixels;
+    // 2.27: split screen's line and labels (pacer/split_marks.h), made again when what they say changes.
+    struct Mark { ID3D11ShaderResourceView* srv = nullptr; float width = 0, height = 0; };
+    Mark m_splitLine, m_splitLabels;
+    std::wstring m_splitLabel;
+    UINT m_splitHeight = 0;
 
     // 1.97: steady motion.
     bool m_advance = false;         // The running plan's Advancing().
@@ -549,6 +558,7 @@ void Presenter::Destroy() {
     SafeRelease(m_measureRtv); SafeRelease(m_measure);
     for (auto*& r : m_measureRead) SafeRelease(r);
     SafeRelease(m_cb); SafeRelease(m_ms); SafeRelease(m_ps); SafeRelease(m_vs);
+    SafeRelease(m_splitLine.srv); SafeRelease(m_splitLabels.srv);
     SafeRelease(m_osdSrv); SafeRelease(m_osdTexture); SafeRelease(m_osdCb); SafeRelease(m_osdBlend); SafeRelease(m_osdPs);
     if (m_osdSection) { UnmapViewOfFile(m_osdSection); m_osdSection = nullptr; }
     if (m_osdMapping) { CloseHandle(m_osdMapping); m_osdMapping = nullptr; }
@@ -589,7 +599,7 @@ void Presenter::OpenOsd() {
     swprintf_s(name, L"%ls%lu", core::kOsdSharePrefix, GetCurrentProcessId());
     m_osdMapping = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, static_cast<DWORD>(core::kOsdShareBytes), name);
     if (m_osdMapping) m_osdSection = MapViewOfFile(m_osdMapping, FILE_MAP_READ | FILE_MAP_WRITE, 0, 0, core::kOsdShareBytes);
-    if (m_osdSection) m_osdBuild = std::thread([this] { m_osdReady.store(MakeOsdDrawing(), std::memory_order_release); });
+    m_osdBuild = std::thread([this] { m_osdReady.store(MakeOsdDrawing(), std::memory_order_release); });
 }
 
 bool Presenter::MakeOsdDrawing() {
@@ -655,17 +665,22 @@ bool Presenter::DrawOsd(ID3D11RenderTargetView* target) {
     // window's size) would stretch the overlay too, so it keeps its own window then.
     const bool oneToOne = m_rect.right - m_rect.left == static_cast<LONG>(m_width) && m_rect.bottom - m_rect.top == static_cast<LONG>(m_height);
     if (!m_osdSrv || !oneToOne || !core::OsdPictureFits(m_osd, m_rect.left, m_rect.top, m_rect.right, m_rect.bottom)) return false;
-    const float x = static_cast<float>(m_osd.left - m_rect.left), y = static_cast<float>(m_osd.top - m_rect.top);
+    DrawLayer(target, m_osdSrv, static_cast<float>(m_osd.left - m_rect.left), static_cast<float>(m_osd.top - m_rect.top), static_cast<float>(m_osd.width), static_cast<float>(m_osd.height));
+    return true;
+}
+
+// A picture as the overlay's over the one Draw made.
+void Presenter::DrawLayer(ID3D11RenderTargetView* target, ID3D11ShaderResourceView* picture, float x, float y, float width, float height) {
     auto* b = HostInfo().block;
     const double peak = m_peakNits > 0 ? m_peakNits : 800.0;
     const double white = b && b->sdrHdrWhiteNits >= 80 ? b->sdrHdrWhiteNits : 200.0;
     const float constants[4]{x, y, static_cast<float>(std::min(white, peak) / peak), 0};
     D3D11_MAPPED_SUBRESOURCE mapped{};
-    if (FAILED(m_ctx->Map(m_osdCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return false;
+    if (FAILED(m_ctx->Map(m_osdCb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped))) return;
     memcpy(mapped.pData, constants, sizeof(constants));
     m_ctx->Unmap(m_osdCb, 0);
     // The picture's own state from Draw stays (target, shaders, its constants in b0).
-    const D3D11_VIEWPORT viewport{x, y, static_cast<float>(m_osd.width), static_cast<float>(m_osd.height), 0, 1};
+    const D3D11_VIEWPORT viewport{x, y, width, height, 0, 1};
     m_ctx->RSSetViewports(1, &viewport);
     m_ctx->OMSetRenderTargets(1, &target, nullptr);
     m_ctx->OMSetBlendState(m_osdBlend, nullptr, 0xFFFFFFFFu);
@@ -673,12 +688,50 @@ bool Presenter::DrawOsd(ID3D11RenderTargetView* target) {
     m_ctx->PSSetShader(m_osdPs, nullptr, 0);
     m_ctx->PSSetConstantBuffers(0, 1, &m_cb);
     m_ctx->PSSetConstantBuffers(1, 1, &m_osdCb);
-    m_ctx->PSSetShaderResources(3, 1, &m_osdSrv);
+    m_ctx->PSSetShaderResources(3, 1, &picture);
     m_ctx->Draw(3, 0);
     ID3D11ShaderResourceView* none = nullptr;
     m_ctx->PSSetShaderResources(3, 1, &none);
     m_ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFFu);
-    return true;
+}
+
+// Off the picture's turn, like TakeOsd: at most once a second during the display check, else once.
+void Presenter::MakeSplitMarks() {
+    const auto* b = HostInfo().block;
+    if (!b->motionCompare || !m_height || !m_osdReady.load(std::memory_order_acquire)) return;
+    const bool checking = core::MotionStrobes(m_mode) && !m_checkOnly && !m_selfTest && !g_guard.MayStrobe();
+    const auto label = core::MotionSplitLabel(m_mode, m_checkOnly, checking ? std::max(1, static_cast<int>(std::ceil(g_guard.ProofNeeded() - g_guard.CleanSeconds()))) : 0);
+    if (label == m_splitLabel && m_height == m_splitHeight) return;
+    const auto make = [&](const MarkPicture& p) {
+        Mark mark{nullptr, static_cast<float>(p.width), static_cast<float>(p.height)};
+        if (p.pixels.empty()) return mark;
+        D3D11_TEXTURE2D_DESC d{};
+        d.Width = static_cast<UINT>(p.width); d.Height = static_cast<UINT>(p.height); d.MipLevels = 1; d.ArraySize = 1;
+        d.Format = DXGI_FORMAT_B8G8R8A8_UNORM; d.SampleDesc.Count = 1; d.Usage = D3D11_USAGE_IMMUTABLE; d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+        const D3D11_SUBRESOURCE_DATA data{p.pixels.data(), static_cast<UINT>(p.width) * 4, 0};
+        ID3D11Texture2D* texture = nullptr;
+        if (SUCCEEDED(m_dev->CreateTexture2D(&d, &data, &texture))) m_dev->CreateShaderResourceView(texture, nullptr, &mark.srv);
+        SafeRelease(texture);
+        return mark;
+    };
+    const int height = static_cast<int>(m_height);
+    if (m_height != m_splitHeight) {
+        SafeRelease(m_splitLine.srv);
+        m_splitLine = make(SplitLine(height));
+    }
+    SafeRelease(m_splitLabels.srv);
+    m_splitLabels = make(SplitLabels(height, L"Off", label.c_str()));
+    m_splitHeight = m_height;
+    m_splitLabel = label;
+}
+
+void Presenter::DrawSplitMarks(ID3D11RenderTargetView* target) {
+    if (!HostInfo().block->motionCompare || m_splitHeight != m_height) return;
+    const float middle = static_cast<float>(m_width / 2);
+    if (m_splitLine.srv) DrawLayer(target, m_splitLine.srv, middle - std::floor(m_splitLine.width / 2), 0, m_splitLine.width, m_splitLine.height);
+    if (m_splitLabels.srv)
+        DrawLayer(target, m_splitLabels.srv, middle - m_splitLabels.width / 2, static_cast<float>(SplitLabelsTop(static_cast<int>(m_height), static_cast<int>(m_splitLabels.height))),
+                  m_splitLabels.width, m_splitLabels.height);
 }
 
 void Presenter::Show() {
@@ -1569,8 +1622,12 @@ void Presenter::Run() {
             Draw(params, views, m_steadyRtv);
         }
         for (auto*& v : views) SafeRelease(v);
+        DrawSplitMarks(m_rtv);
         b->motionOsdShown = DrawOsd(m_rtv) ? m_osdSeq : 0;   // 1.85: Flatline.exe hides its own overlay window while this holds.
-        if (steadyBehind) DrawOsd(m_steadyRtv);
+        if (steadyBehind) {
+            DrawSplitMarks(m_steadyRtv);
+            DrawOsd(m_steadyRtv);
+        }
         if (m_readFence && m_ctx4) m_ctx4->Signal(m_readFence, m_picture);
         if (m_selfTest) Capture(plan, missed);
         Show();
@@ -1602,6 +1659,7 @@ void Presenter::Run() {
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
         if (m_captureTaken >= m_captureCount) SaveKept();
         TakeOsd();
+        MakeSplitMarks();
         CompareNewest(0);
         if (hr != S_OK) {
             // Not a failure, but not a shown picture either (the window is covered, for one).

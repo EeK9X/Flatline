@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "advance_scenes.h"
+#include "pacer/split_marks.h"
 #include "pacer/steady_drawing.h"
 
 using namespace advancescene;
@@ -183,6 +184,21 @@ int main(int argc, char** argv) {
     }
     drawing.smallHeight = hardware ? 540 : 90;
     Check(drawing.Fit(static_cast<UINT>(scene.width), static_cast<UINT>(scene.height), DXGI_FORMAT_R8G8B8A8_UNORM, 0, 0), "and back to the street");
+    for (const int height : {720, 2160}) {
+        // Split screen's marks: a white line, and text inside a darker box on each side of it.
+        const auto line = flatline::motion::SplitLine(height);
+        Check(line.height == height && line.pixels[static_cast<size_t>(line.width / 2)] == 0xFFFFFFFFu, "split screen's line is white");
+        const auto labels = flatline::motion::SplitLabels(height, L"Off", L"Display check: 12 s left");
+        int ink[2]{}, box[2]{};
+        for (size_t i = 0; i < labels.pixels.size(); ++i) {
+            const int side = static_cast<int>(i) % labels.width < labels.width / 2 ? 0 : 1;
+            const uint32_t c = labels.pixels[i];
+            if ((c & 0xFF) > 200) ++ink[side];
+            else if (c >> 24 > 200 && (c & 0xFF) < 40) ++box[side];
+        }
+        printf("  labels at %d: %d x %d, text %d and %d\n", height, labels.width, labels.height, ink[0], ink[1]);
+        Check(ink[0] > 20 && ink[1] > 3 * ink[0] && box[0] > 2 * ink[0] && box[1] > ink[1], "and has a label on each side");
+    }
     if (hardware) {
         std::vector<ID3D11Texture2D*> frames;
         for (int f = 0; f < 8; ++f) frames.push_back(Upload(device, scene.Draw(1 + f / 60.0)));

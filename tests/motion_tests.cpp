@@ -37,6 +37,13 @@ double TotalLight(double n, double tube, double ratio, double gain, int frames, 
 }
 } // namespace
 
+TEST(SplitScreenSaysWhatItsRightHalfShows) {
+    CHECK(MotionSplitLabel(MotionMode::Steady, false, 0) == L"Steady motion");
+    CHECK(MotionSplitLabel(MotionMode::CrtBeam, false, 0) == L"CRT beam");
+    CHECK(MotionSplitLabel(MotionMode::CrtBeam, false, 12) == L"Display check: 12 s left");   // Both halves look the same until it ends.
+    CHECK(MotionSplitLabel(MotionMode::BlackFrames, true, 0) == L"Black frames · check only");
+}
+
 TEST(MotionRatesAt144Hz) {
     const auto bfi = MotionRates(MotionMode::BlackFrames, 144.0);
     CHECK_EQ(bfi.size(), size_t{1});   // 72 fps; 48 fps flickers too hard.

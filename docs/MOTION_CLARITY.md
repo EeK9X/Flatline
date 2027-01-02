@@ -118,6 +118,8 @@ It goes forward from the newest frame, never between two frames, so no frame wai
 
 **Scanlines in the picture** (drawn by the game, or by Phosphor or ReShade before Flatline gets the frame). They stand still while the picture under them moves. With lines 9 pixels apart, sideways movement gains 6 to 11 dB in the simulation and movement up or down gains nothing. Not solved.
 
+**Split screen** (2.27) has a line down the middle and a label on each side (`src/pacer/split_marks.h`), in every mode. Before, nothing marked the halves, and they look the same whenever nothing moves and while the display check runs, so it seemed broken. Only the right half gets the effect. What a display can only do as a whole applies to both: fixed refresh without G-SYNC, the refresh rate, and with black frames and CRT beam the left half is dimmed evenly to the right one's average. The self-test's `split` runs check both halves.
+
 **Not checked yet**: 2.27 on a real display, and games with frame generation.
 
 ## 0. Rebuilt in 1.60 (Experimental only, off by default)

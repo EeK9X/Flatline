@@ -176,9 +176,24 @@ MotionNotice MotionNoticeFor(int32_t state, int32_t told) {
     }
 }
 
+const wchar_t* MotionModeName(MotionMode mode) {
+    switch (mode) {
+    case MotionMode::CrtBeam: return L"CRT beam";
+    case MotionMode::Pulsar: return L"Pulsar-style";
+    case MotionMode::Steady: return L"Steady motion";
+    case MotionMode::Display: return L"Display strobing";
+    default: return L"Black frames";
+    }
+}
+
+std::wstring MotionSplitLabel(MotionMode mode, bool checkOnly, int checkSeconds) {
+    if (checkOnly) return std::wstring(MotionModeName(mode)) + L" · check only";
+    return checkSeconds > 0 ? L"Display check: " + std::to_wstring(checkSeconds) + L" s left" : std::wstring(MotionModeName(mode));
+}
+
 MotionOsdRow MotionOsdRowFor(MotionMode mode, int contentMilliHz, bool inGame, int32_t state, MotionStage stage) {
     if (mode == MotionMode::Off) return {};
-    const std::wstring name = mode == MotionMode::CrtBeam ? L"CRT beam" : mode == MotionMode::Pulsar ? L"Pulsar-style" : mode == MotionMode::Steady ? L"Steady motion" : mode == MotionMode::Display ? L"Display strobing" : L"Black frames";
+    const std::wstring name = MotionModeName(mode);
     if (contentMilliHz <= 0) return {name + L" · display too slow", MotionOsdTone::CantRun};
     if (!inGame) return {name + L" · starting", MotionOsdTone::Waiting};
     switch (static_cast<MotionState>(state)) {

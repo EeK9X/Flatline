@@ -14454,7 +14454,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.motionPanel, L"Prevents a lingering ghost image on LCDs.");
     AddTooltip(c.motionStrobeSetup, L"Tests whether this display really flashes.");
     AddTooltip(c.motionTest, L"Keys: 1-4 mode, C split, F rate, G scan, arrows speed, Esc.");
-    AddTooltip(c.motionCompare, L"Left half without motion clarity, same brightness.");
+    AddTooltip(c.motionCompare, L"Compare the halves while something on screen is moving.");
     AddTooltip(c.motionHotkey, L"Toggles motion clarity in game. Backspace clears.");
     AddTooltip(c.checkOverlays, L"Finds apps that limit or draw over your game.");
     AddTooltip(c.resetItems, L"Default items and look. Position stays.");

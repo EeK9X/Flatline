@@ -203,6 +203,12 @@ enum class MotionNotice { None, Showing, CantRun, Checking };
 constexpr bool MotionPresenterShows(MotionState state) { return state == MotionState::Running || state == MotionState::Checking; }
 MotionNotice MotionNoticeFor(int32_t state, int32_t told);
 
+// The mode's name in the game: the overlay and split screen.
+const wchar_t* MotionModeName(MotionMode mode);
+// Split screen's right label (2.27): the mode, or how long the display check still takes, as both halves
+// look the same until then. `checkSeconds` 0: no check runs. `checkOnly`: the flicker warning isn't accepted.
+std::wstring MotionSplitLabel(MotionMode mode, bool checkOnly, int checkSeconds);
+
 // The overlay's MOTION row (1.63): there while a mode is picked for the game,
 // so the overlay itself says which mode and frame rate run and whether motion
 // clarity is showing: "CRT beam · 60 fps", "Black frames · not showing",
