@@ -378,7 +378,7 @@ private:
     uint32_t m_osdSeq = 0;          // The picture in m_osdTexture.
     ULONGLONG m_osdAt = 0;          // When it came.
     std::vector<uint32_t> m_osdPixels;
-    // 2.25: split screen's line and labels (pacer/split_marks.h), made again when what they say changes.
+    // 2.24: split screen's line and labels (pacer/split_marks.h), made again when what they say changes.
     struct Mark { ID3D11ShaderResourceView* srv = nullptr; float width = 0, height = 0; };
     Mark m_splitLine, m_splitLabels;
     Mark m_splitNext[2];            // The next ones, m_splitBuild's until m_splitBuilt.

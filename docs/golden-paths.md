@@ -208,7 +208,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     It keeps the full rate where G-SYNC or VRR waits for pictures, also after a late one, and moves every frame of a pan
     over pixel art on (2.00). Unit: steady_pace_tests, SteadyMotionKeepsUpWithPansOverPixelArt, SteadyMotionTellsAHitchByTheClock.
     Single steps of pixel art (a menu's highlight, a sprite's arm, scrolling text) stay where the game drew them, and text
-    stays inside its box (2.25). Unit: SteadyMotionLeavesStepsWhereTheyAre, SteadyMotionKeepsScrollingTextInItsBox,
+    stays inside its box (2.24). Unit: SteadyMotionLeavesStepsWhereTheyAre, SteadyMotionKeepsScrollingTextInItsBox,
     SteadyMotionFollowsACameraThatStartsToMove.
     Self-test: the `waits` runs.
     Unit: steady_motion_tests, SteadyMotionRunsAtTheDisplaysOwnRate. The shaders against the same math
@@ -236,7 +236,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs, StrobingStopsWhenFlatlineIsGone. Self-test: `--motion-selftest` (game and
     ease runs). UI: `--other-gpu`, Experimental build (Motion checks). The check passing: only on a real display.
 80. Split screen (Motion tab, Experimental) shows a line and what each half shows; during the display check the time left. The left
-    half keeps the game's own frames while the right half strobes or is moved on (2.25). Unit: SplitScreenSaysWhatItsRightHalfShows,
+    half keeps the game's own frames while the right half strobes or is moved on (2.24). Unit: SplitScreenSaysWhatItsRightHalfShows,
     steady_gpu_test (Windows). Self-test: `--motion-selftest` (split and flat-split runs).
 76. The check of Black frames and CRT beam never slows the game, and ends within half a minute with a reason where it can't
     pass (bugs fixed in 2.17, Experimental only). The stumble after picking a mode in a running game doesn't end it. Unit: TheSteadyPictureInWaitingNeverTakesARefreshOfItsOwn,

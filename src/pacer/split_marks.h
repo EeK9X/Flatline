@@ -1,4 +1,4 @@
-// Split screen's marks in motion clarity's picture (2.25): a line down the middle, and what each half shows.
+// Split screen's marks in motion clarity's picture (2.24): a line down the middle, and what each half shows.
 // Without them the halves look the same whenever nothing moves, and split screen seemed broken.
 // Pictures as Flatline's overlay hands them over: premultiplied BGRA, top row first.
 #pragma once

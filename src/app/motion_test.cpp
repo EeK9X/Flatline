@@ -873,7 +873,7 @@ bool ReadSavedRows(const std::filesystem::path& folder, int number, std::vector<
     return true;
 }
 
-// 2.25, split screen: the line stands in the middle of every picture once it is there. `gray`: over an even gray picture
+// 2.24, split screen: the line stands in the middle of every picture once it is there. `gray`: over an even gray picture
 // of this light, the left half never changes (but for its label) while the right half strobes.
 template <class Out, class Need>
 void CheckSplit(const std::filesystem::path& folder, const std::vector<core::CaptureLine>& lines, double gray, Out& out, Need&& need) {
@@ -983,7 +983,7 @@ enum Variant {
     kGame = 16,        // 1.98: exactly as in a game: only measuring, then allowed to strobe while it runs. Nothing may go dark before the proof.
     kWaits = 17,       // 2.00: steady motion on a display that waits for pictures (G-SYNC or VRR), as core::SteadyPace has to handle it.
     kNoWait = 18,      // 2.23: a game that presents with DO_NOT_WAIT. Mode 0: the fixes for HDR games, in an HDR game like that.
-    kFlatSplit = 19,   // 2.25: split screen over the even gray picture: the left half stays as it is, the right half strobes.
+    kFlatSplit = 19,   // 2.24: split screen over the even gray picture: the left half stays as it is, the right half strobes.
 };
 
 // 1.89: what the screen itself shows at one point, from Windows' own picture of the desktop.
@@ -2100,7 +2100,7 @@ int RunSelfTest(const std::wstring& commandLine) {
                      {L"d3d11", 1, kFreeze}, {L"d3d11", 1, kFreezeNoSync}, {L"d3d11", 1, kFreezeBare}, {L"d3d11", 1, kEase},
                      {L"d3d11", 1, kGame}, {L"d3d12", 2, kGame},   // 1.98.
                      {L"d3d11", 0, kNoWait}, {L"d3d12", 0, kNoWait}, {L"d3d11", 1, kNoWait}, {L"d3d11", 4, kNoWait}, {L"d3d12", 4, kNoWait}, {L"d3d10", 1, kPlain},   // 2.23.
-                     {L"d3d11", 1, kFlatSplit}, {L"d3d11", 2, kFlatSplit}, {L"d3d12", 1, kFlatSplit},   // 2.25.
+                     {L"d3d11", 1, kFlatSplit}, {L"d3d11", 2, kFlatSplit}, {L"d3d12", 1, kFlatSplit},   // 2.24.
                      {L"vulkan", 1, kPlain}, {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
     static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits", L"-no-wait", L"-flat-split"};
     // Optional second argument: only these APIs ("d3d11,d3d12").
