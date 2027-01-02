@@ -1686,6 +1686,20 @@ int wmain(int argc, wchar_t** argv) {
         const auto checked = [&](int id) { return SendMessageW(Control(main, id), BM_GETCHECK, 0, 0) == BST_CHECKED; };
         Click(main, kIdGroupFirst, 500);
         Check(on(kIdOsdItemGraph) && on(kIdOsdItemLatency), L"Overlay: a click opens a group's items");
+        // 2.25: another tab opened by something other than a click on it: the keys follow, not a control that is hidden now.
+        {
+            const DWORD thread = GetWindowThreadProcessId(main, nullptr);
+            SetForegroundWindow(main);
+            AttachThreadInput(GetCurrentThreadId(), thread, TRUE);
+            SetFocus(Control(main, kIdGroupFirst));
+            AttachThreadInput(GetCurrentThreadId(), thread, FALSE);
+            const auto focused = [&] { GUITHREADINFO gui{sizeof(gui)}; GetGUIThreadInfo(thread, &gui); return gui.hwndFocus ? GetDlgCtrlID(gui.hwndFocus) : 0; };
+            const int before = focused();
+            Click(main, kIdTabFirst, 500);
+            const int after = focused();
+            Click(main, kIdTabFirst + 1, 500);
+            Check(before == kIdGroupFirst && after == kIdTabFirst, L"Opening another tab moves the keyboard to it (" + std::to_wstring(before) + L", then " + std::to_wstring(after) + L")");
+        }
         for (const auto& [item, child, what] : {std::tuple{kIdOsdItemGraph, kIdStutterLine, L"the graph's settings"}, std::tuple{kIdOsdItemLatency, kIdLatencyShowFirst, L"Latency shows"}}) {
             const bool was = checked(item);
             Check(on(child) == was, std::wstring(L"Overlay: ") + what + L" show only while the item is on");

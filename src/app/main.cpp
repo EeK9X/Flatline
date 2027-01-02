@@ -5573,6 +5573,9 @@ void ShowActiveTab() {
         ShowWindow(g_controls.pages[static_cast<size_t>(i)], i == g_activeTab ? SW_SHOW : SW_HIDE);
         InvalidateRect(g_controls.tabs[static_cast<size_t>(i)], nullptr, TRUE);
     }
+    // Opened from a shortcut or the tray menu: the keys must not go to a control on the tab that was left.
+    if (const HWND focus = GetFocus(); focus && IsChild(g_settingsWindow, focus) && !IsWindowVisible(focus) && IsWindowVisible(g_settingsWindow))
+        SetFocus(g_controls.tabs[static_cast<size_t>(g_activeTab)]);
     UpdateAnalyzerRate();
 }
 
