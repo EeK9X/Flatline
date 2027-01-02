@@ -15,6 +15,7 @@
 // Flatline requires administrator rights, so this test must run elevated too (GitHub's Windows runners are).
 #define NOMINMAX
 #include <windows.h>
+#include <windowsx.h>
 #include <commctrl.h>
 #include <dwmapi.h>
 #include <shellapi.h>
@@ -30,6 +31,7 @@
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <set>
 #include <algorithm>
 #include <array>
 #include <tlhelp32.h>
@@ -48,7 +50,7 @@ namespace {
 // From src/app/main.cpp and src/app/themed_dialog.h (kept in step by the test failing when they change).
 constexpr UINT kGameStartMessage = WM_APP + 9;
 constexpr UINT kPressMessage = WM_APP + 0x3A1;
-constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3, kUnboxedMessage = WM_APP + 0x3A4;
+constexpr UINT kExpandMessage = WM_APP + 0x3A2, kClippedMessage = WM_APP + 0x3A3, kUnboxedMessage = WM_APP + 0x3A4, kCardMessage = WM_APP + 0x3A5;
 constexpr int kIdTabFirst = 1001, kIdPageFirst = 1011, kTabCount = 7;
 constexpr int kSettingsTab = 6;
 constexpr int kHdrTab = 5, kIdHdrFixOn = 1982, kIdSdrHdrOn = 2102, kIdSdrHdrStatus = 2109, kIdHdrGameHeader = 1955, kIdHdrGame = 1956;   // 1.42, 1.43
@@ -63,7 +65,8 @@ constexpr int kReportsSection = 4;
 constexpr int kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
 constexpr int kTextSizeStops[] = {70, 85, 100, 125, 150};
-constexpr int kIdResetWindowSize = 1860;
+constexpr int kIdResetWindowSize = 1860, kIdViewFirst = 1863, kIdLatencyHeader = 1340, kIdPresentationHeader = 1307;   // 2.25: Compact, Expanded
+constexpr int kIdHdrFixHeader = 1980, kIdSdrHdrHeader = 2100, kIdPresentHeader = 2160;   // Titles that close their group
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1743;
 constexpr int kIdMotionGame = 1732, kIdMotionTitle = 1754, kIdMotionBack = 1755, kIdMotionDisplayHeader = 1757, kIdMotionGamesHeader = 1758, kIdMotionSort = 1759, kIdMotionList = 1760, kIdMotionStrobeLine = 1762, kIdMotionStrobeSetup = 1763;   // 1.84: per game, first.
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
@@ -554,9 +557,18 @@ BOOL CALLBACK CollectSliderSizes(HWND hwnd, LPARAM param) {
     return TRUE;
 }
 
-std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<int>& longTexts = {}) {
-    LayoutPage p{page, {}};
-    EnumChildWindows(page, CollectLayout, reinterpret_cast<LPARAM>(&p));
+// The cards of a page in the expanded view (2.25); none in the compact one.
+std::vector<RECT> Cards(HWND page) {
+    std::vector<RECT> cards;
+    for (WPARAM i = 0;; ++i) {
+        const LRESULT card = SendMessageW(page, kCardMessage, i, 2);
+        if (card != 0 && card != 1) return cards;
+        const LRESULT from = SendMessageW(page, kCardMessage, i, 0), to = SendMessageW(page, kCardMessage, i, 1);
+        if (card) cards.push_back({GET_X_LPARAM(from), GET_Y_LPARAM(from), GET_X_LPARAM(to), GET_Y_LPARAM(to)});
+    }
+}
+
+std::vector<std::wstring> GroupLayoutProblems(LayoutPage p, UINT dpi, const std::vector<int>& longTexts) {
     std::vector<std::wstring> problems;
     const auto px = [&](int dip) { return MulDiv(dip, static_cast<int>(dpi), 96); };
     const auto name = [](const LayoutItem& i) { return L"id " + std::to_wstring(i.id) + L" \"" + i.label.substr(0, 30) + L"\""; };
@@ -596,11 +608,12 @@ std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<
         const auto [at, added] = columns.try_emplace(next->r.left, gap, name(a));
         if (!added && gap < at->second.first) at->second = {gap, name(a)};
     }
-    for (const auto& a : items) {   // A switch shares the column of the lists around it, and its name counts there.
+    for (const auto& a : items) {   // A switch or slider shares the column of the lists around it, and its name counts there.
         SIZE size{};
-        if (a.onOff) GetTextExtentPoint32W(dc, a.label.c_str(), static_cast<int>(a.label.size()), &size);
+        const auto names = [&](LONG left) { return a.onOff || (a.text && std::abs(a.r.right - left) <= 1); };   // A slider's name ends where its column starts.
+        if (a.onOff || a.text) GetTextExtentPoint32W(dc, a.label.c_str(), static_cast<int>(a.label.size()), &size);
         for (auto& [left, closest] : columns)
-            if (const int gap = static_cast<int>(left - a.r.left - size.cx); a.onOff && gap >= 0 && gap < closest.first) closest = {gap, name(a)};
+            if (const int gap = static_cast<int>(left - a.r.left - size.cx); names(left) && gap >= 0 && gap < closest.first) closest = {gap, name(a)};
     }
     SelectObject(dc, oldFont);
     DeleteObject(font);
@@ -677,6 +690,36 @@ std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<
         left = items[i].r.left; bottom = items[i].r.bottom;
     }
     if (!even()) problems.push_back(L"uneven columns of check boxes at the end");
+    return problems;
+}
+
+// In the expanded view the rules hold in each card, and for what is outside them. There every control is inside one card or
+// outside all, and the cards are 12 DIP apart.
+std::vector<std::wstring> LayoutProblems(HWND page, UINT dpi, const std::vector<int>& longTexts = {}) {
+    LayoutPage all{page, {}};
+    EnumChildWindows(page, CollectLayout, reinterpret_cast<LPARAM>(&all));
+    const auto cards = Cards(page);
+    std::vector<LayoutPage> groups(cards.size() + 1, LayoutPage{page, {}});
+    std::vector<std::wstring> problems;
+    for (const auto& item : all.items) {
+        size_t in = cards.size();
+        for (size_t i = 0; i < cards.size(); ++i) {
+            RECT shared{};
+            if (!IntersectRect(&shared, &item.r, &cards[i])) continue;
+            in = i;
+            if (!EqualRect(&shared, &item.r)) problems.push_back(L"over the edge of its card: id " + std::to_wstring(item.id) + L" \"" + item.label.substr(0, 30) + L"\"");
+        }
+        groups[in].items.push_back(item);
+    }
+    const LONG gap = MulDiv(12, static_cast<int>(dpi), 96);
+    for (size_t i = 0; i < cards.size(); ++i)
+        for (size_t j = i + 1; j < cards.size(); ++j) {
+            const auto &a = cards[i], &b = cards[j];
+            const LONG across = std::max(a.left, b.left) - std::min(a.right, b.right), down = std::max(a.top, b.top) - std::min(a.bottom, b.bottom);
+            if (std::max(across, down) < gap - 1) problems.push_back(std::to_wstring(std::max(across, down)) + L" px between two cards");
+        }
+    for (const auto& group : groups)
+        for (auto& problem : GroupLayoutProblems(group, dpi, longTexts)) problems.push_back(std::move(problem));
     return problems;
 }
 
@@ -853,6 +896,130 @@ std::vector<std::wstring> LearnMoreProblems(HWND main, HWND page, UINT dpi, int&
         if (std::abs(off) > 2) problems.push_back(std::to_wstring(off) + L" half pixels off: Learn more beside \"" + before->label + L"\"");
     }
     return problems;
+}
+
+// 2.25: Settings > General > View. Expanded is as wide as Phosphor, has the same settings as Compact, keeps the layout rules
+// on every tab at every text size, and is kept in the settings file.
+struct SettingIds { HWND page; std::set<int> ids; };
+BOOL CALLBACK CollectSettings(HWND hwnd, LPARAM param) {
+    wchar_t cls[32] = {};
+    GetClassNameW(hwnd, cls, 32);
+    if (IsWindowVisible(hwnd) && (_wcsicmp(cls, L"Button") == 0 || _wcsicmp(cls, L"ComboBox") == 0 || _wcsicmp(cls, L"Edit") == 0 || _wcsicmp(cls, L"ListBox") == 0 || _wcsicmp(cls, TRACKBAR_CLASSW) == 0))
+        reinterpret_cast<SettingIds*>(param)->ids.insert(GetDlgCtrlID(hwnd));
+    return TRUE;
+}
+
+// What can be set on every tab, with every group and section open.
+std::set<int> AllSettings(HWND main) {
+    SettingIds found{};
+    const auto look = [&](int tab) { EnumChildWindows(Control(main, kIdPageFirst + tab), CollectSettings, reinterpret_cast<LPARAM>(&found)); };
+    const auto lookWith = [&](int tab, int header) {
+        look(tab);
+        HWND bar = Control(main, header);
+        if (!bar || !IsWindowVisible(bar)) return;
+        Click(main, header, 250);
+        look(tab);
+        Click(main, header, 250);
+    };
+    for (int tab = 0; tab < kTabCount; ++tab) {
+        Click(main, kIdTabFirst + tab, 300);
+        look(tab);
+        if (tab == kOverlayTab) {
+            lookWith(tab, kIdOverlayMore);
+            for (int group = 0; group < kGroupCount; ++group) lookWith(tab, kIdGroupFirst + group);
+        }
+        if (tab == 2) { lookWith(tab, kIdLatencyHeader); lookWith(tab, kIdPresentationHeader); }
+        if (tab == kMotionTab) lookWith(tab, kIdMotionDisplayHeader);
+        if (tab == kHdrTab) lookWith(tab, kIdHdrMore);
+        if (tab == kSettingsTab)
+            for (int section = 0; section < kSectionCount; ++section) lookWith(tab, kIdSectionFirst + section);
+    }
+    return found.ids;
+}
+
+void ExpandedRun(HWND main, const fs::path& app, UINT dpi) {
+    const fs::path ini = app / L"Profiles" / L"Flatline.ini";
+    const SIZE compact = ClientSize(main);
+    const auto compactIds = AllSettings(main);
+    Click(main, kIdTabFirst + kSettingsTab, 300);
+    Check(Control(main, kIdViewFirst) && Text(Control(main, kIdViewFirst)) == L"Compact" && Text(Control(main, kIdViewFirst + 1)) == L"Expanded", L"Settings > General > View offers Compact and Expanded");
+    Check(!Contains(ReadFileText(ini), L"view=expanded"), L"View: Compact is the default");
+    Click(main, kIdViewFirst + 1, 1200);
+    const SIZE expanded = ClientSize(main);
+    RECT work{};
+    SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+    const int wantW = MulDiv(720, static_cast<int>(dpi), 96), wantH = MulDiv(604, static_cast<int>(dpi), 96);
+    const bool low = work.bottom - work.top < wantH + MulDiv(50, static_cast<int>(dpi), 96);
+    Check(std::abs(expanded.cx - wantW) <= 2 && (low || std::abs(expanded.cy - wantH) <= 2), L"View > Expanded: the window is 720 x 604 (is " + std::to_wstring(expanded.cx) + L"x" + std::to_wstring(expanded.cy) + L")");
+    Check(Contains(ReadFileText(ini), L"view=expanded"), L"View > Expanded is saved");
+    RECT frame{};
+    GetWindowRect(main, &frame);
+    Check(frame.left >= work.left && frame.top >= work.top && frame.right <= work.right && frame.bottom <= work.bottom, L"View > Expanded: the window is fully on the screen");
+
+    const auto expandedIds = AllSettings(main);
+    std::wstring missing;
+    const std::set<int> titles{kIdScreenHeader, kIdLookHeader, kIdItemsHeader, kIdOverlayMore, kIdHdrDisplayHeader, kIdSdrHdrHeader, kIdHdrFixHeader, kIdHdrMore, kIdPresentHeader, kIdFlickerHeader,
+                               kIdAmdCapHeader, kIdMotionDisplayHeader, kIdMotionGamesHeader};   // They close their group in Compact; a card's title is only text.
+    for (int id : compactIds)
+        if (!expandedIds.count(id) && !titles.count(id)) missing += L" " + std::to_wstring(id);
+    Check(compactIds.size() > 60 && missing.empty(), L"View > Expanded has every setting Compact has (" + std::to_wstring(compactIds.size()) + L"; missing:" + missing + L")");
+
+    for (const int stop : {2, 0, 1, 3, 4}) {
+        Click(main, kIdTabFirst + kSettingsTab, 200);
+        SetTextSizeStop(main, stop, 700);
+        const std::wstring size = L" at " + std::to_wstring(kTextSizeStops[stop]) + L"%";
+        int shown = 0, rows = 0;
+        std::vector<std::wstring> problems;
+        const auto look = [&](int tab, const std::wstring& what) {
+            HWND page = Control(main, kIdPageFirst + tab);
+            FitCheck fit{main, ClientSize(main).cx, 0, 0, {}};
+            EnumChildWindows(page, CheckFit, reinterpret_cast<LPARAM>(&fit));
+            shown += fit.count;
+            if (fit.outside) problems.push_back(what + L": outside the window: " + fit.first);
+            const UINT drawn = static_cast<UINT>(MulDiv(ClientSize(main).cx, 96, 720));   // The zoom the window got on this screen.
+            for (const auto& problem : LayoutProblems(page, drawn)) problems.push_back(what + L": " + problem);
+            for (const auto& problem : SwitchProblems(main, page, drawn, rows)) problems.push_back(what + L": " + problem);
+            for (const auto& problem : LearnMoreProblems(main, page, drawn, rows)) problems.push_back(what + L": " + problem);
+        };
+        for (int tab = 0; tab < kTabCount; ++tab) {
+            Click(main, kIdTabFirst + tab, 300);
+            if (tab != kSettingsTab) look(tab, kTabNames[tab]);
+            if (stop == 2 || stop == 4) Shot(main, L"08-expanded-" + std::to_wstring(kTextSizeStops[stop]) + L"-" + kTabNames[tab]);
+            if (tab == kOverlayTab && stop == 2) {
+                Click(main, kIdDesignFirst + 1, 300);
+                look(tab, L"overlay in Tiles");
+                Shot(main, L"08-expanded-100-overlay-tiles");
+                Click(main, kIdDesignFirst, 300);
+            }
+        }
+        for (int section = 0; section < kSectionCount; ++section) {
+            HWND bar = Control(main, kIdSectionFirst + section);
+            if (!bar) continue;
+            Click(main, kIdSectionFirst + section, 200);
+            look(kSettingsTab, L"Settings > " + Text(bar));
+        }
+        Click(main, kIdSectionFirst, 200);
+        Check(shown > 200 && problems.empty(), L"expanded view" + size + L": layout, switches and links on every tab and in every section (" + std::to_wstring(problems.size()) + L" misses)");
+        for (const auto& problem : problems) Log(L"    " + problem);
+    }
+    SetTextSizeStop(main, 2);
+
+    Click(main, kIdViewFirst, 1200);
+    const SIZE back = ClientSize(main);
+    Check(std::abs(back.cx - compact.cx) <= 2 && std::abs(back.cy - compact.cy) <= 2, L"View > Compact: the window is back at its size (is " + std::to_wstring(back.cx) + L"x" + std::to_wstring(back.cy) + L")");
+    Check(!Contains(ReadFileText(ini), L"view=expanded"), L"View > Compact is saved");
+
+    // Without a click on any section General shows in Expanded; it must still be open in Compact, with the switch in it.
+    const auto shown = [&](int id) { HWND control = Control(main, id); return control && IsWindowVisible(control); };
+    for (int section = 0; section < kSectionCount; ++section)
+        if (section == 0 ? shown(kIdViewFirst) : section == kAboutSection && shown(kIdAboutText)) Click(main, kIdSectionFirst + section, 200);
+    Check(!shown(kIdViewFirst), L"View: General is closed first");
+    Click(main, kIdViewFirst + 1, 1000);
+    Check(shown(kIdViewFirst), L"View > Expanded: General shows when no section is open");
+    if (HWND page = Control(main, kIdPageFirst + kSettingsTab)) Check(!Cards(page).empty(), L"View > Expanded: the page has cards");
+    Click(main, kIdViewFirst, 1000);
+    Check(shown(kIdViewFirst), L"View > Compact: the section on screen stays open");
+    Click(main, kIdSectionFirst, 200);
 }
 
 // 2.25: the Motion tab's list of games. Two games had a mode while the old switch for all games was off.
@@ -2217,6 +2384,10 @@ int wmain(int argc, wchar_t** argv) {
     Shot(main, L"06-dragged-smaller");
     Check(Click(main, kIdResetWindowSize, 1500), L"Settings > Reset window size can be pressed");
     Check(nearDefault(ClientSize(main).cx), L"Reset window size: back to the default width (is " + std::to_wstring(ClientSize(main).cx) + L")");
+
+    // --- Expanded view (2.25) ------------------------------------------------------------------------------------
+    ExpandedRun(main, app, dpi);
+    Click(main, kIdTabFirst + kSettingsTab, 600);
 
     // --- About ---------------------------------------------------------------------------------------------------
     Click(main, kIdSectionFirst + kAboutSection, 1000);

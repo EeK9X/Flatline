@@ -10,6 +10,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 none
 
 ### Experimental
+- New: Settings > General > View > Expanded opens a wider window with the settings side by side. Compact, the window you know, stays the default
 - Motion tab: the running game has its own switch beside its name, replacing the switch for all games. Games where motion clarity was off stay off
 - Motion tab: your other games are in a list with a switch each. Sort it by last played, name or date added, and show all games, or only those on or off
 - Click a game in that list to change its settings without starting it
