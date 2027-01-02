@@ -1,4 +1,4 @@
-// FlatlinePacer.dll: a Vulkan game's frames for motion clarity's presenter (2.25).
+// FlatlinePacer.dll: a Vulkan game's frames for motion clarity's presenter (2.24).
 //
 // The presenter's images are Direct3D 11 textures. The game's device opens them by handle, where it was made with the
 // extensions for that: Flatline adds them as the game makes its device, so motion clarity has to be on when the game starts.

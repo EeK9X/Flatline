@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "../core/load_cap.h"
+#include "../core/tear_hide.h"
 #include "../core/display_strobe.h"
 #include "../core/motion.h"
 #include "../core/motion_capture_check.h"
@@ -193,7 +194,7 @@ public:
     long Present(int interval) override {
         if (!swapChain) return E_FAIL;
         HRESULT hr = S_OK;
-        while ((hr = swapChain->Present(static_cast<UINT>(interval), noWait ? DXGI_PRESENT_DO_NOT_WAIT : 0)) == DXGI_ERROR_WAS_STILL_DRAWING) Sleep(1);
+        while ((hr = swapChain->Present(static_cast<UINT>(interval), noWait ? DXGI_PRESENT_DO_NOT_WAIT : 0)) == DXGI_ERROR_WAS_STILL_DRAWING) { ++refused; Sleep(1); }
         return hr;
     }
     IDXGISwapChain1* swapChain = nullptr;
@@ -1016,7 +1017,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
                       : variant == kSharp || variant == kFlatSharp ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
     const bool fixes = variant == kNoWait && mode == core::MotionMode::Off;
     const bool hdr = (variant == kHdr || fixes) && (api == Api::D3D11 || api == Api::D3D12);
-    // 1.60: Direct3D 11 and 12 with black frames or CRT beam, and Vulkan since 2.25. Everything else must say so and leave the game alone.
+    // 1.60: Direct3D 11 and 12 with black frames or CRT beam, and Vulkan since 2.24. Everything else must say so and leave the game alone.
     const bool steady = mode == core::MotionMode::Steady;   // 1.97: a picture of its own on every refresh.
     const bool supported = (api == Api::D3D11 || api == Api::D3D12 || api == Api::Vulkan) && (mode == core::MotionMode::BlackFrames || mode == core::MotionMode::CrtBeam || steady);
     std::wofstream out(folder / L"result.txt");
@@ -1812,6 +1813,120 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     return faults ? 5 : 0;
 }
 
+// --tearhide-selftest-run <folder> <api> <low latency 0|1, 2: this PC's own display> (2.24): Hide tearing on a made-up
+// 50 Hz display. Frames have to go up once per refresh, just before its blank (in it, for the tear line), at half the
+// rate when the cap asks for it, at the cap again once the display follows the game, and at once when it is turned off.
+// On the PC's own display only the frame rate is judged: what Windows says about it depends on the display.
+int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
+    const auto args = ArgsAfter(commandLine, L"--tearhide-selftest-run");
+    if (args.size() < 3) return 2;
+    const std::filesystem::path folder = args[0];
+    const Api api = ApiFromArg(args[1]);
+    const bool lowLatency = IntArg(args, 2, 0) == 1, real = IntArg(args, 2, 0) == 2;
+    std::wofstream out(folder / L"result.txt");
+    std::wstring error;
+    core::PacerBlock* block = LoadPacer(error);
+    if (!block) { out << L"error=" << error << L"\n"; return 3; }
+    if (block->dllVersion < core::kTearHideDll) { out << L"error=old limiter DLL\n"; return 3; }
+    block->ramp = 0;
+    block->pacingPoint = static_cast<int32_t>(lowLatency ? core::PacingPoint::LowLatency : core::PacingPoint::Smooth);
+    block->gpuCut = lowLatency ? 1 : 0;
+    const int w = 640, h = 360;
+    HWND window = MakeWindow(instance, RECT{60, 60, 60 + w, 60 + h}, false, L"Flatline tearing self-test");
+    std::unique_ptr<Renderer> renderer = MakeRenderer(block, api, window, w, h, true, false, error);
+    if (!renderer) { out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n"; return 10; }
+    LARGE_INTEGER freq{};
+    QueryPerformanceFrequency(&freq);
+    const double tps = static_cast<double>(freq.QuadPart), period = tps / 50;
+    auto qpc = [] { LARGE_INTEGER now{}; QueryPerformanceCounter(&now); return static_cast<double>(now.QuadPart); };
+    struct Seen { double fps = 0, beforeMs = 0; };   // The median frame, and how long before its blank the game was let go.
+    auto run = [&](double length) {
+        std::vector<double> gaps, before;
+        double last = 0;
+        for (const double from = qpc(); qpc() - from < length * tps;) {
+            Pump();
+            renderer->Draw({});
+            renderer->Present(0);
+            const double now = qpc();
+            if (last > 0) gaps.push_back(now - last);
+            last = now;
+            const double blank = (std::floor(now / period) + 1080.0 / 1125) * period - now;
+            before.push_back((blank > period / 2 ? blank - period : blank) * 1000 / tps);
+        }
+        const auto median = [](std::vector<double>& v) { if (v.empty()) return 0.0; std::nth_element(v.begin(), v.begin() + v.size() / 2, v.end()); return v[v.size() / 2]; };
+        const double gap = median(gaps);
+        return Seen{gap > 0 ? tps / gap : 0, median(before)};
+    };
+    auto reach = [&](core::TearHideState state, double limit) {
+        for (const double from = qpc(); qpc() - from < limit * tps;) { run(0.1); if (block->tearState == static_cast<int32_t>(state)) return true; }
+        return false;
+    };
+    out << L"api=" << ApiArg(api) << L"\nrenderer=" << renderer->name << L"\nlowLatency=" << (lowLatency ? 1 : 0) << L"\n";
+    int faults = 0;
+    auto need = [&](bool ok, const wchar_t* what) { if (!ok) { ++faults; out << L"FAIL: " << what << L"\n"; } };
+    auto about = [](double value, double goal) { return std::fabs(value - goal) < 0.02 * goal; };
+    block->targetMilliFps = 45 * 1000;
+    block->testScreenMilliHz = real ? 0 : 50 * 1000;
+    block->tearHide = static_cast<int32_t>(core::TearHideWay::WholeFrames);
+    if (real) {
+        run(4);
+        const Seen seen = run(3);
+        out << L"state=" << block->tearState << L"\nscreenHz=" << block->tearScreenMilliHz / 1000.0 << L"\nrate=" << block->tearRateMilliFps / 1000.0 << L"\nfps=" << seen.fps
+            << L"\nbeforeMs=" << block->tearBeforeUs / 1000.0 << L"\nframes=" << block->tearFrames << L"\nrepeats=" << block->tearRepeats << L"\ndrains=" << block->tearDrains << L"\n";
+        need(seen.fps > 15, L"the game nearly stood still");
+    } else {
+        // Direct3D 10 to 12 and OpenGL swap whole frames; the others time the tear line.
+        const bool whole = api != Api::Vulkan && api != Api::D3D9 && api != Api::D3D9Ex && (api != Api::OpenGl || renderer->shaders);
+        const auto state = whole ? core::TearHideState::WholeFrames : core::TearHideState::TearLine;
+        const bool checked = reach(core::TearHideState::Checking, 1), steady = reach(state, 10);
+        run(0.5);
+        const Seen every = run(2);
+        block->tearCapMilliFps = 30 * 1000;
+        run(0.5);
+        const Seen half = run(2);
+        block->tearCapMilliFps = 0;
+        block->tearHide = static_cast<int32_t>(core::TearHideWay::TearLine);
+        const bool lineOn = reach(core::TearHideState::TearLine, 2);
+        run(0.5);
+        const Seen line = run(2);
+        block->testScreenMilliHz = -50 * 1000;
+        const bool varies = reach(core::TearHideState::Varies, 10);
+        const Seen follows = run(2);
+        block->tearHide = 0;
+        run(0.1);
+        const int32_t offState = block->tearState;
+        const Seen off = run(1);
+        // A game that sends a refused frame again: Flatline holds each frame for a refresh, so none may be refused. Asking
+        // for every 4th refresh fills the queue.
+        if (whole && api != Api::OpenGl) {
+            block->testScreenMilliHz = 50 * 1000;
+            block->tearHide = static_cast<int32_t>(core::TearHideWay::WholeFrames);
+            const bool again = reach(state, 10);
+            renderer->noWait = true;
+            for (int i = 0; i < 25; ++i) { Pump(); renderer->Draw({}); renderer->Present(4); }
+            out << L"refused=" << renderer->refused << L"\n";
+            need(again && renderer->refused == 0, L"a frame was refused and held for a refresh twice");
+        }
+        out << L"steady=" << steady << L"\neveryFps=" << every.fps << L"\neveryBeforeMs=" << every.beforeMs << L"\nhalfFps=" << half.fps << L"\nhalfBeforeMs=" << half.beforeMs
+            << L"\nlineFps=" << line.fps << L"\nlineBeforeMs=" << line.beforeMs << L"\nvaries=" << varies << L"\nfollowsFps=" << follows.fps << L"\noffFps=" << off.fps
+            << L"\nframes=" << block->tearFrames << L"\nrepeats=" << block->tearRepeats << L"\ndrains=" << block->tearDrains << L"\n";
+        need(checked, L"it didn't look at the display first");
+        need(steady, L"it didn't start on a display that keeps its own time");
+        need(about(every.fps, 50), L"the game didn't get every refresh");
+        // Low latency lets the game go a while before the next frame's slot, so when it was let go says nothing there.
+        need(lowLatency || (whole ? every.beforeMs > 0.2 && every.beforeMs < 6 : every.beforeMs > -1.5 && every.beforeMs < 0.3), L"frames weren't handed over at the right moment");
+        need(about(half.fps, 25), L"with a cap of 30 the game didn't get every second refresh");
+        need(lineOn && about(line.fps, 50), L"the tear line way didn't keep the display's rate");
+        need(lowLatency || (line.beforeMs > -1.5 && line.beforeMs < 0.3), L"the tear line wasn't in the blank");
+        need(varies, L"it didn't see that the display follows the game");
+        need(about(follows.fps, 45), L"on a display that follows the game, the user's cap didn't come back");
+        need(offState == 0 && about(off.fps, 45), L"turned off, the user's cap didn't come back");
+    }
+    renderer.reset();
+    DestroyWindow(window);
+    return faults ? 5 : 0;
+}
+
 namespace {
 std::map<std::wstring, double> ReadResult(const std::filesystem::path& file) {
     std::map<std::wstring, double> values;
@@ -1826,8 +1941,8 @@ std::map<std::wstring, double> ReadResult(const std::filesystem::path& file) {
 }
 } // namespace
 
-// --latency-selftest <folder> [apis]: with a list such as "vulkan,opengl", only the
-// load-based cap in those (1.95; tools/wine-loadcap.sh). Without: Direct3D 11 with the cut off and on, Direct3D 12 with it on.
+// --latency-selftest <folder> [apis [tearhide]]: with a list such as "vulkan,opengl", only the
+// load-based cap in those (1.95; tools/wine-loadcap.sh), or only Hide tearing (2.24). Without: Direct3D 11 with the cut off and on, Direct3D 12 with it on.
 // Fails when the fence path doesn't work, or when the cut leaves as many frames
 // waiting for the GPU as without it in a run where frames did wait.
 int RunLatencySelfTest(const std::wstring& commandLine) {
@@ -1869,6 +1984,16 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
         const auto name = std::wstring(run.api) + L"-loadcap" + (run.cut == 2 ? L"-late" : run.cut ? L"-lowlatency" : L"");
         if (!runOne(run, name, L"--loadcap-selftest-run") && !runOne(run, name + L"-2", L"--loadcap-selftest-run")) ++failures;
     };
+    auto tearHide = [&](const Run& run) {   // 2.24: the same.
+        const auto name = std::wstring(run.api) + L"-tearhide" + (run.cut == 2 ? L"-real" : run.cut ? L"-lowlatency" : L"");
+        if (!runOne(run, name, L"--tearhide-selftest-run") && !runOne(run, name + L"-2", L"--tearhide-selftest-run")) ++failures;
+    };
+    if (args.size() > 2) {   // Only Hide tearing's, in these.
+        std::wstringstream list(args[1]);
+        for (std::wstring api; std::getline(list, api, L',');) for (int variant : {0, 1}) tearHide(Run{api.c_str(), variant});
+        summary << L"failures=" << failures << L"\n";
+        return failures ? 1 : 0;
+    }
     if (args.size() > 1) {
         std::wstringstream list(args[1]);
         for (std::wstring api; std::getline(list, api, L',');) {
@@ -1881,6 +2006,7 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
     for (const auto& run : runs) if (!runOne(run, std::wstring(run.api) + (run.cut ? L"-cut" : L"-nocut"))) ++failures;
     // Vulkan and full OpenGL have no driver on the runner: tools/wine-loadcap.sh runs those.
     for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d12", 1}, Run{L"d3d10", 0}, Run{L"d3d9", 0}, Run{L"d3d9ex", 1}, Run{L"opengl", 0}}) loadCap(run);
+    for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d11", 1}, Run{L"d3d11", 2}, Run{L"d3d12", 0}, Run{L"d3d12", 2}, Run{L"d3d10", 0}, Run{L"d3d9", 1}}) tearHide(run);
     // Where the renderer runs frames ahead (WARP does), the cut must leave fewer frames waiting.
     const auto compare = [&](const std::wstring& api) {
         auto& off = results[api + L"-nocut"];
@@ -2060,7 +2186,7 @@ int RunSelfTest(const std::wstring& commandLine) {
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     struct Run { const wchar_t* api; int mode; int variant; };
-    // 1.60: Direct3D 11 and 12 run it (black frames 1, CRT beam 2), and Vulkan since 2.25. The other APIs and
+    // 1.60: Direct3D 11 and 12 run it (black frames 1, CRT beam 2), and Vulkan since 2.24. The other APIs and
     // Pulsar-style (3, no longer offered) must report "not supported" and leave the game alone.
     const Run runs[]{{L"d3d11", 1, kPlain}, {L"d3d11", 2, kPlain}, {L"d3d11", 1, kSplit}, {L"d3d11", 1, kHdr}, {L"d3d11", 2, kGlobal}, {L"d3d11", 2, kSharp},
                      {L"d3d11", 1, kStalls}, {L"d3d11", 2, kStalls}, {L"d3d11", 1, kFlat}, {L"d3d11", 2, kFlat}, {L"d3d11", 2, kFlatGlobal}, {L"d3d11", 2, kFlatSharp},
@@ -2077,7 +2203,7 @@ int RunSelfTest(const std::wstring& commandLine) {
                      {L"d3d11", 1, kFreeze}, {L"d3d11", 1, kFreezeNoSync}, {L"d3d11", 1, kFreezeBare}, {L"d3d11", 1, kEase},
                      {L"d3d11", 1, kGame}, {L"d3d12", 2, kGame},   // 1.98.
                      {L"d3d11", 0, kNoWait}, {L"d3d12", 0, kNoWait}, {L"d3d11", 1, kNoWait}, {L"d3d11", 4, kNoWait}, {L"d3d12", 4, kNoWait}, {L"d3d10", 1, kPlain},   // 2.23.
-                     {L"vulkan", 1, kPlain}, {L"vulkan", 2, kPlain}, {L"vulkan", 4, kPlain}, {L"vulkan", 1, kCheck}, {L"vulkan", 1, kStalls},   // 2.25.
+                     {L"vulkan", 1, kPlain}, {L"vulkan", 2, kPlain}, {L"vulkan", 4, kPlain}, {L"vulkan", 1, kCheck}, {L"vulkan", 1, kStalls},   // 2.24.
                      {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
     static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits", L"-no-wait"};
     // Optional second argument: only these APIs ("d3d11,d3d12").

@@ -3,7 +3,7 @@
 // Vulkan hands out nothing about a swap chain after it is made (no format, no
 // size, no queue family), so the DLL has to see the game set up: it hooks the
 // loader's vkCreateDevice and vkCreateWin32SurfaceKHR, and through each new
-// device the swap chain functions. Since 2.25 the finished frames go to motion
+// device the swap chain functions. Since 2.24 the finished frames go to motion
 // clarity's presenter (motion_grab_vulkan.h); the fixes for HDR games are drawn
 // into the game's own frame here.
 //
@@ -35,7 +35,7 @@ bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent);
 // What the app and the presenter tell a swap chain by.
 inline void* SwapchainKey(VkSwapchainKHR swapchain) { return reinterpret_cast<void*>(static_cast<uintptr_t>((uint64_t)(swapchain))); }
 
-// Motion clarity (2.25): the frame goes to the presenter. False: not running; present it as usual.
+// Motion clarity (2.24): the frame goes to the presenter. False: not running; present it as usual.
 bool ShowMotion(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, VkResult& result);
 
 // From the vkQueuePresentKHR hook. False: not handled; call `present` as usual.

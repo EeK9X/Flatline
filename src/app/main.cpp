@@ -129,6 +129,7 @@ constexpr int kDiagnosticsHotkeyId = 0x5250; // Ctrl+Alt+D
 constexpr int kNotGameHotkeyId = 0x5251;     // Ctrl+Alt+N (1.21)
 constexpr int kInGameKeyIdFirst = 0x5253;    // 1.81: cap up, cap down, cap on and off, pacing (0x5253-0x5256), held only while a game is in front.
 constexpr int kMotionHotkeyId = 0x5252;      // Alt+M (1.63; before: Ctrl+Alt+M): motion clarity on and off in the game, held only while a game is in front.
+constexpr int kOpenHotkeyId = 0x5257;        // Alt+O (2.24): Flatline over the game and back, held while a game is in front or Flatline is open over one.
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kForegroundChangedMessage = WM_APP + 2;
 constexpr UINT kDrsResultMessage = WM_APP + 4;  // NVIDIA driver worker finished a request.
@@ -155,7 +156,7 @@ enum : int {
     kIdLayoutLabel = 1225, kIdLayoutFirst = 1226,   // One column, Two columns
     kIdSpanFirst = 1230,                 // 5 s, 10 s, 20 s
     kIdStyleHeader = 1233, kIdFpsSizeLabel = 1234, kIdFpsSizeFirst = 1235,   // Regular, Large
-    kIdCompactRows = 1237, kIdTooTall = 1238,
+    kIdCompactRows = 1237, kIdTooTall = 1238, kIdCpuTempNote = 1239,
     // 1.15: style, tile colors, update rate, OLED pixel shift.
     kIdDesignLabel = 1600, kIdDesignFirst = 1601,   // Classic, Tiles
     kIdTileThemeLabel = 1603, kIdTileTheme = 1604,
@@ -204,6 +205,8 @@ enum : int {
     kIdReportMessage = 1678,             // 2.13: what Export report did, beside its button (Settings > Reports).
     // 1.21: "Not a game" shortcut; what anti-cheat games use.
     kIdNotGameHotkeyLabel = 1680, kIdNotGameHotkey, kIdAntiCheatLabel, kIdAntiCheatEngine,
+    kIdOpenHotkeyLabel, kIdOpenHotkey,   // 2.24
+    kIdCpuSourceLabel, kIdCpuSource,     // 2.24: where the CPU temperature comes from.
     // 1.22 Overlay: cards only, GPU and CPU titles, vendor colors, latency source, input lag.
     kIdCardsOnly = 1700, kIdHwTitleLabel, kIdHwTitle, kIdBrandColors, kIdLatencySourceLabel, kIdLatencySourceUnused, kIdOverlayLatencyInput,
     kIdStutterLine,                      // 2.14
@@ -256,6 +259,8 @@ enum : int {
     kIdInGameKeysOn = 2190, kIdInGameKeyLabelFirst = 2191, kIdInGameKeyFirst = 2195,   // 4 labels, 4 fields
     // Overview: the load-based cap (1.90, Experimental build only).
     kIdLoadCap = 2200, kIdLoadCapLow = 2201,
+    // Overview: Hide tearing, and its way under Settings > Limiter (2.24, Experimental build only).
+    kIdHideTearing = 2260, kIdTearWayLabel, kIdTearWay, kIdTearLineLabel, kIdTearLine, kIdTearLineReadout,
     // G-SYNC tab on an AMD card: driver cap (1.93, Experimental build only).
     kIdAmdCapHeader = 2210, kIdAmdCap, kIdAmdCapHint,
     // Settings > About (2.11).
@@ -309,6 +314,7 @@ struct Settings {
     bool cardsOnly = false;       // Classic: the group cards alone, no panel around them.
     int hwTitle = 0;              // core::OsdHwTitle for the GPU and CPU titles.
     bool brandColors = false;     // GPU and CPU titles in the vendor's color.
+    int cpuTempSource = 0;        // 2.24, Experimental: 0 a monitoring tool when one runs, else Windows; 1 Windows only.
     std::array<int, core::kOsdGroupCount> groupScale{100, 100, 100, 100, 100};   // Text size per group, % (core::OsdGroup order).
     int latencyShow = 0;          // Overlay LATENCY rows (1.30): one bit per core::LatencyMetric, 0 automatic.
     int overlayRate = 0;          // Redraws a second: 0 10/s, 1 5/s, 2 2/s, 3 1/s (core::OsdRateTicks).
@@ -357,6 +363,7 @@ struct Settings {
     bool windowSaved = false;
     int windowX = 0, windowY = 0, windowW = 0, windowH = 0;
     std::wstring hotkey = core::kOverlayShortcut;
+    std::wstring openHotkey = core::kOpenShortcut;   // 2.24
     std::wstring reportHotkey = L"Ctrl+Alt+D";
     std::wstring notGameHotkey = L"Ctrl+Alt+N";   // 1.21: "Not a game" for the app in front (a toggle).
     std::wstring gpuMaxedGames;   // Games that max out the graphics card, found by Auto pacing (core/auto_pacing.h).
@@ -453,6 +460,7 @@ struct Controls {
     HWND engineLabel{};
     std::array<HWND, 3> engines{};       // Flatline (live), Driver, Game
     HWND loadCap{}, loadCapLow{};        // 1.90, Experimental build only.
+    HWND hideTearing{}, tearWayLabel{}, tearWay{}, tearLineLabel{}, tearLine{}, tearLineReadout{};   // 2.24, the same.
     HWND notGame{};                      // "Not a game" check box beside the game name (1.21).
     HWND update{};                       // Check for updates (2.11).
     HWND reportMessage{};                // What Export report did (2.13).
@@ -461,7 +469,7 @@ struct Controls {
     HWND cornerLabel{}, marginLabel{}, marginSlider{}, marginReadout{}, textLabel{}, textSlider{}, textReadout{};
     HWND bgLabel{}, bgSlider{}, bgReadout{}, spanLabel{}, itemsHeader{}, resetItems{};
     std::array<HWND, 4> corners{};
-    HWND layoutLabel{}, presetLabel{}, overlayMore{}, styleHeader{}, fpsSizeLabel{}, compactRows{}, tooTall{};
+    HWND layoutLabel{}, presetLabel{}, overlayMore{}, styleHeader{}, fpsSizeLabel{}, compactRows{}, tooTall{}, cpuTempNote{}, cpuSourceLabel{}, cpuSource{};
     std::array<HWND, 2> fpsSizes{};
     std::array<HWND, 2> layouts{};
     std::array<HWND, 3> spans{};
@@ -497,7 +505,7 @@ struct Controls {
     HWND inGameKeysOn{};      // 1.81: the check box, then the 4 shortcuts.
     HWND inGameKeyLabels[4]{}, inGameKeys[4]{};
     HWND expMotion{};         // 1.60, Experimental build only.
-    HWND notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
+    HWND openHotkeyLabel{}, openHotkey{}, notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
     HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{}, openProfilesLabel{}, restoreLabel{}, uninstallLabel{};
     HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
     HWND pacingLabel{};
@@ -671,6 +679,7 @@ std::wstring g_sessionProcess;
 std::string g_sessionStarted;
 int g_analyzerTicks{};
 UINT g_analyzerIntervalMs{};
+const wchar_t* g_cpuTempNote = L"";   // What the Overlay tab says under Read from (2.24).
 bool g_overlayTooTall{};   // The overlay is taller than its screen (shown on the Overlay tab).
 // Built-in comparison with PresentMon's console tool.
 HANDLE g_verifyProcess{};
@@ -898,6 +907,7 @@ constexpr SavedNumber kSavedNumbers[]{
     {L"closedGroups", &Settings::closedGroups, 0, 511}, {L"overlayMargin", &Settings::overlayMargin, 0, 64}, {L"overlayDesign", &Settings::overlayDesign, 0, core::kOsdDesignCount - 1},
     {L"overlayTheme", &Settings::overlayTheme, 0, core::kOsdThemeCount - 1}, {L"classicTheme", &Settings::classicTheme, 0, core::kOsdThemeCount},
     {L"hwTitle", &Settings::hwTitle, 0, core::kOsdHwTitleCount - 1}, {L"overlayRate", &Settings::overlayRate, 0, core::kOsdRateCount - 1},
+    {L"cpuTempSource", &Settings::cpuTempSource, 0, 1},
     {L"powerYellowW", &Settings::powerYellowW, 0, 1000}, {L"powerRedW", &Settings::powerRedW, 0, 1000}, {L"powerAlertW", &Settings::powerAlertW, 0, 1000},
     {L"powerCapFps", &Settings::powerCapFps, 20, 240}, {L"powerAlertDelay", &Settings::powerAlertDelay, 1, 600},
     {L"powerCapDelay", &Settings::powerCapDelay, 1, 600}, {L"powerCloseDelay", &Settings::powerCloseDelay, 1, 600},
@@ -909,7 +919,7 @@ constexpr SavedNumber kSavedNumbers[]{
 };
 constexpr SavedText kSavedTexts[]{
     {L"notGameHotkey", &Settings::notGameHotkey}, {L"motionHotkey", &Settings::motionHotkey}, {L"hintedGames", &Settings::hintedGames}, {L"gpuMaxedGames", &Settings::gpuMaxedGames},
-    {L"hotkey", &Settings::hotkey}, {L"reportHotkey", &Settings::reportHotkey}, {L"reportFolder", &Settings::reportFolder}, {L"flickerApps", &Settings::flickerApps},
+    {L"hotkey", &Settings::hotkey}, {L"openHotkey", &Settings::openHotkey}, {L"reportHotkey", &Settings::reportHotkey}, {L"reportFolder", &Settings::reportFolder}, {L"flickerApps", &Settings::flickerApps},
     {L"flickerHidden", &Settings::flickerHidden}, {L"motionFixedApps", &Settings::motionFixedApps}, {L"motionFixedOff", &Settings::motionFixedOff},
     {L"displayStrobes", &Settings::displayStrobes},
 };
@@ -925,6 +935,8 @@ bool LoadPlainSetting(const std::wstring& key, const std::wstring& value) {
     return true;
 }
 
+std::wstring InGameKeyText(size_t i);
+
 void LoadSettings() {
     std::error_code ec;
     auto path = SettingsPath();
@@ -935,6 +947,7 @@ void LoadSettings() {
     std::wstring line;
     bool haveOpacityPct = false;
     bool haveTheme = false;
+    bool haveOpenHotkey = false;
     int itemsVersion = 1;   // No version key: a 1.7 or older file.
     int shortcutDefaults = 0;   // No key: saved by 1.61 or older (core/shortcut_defaults.h).
     int gsyncList = 1;      // No gsyncList key: G-SYNC choice lists from before 1.61.
@@ -947,6 +960,7 @@ void LoadSettings() {
         const auto key = Lower(Trim(line.substr(0, equals)));
         const auto value = Trim(line.substr(equals + 1));
         try {
+            if (key == L"openhotkey") haveOpenHotkey = true;
             if (LoadPlainSetting(key, value)) continue;
             if (key == L"corner") g_settings.corner = static_cast<Corner>(std::clamp(std::stoi(value), 0, 3));
             else if (key == L"overlaypt") g_settings.overlayPt = std::clamp(std::stoi(value), 8, 24);
@@ -1006,6 +1020,9 @@ void LoadSettings() {
                                               {g_settings.reportHotkey, g_settings.notGameHotkey, g_settings.motionHotkey});
     g_settings.motionHotkey = core::UpgradeShortcut(g_settings.motionHotkey, shortcutDefaults, core::kMotionShortcut161, core::kMotionShortcut,
                                                     {g_settings.reportHotkey, g_settings.notGameHotkey, g_settings.hotkey});
+    if (!haveOpenHotkey)   // Saved before 2.24.
+        g_settings.openHotkey = core::NewShortcut(core::kOpenShortcut, {g_settings.hotkey, g_settings.reportHotkey, g_settings.notGameHotkey, g_settings.motionHotkey,
+                                                                        InGameKeyText(0), InGameKeyText(1), InGameKeyText(2), InGameKeyText(3)});
     for (size_t i = 0; i < g_settings.gsyncChoice.size(); ++i) {
         const auto& tweak = core::GsyncTweaks()[i];
         g_settings.gsyncChoice[i] = std::min(core::GsyncUpgradeSavedChoice(tweak.id, g_settings.gsyncChoice[i], gsyncList),
@@ -2174,9 +2191,10 @@ void AddHardwareBlocks(std::vector<OsdBlockRows>& blocks, core::OsdMask mask, bo
     const auto v = LatestSensors();
     const std::wstring none = L"—";
     auto shows = [&](OsdItem item) { return core::OsdShows(mask, item); };
+    const bool toolTemp = kExperimentalBuild && g_settings.cpuTempSource == 0 && (v.cpuTempC < 0 || v.cpuTempTool != core::CpuTempTool::None);
     auto add = [&](OsdBlockRows& block, OsdItem item, bool have, const std::wstring& text) {
         if (!shows(item)) return false;
-        OsdRow row{core::OsdItemLabel(item), have ? text : none};
+        OsdRow row{item == OsdItem::CpuTemp && toolTemp ? core::kOsdCpuTempToolLabel : core::OsdItemLabel(item), have ? text : none};
         row.item = static_cast<int>(item);
         block.rows.push_back(row);
         return true;
@@ -2221,6 +2239,10 @@ void UpdateSensorRequest(bool overlayVisible) {
     request.gpuPower = core::OsdShows(mask, OsdItem::GpuPower) || PowerWatchWanted();   // Power safety reads it even when not shown.
     request.gpuVoltage = core::OsdShows(mask, OsdItem::GpuVoltage);
     request.cpu = (mask & core::kOsdCpuItems) != 0;
+    // Also while the Overlay tab is open, which says when no tool gives one.
+    request.cpuTempTools = kExperimentalBuild && g_settings.cpuTempSource == 0;
+    request.cpuTemp = core::OsdShows(g_settings.overlayItems, OsdItem::CpuTemp) &&
+        (overlayVisible || (kExperimentalBuild && g_settingsWindow && g_activeTab == kOverlayTab && IsWindowVisible(g_settingsWindow) && !IsIconic(g_settingsWindow)));
     spikebuster::sensors::SetRequest(request);
 }
 
@@ -3631,9 +3653,11 @@ bool g_motionHotkeyRegistered = false;
 // to the front (another program held the keys just then) is tried again.
 void RegisterInGameKeys(bool showError);
 void RetryInGameKeys();
+void SyncOpenHotkey(bool retry);
 
 void SyncGameHotkeys(bool retry = false) {
     if (!g_settingsWindow) return;
+    SyncOpenHotkey(retry);
     if (g_gameForeground != g_gameHotkeysHeld) {
         g_gameHotkeysHeld = g_gameForeground;
         RegisterConfiguredHotkey(false);
@@ -4543,8 +4567,8 @@ constexpr wchar_t kExpOverlayBlockName[] = L"Keep overlays out of games (experim
 // An on/off setting of its own: drawn as a switch. Check boxes are for lists and for options of another setting.
 bool IsSettingsSwitchId(int id) { return id == kIdInGameKeysOn || id == kIdCloseToTray || id == kIdStartWithWindows || id == kIdCapNewGames || id == kIdGpuCut || id == kIdAboutAuto; }
 bool IsOverlaySwitchId(int id) { return id == kIdCompactRows || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOledShift; }
-bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || IsOverlaySwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPacingAuto; }
-bool IsCheckId(int id) { return id == kIdPacingAuto || IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
+bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || IsOverlaySwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPacingAuto || id == kIdHideTearing; }
+bool IsCheckId(int id) { return id == kIdPacingAuto || id == kIdHideTearing || IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdStutterLine || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
     id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdHdrSwitch || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto || id == kIdAmdCap; }
@@ -4555,6 +4579,7 @@ void SetVisible(HWND control, bool visible);
 int GsyncSideBySideWidth();
 int ComboWidthForText(int textW);
 // 1.90: the load-based cap's row (Experimental build only).
+constexpr const wchar_t* kHideTearingText = L"Hide tearing (experimental)";   // 2.24, the same.
 constexpr const wchar_t* kLoadCapText = L"Lower the cap in heavy scenes (experimental)";
 std::wstring LoadCapLowText(int fps) { return L"to " + std::to_wstring(fps) + L" fps"; }
 
@@ -4626,7 +4651,7 @@ void RecreateUiFont() {
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM font) -> BOOL {
         SendMessageW(child, WM_SETFONT, font, FALSE); return TRUE;   // Not drawn yet: every caller redraws the window once.
     }, reinterpret_cast<LPARAM>(g_uiFont));
-    for (HWND field : {g_controls.hotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow,
+    for (HWND field : {g_controls.hotkey, g_controls.openHotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow,
                        g_controls.inGameKeys[0], g_controls.inGameKeys[1], g_controls.inGameKeys[2], g_controls.inGameKeys[3]})
         if (field) SendMessageW(field, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(Ui(8), Ui(8)));
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
@@ -4867,6 +4892,8 @@ constexpr wchar_t kExpCompareSince[] = L"exp.compare.since";
 constexpr wchar_t kExpMotionOn[] = L"exp.motion.on";               // 1.60: motion clarity, rebuilt.
 constexpr wchar_t kExpAmdFlicker[] = L"exp.amd.flicker";            // 1.93: apps FreeSync goes off for, comma-separated.
 constexpr wchar_t kExpAmdCap[] = L"exp.amd.cap";                    // 1.93: Radeon Chill as the driver cap.
+constexpr wchar_t kExpTearLine[] = L"exp.tear.line";                // 2.24: Hide tearing places the tear line, as RTSS does.
+constexpr wchar_t kExpTearMove[] = L"exp.tear.move";                // 2.24: the line moved, in 1/1000 of the screen.
 
 // Vulkan/OpenGL present method (1.53): the driver's global value (core::PresentMethod), -1 not read yet.
 int g_presentMethod = -1;
@@ -4887,6 +4914,13 @@ void SetExpValue(const wchar_t* key, const std::wstring& value) {
     else g_settings.experimental[key] = value;
 }
 bool ExpOn(const wchar_t* key) { return ExpValue(key) == L"1"; }
+
+// 2.24: the Tear line slider, in steps of half a percent of the screen.
+constexpr int kTearMoveSteps = 50, kTearMoveStep = 5;
+int TearMove() { return std::clamp(_wtoi(ExpValue(kExpTearMove).c_str()), -kTearMoveSteps * kTearMoveStep, kTearMoveSteps * kTearMoveStep); }
+std::wstring TearMoveText(int milli) {
+    return milli ? (milli > 0 ? L"+" : L"\u2212") + std::to_wstring(std::abs(milli) / 10) + (milli % 10 ? L".5%" : L"%") : L"0%";
+}
 
 // 1.81: in-game shortcuts for the cap and pacing (core/ingame_keys.h). In a key's setting,
 // missing means the default and "none" means cleared.
@@ -4946,6 +4980,7 @@ const wchar_t* ShortcutTakenBy(HWND field, const std::wstring& text) {
     const auto key = Lower(text);
     auto uses = [&](HWND other, const std::wstring& keys) { return field != other && key == Lower(Trim(keys)); };
     if (uses(g_controls.hotkey, g_settings.hotkey)) return L"That's the overlay shortcut. Pick another.";
+    if (uses(g_controls.openHotkey, g_settings.openHotkey)) return L"That's the Open Flatline shortcut. Pick another.";
     if (uses(g_controls.reportHotkey, g_settings.reportHotkey)) return L"That's the report shortcut. Pick another.";
     if (uses(g_controls.notGameHotkey, g_settings.notGameHotkey)) return L"That's the Not a game shortcut. Pick another.";
     if (kExperimentalBuild && uses(g_controls.motionHotkey, g_settings.motionHotkey)) return L"That's the motion clarity shortcut. Pick another.";
@@ -4997,6 +5032,7 @@ bool CheckState(int id) {
     case kIdAmdCap: return ExpOn(kExpAmdCap);
     case kIdInGameKeysOn: return ExpOn(core::kInGameKeysSetting);
     case kIdLoadCap: return LimiterHasGame() && RuleFor(g_limiterExe).loadCap;
+    case kIdHideTearing: return LimiterHasGame() && RuleFor(g_limiterExe).hideTearing;
     default: return false;
     }
 }
@@ -5394,7 +5430,7 @@ LRESULT CALLBACK HotkeySubclassProc(HWND window, UINT message, WPARAM wParam, LP
             const int inGame = InGameKeyIndex(window);
             const std::wstring saved = inGame >= 0 ? InGameKeyText(static_cast<size_t>(inGame))
                                      : window == g_controls.reportHotkey ? g_settings.reportHotkey : window == g_controls.notGameHotkey ? g_settings.notGameHotkey :
-                                       window == g_controls.motionHotkey ? g_settings.motionHotkey : g_settings.hotkey;
+                                       window == g_controls.openHotkey ? g_settings.openHotkey : window == g_controls.motionHotkey ? g_settings.motionHotkey : g_settings.hotkey;
             SetWindowTextW(window, saved.c_str());
             SetFocus(GetParent(window));
             return 0;
@@ -6411,6 +6447,8 @@ std::wstring LiveFallbackReason(const pc::HostStatus& status, std::wstring* shor
 int LiveCapFps();
 int LoadCapNow(const pc::HostStatus& live, int cap);
 std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap);
+bool TearHidden(const pc::HostStatus& live);
+int TearHideFps(const pc::HostStatus& live, int cap);
 // Motion clarity (1.24; the Motion tab's code is further down).
 bool MotionWantedNow();
 bool HdrFixWantedNow();
@@ -6481,6 +6519,7 @@ std::wstring LimiterCapLine() {
         const int cap = LiveCapFps();
         if (cap <= 0) return L"waiting for display";
         const auto live = pc::Status();
+        if (LiveReady(live) && TearHidden(live)) return std::to_wstring(TearHideFps(live, cap)) + L" no tearing";
         if (LiveReady(live) && LoadCapNow(live, cap) < cap) return core::LoadCapText(LoadCapNow(live, cap), cap);
         return LiveReady(live) ? std::to_wstring(cap) + (mode == core::LimiterMode::Recommended ? L" NVIDIA" : L" manual") : L"starting";
     }
@@ -6647,9 +6686,22 @@ bool CancelPowerSafeguard() {
     return false;
 }
 
+// What the Overlay tab says under Read from, by the last reading with that choice.
+void SyncCpuTempNote() {
+    const auto v = spikebuster::sensors::Latest();
+    const wchar_t* note = g_settings.cpuTempSource == 1 ? L"May show nothing, or the motherboard's temperature."
+        : !v.cpuTempToolsAsked || GetTickCount64() - v.tick > 3000 || v.cpuTempTool != core::CpuTempTool::None ? L""
+        : v.cpuTempC >= 0 ? L"Windows' sensor, often the motherboard's. For the CPU's, start a tool from the Guide." : L"No reading. Start a monitoring tool listed in the Guide.";
+    if (!g_settingsWindow || std::wcscmp(note, g_cpuTempNote) == 0) return;
+    g_cpuTempNote = note;
+    SetWindowTextW(g_controls.cpuTempNote, note);
+    LayoutScrollPage(kOverlayTab);
+}
+
 // Once a second: GPU power against the alert level (see PowerGuard).
 void PowerGuardTick() {
     UpdateSensorRequest(g_monitoring && g_gameForeground && g_settings.overlayShown && g_snapshot.valid);
+    SyncCpuTempNote();
     auto& p = g_power;
     const ULONGLONG now = GetTickCount64();
     if (p.capPid && !IsProcessAlive(p.capPid)) p.capPid = 0;
@@ -6736,6 +6788,8 @@ void GameLimiterStatusText(std::wstring& line, std::wstring& tip) {
     }
 }
 
+std::wstring TearHideStatusText(const pc::HostStatus& live);
+
 void LimiterStatusText(std::wstring& line, std::wstring& tip) {
     if (!LimiterHasGame()) {
         line = L"Start a game to set its frame cap";
@@ -6773,8 +6827,9 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                 tip = L"Checking for anti-cheat.";
                 return;
             }
-            const int now = LoadCapNow(live, cap);   // 1.90: lower than the cap in a heavy scene.
-            line = L"Flatline · " + (now < cap ? core::LoadCapText(now, cap) + L" · cap lowered" : fps);
+            const bool tearHidden = TearHidden(live);
+            const int now = tearHidden ? TearHideFps(live, cap) : LoadCapNow(live, cap);   // 1.90: lower than the cap in a heavy scene.
+            line = L"Flatline · " + (tearHidden ? std::to_wstring(now) + L" fps · tearing hidden" : now < cap ? core::LoadCapText(now, cap) + L" · cap lowered" : fps);
             if (!live.antiCheat.empty()) line += L" · AC override";
             tip = L"Flatline paces this game itself";
             if (!live.lastHook.empty()) tip += L" (" + live.lastHook + L")";
@@ -6806,6 +6861,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                     tip += L"\nThis game's graphics API is too old to cut extra lag when the GPU is maxed out.";
             }
             if (const auto loadCap = LoadCapStatusText(live, cap); !loadCap.empty()) tip += L"\n" + loadCap;
+            if (const auto hides = TearHideStatusText(live); !hides.empty()) tip += L"\nHide tearing: " + hides;
             if (!live.antiCheat.empty()) tip = live.antiCheat + L" found. You chose Flatline's limiter anyway. Click to change";
             return;
         }
@@ -7075,9 +7131,40 @@ std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap) {
     return L"Goes down to " + std::to_wstring(RuleFor(g_limiterExe).loadCapLow) + L" fps in heavy scenes.";
 }
 
+// 2.24, Experimental: Hide tearing (core/tear_hide.h).
+bool TearHideChecked() { return kExperimentalBuild && LimiterHasGame() && RuleFor(g_limiterExe).hideTearing; }
+
+core::TearHideBlock TearHideBlockNow(int cap) {
+    if (MotionWantedNow()) return core::TearHideBlock::MotionClarity;
+    if (cap > 0 && DriverPacingWanted() == core::DriverPacingRequest::On) return core::TearHideBlock::NvidiaPacing;
+    if (GameHasFrameGeneration()) return core::TearHideBlock::FrameGeneration;
+    if (LoadCapChecked() && LoadCapBlockNow(cap) == core::LoadCapBlock::None) return core::TearHideBlock::LoadCap;
+    return core::TearHideBlock::None;
+}
+
+// It runs in the game now. Not from the DLL's word alone, as in LoadCapNow.
+bool TearHidden(const pc::HostStatus& live) {
+    return TearHideChecked() && TearHideBlockNow(LiveCapNow()) == core::TearHideBlock::None &&
+           (live.tearState == core::TearHideState::WholeFrames || live.tearState == core::TearHideState::TearLine) && live.tearFps > 0;
+}
+
+// The rate the game is held to: an even share of the refreshes while tearing is hidden.
+int TearHideFps(const pc::HostStatus& live, int cap) { return TearHidden(live) ? static_cast<int>(std::lround(live.tearFps)) : cap; }
+
+// For the status line's tooltip and the report; empty while the switch is off.
+std::wstring TearHideStatusText(const pc::HostStatus& live) {
+    if (!TearHideChecked()) return {};
+    return core::TearHideText(TearHideBlockNow(LiveCapNow()), live.tearState, LimiterGameRunning() && LiveReady(live), live.dllVersion && live.dllVersion < core::kTearHideDll);
+}
+
 void ApplyGpuCut() {
     pc::SetGpuCut(GpuCutWanted());
     const int cap = LiveCapNow();
+    {
+        const bool line = ExpOn(kExpTearLine);
+        const bool hides = TearHideChecked() && cap > 0 && TearHideBlockNow(cap) == core::TearHideBlock::None;
+        pc::SetTearHide(!hides ? core::TearHideWay::Off : line ? core::TearHideWay::TearLine : core::TearHideWay::WholeFrames, core::TearHideCap(cap, RecommendedFps()), line ? TearMove() : 0);
+    }
     if (pc::AttachedProcess() == g_limiterPid) pc::SetDriverPacing(DriverPacingWanted());   // Another one is starting: OnGameStart's stays.
     const bool lowers = LoadCapChecked() && cap > 0 && LoadCapBlockNow(cap) == core::LoadCapBlock::None;
     pc::SetLoadCap(lowers ? RuleFor(g_limiterExe).loadCapLow : 0);
@@ -7371,7 +7458,7 @@ void AutoPacingTick(const pc::HostStatus& live) {
     facts.reflex = LimitedGameReflex();
     facts.frameGeneration = GameHasFrameGeneration();
     facts.gpuCut = g_settings.gpuCut;
-    g_autoPacing.Tick(facts, {g_limiterRecentFps, static_cast<double>(LiveCapFps()), live.gpuCutState == core::GpuCutState::Cutting});
+    g_autoPacing.Tick(facts, {g_limiterRecentFps, static_cast<double>(TearHideFps(live, LiveCapFps())), live.gpuCutState == core::GpuCutState::Cutting});
     // Kept apart from the game's own settings: a game the user never touched stays one.
     if (AutoFoundGpuMaxed() != g_autoPacing.GpuMaxed()) {
         core::ToggleListItem(g_settings.gpuMaxedGames, core::LowerName(g_limiterExe));
@@ -7868,6 +7955,12 @@ std::wstring LimiterReport() {
                 << L" times, frames not ready in time " << live.loadCapMissed << L" of " << live.loadCapFrames
                 << L", frame work " << FormatNumber(live.loadCapWorkUs / 1000.0, 2) << L" ms. " << LoadCapStatusText(live, LiveCapFps()) << L"\n";
         }
+        if (TearHideChecked()) {
+            out << L"Hide tearing (experimental): on, " << (ExpOn(kExpTearLine) ? L"tear line moved " + TearMoveText(TearMove()) : L"whole frames") << L", now "
+                << core::TearHideStateName(live.tearState) << L", display " << FormatNumber(live.tearScreenHz, 3) << L" Hz, game held to " << FormatNumber(live.tearFps, 2)
+                << L" fps, handed over " << FormatNumber(live.tearBeforeUs / 1000.0, 2) << L" ms before the refresh, frames " << live.tearFrames << L", missed their refresh "
+                << live.tearRepeats << L", waiting now " << live.tearWaiting << L", line emptied " << live.tearDrains << L" times. " << TearHideStatusText(live) << L"\n";
+        }
         // 1.63: with any pacing, and without a game. (1.60 wrote it only with Low
         // latency pacing, so the first report from a real PC had no motion line.)
         if (kExperimentalBuild) out << MotionReportLines(live);
@@ -7875,6 +7968,7 @@ std::wstring LimiterReport() {
     std::wstring line, tip;
     LimiterStatusText(line, tip);
     out << L"Status: " << line << L"\n";
+    out << L"Open Flatline shortcut: " << (Trim(g_settings.openHotkey).empty() ? std::wstring(L"none") : g_settings.openHotkey) << L"\n";
     out << L"In-game shortcuts: ";
     if (!InGameKeysOn()) out << L"off\n";
     else for (size_t i = 0; i < std::size(kInGameKeys); ++i)
@@ -8489,7 +8583,8 @@ void SyncLoadCapLow(int fps) {
     InvalidateRect(combo, nullptr, TRUE);
 }
 
-void SaveLoadCapRule(const std::function<void(core::GameRule&)>& change) {
+// A rule changed by a switch or list under Pacing.
+void SavePacingRule(const std::function<void(core::GameRule&)>& change) {
     if (!LimiterHasGame()) return;
     auto rule = RuleFor(g_limiterExe);
     change(rule);
@@ -8555,6 +8650,15 @@ void UpdateLimiterUi() {
         static bool shownLoadCap = false;
         if (shownLoadCap != rule.loadCap) { shownLoadCap = rule.loadCap; InvalidateRect(g_controls.loadCap, nullptr, FALSE); }
         SyncLoadCapLow(rule.loadCapLow);
+    }
+    if (HWND control = g_controls.hideTearing) {
+        if (IsWindowEnabled(control) != (pacingOn ? TRUE : FALSE)) EnableWindow(control, pacingOn);
+        static bool shownHide = false;
+        if (shownHide != rule.hideTearing) { shownHide = rule.hideTearing; InvalidateRect(control, nullptr, FALSE); }
+        static std::wstring shownTip;
+        std::wstring tip = TearHideStatusText(pc::Status());
+        if (tip.empty()) tip = core::TearHideText(core::TearHideBlock::None, core::TearHideState::Off, false, false);
+        if (tip != shownTip) { shownTip = tip; SetTooltipText(control, tip); }
     }
     static int shownPacing = -2;
     static bool shownAuto = false;
@@ -8738,7 +8842,7 @@ int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font) {
 
 // Header, tiles, sparkline (68 DIP at least), limiter, cap slider, method, auto pacing, pacing, status and the bottom row, with 8/16 gaps.
 // 1.90: and the load-based cap's row in the Experimental build.
-int OverviewMinHeight() { return Ui(224) + RowH() * 6 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? RowH() + Ui(8) : 0); }
+int OverviewMinHeight() { return Ui(224) + RowH() * 6 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? 2 * (RowH() + Ui(8)) : 0); }
 
 void LayoutOverviewRows(int w, int h);
 
@@ -8846,6 +8950,10 @@ void LayoutOverviewRows(int w, int h) {
     const int choices = NvidiaDriverHere() ? 3 : 2, choiceW = choices == 3 ? segW : (w - labelW) / 2;
     for (int i = 0; i < choices; ++i) Place(c.pacings[static_cast<size_t>(i)], labelW + i * choiceW, y, i == choices - 1 ? w - labelW - i * choiceW : choiceW, row);
     y += row + Ui(8);
+    if (c.hideTearing) {
+        Place(c.hideTearing, 0, y, UiTextWidth(kHideTearingText) + Ui(14) + Ui(kSwitchW) + Ui(12) + UiTextWidth(L"Off") + Ui(8), row);
+        y += row + Ui(8);
+    }
     if (c.loadCap) {
         const int comboW = ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str()));
         Place(c.loadCap, 0, y, w - comboW - Ui(8), row);
@@ -8999,6 +9107,11 @@ int LayoutOverlayPage(int w) {
         const auto items = core::OsdGroupItems(group, kOsdMotionOffered);
         for (const auto item : items) SetVisible(c.items[static_cast<size_t>(item)], open);
         SetVisible({c.groupScaleLabels[g], c.groupScales[g], c.groupScaleReadouts[g]}, open);
+        const bool cpuSource = kExperimentalBuild && open && group == core::OsdGroup::Cpu && core::OsdShows(g_settings.overlayItems, OsdItem::CpuTemp);
+        if (group == core::OsdGroup::Cpu) {
+            SetVisible({c.cpuSourceLabel, c.cpuSource}, cpuSource);
+            SetVisible(c.cpuTempNote, cpuSource && *g_cpuTempNote);
+        }
         const bool frames = group == core::OsdGroup::Frames;
         const bool graphRows = open && core::OsdShows(g_settings.overlayItems, OsdItem::Graph);
         const bool latencyRows = open && core::OsdShows(g_settings.overlayItems, OsdItem::Latency);
@@ -9017,6 +9130,17 @@ int LayoutOverlayPage(int w) {
                 y += perColumn * itemH;
             };
             grid(items.size(), [&](int i) { return c.items[static_cast<size_t>(items[static_cast<size_t>(i)])]; });
+            if (cpuSource) {
+                y += Ui(4);
+                Place(c.cpuSourceLabel, indent, y + slide, labelW - indent, row);
+                PlaceCombo(c.cpuSource, labelW, y + slide, ctrlW, row);
+                y += row + Ui(4);
+                if (*g_cpuTempNote) {
+                    const int noteH = UiWrappedTextHeight(g_cpuTempNote, w - indent);
+                    Place(c.cpuTempNote, indent, y + slide, w - indent, noteH);
+                    y += noteH + Ui(4);
+                }
+            }
             y += Ui(4);
             // The group's own text size (1.22). Its slider lines up with the ones above.
             Place(c.groupScaleLabels[g], indent, y + slide, labelW - indent, row);
@@ -10271,10 +10395,11 @@ int LayoutSettingsPage(int w) {
             labelRow(label, button, ctrlW);
     }
     open = header(1);
-    SetVisible({c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction, c.inGameKeysOn}, open);
+    SetVisible({c.openHotkeyLabel, c.openHotkey, c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction, c.inGameKeysOn}, open);
     // 1.81: the 4 in-game shortcuts show while their box is checked.
     for (size_t i = 0; i < std::size(kInGameKeys); ++i) SetVisible({c.inGameKeyLabels[i], c.inGameKeys[i]}, open && InGameKeysOn());
     if (open) {
+        labelRow(c.openHotkeyLabel, c.openHotkey, fieldW);
         labelRow(c.hotkeyLabel, c.hotkey, fieldW);
         labelRow(c.notGameHotkeyLabel, c.notGameHotkey, fieldW);
         labelRow(c.reportHotkeyLabel, c.reportHotkey, fieldW);
@@ -10339,13 +10464,29 @@ int LayoutSettingsPage(int w) {
     }
     open = header(5);
     SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps, GuideLink(core::Guide::Limiter)}, open);
+    if (c.tearWay) {
+        SetVisible({c.tearWayLabel, c.tearWay}, open);
+        SetVisible({c.tearLineLabel, c.tearLine, c.tearLineReadout}, open && ExpOn(kExpTearLine));
+    }
     if (open) {
         Place(c.capNewGames, 0, y, w - PlaceGuide(core::Guide::Limiter, y, w, row), row);
         y += row + RowGap();
         Place(c.gpuCut, 0, y, w, row);
         y += row + RowGap();
+        if (c.tearWay) {
+            Place(c.tearWayLabel, 0, y, labelW, row);
+            PlaceCombo(c.tearWay, labelW, y, std::min(ctrlW, std::max({fieldW, ComboFitWidth(c.tearWay), ComboFitWidth(c.antiCheatEngine)})), row);
+            y += row + RowGap();
+            if (ExpOn(kExpTearLine)) {
+                const int readW = std::max(SliderReadoutWidth(), UiTextWidth(TearMoveText(-245).c_str()) + Ui(4));
+                Place(c.tearLineLabel, 0, y, labelW, row);
+                PlaceSlider(c.tearLine, labelW, y, ctrlW - readW - RowGap(), row);
+                Place(c.tearLineReadout, labelW + ctrlW - readW, y, readW, row);
+                y += row + RowGap();
+            }
+        }
         Place(c.antiCheatLabel, 0, y, labelW, row);
-        PlaceCombo(c.antiCheatEngine, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.antiCheatEngine))), row);
+        PlaceCombo(c.antiCheatEngine, labelW, y, std::min(ctrlW, std::max({fieldW, ComboFitWidth(c.antiCheatEngine), c.tearWay ? ComboFitWidth(c.tearWay) : 0})), row);
         y += row + RowGap();
         const int hintH = UiWrappedTextHeight(ControlText(c.driverHint), w);
         Place(c.driverHint, 0, y, w, hintH);
@@ -13989,6 +14130,7 @@ void CreateSettingsControls(HWND window) {
         c.pacings[2] = AddButton(p, kIdPacingFirst + 2, L"NVIDIA");
         ShowWindow(c.pacings[2], SW_HIDE);   // UpdateLimiterUi shows it once an NVIDIA driver answers.
         if (kExperimentalBuild) {
+            c.hideTearing = AddButton(p, kIdHideTearing, kHideTearingText);
             c.loadCap = AddButton(p, kIdLoadCap, kLoadCapText);
             c.loadCapLow = AddCombo(p, kIdLoadCapLow);
             SyncLoadCapLow(core::kLoadCapDefaultLowFps);
@@ -14035,6 +14177,11 @@ void CreateSettingsControls(HWND window) {
         c.bgSlider = AddSlider(p, kIdBgSlider, 0, 100, g_settings.overlayOpacityPct, 5);
         c.bgReadout = AddLabel(p, kIdBgReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.tooTall = AddText(p, kIdTooTall, L"Taller than the screen: use smaller text or fewer items.", true);
+        c.cpuSourceLabel = AddLabel(p, kIdCpuSourceLabel, L"Read from");
+        c.cpuSource = AddCombo(p, kIdCpuSource);
+        for (const wchar_t* source : {L"Automatic", L"Windows only"}) SendMessageW(c.cpuSource, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(source));
+        SendMessageW(c.cpuSource, CB_SETCURSEL, static_cast<WPARAM>(g_settings.cpuTempSource), 0);
+        c.cpuTempNote = AddText(p, kIdCpuTempNote, g_cpuTempNote, true);
         c.itemsHeader = AddButton(p, kIdItemsHeader, L"Items");
         c.presetLabel = AddLabel(p, kIdOverlayPresetLabel, L"Preset");
         for (int i = 0; i < core::kOsdPresetCount; ++i)
@@ -14049,7 +14196,7 @@ void CreateSettingsControls(HWND window) {
             SetWindowSubclass(c.groupGrips[g], GroupGripSubclassProc, 1, static_cast<DWORD_PTR>(id));
             SetWindowLongPtrW(c.groupGrips[g], GWL_STYLE, GetWindowLongPtrW(c.groupGrips[g], GWL_STYLE) | WS_TABSTOP);
             for (const auto item : core::OsdGroupItems(group, kOsdMotionOffered))   // No Motion clarity box in the Stable build.
-                c.items[static_cast<size_t>(item)] = AddButton(p, kIdItemFirst + static_cast<int>(item), core::OsdItemName(item));
+                c.items[static_cast<size_t>(item)] = AddButton(p, kIdItemFirst + static_cast<int>(item), kExperimentalBuild && item == OsdItem::CpuTemp ? core::kOsdCpuTempToolName : core::OsdItemName(item));
             c.groupScaleLabels[g] = AddLabel(p, kIdGroupScaleLabelFirst + id, L"Size");
             c.groupScales[g] = AddSlider(p, kIdGroupScaleFirst + id, core::kOsdGroupScaleMin, core::kOsdGroupScaleMax, g_settings.groupScale[g], core::kOsdGroupScaleStep);
             c.groupScaleReadouts[g] = AddLabel(p, kIdGroupScaleReadoutFirst + id, L"", SS_RIGHT | SS_CENTERIMAGE);
@@ -14143,6 +14290,8 @@ void CreateSettingsControls(HWND window) {
         c.restoreSettings = AddButton(p, kIdRestoreSettings, L"Choose a folder");
         c.uninstall = AddButton(p, kIdUninstall, L"Uninstall Flatline");
         section(1);
+        c.openHotkeyLabel = AddLabel(p, kIdOpenHotkeyLabel, L"Open Flatline");
+        c.openHotkey = AddHotkeyField(p, kIdOpenHotkey, g_settings.openHotkey);
         c.hotkeyLabel = AddLabel(p, kIdHotkeyLabel, L"Overlay");
         c.hotkey = AddHotkeyField(p, kIdHotkey, g_settings.hotkey);
         c.reportHotkeyLabel = AddLabel(p, kIdReportHotkeyLabel, L"Report");
@@ -14201,6 +14350,15 @@ void CreateSettingsControls(HWND window) {
         section(5);
         c.capNewGames = AddButton(p, kIdCapNewGames, L"Cap new games");
         c.gpuCut = AddButton(p, kIdGpuCut, L"Cut GPU lag");
+        if (kExperimentalBuild) {
+            c.tearWayLabel = AddLabel(p, kIdTearWayLabel, L"Hide tearing");
+            c.tearWay = AddCombo(p, kIdTearWay);
+            for (const auto* item : {L"Whole frames", L"Tear line, like RTSS"}) SendMessageW(c.tearWay, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
+            SendMessageW(c.tearWay, CB_SETCURSEL, ExpOn(kExpTearLine) ? 1 : 0, 0);
+            c.tearLineLabel = AddLabel(p, kIdTearLineLabel, L"Tear line");
+            c.tearLine = AddSlider(p, kIdTearLine, -kTearMoveSteps, kTearMoveSteps, TearMove() / kTearMoveStep, 1);
+            c.tearLineReadout = AddLabel(p, kIdTearLineReadout, TearMoveText(TearMove()).c_str(), SS_RIGHT | SS_CENTERIMAGE);
+        }
         c.antiCheatLabel = AddLabel(p, kIdAntiCheatLabel, L"Anti-cheat");
         c.antiCheatEngine = AddCombo(p, kIdAntiCheatEngine);
         for (const auto* item : {L"Driver cap", L"Game's own limiter"}) SendMessageW(c.antiCheatEngine, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
@@ -14426,6 +14584,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.pacings[0], L"Smoothest motion, slightly more input lag. For slower games.");
     AddTooltip(c.pacings[1], L"Less input lag. Can cost some fps on a maxed GPU.");
     if (c.loadCap) {
+        AddTooltip(c.hideTearing, core::TearHideText(core::TearHideBlock::None, core::TearHideState::Off, false, false));
         AddTooltip(c.loadCap, L"Lowers the cap while the game can't keep up.");
         AddTooltip(c.loadCapLow, L"Lowest cap allowed. G-SYNC Pulsar needs 90+ fps.");
     }
@@ -14466,7 +14625,8 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.groupAll[static_cast<size_t>(core::OsdGroup::Gpu)], L"All except power and voltage.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::GpuPower)], L"May cause stutter.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::GpuVoltage)], L"May cause stutter.");
-    AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuTemp)], L"Motherboard sensor, often unlike the CPU core reading.");
+    if (!kExperimentalBuild) AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuTemp)], L"Motherboard sensor, often unlike the CPU core reading.");
+    AddTooltip(c.cpuSource, L"Automatic uses HWiNFO, Core Temp, MSI Afterburner, AIDA64, Libre Hardware Monitor or GPU-Z, else Windows.");
     {
         static std::wstring frameGenTip;
         frameGenTip = FrameGenTip();
@@ -14501,6 +14661,10 @@ void CreateSettingsControls(HWND window) {
         AddTooltip(c.expMotion, L"Off until a game has a mode. G-SYNC pauses there.");
     }
     AddTooltip(c.pacings[2], L"Least input lag. For DirectX and Vulkan games without Reflex.");
+    if (c.tearWay) {
+        AddTooltip(c.tearWay, L"Whole frames never tear. The tear line has less lag, but tears when the GPU is maxed out.");
+        AddTooltip(c.tearLine, L"Moves the tear line up or down, if it shows.");
+    }
     AddTooltip(c.gpuCut, L"Less lag with a maxed GPU. Costs some fps; rare stutter.");
     AddTooltip(c.powerYellow, L"POWER turns yellow here. No alert.");
     AddTooltip(c.powerRed, L"POWER turns red here. No alert.");
@@ -14529,6 +14693,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.analyzerVerify, L"60 s accuracy check against PresentMon.");
     AddTooltip(c.analyzerExport, L"Saves every frame to CSV.");
     AddTooltip(c.analyzerReset, L"Saves this session, starts a new one.");
+    AddTooltip(c.openHotkey, L"Works in games only. Same keys go back. Backspace clears.");
     AddTooltip(c.hotkey, L"In game only. Click, press keys; Backspace clears.");
     AddTooltip(c.reportHotkey, L"Click, then press keys. Backspace clears.");
     AddTooltip(c.inGameKeysOn, L"Change cap and pacing in game. Off frees keys.");
@@ -14578,19 +14743,22 @@ void CreateSettingsControls(HWND window) {
 
 bool RegisterNotGameHotkey(bool showError);
 bool RegisterMotionHotkey(bool showError);
+bool RegisterOpenHotkey(bool showError);
 
 void CommitHotkey(HWND field, const std::wstring& text) {
     const int inGame = InGameKeyIndex(field);
     const bool report = field == g_controls.reportHotkey;
     const bool notGame = field == g_controls.notGameHotkey;
     const bool motion = field == g_controls.motionHotkey;
-    std::wstring* setting = inGame >= 0 ? nullptr : &(report ? g_settings.reportHotkey : notGame ? g_settings.notGameHotkey : motion ? g_settings.motionHotkey : g_settings.hotkey);
+    const bool open = field == g_controls.openHotkey;
+    std::wstring* setting = inGame >= 0 ? nullptr : &(report ? g_settings.reportHotkey : notGame ? g_settings.notGameHotkey : motion ? g_settings.motionHotkey : open ? g_settings.openHotkey : g_settings.hotkey);
     auto current = [&] { return setting ? *setting : InGameKeyText(static_cast<size_t>(inGame)); };
     auto store = [&](const std::wstring& keys) { if (setting) *setting = keys; else SetInGameKeyText(static_cast<size_t>(inGame), keys); };
     const std::wstring previous = current();
     auto registerIt = [&](bool showError) {
         return inGame >= 0 ? RegisterInGameKey(static_cast<size_t>(inGame), showError)
-             : report ? RegisterReportHotkey(showError) : notGame ? RegisterNotGameHotkey(showError) : motion ? RegisterMotionHotkey(showError) : RegisterConfiguredHotkey(showError);
+             : report ? RegisterReportHotkey(showError) : notGame ? RegisterNotGameHotkey(showError) : motion ? RegisterMotionHotkey(showError)
+             : open ? RegisterOpenHotkey(showError) : RegisterConfiguredHotkey(showError);
     };
     if (text != previous) {
         if (const wchar_t* taken = ShortcutTakenBy(field, text)) {
@@ -14773,6 +14941,89 @@ void ShowSettings() {
     SetWindowPos(g_settingsWindow, HWND_NOTOPMOST, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     SetForegroundWindow(g_settingsWindow);
+}
+
+// ---------------------------------------------------------------- the Open Flatline shortcut (2.24)
+
+struct {
+    HWND game = nullptr;      // The window Flatline came up over, until another app is in front or the game is measured again.
+    int before = SW_SHOW;     // How Flatline's window was: SW_SHOW, SW_HIDE (in the tray) or SW_MINIMIZE.
+    bool topmost = false;     // Over a game that is topmost itself.
+    ULONGLONG frontSince = 0; // The game's window is in front again, not measured yet: it may never be (Not a game, monitoring paused).
+} g_over;
+bool g_openHotkeyWanted = false, g_openHotkeyHeld = false;
+bool HandleCommand(HWND window, int id, int code, HWND control);
+
+bool FlatlineInFront() {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId();
+}
+
+void LeaveTopmost() {
+    if (!g_over.topmost) return;
+    g_over.topmost = false;
+    SetWindowPos(g_settingsWindow, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+// Blank turns it off. Without a game it is tried and let go, like the overlay shortcut.
+bool RegisterOpenHotkey(bool showError) {
+    UnregisterHotKey(g_settingsWindow, kOpenHotkeyId);
+    g_openHotkeyHeld = false;
+    if (Trim(g_settings.openHotkey).empty()) return true;
+    UINT modifiers = 0, virtualKey = 0;
+    if (!ParseHotkey(g_settings.openHotkey, modifiers, virtualKey) || !RegisterHotKey(g_settingsWindow, kOpenHotkeyId, modifiers, virtualKey)) {
+        if (showError) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow,
+            L"That shortcut is already used by another application. Pick another one.", L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
+        return false;
+    }
+    if (g_openHotkeyWanted) g_openHotkeyHeld = true;
+    else UnregisterHotKey(g_settingsWindow, kOpenHotkeyId);
+    return true;
+}
+
+// Held while a game is in front, and on while Flatline is open over it, so the same keys go back.
+void SyncOpenHotkey(bool retry) {
+    if (g_over.game && !FlatlineInFront()) {
+        const HWND front = GetForegroundWindow();
+        const bool gameInFront = front && GetAncestor(front, GA_ROOT) == g_over.game;
+        if (!gameInFront) g_over.frontSince = 0;
+        else if (!g_over.frontSince) g_over.frontSince = GetTickCount64();
+        if (gameInFront) LeaveTopmost();
+        if (!IsWindow(g_over.game) || g_gameForeground || (front && !gameInFront) || (gameInFront && GetTickCount64() - g_over.frontSince > 3000)) {
+            g_over.game = nullptr;
+            LeaveTopmost();
+        }
+    } else g_over.frontSince = 0;
+    const bool wanted = g_gameForeground || g_over.game;
+    if (wanted == g_openHotkeyWanted && !(retry && wanted && !g_openHotkeyHeld)) return;
+    g_openHotkeyWanted = wanted;
+    RegisterOpenHotkey(false);
+}
+
+void OpenOverGame() {
+    const HWND front = GetForegroundWindow();
+    if (!front) return;
+    const HWND game = GetAncestor(front, GA_ROOT);
+    g_over.game = nullptr;   // Set at the end: SyncOpenHotkey, called by the page's update below, clears it while the game is in front.
+    g_over.before = !IsWindowVisible(g_settingsWindow) ? SW_HIDE : IsIconic(g_settingsWindow) ? SW_MINIMIZE : SW_SHOW;
+    g_over.topmost = (GetWindowLongPtrW(game, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    if (IsWindowEnabled(g_settingsWindow))   // Else a dialog is open: it comes up as it is.
+        HandleCommand(g_settingsWindow, kIdTabFirst + kOverviewTab, BN_CLICKED, g_controls.tabs[kOverviewTab]);
+    ShowWindow(g_settingsWindow, IsIconic(g_settingsWindow) ? SW_RESTORE : SW_SHOW);
+    if (g_over.topmost) SetWindowPos(g_settingsWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    const HWND window = GetLastActivePopup(g_settingsWindow);
+    BringWindowToTop(window);
+    SetForegroundWindow(window);   // Windows allows it: the shortcut is Flatline's.
+    g_over.game = game;
+}
+
+void BackToGame() {
+    if (!IsWindow(g_over.game)) { g_over.game = nullptr; LeaveTopmost(); return; }
+    LeaveTopmost();
+    if (IsIconic(g_over.game)) ShowWindowAsync(g_over.game, SW_RESTORE);
+    SetForegroundWindow(g_over.game);
+    if (g_over.before != SW_SHOW && IsWindowEnabled(g_settingsWindow)) ShowWindow(g_settingsWindow, g_over.before);
 }
 
 void ShowTrayMenu() {
@@ -15014,6 +15265,8 @@ std::wstring DiagnosticsReport() {
                 << (v.voltageMv >= 0 ? FormatNumber(v.voltageMv, 0) + L" mV" : L"not read") << L"\n";
             out << L"CPU " << v.cpuUsagePct << L"% (busiest core " << v.cpuBusiestCorePct << L"%), " << v.cpuClockMhz << L" MHz, RAM "
                 << FormatNumber(v.ramUsedGb, 1) << L" / " << FormatNumber(v.ramTotalGb, 1) << L" GB\n";
+            if (kExperimentalBuild) out << L"CPU temperature " << (v.cpuTempC >= 0 ? std::to_wstring(v.cpuTempC) + L" C, from " + (v.cpuTempTool == core::CpuTempTool::None ? L"Windows" : core::CpuTempToolName(v.cpuTempTool))
+                                                                  : v.cpuTempRead ? L"not found" : L"not read") << (g_settings.cpuTempSource ? L" (Windows only)" : L"") << L"\n";
         }
     }
     out << L"\n== Flatline CPU use ==\n" << CpuUseReport();
@@ -16332,7 +16585,7 @@ void FillPreviewData() {
     auto& v = g_previewSensors;
     v.gpuAvailable = true; v.gpuName = L"NVIDIA GeForce RTX 4090"; v.gpuUsagePct = 87; v.gpuTempC = 61; v.gpuClockMhz = 2715; v.memClockMhz = 10501;
     v.fanPct = 42; v.vramUsedMb = 11.9 * 1024; v.vramTotalMb = 24 * 1024; v.powerW = 318; v.voltageMv = 1000;
-    v.cpuUsagePct = 23; v.cpuBusiestCorePct = 71; v.cpuClockMhz = 5250; v.cpuTempC = 48; v.ramUsedGb = 15.7; v.ramTotalGb = 32; v.tick = 1;
+    v.cpuUsagePct = 23; v.cpuBusiestCorePct = 71; v.cpuClockMhz = 5250; v.cpuTempC = 48; v.cpuTempTool = core::CpuTempTool::HwInfo; v.ramUsedGb = 15.7; v.ramTotalGb = 32; v.tick = 1;
     g_previewCpuName = L"AMD Ryzen 7 9800X3D 8-Core Processor";
     // Latency: a Phosphor comparison with input tracking on (sample values).
     g_settings.latencyInput = true;
@@ -16819,6 +17072,31 @@ int RunOsdPreview(const std::wstring& folder) {
                 });
             }
         g_settings.themeMode = 0; g_settings.darkMode = true;
+        // 2.24, Experimental: Hide tearing on for the game, and its way under Settings > Limiter.
+        if (kExperimentalBuild) {
+            capture300(L"app-overview-hide-tearing-300pct.bmp", [] {
+                SampleOverviewGame(core::LimiterEngine::Live);
+                auto rule = RuleFor(g_limiterExe);
+                rule.hideTearing = true;
+                g_gameRules.Set(g_limiterExe, rule);
+            });
+            SetExpValue(kExpTearLine, L"1");
+            SetExpValue(kExpTearMove, L"-25");
+            SendMessageW(g_controls.tearWay, CB_SETCURSEL, 1, 0);
+            SendMessageW(g_controls.tearLine, TBM_SETPOS, TRUE, -5);
+            SetWindowTextW(g_controls.tearLineReadout, TearMoveText(-25).c_str());
+            for (const bool dark : {true, false}) {
+                g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
+                capture300(dark ? L"app-settings-tear-line-300pct.bmp" : L"app-settings-tear-line-light-300pct.bmp", [] {
+                    g_activeTab = kSettingsTab;
+                    g_sectionOpen = {}; g_sectionOpen[5] = true;
+                    g_scroll[kSettingsTab] = 0;
+                });
+            }
+            SetExpValue(kExpTearLine, L"");
+            SetExpValue(kExpTearMove, L"");
+            g_settings.themeMode = 0; g_settings.darkMode = true;
+        }
         // 2.11: NVIDIA in the Pacing row.
         g_sampleNvidiaPacing = true;
         const int defaultH = MulDiv(FullClientHeight(), 96, static_cast<int>(g_windowDpi));
@@ -17473,6 +17751,13 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             ScheduleSave(); RenderOverlay();
         }
         return true;
+    case kIdCpuSource:
+        if (code == CBN_SELCHANGE) {
+            g_settings.cpuTempSource = SendMessageW(control, CB_GETCURSEL, 0, 0) == 1 ? 1 : 0;
+            SyncCpuTempNote();
+            ScheduleSave(); RenderOverlay();
+        }
+        return true;
     case kIdCompactRows:
         if (click) {
             bool& compact = g_settings.overlayLayout == 1 ? g_settings.compactTwo : g_settings.compactOne;
@@ -17494,6 +17779,8 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
                 g_settings.classicTheme = defaults.classicTheme; g_settings.cardsOnly = defaults.cardsOnly; g_settings.hwTitle = defaults.hwTitle;
                 g_settings.brandColors = defaults.brandColors; g_settings.groupScale = defaults.groupScale; g_settings.latencyShow = defaults.latencyShow;
                 SendMessageW(g_controls.hwTitle, CB_SETCURSEL, static_cast<WPARAM>(g_settings.hwTitle), 0);
+                g_settings.cpuTempSource = defaults.cpuTempSource;
+                SendMessageW(g_controls.cpuSource, CB_SETCURSEL, static_cast<WPARAM>(g_settings.cpuTempSource), 0);
                 for (size_t g = 0; g < g_controls.groupScales.size(); ++g) {
                     SendMessageW(g_controls.groupScales[g], TBM_SETPOS, TRUE, g_settings.groupScale[g]);
                     InvalidateRect(g_controls.groupScales[g], nullptr, FALSE);
@@ -17723,11 +18010,20 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             LimiterTick();
         }
         return true;
-    case kIdLoadCap: if (click) SaveLoadCapRule([](core::GameRule& rule) { rule.loadCap = !rule.loadCap; }); return true;
+    case kIdLoadCap: if (click) SavePacingRule([](core::GameRule& rule) { rule.loadCap = !rule.loadCap; }); return true;
+    case kIdHideTearing: if (click) SavePacingRule([](core::GameRule& rule) { rule.hideTearing = !rule.hideTearing; }); return true;
+    case kIdTearWay:
+        if (code == CBN_SELCHANGE) {
+            SetExpValue(kExpTearLine, SendMessageW(control, CB_GETCURSEL, 0, 0) == 1 ? L"1" : L"");
+            SaveSettings();
+            ApplyGpuCut();
+            LayoutSettingsControls(g_settingsWindow);   // The slider comes with the tear line.
+        }
+        return true;
     case kIdLoadCapLow:
         if (code == CBN_SELCHANGE) {
             const auto fps = static_cast<int>(SendMessageW(control, CB_GETITEMDATA, static_cast<WPARAM>(SendMessageW(control, CB_GETCURSEL, 0, 0)), 0));
-            SaveLoadCapRule([fps](core::GameRule& rule) { rule.loadCapLow = fps; });
+            SavePacingRule([fps](core::GameRule& rule) { rule.loadCapLow = fps; });
         }
         return true;
     case kIdExpMotion: if (click) ToggleExpMotion(); return true;
@@ -17801,6 +18097,14 @@ void HandleSlider(HWND slider, int code) {
         ApplyLiveCap();   // The live limiter follows the slider while it moves.
         if (code == TB_ENDTRACK || code == TB_THUMBPOSITION) CommitManualCap(position);
         else SetTimer(g_settingsWindow, kCapCommitTimer, 400, nullptr);
+        return;
+    }
+    if (slider == c.tearLine) {
+        const int milli = position * kTearMoveStep;
+        SetExpValue(kExpTearMove, milli ? std::to_wstring(milli) : L"");
+        SetTextIfChanged(c.tearLineReadout, TearMoveText(milli));
+        ApplyGpuCut();
+        ScheduleSave();
         return;
     }
     if (slider == c.motionGain) {
@@ -18141,6 +18445,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (wParam == kNotGameHotkeyId) { ToggleNotAGameInFront(); return 0; }
         if (wParam == kMotionHotkeyId) { ToggleMotionInGame(); return 0; }
         if (wParam >= kInGameKeyIdFirst && wParam < kInGameKeyIdFirst + std::size(kInGameKeys)) { InGameKeyPressed(wParam - kInGameKeyIdFirst); return 0; }
+        if (wParam == kOpenHotkeyId) { if (FlatlineInFront()) BackToGame(); else OpenOverGame(); return 0; }
         if (wParam == kHotkeyId) { if (!CancelPowerSafeguard()) ToggleOverlayShown(); return 0; }
         break;
     case WM_ENDSESSION:
@@ -18266,6 +18571,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         KillTimer(window, kSampleTimer);
         if (g_overlayWindow) DestroyWindow(g_overlayWindow);
         if (g_hotkeyRegistered) UnregisterHotKey(window, kHotkeyId);
+        UnregisterHotKey(window, kOpenHotkeyId);
         UnregisterHotKey(window, kDiagnosticsHotkeyId);
         UnregisterHotKey(window, kNotGameHotkeyId);
         UnregisterHotKey(window, kMotionHotkeyId);
@@ -18302,6 +18608,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     // The motion clarity test pattern and the build's self-test (1.24): windows of their own, no settings.
     if (commandLine.find(L"--probe-selftest-run") != std::wstring::npos) return flatline::motiontest::RunProbeSelfTestChild(instance, commandLine);
     if (commandLine.find(L"--probe-selftest") != std::wstring::npos) return flatline::motiontest::RunProbeSelfTest(commandLine);
+    if (commandLine.find(L"--tearhide-selftest-run") != std::wstring::npos) return flatline::motiontest::RunTearHideSelfTestChild(instance, commandLine);
     if (commandLine.find(L"--loadcap-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLoadCapSelfTestChild(instance, commandLine);
     if (commandLine.find(L"--latency-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLatencySelfTestChild(instance, commandLine);
     if (commandLine.find(L"--latency-selftest") != std::wstring::npos) return flatline::motiontest::RunLatencySelfTest(commandLine);

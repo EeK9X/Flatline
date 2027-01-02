@@ -1,4 +1,4 @@
-// Motion clarity in Vulkan games (2.25): which extensions Flatline adds to the game's device, so that the game's frames go
+// Motion clarity in Vulkan games (2.24): which extensions Flatline adds to the game's device, so that the game's frames go
 // straight to Flatline's own window.
 #pragma once
 

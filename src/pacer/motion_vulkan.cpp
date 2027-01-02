@@ -1138,7 +1138,7 @@ VkResult VKAPI_CALL CreateDeviceDetour(VkPhysicalDevice physical, const VkDevice
     const auto* block = HostInfo().block;
     const bool nvidia = block && block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On);
     const auto create = [&](const VkDeviceCreateInfo& with) { return nvsleep::vulkan::CreateDevice(g_loader, nvidia, g_createDevice, physical, &with, allocator, device); };
-    // 2.25: and with those that hand motion clarity its frames, where that is on for this game.
+    // 2.24: and with those that hand motion clarity its frames, where that is on for this game.
     Sharing sharing;
     const VkResult r = Enabled() && info && device ? CreateSharingDevice(g_loader, physical, *info, create, sharing)
                                                    : nvsleep::vulkan::CreateDevice(g_loader, nvidia, g_createDevice, physical, info, allocator, device);

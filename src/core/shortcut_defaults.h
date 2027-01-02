@@ -20,6 +20,8 @@ namespace spikebuster::core {
 
 constexpr const wchar_t* kOverlayShortcut = L"Alt+F";
 constexpr const wchar_t* kMotionShortcut = L"Alt+M";
+// 2.24: opens Flatline over the game, and goes back to it. Not among the keys above or Phosphor's (Ctrl+F5 to Ctrl+F11).
+constexpr const wchar_t* kOpenShortcut = L"Alt+O";
 constexpr const wchar_t* kOverlayShortcut161 = L"Ctrl+Alt+R";
 constexpr const wchar_t* kMotionShortcut161 = L"Ctrl+Alt+M";
 // Saved as shortcutDefaults: 2 once the 1.63 defaults were applied.
@@ -41,6 +43,13 @@ inline std::wstring UpgradeShortcut(const std::wstring& saved, int savedDefaults
     for (const auto& other : others)
         if (ShortcutKey(other) == ShortcutKey(newDefault)) return saved;
     return newDefault;
+}
+
+// The default of a shortcut that is new in this version: none when one of the user's own shortcuts has those keys.
+inline std::wstring NewShortcut(const wchar_t* keys, std::initializer_list<std::wstring> others) {
+    for (const auto& other : others)
+        if (ShortcutKey(other) == ShortcutKey(keys)) return {};
+    return keys;
 }
 
 } // namespace spikebuster::core

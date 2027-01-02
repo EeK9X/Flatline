@@ -81,7 +81,7 @@ version=${folder##*/Flatline-}; version=${version%-portable}
 [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || version=$(strings -el "$folder/Flatline.exe" | grep -m1 -oE '^Flatline [0-9]+\.[0-9]+\.[0-9]+( Experimental)?$' | cut -d' ' -f2-)
 
 # --- The UI test, built from this checkout -----------------------------------------------------------------------
-x86_64-w64-mingw32-g++ -std=c++20 -O1 -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -static \
+x86_64-w64-mingw32-g++ -std=c++20 -O1 -municode -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -static -Ithird_party/vulkan/include \
   -o "$work/flatline_ui_test.exe" tests/ui/flatline_ui_test.cpp \
   -ldwmapi -lshell32 -lole32 -loleaut32 -luuid -luser32 -lgdi32 -lcomctl32 || exit 100
 if [ -n "$other" ]; then

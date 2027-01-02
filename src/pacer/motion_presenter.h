@@ -23,7 +23,7 @@
 //
 // The window only shows while the game's window is in front and presenting;
 // otherwise the game presents as usual. Exclusive fullscreen is not supported
-// (nothing can show over it). Direct3D 11 and 12, and Vulkan since 2.25.
+// (nothing can show over it). Direct3D 11 and 12, and Vulkan since 2.24.
 //
 // The logic is in core/refresh_pacing.h, with its display-timing simulation in
 // tests/refresh_sim_tests.cpp; Flatline.exe --motion-selftest runs this file.

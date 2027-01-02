@@ -5,13 +5,21 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
-## 2.25
+## 2.24
 ### Stable
 none
 
 ### Experimental
+- New: press Alt+O in a game to open Flatline over it, and again to go back
+- Change or clear the shortcut in Settings > Shortcuts. It starts empty if Alt+O is already one of your Flatline shortcuts
+- The overlay's CPU group has CPU temperature, read from HWiNFO, Core Temp, MSI Afterburner, AIDA64, Libre Hardware Monitor or GPU-Z, else Windows' sensor. Or pick Windows only
+- New Hide tearing switch on the Overview, for screens without G-SYNC or FreeSync. The screen gets whole frames only, each just before its refresh, so there's less lag than with V-Sync and nothing to tune. Turn V-Sync off in the game
+- It keeps working when the graphics card is almost maxed out. If a game can't reach your refresh rate, lower its settings or set a manual cap of half the rate
+- It works in DirectX 10, 11, 12 and OpenGL. DirectX 9 and Vulkan games place the tear line between two refreshes instead, as RTSS scanline sync does
+- To use RTSS's way in every game: Settings > Limiter > Hide tearing. It has the least lag, tears when the graphics card is maxed out, and comes with a slider that moves the line
+- Tested with simulated screens so far. If it tears or stutters for you, please export a report and send it
 - Motion clarity (experimental) now works in Vulkan games, HDR ones included. Turn it on for the game, restart the game once, and run it borderless or windowed
-- Tested only with a software graphics driver so far, not on a real graphics card. If it doesn't work, save a report (Settings, Reports) and send it
+- Vulkan motion clarity has only been tested with a software graphics driver, not on a real graphics card. If it doesn't work, save a report (Settings, Reports) and send it
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
 - Includes everything in Stable 2.19
 
