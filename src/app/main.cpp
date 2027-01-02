@@ -6577,6 +6577,7 @@ core::MotionMode MotionRuns(const std::wstring& exe);
 pc::MotionRequest MotionRequestFor(const std::wstring& exe);
 void ApplyMotion();
 void SyncMotionDisplay();
+void SyncMotionControls();
 void RestoreMotionDisplay();
 bool SwitchMotionDisplay(DWORD pid, const std::wstring& exe);
 void SwitchMotionDisplayAtStart(DWORD pid, const std::wstring& exe);
@@ -10154,6 +10155,10 @@ bool RevertExperimentalFeatures(std::wstring& summary, std::wstring& error) {
     for (const auto& game : games)
         if (!InList(g_settings.motionFixedApps, game)) summary += L"\u2022 G-SYNC is back on in " + game + L" from its next start\n";
     SetExpValue(kExpMotionOn, L"");
+    if (core::MotionOffWhereItWas(g_gameRules, true)) {   // At once: the Experimental build may go on running.
+        SaveGameRules();
+        if (MotionClarityAvailable()) { ApplyMotion(); SyncMotionDisplay(); SyncMotionControls(); }
+    }
     if (!games.empty()) {
         ReadFlickerApps();
         SyncFlickerControls();
@@ -11231,7 +11236,6 @@ bool ConfirmMotionFlicker(core::MotionMode mode, const std::wstring& exe) {
     return true;
 }
 
-void SyncMotionControls();
 
 // 2.01: the anti-cheat in a game, also when nothing of Flatline's was meant to load there yet.
 // A game that isn't running is known by its name only.
@@ -12020,7 +12024,7 @@ LRESULT CALLBACK RowListSubclassProc(HWND window, UINT message, WPARAM wParam, L
         RECT client{}; GetClientRect(window, &client);
         const int top = static_cast<int>(SendMessageW(window, LB_GETTOPINDEX, 0, 0)), count = static_cast<int>(SendMessageW(window, LB_GETCOUNT, 0, 0));
         const bool up = static_cast<short>(HIWORD(wParam)) > 0;
-        if (up ? top == 0 : top + client.bottom / std::max(1, MotionRowH()) >= count) return SendMessageW(GetParent(window), message, wParam, lParam);
+        if (up ? top == 0 : top + client.bottom / std::max(1, static_cast<int>(SendMessageW(window, LB_GETITEMHEIGHT, 0, 0))) >= count) return SendMessageW(GetParent(window), message, wParam, lParam);
         hot(-1);
         break;
     }
@@ -12261,16 +12265,19 @@ void SetUpDisplayStrobe() {
     HMONITOR monitor = MotionMonitor();
     const auto device = spikebuster::display::DeviceOf(monitor);
     const auto save = [&](const core::DisplayStrobe& strobe) {
-        // A game in front that has this mode, and needs Flatline in it only from now on: off first, then asked as when
-        // it is picked, so nothing loads while the question is open.
-        const auto game = MotionGame();
-        const bool ask = MotionModeFor(game) == core::MotionMode::Display && !MotionLoads(core::MotionMode::Display) &&
-                         core::DisplayStrobePresents(strobe.kind) != core::MotionMode::Off;
-        if (ask) SaveMotionRule(game, [](core::GameRule& rule) { core::SetMotionModeIn(rule, 0, 0); });
+        // The running game and the one on top of the tab, when they have this mode and need Flatline in them only from
+        // now on: off first, then asked as when it is picked, so nothing loads while the question is open.
+        std::vector<std::wstring> games{g_limiterExe};
+        if (!IsLimiterGame(MotionGame())) games.push_back(MotionGame());
+        const bool loads = !MotionLoads(core::MotionMode::Display) && core::DisplayStrobePresents(strobe.kind) != core::MotionMode::Off;
+        std::vector<std::wstring> ask;
+        for (const auto& game : games)
+            if (loads && !game.empty() && MotionModeFor(game) == core::MotionMode::Display) ask.push_back(game);
+        for (const auto& game : ask) SaveMotionRule(game, [](core::GameRule& rule) { core::SetMotionModeIn(rule, 0, 0); });
         g_settings.displayStrobes = core::WithDisplayStrobe(g_settings.displayStrobes, model, strobe);
         SaveSettings();
-        if (ask) SetMotionMode(game, core::MotionMode::Display);
-        SyncMotionFixedRefresh(true, game);
+        for (const auto& game : ask) SetMotionMode(game, core::MotionMode::Display);
+        for (const auto& game : games) SyncMotionFixedRefresh(true, game);
         ApplyMotion();
         SyncMotionControls();
         UpdateLimiterUi();
@@ -13032,7 +13039,7 @@ void SyncHdrControls() {
     SyncHdrFixControls();
     SyncSdrHdrControls();
     const auto game = HdrGameNow();
-    SetTip({c.hdrSwitch}, core::HdrDisplaySummary(g_hdrDisplay));
+    SetTip({c.hdrSwitch, c.hdrDisplayHeader}, core::HdrDisplaySummary(g_hdrDisplay));   // A gray switch shows no tooltip, its title does.
     SetTextIfChanged(c.hdrGameHeader, !game.running ? std::wstring(L"No game running") : L"This game: " + (game.name.empty() ? g_limiterExe : game.name));
     SetTextIfChanged(c.hdrGame, core::HdrGameSummary(game));
     std::wstring warnings, notes, gameNotes;
@@ -19015,7 +19022,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     LoadGameRules();
     if (core::MoveDriverPacing(g_settings.experimental, g_gameRules, g_settings.pacingPoint)) { SaveGameRules(); SaveSettings(); }   // 2.11
     if (core::MoveAppPacing(g_gameRules, g_settings.pacingPoint)) { SaveGameRules(); SaveSettings(); }
-    if (kExperimentalBuild && !ExpOn(kExpMotionOn) && core::MotionOffWhereItWas(g_gameRules)) SaveGameRules();   // 2.25
+    if (kExperimentalBuild && core::MotionOffWhereItWas(g_gameRules, !ExpOn(kExpMotionOn))) SaveGameRules();   // 2.25
     if (commandLine.find(L"--osd-preview") == std::wstring::npos && screenshotTab < 0) {
         ReadGsync();   // Once; the G-SYNC tab reads again when opened.
         // 1.93: left over from a Flatline that didn't close properly. The Stable build does this in StartExperimentalFeatures.

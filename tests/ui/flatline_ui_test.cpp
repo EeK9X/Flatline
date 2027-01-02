@@ -58,7 +58,7 @@ constexpr int kIdCloseToTray = 1401, kIdStartWithWindows = 1427;
 constexpr int kIdSectionFirst = 1450, kAboutSection = 7, kExperimentalSection = 8, kSectionCount = 9;
 constexpr int kIdThemeFirst = 1460;   // Dark, Light, Match Windows
 constexpr int kIdAboutText = 1650, kIdUpdate = 1651, kIdAboutSupport = 1660, kIdAboutChannel = 1662, kIdAboutAdmin = 1663, kIdAboutAuto = 1664, kIdAboutFeedback = 1665;
-constexpr int kIdGameName = 1100, kIdShowOverlay = 1105, kIdShowOverlayLabel = 1725, kIdScreenHeader = 1610, kIdLookHeader = 1233, kIdItemsHeader = 1211, kIdExport = 1106, kIdLimiterStatus = 1111, kIdNotGame = 1128, kIdFindConflicts = 1190, kIdCornerLabel = 1200, kIdCornerFirst = 1220, kIdPresetFirst = 1285, kIdDesignFirst = 1601, kIdStutterLine = 1707, kIdGroupFirst = 1280, kGroupCount = 5, kIdOverlayMore = 1709, kIdLayoutFirst = 1226, kIdHdrMore = 2125, kIdLatencyShowFirst = 1790;   // Overview and Overlay
+constexpr int kIdGameName = 1100, kIdShowOverlay = 1105, kIdShowOverlayLabel = 1725, kIdScreenHeader = 1610, kIdLookHeader = 1233, kIdItemsHeader = 1211, kIdExport = 1106, kIdLimiterStatus = 1111, kIdNotGame = 1128, kIdFindConflicts = 1190, kIdCornerLabel = 1200, kIdMarginSlider = 1202, kIdCornerFirst = 1220, kIdPresetFirst = 1285, kIdDesignFirst = 1601, kIdStutterLine = 1707, kIdGroupFirst = 1280, kGroupCount = 5, kIdOverlayMore = 1709, kIdLayoutFirst = 1226, kIdHdrMore = 2125, kIdLatencyShowFirst = 1790;   // Overview and Overlay
 constexpr int kReportsSection = 4;
 constexpr int kIdExpOverlayBlock = 2141, kIdExpCompare = 2145;   // Settings > Experimental (1.48)
 constexpr int kIdTextSizeSlider = 1851;   // 1.73: a slider; 1.76: 5 stops: 70, 85, 100, 125, 150 %
@@ -2088,8 +2088,8 @@ int wmain(int argc, wchar_t** argv) {
                 Check(!box || !IsWindowVisible(box), L"Motion: Stable has no switch for it");
                 Check(!mode || !IsWindowVisible(mode), L"Motion: Stable has no mode list to turn it on");
             } else {
-                HWND title = Control(main, kIdMotionTitle), line = Control(main, kIdMotionGame);
-                Check(title && IsWindowVisible(title) && Text(title) == L"Motion clarity (experimental)", L"Motion: the Experimental build's tab is labeled (experimental)");
+                HWND heading = Control(main, kIdMotionTitle), line = Control(main, kIdMotionGame);
+                Check(heading && IsWindowVisible(heading) && Text(heading) == L"Motion clarity (experimental)", L"Motion: the Experimental build's tab is labeled (experimental)");
                 Check(line && IsWindowVisible(line) && Text(line) == L"No game running" && (!box || !IsWindowVisible(box)), L"Motion: without a game it says so, and there is no switch");
                 Check(!mode || !IsWindowVisible(mode), L"Motion: no mode list without a game");
                 HWND games = Control(main, kIdMotionGamesHeader);
@@ -2857,12 +2857,14 @@ int wmain(int argc, wchar_t** argv) {
         Check(WaitExit(again, 15000), L"Start with Windows opens no second Flatline either");
         Kill(again);
         CloseHandle(again);
-        // Windows shuts down with a list still being typed: it is saved before Windows ends Flatline (2.06).
-        SendMessageW(Control(win, kIdExclusions), WM_SETTEXT, 0, reinterpret_cast<LPARAM>(L"typed.exe"));
+        // Windows shuts down while a slider is being dragged: it is saved before Windows ends Flatline (2.06).
+        HWND margin = Control(win, kIdMarginSlider);
+        SendMessageW(margin, TBM_SETPOS, TRUE, 10);
+        SendMessageW(GetParent(margin), WM_HSCROLL, MAKEWPARAM(TB_THUMBTRACK, 10), reinterpret_cast<LPARAM>(margin));
         SendMessageW(win, WM_ENDSESSION, FALSE, 0);
-        Check(!Contains(ReadFileText(ini), L"typed.exe"), L"a canceled shutdown saves nothing early");
+        Check(!Contains(ReadFileText(ini), L"overlayMargin=10"), L"a canceled shutdown saves nothing early");
         SendMessageW(win, WM_ENDSESSION, TRUE, 0);
-        Check(Contains(ReadFileText(ini), L"exclusions=typed.exe"), L"Windows shutting down saves the last change");
+        Check(Contains(ReadFileText(ini), L"overlayMargin=10"), L"Windows shutting down saves the last change");
         Kill(proc);
         CloseHandle(proc);
         // Start fresh, then keep a copy where the earlier settings are: they are set aside, not written over.

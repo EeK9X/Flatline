@@ -28,8 +28,9 @@ const wchar_t* MotionShowName(MotionShow show);
 
 // Turns motion clarity on with `mode`, or off with 0. The mode is kept for the next time.
 void SetMotionModeIn(GameRule& rule, int mode, int nowMinutes);
-// 2.25: each game has its own switch and there is none for all games. A game with a mode saved while that one was off stays off.
-bool MotionOffWhereItWas(GameRules& rules);
+// 2.25: each game has its own switch and there is none for all games. `all`: that one was off, so every game stays off and
+// keeps its mode. Either way the Pulsar-style mode (3), which is no longer offered, goes.
+bool MotionOffWhereItWas(GameRules& rules, bool all);
 bool AnyMotionOn(const GameRules& rules);
 
 // How the game on top is shown now, for the status line's tooltip, without its period: "60 fps, 2 refreshes each at 120 Hz".

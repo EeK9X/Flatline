@@ -64,10 +64,23 @@ TEST(GamesStayOffWhereMotionClarityWasOffForAllGames) {
     // Before 2.25 one switch covered every game. With it off, no game may start flickering after the update.
     auto rules = Games();
     CHECK(AnyMotionOn(rules));
-    CHECK(MotionOffWhereItWas(rules));
+    CHECK(!MotionOffWhereItWas(rules, false));   // It was on: every game keeps its own.
+    CHECK(MotionOffWhereItWas(rules, true));
     CHECK(!AnyMotionOn(rules));
     CHECK(rules.Get(L"zeta.exe").motionKept == 2 && rules.Get(L"mid.exe").motionKept == 1 && rules.Get(L"alpha.exe").motionKept == 4);
-    CHECK(!MotionOffWhereItWas(rules));   // Once.
+    CHECK(!MotionOffWhereItWas(rules, true));   // Once.
+}
+
+TEST(TheOldPulsarStyleModeLeavesTheGamesList) {
+    // No longer offered: the list would show a game as on in which nothing runs.
+    GameRules rules;
+    GameRule rule;
+    rule.motionMode = static_cast<int>(MotionMode::Pulsar);
+    rules.Set(L"old.exe", rule);
+    CHECK(MotionOffWhereItWas(rules, false));
+    CHECK(!AnyMotionOn(rules) && MotionGameList(rules, L"", MotionSort::Name, MotionShow::All).empty());
+    rules.Set(L"old.exe", rule);
+    CHECK(MotionOffWhereItWas(rules, true) && rules.Get(L"old.exe").motionKept == 0);
 }
 
 TEST(MotionStatusLineAndItsTooltip) {

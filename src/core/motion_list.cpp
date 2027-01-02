@@ -39,15 +39,15 @@ void SetMotionModeIn(GameRule& rule, int mode, int nowMinutes) {
     rule.motionMode = mode;
 }
 
-bool MotionOffWhereItWas(GameRules& rules) {
+bool MotionOffWhereItWas(GameRules& rules, bool all) {
     bool changed = false;
-    const auto all = rules.All();
-    for (const auto& [exe, rule] : all) {
-        if (rule.motionMode == 0) continue;
-        auto off = rule;
-        off.motionKept = rule.motionMode;
-        off.motionMode = 0;
-        rules.Set(exe, off);
+    const auto saved = rules.All();
+    for (const auto& [exe, rule] : saved) {
+        auto now = rule;
+        if (all && now.motionMode) now.motionKept = std::exchange(now.motionMode, 0);
+        for (int* mode : {&now.motionMode, &now.motionKept}) if (*mode == static_cast<int>(MotionMode::Pulsar)) *mode = 0;
+        if (now.motionMode == rule.motionMode && now.motionKept == rule.motionKept) continue;
+        rules.Set(exe, now);
         changed = true;
     }
     return changed;
