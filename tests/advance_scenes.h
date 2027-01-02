@@ -170,6 +170,58 @@ struct Brawler {
 };
 
 struct Box { int left, top, right, bottom; };
+// A pixel art menu, in which things take steps instead of gliding: a highlight that jumps from one line to the
+// next, text that scrolls up in a box with a rim, a fighter who breathes (an arm moves up by two big pixels and
+// stays there for a while). EeK saw all three judder in 2.14.
+struct PixelMenu {
+    static constexpr int kPixel = 4, kWide = 160, kHigh = 104;
+    enum Kind { Highlight, Text, Fighter } kind = Highlight;
+    double speed = 0.5;          // The text's, in big pixels a frame.
+    bool glides = false;         // It moves by the screen's pixels, not by the big ones.
+    static constexpr Box kText{44 * kPixel, 24 * kPixel, 148 * kPixel, 84 * kPixel};
+
+    static bool Letter(int x, int y, int line) { return x >= 0 && y >= 0 && y < 7 && x % 6 < 5 && x / 6 % 7 != 6 && Hash(x, y, 100 + line) > 0.45f; }
+    static float3 Back(int x, int y) {
+        const float n = Hash(x / 3, y / 3, 31);
+        return (x + y) % 24 < 2 ? float3(0.2f, 0.25f, 0.45f) : float3(0.08f + 0.08f * n, 0.1f + 0.08f * n, 0.2f + 0.1f * n);
+    }
+
+    float3 Color(int px, int py, int frame) const {
+        const int x = px / kPixel, y = py / kPixel;
+        if (kind == Highlight) {
+            const int line = (y - 20) / 16, in = (y - 20) % 16;
+            if (x < 20 || x >= 100 || y < 20 || line > 3) return Back(x, y);
+            if (x < 80 && Letter(x - 26, in - 3, line)) return {0.95f, 0.95f, 0.95f};
+            return in < 13 && line == frame / 20 % 4 ? float3(0.8f, 0.08f, 0.1f) : Back(x, y);
+        }
+        if (kind == Text) {
+            const double moved = glides ? std::floor(speed * frame * kPixel + 1e-6) : kPixel * std::floor(speed * frame + 1e-6);
+            if (px < kText.left - 8 || px >= kText.right + 8 || py < kText.top - 8 || py >= kText.bottom + 8) return Back(x, y);
+            if (px < kText.left || px >= kText.right || py < kText.top || py >= kText.bottom) return {0.7f, 0.6f, 0.2f};
+            const int row = (py - kText.top + static_cast<int>(moved)) / kPixel, line = row / 12;
+            return x < 140 - line * 7 % 30 && Letter(x - 48, row % 12, line) ? float3(0.9f, 0.9f, 0.85f) : float3(0.05f, 0.05f, 0.08f);
+        }
+        constexpr int kBreath[]{0, 1, 2, 1};
+        const int up = kBreath[frame / 8 % 4];
+        const struct { int left, top, right, bottom, up; float3 color; } parts[]{
+            {8, 24, 22, 40, up, {0.95f, 0.8f, 0.65f}}, {30, 42, 39, 64, 2 * up, {0.9f, 0.7f, 0.5f}}, {-9, 42, 0, 64, 2 * up, {0.9f, 0.7f, 0.5f}},
+            {0, 40, 30, 68, up, {0.85f, 0.2f, 0.2f}}, {18, 66, 28, 96, 0, {0.2f, 0.3f, 0.8f}}, {2, 66, 12, 96, 0, {0.2f, 0.3f, 0.8f}}};
+        for (const auto& p : parts) {
+            const int ax = x - 70, ay = y + p.up;
+            if (ax < p.left || ax >= p.right || ay < p.top || ay >= p.bottom) continue;
+            if (ax == p.left || ax == p.right - 1 || ay == p.top || ay == p.bottom - 1) return {0.05f, 0.05f, 0.05f};
+            return p.color * (Hash(ax, ay, p.left) > 0.7f ? 0.65f : 1.0f);
+        }
+        return Back(x, y);
+    }
+
+    Picture Draw(int frame) const {
+        Picture out(kWide * kPixel, kHigh * kPixel);
+        advancecpu::Rows(out.height, [&](int y) { for (int x = 0; x < out.width; ++x) out.At(x, y) = Color(x, y, frame); });
+        return out;
+    }
+};
+
 inline Box Whole(const Picture& p) { return {0, 0, p.width, p.height}; }
 
 // How far two pictures are apart, in dB (higher is closer; 120: the same).

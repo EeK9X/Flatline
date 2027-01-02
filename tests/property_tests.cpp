@@ -63,6 +63,7 @@ GameRule RandomRule() {
     r.sdrHdrColors = Pick(100, 200);
     r.loadCap = Pick(0, 1) != 0;
     r.loadCapLow = Pick(30, 240);
+    r.hideTearing = Pick(0, 1) != 0;
     return r;
 }
 
@@ -74,7 +75,7 @@ bool SameRule(const GameRule& a, const GameRule& b) {
            a.hdrBrightness == b.hdrBrightness && a.hdrGamePeakNits == b.hdrGamePeakNits && a.sdrHdr == b.sdrHdr &&
            a.sdrHdrPeakNits == b.sdrHdrPeakNits && a.sdrHdrLimit == b.sdrHdrLimit && a.sdrHdrSrgb == b.sdrHdrSrgb &&
            a.sdrHdrHighlights == b.sdrHdrHighlights && a.loadCap == b.loadCap && a.loadCapLow == b.loadCapLow && a.loadTold == b.loadTold &&
-           a.sdrHdrColors == b.sdrHdrColors;
+           a.sdrHdrColors == b.sdrHdrColors && a.hideTearing == b.hideTearing;
 }
 
 bool InRange(const GameRule& r) {

@@ -17,6 +17,7 @@ void StrobeGuard::Restart() {
     m_lookedAt = m_blind = m_inSecond = 0;
     m_faultsBefore = faults;
     m_badSeconds = 0;
+    m_settled = 0;
 }
 
 void StrobeGuard::TryAgain() {
@@ -50,10 +51,13 @@ void StrobeGuard::Patience(double now, bool blind) {
         return;
     }
     m_checking += passed;
-    m_blind = blind ? m_blind + passed : 0;
+    m_settled += passed;
+    m_blind = blind && m_settled >= kSettleSeconds * m_second ? m_blind + passed : 0;
     m_inSecond += passed;
     if (m_inSecond >= m_second) {
-        m_badSeconds = faults - m_faultsBefore >= kBadFaults ? m_badSeconds + 1 : 0;
+        const uint64_t failed = faults - m_faultsBefore;
+        if (!failed || m_settled < kSettleSeconds * m_second) m_badSeconds = 0;
+        else m_badSeconds = std::max(0, m_badSeconds + (failed >= kBadFaults ? 1 : -1));
         m_faultsBefore = faults;
         m_inSecond = 0;
     }

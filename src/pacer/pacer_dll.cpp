@@ -41,9 +41,11 @@
 #include "core/load_cap.h"
 #include "core/low_latency.h"
 #include "core/pacer_protocol.h"
+#include "core/tear_hide.h"
 #include "core/hdr.h"
 #include "pacer/color_space.h"
 #include "pacer/d3d_device.h"
+#include "pacer/display_clock.h"
 #include "pacer/sdr_hdr.h"
 #include "pacer/sdr_hdr_vulkan.h"
 #include "pacer/gpu_fence.h"
@@ -58,6 +60,7 @@
 #include <algorithm>
 #include <array>
 #include <utility>
+#include <cmath>
 #include <cwchar>
 #include <atomic>
 #include <cstdio>
@@ -225,6 +228,16 @@ core::LoadCapState MarkGameFrame(const FrameSource& source, bool submit) {
     return marked ? core::LoadCapState::Running : core::LoadCapState::NoSignal;
 }
 
+// The same, and notes it for what follows the frame.
+core::LoadCapState MarkAndNote(const FrameSource& source, bool submit) {
+    const core::LoadCapState state = MarkGameFrame(source, submit);
+    g_fenceFrame = state == core::LoadCapState::Running;
+    g_markLate = state == core::LoadCapState::LateLoad;
+    g_prevMarkQpc = g_markQpc;
+    g_markQpc = g_fenceFrame ? Qpc() : 0;
+    return state;
+}
+
 // Before Present: marks the end of the frame's GPU work, and hands it over before the
 // limiter holds the frame. Every 8th frame is timed: the wait for the frame's slot then
 // also wakes when the GPU is done (in Smooth; Low latency times it in its wait after Present).
@@ -240,11 +253,7 @@ void LoadCapBeforeWait(core::PacerBlock* block, const FrameSource& source, int64
         g_loadStart = 0;
         return;
     }
-    const core::LoadCapState state = MarkGameFrame(source, true);
-    g_fenceFrame = state == core::LoadCapState::Running;
-    g_markLate = state == core::LoadCapState::LateLoad;
-    g_prevMarkQpc = g_markQpc;
-    g_markQpc = g_fenceFrame ? Qpc() : 0;
+    const core::LoadCapState state = MarkAndNote(source, true);
     if (state != core::LoadCapState::Running) {
         block->loadCapState = static_cast<int32_t>(state);
         block->loadCapNowMilliFps = 0;
@@ -321,6 +330,163 @@ void LoadCapFrameEnd(core::PacerBlock* block) {
     g_loadStart = now;
 }
 
+// Hide tearing (2.24, Experimental; core/tear_hide.h). Off unless the app asks. All of it runs on the thread that presents.
+core::TearHider* g_hider{};
+bool g_hideOn = false;            // This frame waits for its refresh instead of the cap's slot.
+bool g_hideWhole = false;         // ... and goes up whole: the API is told to wait for the refresh.
+int64_t g_hideReleased = 0;
+int g_hideShare = 1;
+bool g_hideLate = false;          // No word from DXGI: a frame was seen to miss its refresh, and one waits since.
+
+// Which frame was for which refresh, by DXGI's own number for it.
+struct HideFrame { UINT id = 0; double target = 0; };
+HideFrame g_hideFrames[16];
+unsigned g_hideNext = 0;
+UINT g_hideShown = 0;
+ULONGLONG g_hideToldMs = 0;       // When DXGI last told about a frame on the screen.
+
+// OpenGL's own way to wait for the refresh. The game's value comes back when Hide tearing stops. A game that sets 1 itself
+// meanwhile (V-Sync turned on in its menu) can't be told from Flatline's 1, and gets the value from before.
+struct GlSwap {
+    using SetFn = BOOL(WINAPI*)(int);
+    using GetFn = int(WINAPI*)();
+    SetFn set{};
+    GetFn get{};
+    void* context{};
+    int games = 0;
+    bool held = false;
+
+    bool Ready() {
+        const HMODULE gl = GetModuleHandleW(L"opengl32.dll");
+        const auto current = gl ? reinterpret_cast<HGLRC(WINAPI*)()>(reinterpret_cast<void*>(GetProcAddress(gl, "wglGetCurrentContext"))) : nullptr;
+        const auto find = gl ? reinterpret_cast<PROC(WINAPI*)(LPCSTR)>(reinterpret_cast<void*>(GetProcAddress(gl, "wglGetProcAddress"))) : nullptr;
+        void* const now = current ? current() : nullptr;
+        if (!now || !find) return false;
+        if (now != context) {
+            context = now;
+            held = false;
+            set = reinterpret_cast<SetFn>(reinterpret_cast<void*>(find("wglSwapIntervalEXT")));
+            get = reinterpret_cast<GetFn>(reinterpret_cast<void*>(find("wglGetSwapIntervalEXT")));
+        }
+        return set && get;
+    }
+    void Hold() {
+        const int now = get();
+        if (now == 1) { if (!held) { games = 1; held = true; } return; }
+        games = now;   // Also when the game changed it since (some set it with every frame).
+        held = set(1) != FALSE;
+    }
+    void LetGo() {
+        if (!held) return;
+        if (Ready() && held && games != 1) set(games);
+        held = false;
+    }
+} g_glSwap;
+
+void HideOff(core::PacerBlock* block, core::TearHideState state) {
+    g_hideOn = g_hideWhole = false;
+    if (block->tearState != static_cast<int32_t>(state)) block->tearState = static_cast<int32_t>(state);
+    if (block->tearRateMilliFps) block->tearRateMilliFps = 0;
+    if (block->tearWaiting) block->tearWaiting = 0;
+}
+
+// Before Present: may this frame wait for its refresh? Returns the rate the cap has to hold meanwhile (the user's own, or a
+// little less while the display is watched).
+int32_t HideBegin(core::PacerBlock* block, const FrameSource& source, int32_t milliFps, flatline::display::Reading& reading) {
+    const auto way = static_cast<core::TearHideWay>(std::clamp(block->tearHide, 0, 2));
+    if (way == core::TearHideWay::Off || milliFps <= 0 || flatline::nvsleep::Active() || block->loadCapLowMilliFps > 0 || flatline::motion::Enabled()) {
+        if (g_hideOn || block->tearState) { HideOff(block, core::TearHideState::Off); flatline::display::Stop(); }
+        return milliFps;
+    }
+    const bool checking = block->tearState == static_cast<int32_t>(core::TearHideState::Checking);
+    reading = flatline::display::Ask(!checking || (g_pacer->Active() && g_pacer->IntervalTicks() == g_pacer->TargetTicks()), block->testScreenMilliHz);
+    block->tearScreenMilliHz = static_cast<int32_t>(reading.hz * 1000 + 0.5);
+    using Verdict = core::RefreshPhase::Verdict;
+    if (!reading.known || reading.verdict != Verdict::Steady) {
+        HideOff(block, !reading.known ? core::TearHideState::NoDisplay : reading.verdict == Verdict::Varies ? core::TearHideState::Varies : core::TearHideState::Checking);
+        if (!reading.known || reading.verdict == Verdict::Varies || reading.hz <= 0) return milliFps;
+        // With G-SYNC or FreeSync the refresh follows the game, which shows once the game runs a bit off the display's own rate.
+        const int share = core::RefreshShare(reading.hz, block->tearCapMilliFps / 1000.0);
+        return static_cast<int32_t>(0.93 * reading.hz * 1000 / share);
+    }
+    if (!g_hideOn) {
+        g_hider->Reset();
+        g_hideLate = false;
+        g_hideShown = 0;
+        g_hideToldMs = 0;
+        for (auto& frame : g_hideFrames) frame = {};
+    }
+    g_hideOn = true;
+    g_hideWhole = way == core::TearHideWay::WholeFrames && (source.dxgi || (source.openGl && g_glSwap.Ready()));
+    g_hideShare = core::RefreshShare(reading.hz, block->tearCapMilliFps / 1000.0);
+    return milliFps;
+}
+
+// What DXGI says about the last frame that went up: how many refreshes after the one it was for. False: nothing new.
+bool HideShown(IDXGISwapChain* swapChain, double period, int& behind) {
+    DXGI_FRAME_STATISTICS stats{};
+    if (FAILED(swapChain->GetFrameStatistics(&stats)) || stats.SyncQPCTime.QuadPart <= 0 || stats.PresentCount == g_hideShown) return false;
+    const double up = static_cast<double>(stats.SyncQPCTime.QuadPart) - static_cast<double>(static_cast<int32_t>(stats.SyncRefreshCount - stats.PresentRefreshCount)) * period;
+    for (const auto& frame : g_hideFrames) {
+        if (!frame.target || frame.id != stats.PresentCount) continue;
+        g_hideShown = stats.PresentCount;
+        g_hideToldMs = GetTickCount64();
+        behind = static_cast<int>(std::lround((up - frame.target) / period));
+        return true;
+    }
+    return false;
+}
+
+// Before Present, with the frame ready: its slot. Also hands its GPU work over, so the GPU doesn't wait out the hold.
+int64_t HideSlot(core::PacerBlock* block, const FrameSource& source, int64_t arrived, const flatline::display::Reading& reading) {
+    if (g_hideWhole) {
+        int behind = 0;
+        const bool told = source.dxgi && !block->testScreenMilliHz && HideShown(source.dxgi, reading.grid.period, behind);
+        if (told) g_hider->Shown(behind, arrived);
+        else if (GetTickCount64() - g_hideToldMs > 500 && g_hider->Target() > 0 && static_cast<double>(arrived) > g_hider->Target()) {
+            // Nobody says, so ask the GPU: a frame it hadn't finished when its refresh came missed it, and from then on one waits.
+            const uint64_t drains = g_hider->Drains();
+            if (g_fenceFrame && !flatline::gpufence::NewestDone()) g_hideLate = true;
+            g_hider->Shown(g_hideLate ? 1 : 0, arrived);
+            if (g_hider->Drains() != drains) g_hideLate = false;
+        }
+    }
+    // A Vulkan frame is with the GPU already, and only Low latency needs to know when it is done.
+    if (!source.vulkan || block->pacingPoint == static_cast<int32_t>(core::PacingPoint::LowLatency)) MarkAndNote(source, true);
+    else g_fenceFrame = false;
+    const int64_t slot = g_hider->Slot(Qpc(), reading.grid, g_hideShare, g_hideWhole ? core::TearHideWay::WholeFrames : core::TearHideWay::TearLine,
+                                       std::clamp(block->tearMoveMilli, -250, 250) / 1000.0, reading.blank);
+    block->tearState = static_cast<int32_t>(g_hideWhole ? core::TearHideState::WholeFrames : core::TearHideState::TearLine);
+    return slot;
+}
+
+void HideReleased(core::PacerBlock* block, int64_t released) {
+    g_hideReleased = released;
+    g_hider->Handed(released, !g_fenceFrame || flatline::gpufence::NewestDone());
+    block->tearRateMilliFps = static_cast<int32_t>(static_cast<double>(g_qpcFrequency) * 1000.0 / g_hider->IntervalTicks() + 0.5);
+    block->tearBeforeUs = static_cast<int32_t>(TicksToUs(g_hider->BeforeTicks()));
+    block->tearFrames = block->tearFrames + 1;
+    block->tearRepeats = static_cast<uint32_t>(g_hider->Repeats());
+    block->tearDrains = static_cast<uint32_t>(g_hider->Drains());
+    block->tearWaiting = static_cast<uint32_t>(g_hider->Behind());
+}
+
+// The game's DXGI present, told to show whole frames only.
+static_assert(core::kDxgiDoNotWait == DXGI_PRESENT_DO_NOT_WAIT && core::kDxgiAllowTearing == DXGI_PRESENT_ALLOW_TEARING);
+void HideArguments(UINT& syncInterval, UINT& flags) {
+    const auto whole = core::WholeFrameArguments(syncInterval, flags);
+    syncInterval = whole.syncInterval;
+    flags = whole.flags;
+}
+
+// After it: DXGI's number for this frame.
+void HideNote(IDXGISwapChain* swapChain) {
+    UINT id = 0;
+    if (SUCCEEDED(swapChain->GetLastPresentCount(&id))) g_hideFrames[g_hideNext++ % std::size(g_hideFrames)] = {id, g_hider->Target()};
+}
+
+double PacedInterval() { return g_hideOn ? g_hider->IntervalTicks() : g_pacer->IntervalTicks(); }
+
 void UpdateLowLatencyStatsLocked(core::PacerBlock* block, bool lowLatency, bool cutOn, bool fence, bool cutting) {
     if (!lowLatency) {
         block->gpuCutState = static_cast<int32_t>(core::GpuCutState::Off);
@@ -330,7 +496,7 @@ void UpdateLowLatencyStatsLocked(core::PacerBlock* block, bool lowLatency, bool 
     core::GpuCutState state = core::GpuCutState::Off;
     if (cutOn) state = !fence ? (g_markLate ? core::GpuCutState::LateLoad : core::GpuCutState::NoFence) : cutting ? core::GpuCutState::Cutting : core::GpuCutState::Ready;
     block->gpuCutState = static_cast<int32_t>(state);
-    block->leadUs = g_pacer->Active() ? static_cast<int32_t>(TicksToUs(g_lead->Lead(g_pacer->IntervalTicks()))) : 0;
+    block->leadUs = g_pacer->Active() ? static_cast<int32_t>(TicksToUs(g_lead->Lead(PacedInterval()))) : 0;
     block->gpuFrameUs = g_gpuCut->Engaged() ? static_cast<int32_t>(TicksToUs(g_gpuCut->GpuFrameTicks())) : 0;
     block->gpuQueuedMilli = g_avgQueued < 0 ? -1 : static_cast<int32_t>(g_avgQueued * 1000.0 + 0.5);
     block->gpuCutWaitUs = static_cast<int32_t>(TicksToUs(g_avgCutWaitTicks));
@@ -348,6 +514,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
     core::PacerBlock* block = g_block;
     if (!block || !g_pacer) return;
     const bool lowLatency = block->pacingPoint == static_cast<int32_t>(core::PacingPoint::LowLatency);
+    if (!beforePresent && g_hideOn) g_hider->CallTook(static_cast<double>(Qpc() - g_hideReleased));
     if (!lowLatency && !beforePresent) {
         LoadCapFrameEnd(block);   // 1.90: Smooth lets the game go right after Present.
         // 1.57: left Low latency while the NVIDIA driver paced: turn its mode off.
@@ -369,6 +536,9 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
         g_loadCap->Configure(milliFps / 1000.0, block->loadCapLowMilliFps / 1000.0);
         milliFps = static_cast<int32_t>(g_loadCap->TargetFps() * 1000.0 + 0.5);
     }
+    flatline::display::Reading reading;
+    if (beforePresent) milliFps = HideBegin(block, source, milliFps, reading);   // 2.24: does nothing unless the app asked.
+    else if (block->tearState == static_cast<int32_t>(core::TearHideState::Checking)) milliFps = g_appliedMilliFps;
     if (milliFps != g_appliedMilliFps || ramp != g_appliedRamp) {
         g_pacer->SetTarget(milliFps > 0 ? milliFps / 1000.0 : 0.0, ramp != 0);
         g_appliedMilliFps = milliFps;
@@ -434,8 +604,8 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
         AcquireSRWLockExclusive(&g_lock);
         if (!cutting) g_avgCutWaitTicks *= 0.95;
         // Early start: one lead before the next slot on the frame clock.
-        if (const int64_t slot = g_pacer->NextSlot(); slot > 0) {
-            const int64_t start = slot - static_cast<int64_t>(g_lead->Lead(g_pacer->IntervalTicks()));
+        if (const int64_t slot = g_hideOn ? g_hider->NextSlot() : g_pacer->NextSlot(); slot > 0) {
+            const int64_t start = slot - static_cast<int64_t>(g_lead->Lead(PacedInterval()));
             release = std::max(release, start);
         }
         UpdateLowLatencyStatsLocked(block, true, cutOn, fence && flatline::gpufence::Supported(), cutting);
@@ -478,10 +648,11 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
 
     // Before Present (both modes): the frame waits for its slot.
     if (lowLatency && g_gameStart > 0) g_lead->Add(static_cast<double>(arrived - g_gameStart));
-    const int64_t deadline = g_pacer->Deadline(arrived);
+    int64_t deadline = g_hideOn ? arrived : g_pacer->Deadline(arrived);
     ReleaseSRWLockExclusive(&g_lock);
 
     LoadCapBeforeWait(block, source, arrived);   // 1.90: does nothing unless the app asked.
+    if (g_hideOn) deadline = HideSlot(block, source, arrived, reading);
     if (deadline > arrived) {
         LoadCapTimeFrame(deadline);
         g_waiter.WaitUntil(deadline);
@@ -490,8 +661,14 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
 
     AcquireSRWLockExclusive(&g_lock);
     const int64_t released = Qpc();
-    g_pacer->Release(released);
-    if (g_pacer->Active()) {
+    if (block->testScreenMilliHz) flatline::display::NoteFrame(released);
+    if (g_hideOn) {
+        HideReleased(block, released);
+        if (!lowLatency) g_avgWaitTicks = g_avgWaitTicks * 0.95 + static_cast<double>(released - arrived) * 0.05;
+        block->pacedFrames = block->pacedFrames + 1;
+        block->appliedIntervalUs = TicksToUs(g_hider->IntervalTicks());
+        block->avgWaitUs = TicksToUs(g_avgWaitTicks);
+    } else if (g_pacer->Release(released); g_pacer->Active()) {
         // Low latency counts its wait after Present (above); Smooth's is this one.
         if (!lowLatency) g_avgWaitTicks = g_avgWaitTicks * 0.95 + static_cast<double>(released - arrived) * 0.05;
         block->pacedFrames = g_pacer->PacedFrames();
@@ -512,14 +689,10 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
     ReleaseSRWLockExclusive(&g_lock);
 
     // Marks the end of this frame's GPU work, for the queue reading and the GPU lag cut.
-    if (g_loadOn) {
-        // 1.90: marked before the wait already (LoadCapBeforeWait).
+    if (g_loadOn || g_hideOn) {
+        // Marked before the wait already (LoadCapBeforeWait, HideSlot).
     } else if (lowLatency) {
-        const core::LoadCapState mark = MarkGameFrame(source, false);
-        g_fenceFrame = mark == core::LoadCapState::Running;
-        g_markLate = mark == core::LoadCapState::LateLoad;
-        g_prevMarkQpc = g_markQpc;
-        g_markQpc = g_fenceFrame ? Qpc() : 0;
+        MarkAndNote(source, false);
     } else {
         if (g_fenceFrame) flatline::gpufence::Forget();   // Left Low latency: let go of the game's objects.
         g_fenceFrame = false;
@@ -736,8 +909,11 @@ HRESULT STDMETHODCALLTYPE HookPresent(IDXGISwapChain* swapChain, UINT syncInterv
     // 1.42: fixes for HDR games also run with motion clarity off (drawn into the frame, presented below).
     const bool grade = pace && !motion && GradeDxgi(swapChain);
     if (pace && !motion) flatline::motion::EndMotion();   // Off means off, with this frame.
+    const bool hide = capWaits && !motion && g_hideWhole;
+    if (hide) HideArguments(syncInterval, flags);
     if (!((motion || grade) && flatline::motion::Present(swapChain, syncInterval, flags, nullptr, g_present[N], nullptr, hr)))
         hr = g_present[N](swapChain, syncInterval, flags);
+    if (hide) HideNote(swapChain);
     if (capWaits) Pace(L"DXGI Present", false);
     --t_depth;
     return hr;
@@ -757,8 +933,11 @@ HRESULT STDMETHODCALLTYPE HookPresent1(IDXGISwapChain1* swapChain, UINT syncInte
     HRESULT hr = S_OK;
     const bool grade = pace && !motion && GradeDxgi(swapChain);
     if (pace && !motion) flatline::motion::EndMotion();   // Off means off, with this frame.
+    const bool hide = capWaits && !motion && g_hideWhole;
+    if (hide) HideArguments(syncInterval, flags);
     if (!((motion || grade) && flatline::motion::Present(swapChain, syncInterval, flags, parameters, nullptr, g_present1[N], hr)))
         hr = g_present1[N](swapChain, syncInterval, flags, parameters);
+    if (hide) HideNote(swapChain);
     if (capWaits) Pace(L"DXGI Present1", false);
     --t_depth;
     return hr;
@@ -817,6 +996,8 @@ BOOL WINAPI HookSwapBuffers(HDC dc) {
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiOpenGl, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
     if (pace) flatline::sdrhdr::screen::PresentOpenGl(window);
+    if (capWaits && !motion && g_hideWhole) g_glSwap.Hold();
+    else if (pace) g_glSwap.LetGo();
     const BOOL ok = g_swapBuffers(dc);
     if (capWaits) Pace(L"OpenGL SwapBuffers", false);
     --t_depth;
@@ -892,9 +1073,8 @@ VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* in
     const bool grade = pace && !motion && flatline::motion::HdrFixWanted();   // 1.42: fixes for HDR games.
     if (pace && !motion) flatline::motion::EndMotion();
     // 2.21: SDR to HDR. What it makes already maps to the display, so the fixes leave it alone.
-    if (t_depth == 1 && flatline::sdrhdr::vulkan::Present(queue, info, g_vkPresent[N], pace, result)) {
+    if (t_depth == 1 && flatline::sdrhdr::vulkan::Present(queue, info, g_vkPresent[N], pace, motion, result)) {
         if (grade) flatline::motion::WriteHdrFixState(core::kHdrFixMadeHdr);
-        if (motion) flatline::motion::NoteUnsupported(core::kMotionApiVulkan, core::kMotionErrorApi);
     } else {
         if (!((motion || grade) && flatline::motion::vulkan::Present(queue, info, g_vkPresent[N], result))) result = g_vkPresent[N](queue, info);
         if (pace) result = flatline::sdrhdr::vulkan::AfterPresent(info, result);
@@ -1655,8 +1835,8 @@ VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*
     for (const wchar_t* dll : kDirect3DDlls) if (IsDll(data->baseName, dll)) flatline::sdrhdr::HoldGame(&HookNow, dll, module);
     if (IsDll(data->baseName, L"vulkan-1.dll")) {
         flatline::sdrhdr::vulkan::HoldGame(module, &HookNow);
-        // 2.22: NVIDIA pacing has to see the game make its device, so these don't wait for the watcher.
-        if (g_block && g_block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On)) flatline::motion::vulkan::Install(module, &HookNow, &VkHookPresent);
+        // 2.22: NVIDIA pacing has to see the game make its device, so these don't wait for the watcher. 2.24: so has motion clarity.
+        if (g_block && (g_block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On) || flatline::motion::Enabled())) flatline::motion::vulkan::Install(module, &HookNow, &VkHookPresent);
     }
     SetEvent(g_loadEvent);
 }
@@ -1728,6 +1908,8 @@ DWORD WINAPI InstallHooks(void*) {
     g_gpuCut = &gpuCut;
     static core::LoadCap loadCap(g_qpcFrequency);
     g_loadCap = &loadCap;
+    static core::TearHider hider(g_qpcFrequency);
+    g_hider = &hider;
     flatline::motion::Host host;
     host.block = g_block;
     host.qpcFrequency = g_qpcFrequency;

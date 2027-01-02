@@ -76,6 +76,7 @@ constexpr int kIdAboutSource = 2220, kIdAboutCreditsToggle = 2221, kIdAboutCredi
 constexpr int kIdHdrDisplayHeader = 1951;   // 2.15: a title that closes its group
 constexpr int kIdHdrSwitch = 2230, kIdGuideFirst = 2240;   // 2.11: Windows HDR; the Guide links (limiter, G-SYNC, motion, HDR, experimental)
 constexpr int kIdLoadCap = 2200, kIdLoadCapLow = 2201;   // 1.90: the load-based cap on the Overview, Experimental build only
+constexpr int kIdHideTearing = 2260, kIdTearWay = 2262, kIdTearLineLabel = 2263, kIdTearLine = 2264;   // 2.24: Hide tearing, the same
 constexpr int kIdExpMotion = 2180;   // 1.60: its own switch on the Motion tab, Experimental build only
 constexpr int kGsyncTab = 3, kIdFlickerStatus = 1873, kIdFlickerRemove = 1874, kIdFlickerAppFirst = 1880;
 constexpr int kIdGsyncLabelFirst = 1630, kIdGsyncComboFirst = 1640, kGsyncTweakCount = 5;   // 1.65: side by side   // 1.65: Apps that flicker (Xbox app, Edge, Chrome, Discord first)
@@ -673,7 +674,7 @@ bool Forbidden(HWND hwnd) {
     static const wchar_t* const kWords[] = {L"uninstall", L"update", L"http", L"ko-fi", L"github", L"feedback", L"restart",
         L"export", L"verify", L"open", L"find", L"license", L"folder", L"browse", L"report", L"download", L"install",
         L"quit", L"exit", L"tray", L"windows", L"driver", L"record", L"apply", L"block", L"copy", L"save", L"add",
-        L"remove", L"test"};
+        L"remove", L"test", L"session log"};
     for (const wchar_t* word : kWords)
         if (text.find(word) != std::wstring::npos) return true;
     return false;
@@ -718,6 +719,16 @@ void MouseAt(POINT screen, DWORD flags, DWORD data = 0) {
     SendInput(1, &i, sizeof(INPUT));
 }
 
+// Visible windows that aren't Flatline's: what a random click opened would cover the tests after it.
+struct Others { DWORD pid; std::vector<HWND> list; };
+BOOL CALLBACK CollectOthers(HWND hwnd, LPARAM param) {
+    auto* o = reinterpret_cast<Others*>(param);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != o->pid && IsWindowVisible(hwnd) && !IsIconic(hwnd)) o->list.push_back(hwnd);
+    return TRUE;
+}
+
 int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
     Log(L"Random-click run: seed " + std::to_wstring(seed) + L", " + std::to_wstring(seconds) + L" s");
     // A test machine only: on a PC with an NVIDIA driver, a random pick in a G-SYNC list would change its settings.
@@ -728,7 +739,13 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
     }
     std::mt19937 rng(seed);
     const auto pick = [&](int n) { return n > 0 ? std::uniform_int_distribution<int>(0, n - 1)(rng) : 0; };
+    // Links go to a file: a click on a Guide link opened the browser, which stayed over the tests after this one.
+    const fs::path links = exe.parent_path() / L"test-links.txt";
+    SetEnvironmentVariableW(L"FLATLINE_TEST_LINKS", links.c_str());
     HANDLE process = Start(exe, L"");
+    SetEnvironmentVariableW(L"FLATLINE_TEST_LINKS", nullptr);
+    Others before{Pid(process), {}};
+    EnumWindows(CollectOthers, reinterpret_cast<LPARAM>(&before));
     for (int i = 0; i < 2; ++i)   // The settings copy, then the limiter's notice.
         if (HWND first = WaitWindow(Pid(process), L"Flatline.Dialog", 30000)) { Press(first, 100); Press(first, IDOK); }
     HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
@@ -743,6 +760,12 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
         if (recent.size() > 12) recent.erase(recent.begin());
     };
     const ULONGLONG end = GetTickCount64() + static_cast<ULONGLONG>(seconds) * 1000;
+    // Real input goes to whatever is there: a click where the taskbar covers Flatline once opened Windows Search, which
+    // stayed over the tests after this one.
+    const auto flatlines = [&](HWND window) {
+        DWORD owner = 0;
+        return window && GetWindowThreadProcessId(window, &owner) && owner == Pid(process);
+    };
     int step = 0;
     bool ok = true;
     for (; GetTickCount64() < end; ++step) {
@@ -787,7 +810,7 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
             GetWindowRect(target, &r);
             POINT at{r.left + 1 + pick((std::max)(1, static_cast<int>(r.right - r.left - 2))), r.top + 1 + pick((std::max)(1, static_cast<int>(r.bottom - r.top - 2)))};
             HWND hit = WindowFromPoint(at);
-            if (!hit || Forbidden(hit)) continue;   // covered by something that must not be clicked
+            if (!flatlines(hit) || Forbidden(hit)) continue;   // covered by something that must not be clicked
             note(step, L"click id " + std::to_wstring(GetDlgCtrlID(target)) + L" \"" + Text(target).substr(0, 30) + L"\"");
             MouseAt(at, MOUSEEVENTF_LEFTDOWN);
             MouseAt(at, MOUSEEVENTF_LEFTUP);
@@ -797,6 +820,7 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
             GUITHREADINFO gui{sizeof(gui)};
             if (GetGUIThreadInfo(GetWindowThreadProcessId(main, nullptr), &gui) && gui.hwndFocus && Forbidden(gui.hwndFocus)) continue;
             const bool shift = pick(4) == 0;
+            if (!flatlines(GetForegroundWindow())) continue;
             note(step, L"key " + std::to_wstring(key) + (shift ? L" with Shift" : L""));
             SendKey(key, shift);
         } else if (action < 80) {   // scroll
@@ -804,6 +828,7 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
             GetWindowRect(main, &r);
             POINT at{r.left + pick((std::max)(1, static_cast<int>(r.right - r.left))), r.top + 40 + pick((std::max)(1, static_cast<int>(r.bottom - r.top - 40)))};
             const int clicks = pick(7) - 3;
+            if (!flatlines(WindowFromPoint(at))) continue;
             note(step, L"scroll " + std::to_wstring(clicks));
             MouseAt(at, MOUSEEVENTF_WHEEL, static_cast<DWORD>(clicks * WHEEL_DELTA));
         } else if (action < 90) {   // resize, from half to one and a half times the size it opened at
@@ -823,6 +848,15 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
         Log(L"  repeat with: flatline_ui_test <folder> <version> <output> --random " + std::to_wstring(seed) + L" " + std::to_wstring(seconds));
     }
     Shot(main, L"random-click-end");
+    if (const std::wstring opened = ReadFileText(links); !opened.empty()) Log(L"  links clicked (none opened):\n" + opened);
+    Others after{Pid(process), {}};
+    EnumWindows(CollectOthers, reinterpret_cast<LPARAM>(&after));
+    for (HWND window : after.list) {
+        if (std::find(before.list.begin(), before.list.end(), window) != before.list.end()) continue;
+        wchar_t cls[64] = {};
+        GetClassNameW(window, cls, 64);
+        Log(L"  a window that isn't Flatline's opened during the run: " + std::wstring(cls) + L" \"" + Text(window).substr(0, 60) + L"\"");
+    }
     PostMessageW(main, WM_CLOSE, 0, 0);
     if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
     WaitExit(process, 10000);
@@ -1380,10 +1414,12 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
         if (HWND window = WaitWindow(Pid(game), kHdrGameClass, 15000)) ToFront(window);
         return game;
     };
-    const auto shows = [&] {   // The HDR tab follows the game, by its window's title.
+    // The HDR tab follows the game. Its header is the window's title, the same for all of them here, so the report says
+    // which one: a click too early changed the game before it.
+    const auto shows = [&](const wchar_t* exe) {
         return waitFor([&, n = 0]() mutable {
             if (wine && n++ % 25 == 0) if (HWND window = FindWindowW(kHdrGameClass, nullptr)) ToFront(window);
-            return Contains(Text(Control(main, kIdHdrGameHeader)), L"typed") && IsWindowEnabled(Control(main, kIdSdrHdrOn));
+            return Contains(Text(Control(main, kIdHdrGameHeader)), L"typed") && IsWindowEnabled(Control(main, kIdSdrHdrOn)) && Contains(ReportText(main), L"Game: " + std::wstring(exe) + L" (running)");
         }, 20000);
     };
     const auto end = [&](HANDLE game) { Kill(game); CloseHandle(game); };
@@ -1396,7 +1432,7 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
             const Case closed{L"closedgame.exe", "", 400, L""};
             const fs::path rules = folder / L"Profiles" / L"Apps" / L"closedgame.exe.ini";
             HANDLE game = start(closed);
-            Check(shows(), L"Load question: the HDR tab knows the game");
+            Check(shows(closed.game), L"Load question: the HDR tab knows the game");
             end(game);
             Pause(3000);
             const auto on = [&] { return SendMessageW(Control(main, kIdSdrHdrOn), BM_GETCHECK, 0, 0) == BST_CHECKED; };
@@ -1432,7 +1468,7 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
             const std::wstring api = dx12 ? L"dx12" : vulkan ? L"vulkan" : L"dx11", what = L"Windows HDR, " + api + L": ";
             std::ofstream(colors, std::ios::trunc) << "1";
             HANDLE game = start(late);
-            Check(shows(), what + L"the tab shows the game");
+            Check(shows(name), what + L"the tab shows the game");
             ClickLater(main, kIdSdrHdrOn);
             HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500);
             Check(!asked, what + L"no warning in a game where no anti-cheat was found");
@@ -1446,6 +1482,10 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
             Shot(main, L"hdr-restart-" + api);
             end(game);
             Pause(4500);
+            // As after HDR changed on a real display: reading it takes longer than the game's start. Flatline then joined
+            // the game too late and asked for another restart, for ever.
+            std::ofstream(hdr, std::ios::trunc) << "off 700";
+            PostMessageW(main, WM_DISPLAYCHANGE, 32, 0);
             game = start(late);
             Check(waitFor(hdrOn, 15000), what + L"it goes on with the restarted game");
             const auto runs = [&] {
@@ -1806,6 +1846,31 @@ int wmain(int argc, wchar_t** argv) {
                 Check(low && IsWindowVisible(low) && ChosenRow(low) == L"to 90 fps", L"Overview: its lowest cap starts at 90 fps (is \"" + (low ? ChosenRow(low) : std::wstring()) + L"\")");
                 Check(box && low && !IsWindowEnabled(box) && !IsWindowEnabled(low), L"Overview: the load-based cap waits for a game");
             }
+            // 2.24: Hide tearing, the same.
+            HWND hide = Control(main, kIdHideTearing);
+            if (!Contains(version, L"Experimental"))
+                Check(!hide && !Control(main, kIdTearWay), L"Overview: Stable has no Hide tearing");
+            else
+                Check(hide && IsWindowVisible(hide) && Contains(Text(hide), L"(experimental)") && SendMessageW(hide, BM_GETCHECK, 0, 0) == BST_UNCHECKED && !IsWindowEnabled(hide),
+                      L"Overview: Hide tearing is offered, labeled (experimental), off by default, and waits for a game");
+        }
+        if (HWND way = Control(main, kIdTearWay); way && tab == kSettingsTab) {
+            // Its advanced way: the Tear line slider comes with it, and goes with it.
+            constexpr int kLimiterSection = 5;
+            HWND line = Control(main, kIdTearLine);
+            Click(main, kIdSectionFirst + kLimiterSection, 400);
+            Check(IsWindowVisible(way) && ChosenRow(way) == L"Whole frames" && !IsWindowVisible(line), L"Settings > Limiter: Hide tearing uses whole frames, with no Tear line slider");
+            const auto pick = [&](int row) {
+                SendMessageW(way, CB_SETCURSEL, static_cast<WPARAM>(row), 0);
+                SendMessageW(GetParent(way), WM_COMMAND, MAKEWPARAM(kIdTearWay, CBN_SELCHANGE), reinterpret_cast<LPARAM>(way));
+                Sleep(300);
+            };
+            pick(1);
+            Check(IsWindowVisible(line) && IsWindowVisible(Control(main, kIdTearLineLabel)), L"Settings > Limiter: picking the tear line shows its slider");
+            checkLayout(L"Settings > Limiter with the tear line");
+            pick(0);
+            Check(!IsWindowVisible(line), L"Settings > Limiter: whole frames hide it again");
+            Click(main, kIdSectionFirst + kLimiterSection, 200);
         }
         Check(disabled.count == 0, L"tab " + std::wstring(kTabNames[tab]) + L": no text drawn embossed (disabled label)"
                                    + (disabled.count ? L" (" + std::to_wstring(disabled.count) + L", first " + disabled.first + L")" : L""));
@@ -2185,7 +2250,7 @@ int wmain(int argc, wchar_t** argv) {
         if (motionMode) GetWindowRect(motionMode, &modeRect);
         Check(motionStatus && IsWindowVisible(motionStatus) && Text(motionStatus).rfind(L"Status: ", 0) == 0, L"Motion: the status line is labeled \"Status:\"");
         Check(motionStatus && motionMode && statusRect.bottom <= modeRect.top, L"Motion: the status line is above the settings");
-        Check(motionHint && Contains(Text(motionHint), L"DirectX 11 and 12") && Contains(Text(motionHint), L"Online, it can get you banned") && Contains(Text(motionHint), L"borderless or windowed"), L"Motion: says which games it works in");
+        Check(motionHint && Contains(Text(motionHint), L"DirectX 11, 12 and Vulkan") && Contains(Text(motionHint), L"Online, it can get you banned") && Contains(Text(motionHint), L"orderless or windowed"), L"Motion: says which games it works in");
         // 1.84 (EeK): motion clarity is per game, and that shows first: the game and its mode
         // above the explanation, the games it is on in, and a way to turn it off in each.
         {

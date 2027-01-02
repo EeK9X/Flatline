@@ -7,13 +7,27 @@ Say what changed for people using Flatline, one short line each. "none" under St
 
 ## 2.24
 ### Stable
-- New: press Alt+O in a game to open Flatline over it, and again to go back
-- Change or clear the shortcut in Settings > Shortcuts. It starts empty if Alt+O is already one of your Flatline shortcuts
+none
 
 ### Experimental
+- New: press Alt+O in a game to open Flatline over it, and again to go back
+- Change or clear the shortcut in Settings > Shortcuts. It starts empty if Alt+O is already one of your Flatline shortcuts
 - The overlay's CPU group has CPU temperature, read from HWiNFO, Core Temp, MSI Afterburner, AIDA64, Libre Hardware Monitor or GPU-Z, else Windows' sensor. Or pick Windows only
+- New Hide tearing switch on the Overview, for screens without G-SYNC or FreeSync. The screen gets whole frames only, each just before its refresh, so there's less lag than with V-Sync and nothing to tune. Turn V-Sync off in the game
+- It keeps working when the graphics card is almost maxed out. If a game can't reach your refresh rate, lower its settings or set a manual cap of half the rate
+- It works in DirectX 10, 11, 12 and OpenGL. DirectX 9 and Vulkan games place the tear line between two refreshes instead, as RTSS scanline sync does
+- To use RTSS's way in every game: Settings > Limiter > Hide tearing. It has the least lag, tears when the graphics card is maxed out, and comes with a slider that moves the line
+- Tested with simulated screens so far. If it tears or stutters for you, please export a report and send it
+- Motion clarity (experimental) now works in Vulkan games, HDR ones included. Turn it on for the game, restart the game once, and run it borderless or windowed
+- Vulkan motion clarity has only been tested with a software graphics driver, not on a real graphics card. If it doesn't work, export a report (Settings > Reports) and send it
+- Phosphor's filter doesn't show in a Vulkan game yet while motion clarity runs in it
+- Split screen on the Motion tab shows a line and labels, so you can tell the halves apart. During the display check, it counts down
+- Fixed: with Steady motion, menu highlights, scrolling text and parts of pixel art characters juddered when moving up or down
+- Fixed: the display check of Black frames and CRT beam could end early because of a stumble right after you pick a mode. A failing check takes about half a minute
+- Fixed: starting a game with "Make this game HDR" on now turns Windows HDR on, instead of asking you to restart every time
+- Fixed: buttons, check boxes and switches flickered when the pointer moved over them
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
-- Includes everything in Stable 2.24
+- Includes everything in Stable 2.19
 
 ## 2.23
 ### Stable

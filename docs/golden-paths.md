@@ -15,6 +15,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 2. The title bar and About show the same version as the zip name. UI: First start, About.
 3. Every tab opens, and every control fits inside the window, at the default size and at every text size.
    UI: Every tab, Text size; `--osd-preview` resize-check.txt and dialog-check.txt (100 to 525%).
+   Buttons, check boxes and switches don't flicker as the pointer comes and goes, on any tab (bug fixed in 2.24).
+   `--osd-preview` hover-check.txt.
    A list of choices (Keep overlays out of games, Stop RGB and sensor apps) shows each choice's note on one line, has even
    margins and is never taller than a 4K TV at 300% (bug fixed in 2.15). `--osd-preview` dialog-check.txt and
    dialog-overlays pictures. Unit: DialogWrapEvensOnlyShortLastLines.
@@ -117,6 +119,7 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Turned on while a DirectX 11 or 12 game runs, it asks for a restart (bug fixed in 2.19). Windows HDR then goes on with the
     game and off when it closes, after a crash of Flatline too; HDR that was on before stays on (2.19, Experimental only).
     Unit: windows_hdr_tests. UI: SDR to HDR (Windows HDR).
+    It goes on too where the display takes longer to answer than the game takes to start (bug fixed in 2.24). UI: SDR to HDR (`--sdr-hdr switch`).
     Vulkan games too (2.21, Experimental only): the picture on the screen, and a new one asked from a game that started before
     Windows HDR was on. UI: SDR to HDR (`--sdr-hdr vulkan`), where there is a Vulkan driver.
     DirectX 10 games too (2.21, Experimental only), and DirectX 11 games made for one thread (bug fixed in 2.21). UI: SDR to HDR
@@ -207,6 +210,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     time for it (1.97). A frame whose motion is unclear after a hitch is shown as the game drew it (1.99).
     It keeps the full rate where G-SYNC or VRR waits for pictures, also after a late one, and moves every frame of a pan
     over pixel art on (2.00). Unit: steady_pace_tests, SteadyMotionKeepsUpWithPansOverPixelArt, SteadyMotionTellsAHitchByTheClock.
+    Single steps of pixel art (a menu's highlight, a sprite's arm, scrolling text) stay where the game drew them, and text
+    stays inside its box (2.24). Unit: SteadyMotionLeavesStepsWhereTheyAre, SteadyMotionKeepsScrollingTextInItsBox,
+    SteadyMotionFollowsACameraThatStartsToMove.
     Self-test: the `waits` runs.
     Unit: steady_motion_tests, SteadyMotionRunsAtTheDisplaysOwnRate. The shaders against the same math
     on the processor: steady_gpu_test (Windows). Self-test: `--motion-selftest` (mode 4 runs, from the pictures on the
@@ -217,6 +223,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     A game motion clarity can't run in keeps G-SYNC (bug fixed in 2.23). Unit: GsyncStaysOnWhereMotionClarityCantRun.
 79. Motion clarity and the fixes for HDR games run in games that present without waiting (DO_NOT_WAIT), and a DirectX 10
     game is named as one (bugs fixed in 2.23). Self-test: `--motion-selftest` (no-wait and d3d10 runs).
+83. Motion clarity runs in Vulkan games (2.24): the frames come over whole and in order, straight or through the PC's memory.
+    Unit: VulkanGamesGetOnlyTheExtensionsTheyMiss. Self-test: `--motion-selftest` (vulkan runs, through memory).
+    Straight on the graphics card: reports from users.
 26. In-game shortcuts (off by default): on, they show 4 free keys, are saved, and stay free while
     no game is in front (1.81). Unit: ingame_keys_tests. UI: Experimental section (Shortcuts checks).
 27. The Motion tab names the game in front, what Flatline changed for it in the driver, and the games it is on
@@ -232,9 +241,14 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     itself. It also stops when Flatline is gone (1.98). Unit: OnlyTheExperimentalBuildMayStrobeAndOnlyAfterTheWarning,
     ThePictureStaysAsBrightAsTheGameUntilTheProofStands, MotionSaysHowFarTheCheckIs, StrobingStopsWhenFlatlineIsGone. Self-test: `--motion-selftest` (game and
     ease runs). UI: `--other-gpu`, Experimental build (Motion checks). The check passing: only on a real display.
-76. The check of Black frames and CRT beam never slows the game, and ends in seconds with a reason where it can't pass (bugs
-    fixed in 2.17, Experimental only). Unit: TheSteadyPictureInWaitingNeverTakesARefreshOfItsOwn,
-    CheckingTheDisplayNeverSlowsTheGame, ACheckThatCantPassEndsInSeconds. Self-test: `--motion-selftest` (game runs).
+84. Split screen (Motion tab, Experimental) shows a line and what each half shows; during the display check the time left. The left
+    half keeps the game's own frames while the right half strobes or is moved on (2.24). Unit: SplitScreenSaysWhatItsRightHalfShows,
+    steady_gpu_test (Windows). Self-test: `--motion-selftest` (split and flat-split runs).
+76. The check of Black frames and CRT beam never slows the game, and ends within half a minute with a reason where it can't
+    pass (bugs fixed in 2.17, Experimental only). The stumble after picking a mode in a running game doesn't end it. Unit: TheSteadyPictureInWaitingNeverTakesARefreshOfItsOwn,
+    CheckingTheDisplayNeverSlowsTheGame, ACheckThatCantPassEndsInHalfAMinute,
+    PickingAModeInARunningGameDoesntEndTheCheck,
+    MissesInTheFirstTwoMinutesDontEndTheCheck. Self-test: `--motion-selftest` (game runs).
 47. A display that strobes by itself (Experimental): its mode is in the list only after the test picture showed that it
     flashes, saved for that display model. The game then gets a picture of its own for every flash, never a dark one; with
     G-SYNC Pulsar it is left alone and the tab says when it is out of Pulsar's range (1.99). Unit: display_strobe_tests,
@@ -247,10 +261,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 43. Flatline.exe loads Windows' DLLs from System32 only, also the ones those DLLs load (1.96), and a release holds the exact PresentMon file named in the
     build (1.94). CI: Check FlatlinePacer.dll imports, Package Flatline with PresentMon console. UI: Windows' own DLLs.
 
-79. Alt+O opens Flatline over the game on the Overview and goes back, with the window as it was: open, minimized or in
+80. Alt+O opens Flatline over the game on the Overview and goes back, with the window as it was: open, minimized or in
     the tray. The keys stay free without a game, and aren't taken from another Flatline shortcut (2.24).
     UI: the AMD run ("Open shortcut" checks), Experimental section. Unit: OpenShortcutIsNotTakenFromAnotherShortcut.
-80. Experimental: the overlay's CPU temperature comes from the monitoring tool that runs (HWiNFO, Core Temp, MSI
+81. Experimental: the overlay's CPU temperature comes from the monitoring tool that runs (HWiNFO, Core Temp, MSI
     Afterburner, AIDA64, Libre Hardware Monitor, GPU-Z), or from Windows' sensor when none runs or "Windows only" is picked, and
     the Overlay tab says which (2.24).
     Unit: `tests/cpu_temp_tests.cpp`. UI: Overlay (a stand-in for Core Temp). The real tools: on a PC only.
@@ -283,6 +297,14 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     from before moves to the games Flatline already knew. Unit: auto_pacing_tests, driver_pacing_tests, osd_tests. UI:
     Experimental section (Overview checks); Close (saved settings carry over).
     A real game that maxes out the card: EeK's PC.
+
+82. Hide tearing (Experimental, off by default) hands each frame over just before the display's refresh and has DirectX 10
+    to 12 and OpenGL swap whole frames; the game gets every refresh, or the highest even share of them below a manual cap.
+    The tear line way, and DirectX 9 and Vulkan, swap in the blank instead. On a display that follows the game (G-SYNC,
+    FreeSync), with motion clarity, NVIDIA pacing, frame generation or the load-based cap, and when turned off, the normal
+    cap is back (2.24). Unit: tear_hide_tests. Self-test: `--latency-selftest` (-tearhide runs; on a made-up display),
+    `tools/wine-loadcap.sh vulkan,opengl,d3d11,d3d9 <folder> tearhide` in the session: run it when `src/pacer/display_clock.cpp`
+    or `src/core/tear_hide.cpp` changes. UI: tab Overview, Settings > Limiter. A real fixed-refresh display: reports from users.
 
 38. On an AMD or Intel card the G-SYNC tab (named FreeSync or VRR there) shows what the driver says, with nothing
     that needs NVIDIA, the report has the same values, and the Stable build writes nothing to the driver (1.93).

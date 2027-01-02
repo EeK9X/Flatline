@@ -20,8 +20,10 @@
 //
 // 2.17: the check itself ends too. On the first real TV that ran it, it failed 33
 // times a second and still said "checking" after 508 seconds. A display that fails
-// all the time is given up on after 5 seconds, any other after a few times the
-// proof's length (kPatience).
+// all the time is given up on, any other after a few times the proof's length (kPatience).
+// 2.17 took 5 bad seconds for that, from the first picture on. Picking a mode in a running game
+// switches the display's rate and holds the game up for a moment, so displays that only had to settle were
+// given up on too: now the first seconds don't count, and it takes 15 bad ones.
 //
 // Fed with the raw numbers of DXGI frame statistics, once per picture. The
 // simulation in tests/strobe_sim.h runs this class. No Windows headers.
@@ -62,10 +64,12 @@ public:
     // first miss ends the strobing, and the third ends it for the game (docs/MOTION_CLARITY.md, 2.17).
     static constexpr int kMaxFailures = 3;
     static constexpr double kProofSeconds[kMaxFailures] = {15, 60, 120};
-    // When the check is hopeless: this many seconds in a row with kBadFaults failed checks each, or this many
-    // times the proof's length (a minute at least) without reaching it, or no numbers from the display for kBlindSeconds.
-    static constexpr int kBadSeconds = 5, kBadFaults = 3;
-    static constexpr double kPatience = 3, kLeastPatience = 60, kBlindSeconds = 8;
+    // When the check is hopeless: this many more bad seconds (kBadFaults failed checks each) than fair ones since the
+    // last clean second, or this many times the proof's length (kLeastPatience at least: the one real TV measured missed 111 refreshes in its first 2 minutes, then none in 12) without reaching it, or no numbers
+    // from the display for kBlindSeconds. Both count once the display has had kSettleSeconds.
+    static constexpr int kBadSeconds = 15, kBadFaults = 3;
+    static constexpr double kSettleSeconds = 10;
+    static constexpr double kPatience = 3, kLeastPatience = 150, kBlindSeconds = 8;
     static constexpr double kPeriodTolerance = 0.05;  // Of a refresh: 5% more light on one refresh can't be seen as a flash.
     static constexpr int kBlindRefreshes = 3;         // No numbers, or no new picture, for this long: a failure.
 
@@ -110,7 +114,8 @@ private:
     double m_blind = 0;           // and without numbers, in a row.
     double m_inSecond = 0;        // Of the second being judged: how much has passed,
     uint64_t m_faultsBefore = 0;  // and the faults before it.
-    int m_badSeconds = 0;         // Bad ones in a row.
+    int m_badSeconds = 0;         // Bad ones, less the fair ones between them.
+    double m_settled = 0;         // Time looked at since the last Restart.
     int32_t m_behind = 0;         // Refreshes from the last picture's to the newest one: the same at every look, or one had no new picture.
 };
 

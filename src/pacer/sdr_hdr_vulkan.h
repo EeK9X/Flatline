@@ -8,6 +8,8 @@
 
 #include "pacer/motion_vulkan.h"
 
+#include <vector>
+
 namespace flatline::sdrhdr::vulkan {
 
 using HookFn = bool (*)(void* target, void* detour, void** original);
@@ -25,8 +27,11 @@ struct DeviceInfo {
 };
 
 // vkCreateSwapchainKHR. False: not made HDR, and nothing was made; `spent`: the game's old swap chain can't be passed on.
+// `copies`: its images can also be copied from, for motion clarity (0: not on this display).
 bool CreateSwapchain(const DeviceInfo& device, HWND window, PFN_vkCreateSwapchainKHR create, const VkSwapchainCreateInfoKHR& info,
-                     const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain, bool& spent);
+                     VkImageUsageFlags copies, const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain, bool& spent);
+// The images of one just made, which its picture is drawn into; `info` is changed to what they are.
+std::vector<VkImage> RealImages(VkSwapchainKHR swapchain, VkSwapchainCreateInfoKHR& info, VkImageUsageFlags copies);
 // A swap chain that stays the game's own was made: what it looks like, for the state.
 void NoteSwapchain(const DeviceInfo& device, HWND window, VkSwapchainKHR swapchain, const VkSwapchainCreateInfoKHR& info);
 // The stand-ins of a swap chain made HDR. False: not one of those.
@@ -36,8 +41,8 @@ void ForgetSwapchain(VkSwapchainKHR swapchain);
 void ForgetDevice(VkDevice device);
 
 // The game's present. True: it shows a swap chain made HDR, so it was drawn and presented here with `present`. `primary`:
-// the swap chain the app reports on.
-bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, bool primary, VkResult& result);
+// the swap chain the app reports on. `motion`: it goes to motion clarity, where that runs.
+bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, bool primary, bool motion, VkResult& result);
 // Something in this game presents with Vulkan.
 bool Presents();
 // After a primary one: asks the game for a new swap chain when Windows HDR came on since it was made.

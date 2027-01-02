@@ -46,6 +46,23 @@ Auto starts with Smooth. If a game stays below its cap for a while, Auto tries L
 - **Low latency** waits before the game starts its next frame, so that frame uses newer input. It helps most when the graphics card is maxed out, but can cost a few percent of your fps then. Its help with a maxed-out card doesn't work in OpenGL older than 3.2, and a Vulkan game may need a restart for it.
 - **NVIDIA** has the NVIDIA driver do the waiting, which gives the least input lag. You need an NVIDIA card and a DirectX 9 to 12 or Vulkan game. If the game has its own NVIDIA Reflex, use that instead. After picking NVIDIA for a Vulkan game, restart the game once with Flatline running. The choice is gray in OpenGL games because NVIDIA offers nothing for them. DirectX 9 and 10 support depends on the driver. If the driver is too old or can't hold the cap, Flatline paces the game.
 
+### Hide tearing
+
+Only in the Experimental build, and only with Flatline's own limiter. It's for screens without G-SYNC or FreeSync, or with them turned off. Turn V-Sync off in the game, then turn on **Hide tearing** on the Overview. It's saved for each game.
+
+V-Sync feels slow because finished frames wait in line for the screen. Hide tearing hands over each frame just before the screen needs it, so normally none wait. The game then runs at your screen's refresh rate. With a manual cap it runs at half, a third or a quarter of it, whichever is the highest that fits your cap. A cap of 60 gives 60 fps at 120 Hz and 48 fps at 144 Hz. The recommended cap, or anything above it, gives the full refresh rate.
+
+First it checks the screen for about a second. If G-SYNC or FreeSync is running, there is nothing to hide, and your normal cap stays. Point at the switch to see what it's doing.
+
+When the graphics card needs almost the whole refresh, one frame waits in line. That adds one refresh of lag and keeps the motion even. If a game can't reach the rate at all, it will stutter, so lower its settings or set a manual cap of half your refresh rate.
+
+**Settings > Limiter > Hide tearing** has two ways:
+
+- **Whole frames** never tears in DirectX 10, 11, 12 and OpenGL games. In DirectX 9 and Vulkan games Flatline can't ask for whole frames yet and uses the tear line.
+- **Tear line, like RTSS** swaps frames in the short gap between two refreshes, where you can't see the tear. This has the least lag, but when the graphics card is maxed out the tear shows. If you see a line at the top or bottom, move it off the screen with the **Tear line** slider.
+
+It doesn't run together with NVIDIA pacing, motion clarity, frame generation or Lower the cap in heavy scenes.
+
 ## Overlay
 
 Click a title, such as **Look**, to close or open its settings. **Preset** picks a ready set of items. Under **Items** you can change it: check a group to show all of it, click its count to choose single items, and drag the dots to move the group.
@@ -110,11 +127,11 @@ Pictures on an OLED or LCD stay lit until the next one arrives, and your eyes sm
 
 **Steady motion** shows a new picture on every refresh. It compares the game's last two frames and moves everything on to where it should be at that moment. The new pictures are a good guess, so look for small errors around the edges of fast things. The higher the game's own frame rate, the fewer there are.
 
-**Black frames and CRT beam check your display first.** The picture keeps its normal brightness while you play, and the flashing starts by itself after 15 seconds without a missed refresh. The game keeps its frame rate during the check. If your display can't pass, Flatline turns the mode off within seconds, or after a minute when it only misses now and then, and says why. **Steady motion** works on such displays. To check again, pick **Off**, then the mode. A miss after the flashing has started stops it with the next picture, and the check starts over with a longer wait. The third miss ends it until the game restarts. Switching to another window also starts the check over.
+**Black frames and CRT beam check your display first.** The picture keeps its normal brightness while you play, and the flashing starts by itself after 15 seconds without a missed refresh. The game keeps its frame rate during the check. If your display can't pass, Flatline turns the mode off after about half a minute, or a few minutes when it only misses now and then, and says why. The stumble right after you pick a mode doesn't count. **Steady motion** works on such displays. To check again, pick **Off**, then the mode. A miss after the flashing has started stops it with the next picture, and the check starts over with a longer wait. The third miss ends it until the game restarts. Switching to another window also starts the check over.
 
 ### What it changes on your PC
 
-On NVIDIA cards, Flatline turns G-SYNC off for each game you use it in, because the refresh rate has to stay still. It sets *Monitor Technology: Fixed Refresh* in that game's NVIDIA profile, and lists the game under **G-SYNC > Apps that flicker**. Picking **Off** for the game, unchecking the box at the top or uninstalling Flatline puts it back. The first time, restart the game. Games it can't run in, such as Vulkan games, keep G-SYNC.
+On NVIDIA cards, Flatline turns G-SYNC off for each game you use it in, because the refresh rate has to stay still. It sets *Monitor Technology: Fixed Refresh* in that game's NVIDIA profile, and lists the game under **G-SYNC > Apps that flicker**. Picking **Off** for the game, unchecking the box at the top or uninstalling Flatline puts it back. The first time, restart the game. Games it can't run in, such as OpenGL games, keep G-SYNC.
 
 With **60 fps · display at 120 Hz**, the display switches to 120 Hz while the game runs, then back.
 
@@ -127,7 +144,7 @@ With **60 fps · display at 120 Hz**, the display switches to 120 Hz while the g
 
 ### For the best result
 
-- Use it in single-player games on DirectX 11 or 12, in borderless or windowed mode. It loads into the game, so it can't run beside anti-cheat.
+- Use it in single-player games on DirectX 11, DirectX 12 or Vulkan, in borderless or windowed mode. Restart a Vulkan game once after you turn it on. It loads into the game, so it can't run beside anti-cheat.
 - Keep a cap the game can hold, 60 fps or more if possible.
 - Turn off the game's own motion blur, and frame generation.
 - Turn off frame rate caps from other tools for this game, or set them above your refresh rate.
@@ -180,6 +197,7 @@ These come only in the Experimental build. Each one is off until you turn it on.
 | **CPU temperature** | Overlay tab, under CPU | See [above](#cpu-temperature). |
 | **Motion clarity** | Motion tab | See [above](#motion-clarity). |
 | **Lower the cap in heavy scenes** | Overview, under Pacing | Steps the cap down when the game can't hold it, and back up after 15 seconds with room. Not in games with NVIDIA Reflex or frame generation, or with NVIDIA pacing. If the game lowers its own resolution in heavy scenes, use only one of the two. |
+| **Hide tearing** | Overview, under Pacing | See [above](#hide-tearing). Tested with simulated screens only. |
 | **AMD switches** | FreeSync tab, on AMD cards | FreeSync off for apps that flicker, and Radeon Chill as the cap in games with anti-cheat. Turn off Radeon Anti-Lag and Radeon Boost first. Your own Chill setting comes back afterward. Not tried on a real AMD card yet. |
 
 **Before and after** compares each game's sessions from before and after your last change: 3 to 10 sessions of a minute or longer on each side. Differences under 15% count as about the same.

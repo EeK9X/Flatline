@@ -14,6 +14,7 @@
 #include "core/driver_pacing.h"
 #include "core/hdr.h"
 #include "core/load_cap.h"
+#include "core/tear_hide.h"
 #include "core/osd_share.h"
 #include "core/pacer_protocol.h"
 
@@ -81,6 +82,7 @@ struct HostStatus {
     uint32_t motionShows = 0;        // Times Flatline's window went up over the game.
     int32_t motionStep = 0;          // core::MotionStep that failed last.
     int32_t motionStepError = 0;
+    uint32_t motionSetup = 0;        // core::kMotionWay* bits: how a Vulkan game's frames come over.
     uint32_t motionHave = 0;         // core::kMotionHave* bits: what the presenter had when it could show nothing.
     uint64_t motionSubmits = 0;      // Game frames handed to the presenter.
     // 1.64: the proof that the display takes one picture per refresh (DLL 1.64 and later; see PacerBlock).
@@ -142,6 +144,12 @@ struct HostStatus {
     int32_t loadCapWorkUs = 0;
     uint32_t loadCapDrops = 0, loadCapRaises = 0;
     uint64_t loadCapFrames = 0, loadCapMissed = 0;
+    // Hide tearing (DLL 2.24 and later; core/tear_hide.h).
+    core::TearHideState tearState = core::TearHideState::Off;
+    double tearFps = 0;              // The rate the game is held to; 0: the cap's.
+    double tearScreenHz = 0;
+    int32_t tearBeforeUs = 0;
+    uint32_t tearFrames = 0, tearRepeats = 0, tearDrains = 0, tearWaiting = 0;
     // HDR status of the game's DXGI swap chain (DLL 1.41 and later; core/hdr.h).
     core::HdrSignal hdrSignal = core::HdrSignal::Unknown;
     int32_t hdrColorSpace = -1;
@@ -195,6 +203,14 @@ struct SdrHdrRequest {
     bool operator==(const SdrHdrRequest&) const = default;
 };
 
+// What a starting game is asked from the DLL's first moment. Given with Attach: its thread may load the DLL before
+// anything asked for later arrives.
+struct StartRequest {
+    MotionRequest motion;
+    SdrHdrRequest sdrHdr;
+    core::DriverPacingRequest driverPacing = core::DriverPacingRequest::Off;
+};
+
 // FlatlinePacer.dll is next to Flatline.exe.
 bool DllAvailable();
 
@@ -202,9 +218,8 @@ bool DllAvailable();
 // Attaching to another process detaches from the previous one first.
 // allowAntiCheat: the user's per-game override; load even when anti-cheat is found.
 // A different value for the same process re-runs the check.
-// starting (1.25): the game was seen starting (motion clarity); waits for
-// Windows to set it up, then writes these motion settings as the DLL loads.
-void Attach(DWORD processId, bool allowAntiCheat = false, const MotionRequest* starting = nullptr);
+// starting (1.25): the game was seen starting; waits for Windows to set it up, then loads the DLL with these.
+void Attach(DWORD processId, bool allowAntiCheat = false, const StartRequest* starting = nullptr);
 // Sets the previous game's cap to pass-through and forgets it. keepCap leaves
 // the cap running in that game (another app came to the front, the game still runs).
 void Detach(bool keepCap = false);
@@ -220,6 +235,9 @@ void SetCap(double fps, core::PacingPoint point, bool ramp);
 void SetGpuCut(bool on);
 // 1.90: the lowest cap for heavy scenes, 0 = the cap never moves (DLL 1.90 and later; PacerBlock::loadCapLowMilliFps).
 void SetLoadCap(int lowFps);
+// 2.24: Hide tearing (DLL 2.24 and later). The game gets the highest even share of the refreshes up to `capFps` (0: all);
+// `moveMilli` moves the tear line, in 1/1000 of the screen.
+void SetTearHide(core::TearHideWay way, double capFps, int moveMilli);
 // 1.57: NVIDIA driver low latency (DLL 1.57 and later; PacerBlock::driverPacing). Before Running too:
 // written as the DLL answers, in time for a Vulkan game to make its device (2.22).
 void SetDriverPacing(core::DriverPacingRequest request);

@@ -259,6 +259,8 @@ enum : int {
     kIdInGameKeysOn = 2190, kIdInGameKeyLabelFirst = 2191, kIdInGameKeyFirst = 2195,   // 4 labels, 4 fields
     // Overview: the load-based cap (1.90, Experimental build only).
     kIdLoadCap = 2200, kIdLoadCapLow = 2201,
+    // Overview: Hide tearing, and its way under Settings > Limiter (2.24, Experimental build only).
+    kIdHideTearing = 2260, kIdTearWayLabel, kIdTearWay, kIdTearLineLabel, kIdTearLine, kIdTearLineReadout,
     // G-SYNC tab on an AMD card: driver cap (1.93, Experimental build only).
     kIdAmdCapHeader = 2210, kIdAmdCap, kIdAmdCapHint,
     // Settings > About (2.11).
@@ -458,6 +460,7 @@ struct Controls {
     HWND engineLabel{};
     std::array<HWND, 3> engines{};       // Flatline (live), Driver, Game
     HWND loadCap{}, loadCapLow{};        // 1.90, Experimental build only.
+    HWND hideTearing{}, tearWayLabel{}, tearWay{}, tearLineLabel{}, tearLine{}, tearLineReadout{};   // 2.24, the same.
     HWND notGame{};                      // "Not a game" check box beside the game name (1.21).
     HWND update{};                       // Check for updates (2.11).
     HWND reportMessage{};                // What Export report did (2.13).
@@ -4564,8 +4567,8 @@ constexpr wchar_t kExpOverlayBlockName[] = L"Keep overlays out of games (experim
 // An on/off setting of its own: drawn as a switch. Check boxes are for lists and for options of another setting.
 bool IsSettingsSwitchId(int id) { return id == kIdInGameKeysOn || id == kIdCloseToTray || id == kIdStartWithWindows || id == kIdCapNewGames || id == kIdGpuCut || id == kIdAboutAuto; }
 bool IsOverlaySwitchId(int id) { return id == kIdCompactRows || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOledShift; }
-bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || IsOverlaySwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPacingAuto; }
-bool IsCheckId(int id) { return id == kIdPacingAuto || IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
+bool IsSwitchId(int id) { return IsSettingsSwitchId(id) || IsOverlaySwitchId(id) || id == kIdLatencyInput || id == kIdExpMotion || id == kIdHdrSwitch || id == kIdHdrFixOn || id == kIdSdrHdrOn || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPacingAuto || id == kIdHideTearing; }
+bool IsCheckId(int id) { return id == kIdPacingAuto || id == kIdHideTearing || IsFlickerAppId(id) || IsItemId(id) || IsLatencyShowId(id) || IsGroupAllId(id) || id == kIdNotGame || id == kIdOledShift || id == kIdCloseToTray || id == kIdCapNewGames || id == kIdGpuCut || id == kIdCompactRows || id == kIdStartWithWindows || id == kIdPowerSound || id == kIdPowerCapGuard || id == kIdPowerClose || id == kIdPowerOverlayAlert || id == kIdLatencyInput ||
     id == kIdStutterLine || id == kIdCardsOnly || id == kIdBrandColors || id == kIdOverlayLatencyInput || id == kIdMotionCompare ||
     id == kIdHdrFixOn || id == kIdHdrFixBlack || id == kIdHdrFixTonemap || id == kIdHdrFixCompare ||
     id == kIdSdrHdrOn || id == kIdSdrHdrLimit || id == kIdSdrHdrSrgb || id == kIdExpOverlayBlock || id == kIdExpBgApps || id == kIdPresentLayered || id == kIdHdrSwitch || id == kIdExpMotion || id == kIdInGameKeysOn || id == kIdLoadCap || id == kIdAboutAuto || id == kIdAmdCap; }
@@ -4576,6 +4579,7 @@ void SetVisible(HWND control, bool visible);
 int GsyncSideBySideWidth();
 int ComboWidthForText(int textW);
 // 1.90: the load-based cap's row (Experimental build only).
+constexpr const wchar_t* kHideTearingText = L"Hide tearing (experimental)";   // 2.24, the same.
 constexpr const wchar_t* kLoadCapText = L"Lower the cap in heavy scenes (experimental)";
 std::wstring LoadCapLowText(int fps) { return L"to " + std::to_wstring(fps) + L" fps"; }
 
@@ -4888,6 +4892,8 @@ constexpr wchar_t kExpCompareSince[] = L"exp.compare.since";
 constexpr wchar_t kExpMotionOn[] = L"exp.motion.on";               // 1.60: motion clarity, rebuilt.
 constexpr wchar_t kExpAmdFlicker[] = L"exp.amd.flicker";            // 1.93: apps FreeSync goes off for, comma-separated.
 constexpr wchar_t kExpAmdCap[] = L"exp.amd.cap";                    // 1.93: Radeon Chill as the driver cap.
+constexpr wchar_t kExpTearLine[] = L"exp.tear.line";                // 2.24: Hide tearing places the tear line, as RTSS does.
+constexpr wchar_t kExpTearMove[] = L"exp.tear.move";                // 2.24: the line moved, in 1/1000 of the screen.
 
 // Vulkan/OpenGL present method (1.53): the driver's global value (core::PresentMethod), -1 not read yet.
 int g_presentMethod = -1;
@@ -4908,6 +4914,13 @@ void SetExpValue(const wchar_t* key, const std::wstring& value) {
     else g_settings.experimental[key] = value;
 }
 bool ExpOn(const wchar_t* key) { return ExpValue(key) == L"1"; }
+
+// 2.24: the Tear line slider, in steps of half a percent of the screen.
+constexpr int kTearMoveSteps = 50, kTearMoveStep = 5;
+int TearMove() { return std::clamp(_wtoi(ExpValue(kExpTearMove).c_str()), -kTearMoveSteps * kTearMoveStep, kTearMoveSteps * kTearMoveStep); }
+std::wstring TearMoveText(int milli) {
+    return milli ? (milli > 0 ? L"+" : L"\u2212") + std::to_wstring(std::abs(milli) / 10) + (milli % 10 ? L".5%" : L"%") : L"0%";
+}
 
 // 1.81: in-game shortcuts for the cap and pacing (core/ingame_keys.h). In a key's setting,
 // missing means the default and "none" means cleared.
@@ -5019,6 +5032,7 @@ bool CheckState(int id) {
     case kIdAmdCap: return ExpOn(kExpAmdCap);
     case kIdInGameKeysOn: return ExpOn(core::kInGameKeysSetting);
     case kIdLoadCap: return LimiterHasGame() && RuleFor(g_limiterExe).loadCap;
+    case kIdHideTearing: return LimiterHasGame() && RuleFor(g_limiterExe).hideTearing;
     default: return false;
     }
 }
@@ -5297,6 +5311,8 @@ LRESULT CALLBACK ButtonSubclassProc(HWND window, UINT message, WPARAM wParam, LP
         InvalidateRect(window, nullptr, TRUE);
     } else if (message == WM_ENABLE || message == WM_SETFOCUS || message == WM_KILLFOCUS) {
         InvalidateRect(window, nullptr, TRUE);
+    } else if (message == WM_ERASEBKGND) {
+        return 1;   // Drawn whole at every paint (PaintBuffered): blanked first by Windows, it flickered on hover (2.24).
     } else if (message == BM_GETCHECK) {
         // Drawn check boxes keep their state in the settings, not the button: answer with what is drawn, so
         // screen readers and the UI test see the same thing as the user.
@@ -6433,10 +6449,13 @@ std::wstring LiveFallbackReason(const pc::HostStatus& status, std::wstring* shor
 int LiveCapFps();
 int LoadCapNow(const pc::HostStatus& live, int cap);
 std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap);
+bool TearHidden(const pc::HostStatus& live);
+int TearHideFps(const pc::HostStatus& live, int cap);
 // Motion clarity (1.24; the Motion tab's code is further down).
 bool MotionWantedNow();
 bool HdrFixWantedNow();
 bool SdrHdrWantedNow();
+pc::SdrHdrRequest SdrHdrRequestFor(const std::wstring& exe);
 void ApplySdrHdrFor(const std::wstring& exe);
 void NoteHdrStart(DWORD pid, const std::wstring& exe);
 void RestoreWindowsHdr();
@@ -6503,6 +6522,7 @@ std::wstring LimiterCapLine() {
         const int cap = LiveCapFps();
         if (cap <= 0) return L"waiting for display";
         const auto live = pc::Status();
+        if (LiveReady(live) && TearHidden(live)) return std::to_wstring(TearHideFps(live, cap)) + L" no tearing";
         if (LiveReady(live) && LoadCapNow(live, cap) < cap) return core::LoadCapText(LoadCapNow(live, cap), cap);
         return LiveReady(live) ? std::to_wstring(cap) + (mode == core::LimiterMode::Recommended ? L" NVIDIA" : L" manual") : L"starting";
     }
@@ -6771,6 +6791,8 @@ void GameLimiterStatusText(std::wstring& line, std::wstring& tip) {
     }
 }
 
+std::wstring TearHideStatusText(const pc::HostStatus& live);
+
 void LimiterStatusText(std::wstring& line, std::wstring& tip) {
     if (!LimiterHasGame()) {
         line = L"Start a game to set its frame cap";
@@ -6808,8 +6830,9 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                 tip = L"Checking for anti-cheat.";
                 return;
             }
-            const int now = LoadCapNow(live, cap);   // 1.90: lower than the cap in a heavy scene.
-            line = L"Flatline · " + (now < cap ? core::LoadCapText(now, cap) + L" · cap lowered" : fps);
+            const bool tearHidden = TearHidden(live);
+            const int now = tearHidden ? TearHideFps(live, cap) : LoadCapNow(live, cap);   // 1.90: lower than the cap in a heavy scene.
+            line = L"Flatline · " + (tearHidden ? std::to_wstring(now) + L" fps · tearing hidden" : now < cap ? core::LoadCapText(now, cap) + L" · cap lowered" : fps);
             if (!live.antiCheat.empty()) line += L" · AC override";
             tip = L"Flatline paces this game itself";
             if (!live.lastHook.empty()) tip += L" (" + live.lastHook + L")";
@@ -6841,6 +6864,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                     tip += L"\nThis game's graphics API is too old to cut extra lag when the GPU is maxed out.";
             }
             if (const auto loadCap = LoadCapStatusText(live, cap); !loadCap.empty()) tip += L"\n" + loadCap;
+            if (const auto hides = TearHideStatusText(live); !hides.empty()) tip += L"\nHide tearing: " + hides;
             if (!live.antiCheat.empty()) tip = live.antiCheat + L" found. You chose Flatline's limiter anyway. Click to change";
             return;
         }
@@ -7110,9 +7134,40 @@ std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap) {
     return L"Goes down to " + std::to_wstring(RuleFor(g_limiterExe).loadCapLow) + L" fps in heavy scenes.";
 }
 
+// 2.24, Experimental: Hide tearing (core/tear_hide.h).
+bool TearHideChecked() { return kExperimentalBuild && LimiterHasGame() && RuleFor(g_limiterExe).hideTearing; }
+
+core::TearHideBlock TearHideBlockNow(int cap) {
+    if (MotionWantedNow()) return core::TearHideBlock::MotionClarity;
+    if (cap > 0 && DriverPacingWanted() == core::DriverPacingRequest::On) return core::TearHideBlock::NvidiaPacing;
+    if (GameHasFrameGeneration()) return core::TearHideBlock::FrameGeneration;
+    if (LoadCapChecked() && LoadCapBlockNow(cap) == core::LoadCapBlock::None) return core::TearHideBlock::LoadCap;
+    return core::TearHideBlock::None;
+}
+
+// It runs in the game now. Not from the DLL's word alone, as in LoadCapNow.
+bool TearHidden(const pc::HostStatus& live) {
+    return TearHideChecked() && TearHideBlockNow(LiveCapNow()) == core::TearHideBlock::None &&
+           (live.tearState == core::TearHideState::WholeFrames || live.tearState == core::TearHideState::TearLine) && live.tearFps > 0;
+}
+
+// The rate the game is held to: an even share of the refreshes while tearing is hidden.
+int TearHideFps(const pc::HostStatus& live, int cap) { return TearHidden(live) ? static_cast<int>(std::lround(live.tearFps)) : cap; }
+
+// For the status line's tooltip and the report; empty while the switch is off.
+std::wstring TearHideStatusText(const pc::HostStatus& live) {
+    if (!TearHideChecked()) return {};
+    return core::TearHideText(TearHideBlockNow(LiveCapNow()), live.tearState, LimiterGameRunning() && LiveReady(live), live.dllVersion && live.dllVersion < core::kTearHideDll);
+}
+
 void ApplyGpuCut() {
     pc::SetGpuCut(GpuCutWanted());
     const int cap = LiveCapNow();
+    {
+        const bool line = ExpOn(kExpTearLine);
+        const bool hides = TearHideChecked() && cap > 0 && TearHideBlockNow(cap) == core::TearHideBlock::None;
+        pc::SetTearHide(!hides ? core::TearHideWay::Off : line ? core::TearHideWay::TearLine : core::TearHideWay::WholeFrames, core::TearHideCap(cap, RecommendedFps()), line ? TearMove() : 0);
+    }
     if (pc::AttachedProcess() == g_limiterPid) pc::SetDriverPacing(DriverPacingWanted());   // Another one is starting: OnGameStart's stays.
     const bool lowers = LoadCapChecked() && cap > 0 && LoadCapBlockNow(cap) == core::LoadCapBlock::None;
     pc::SetLoadCap(lowers ? RuleFor(g_limiterExe).loadCapLow : 0);
@@ -7191,13 +7246,15 @@ void OnGameStart(DWORD pid) {
     // One game at a time: leave a game the limiter is working in alone.
     const DWORD attached = pc::AttachedProcess();
     if (attached && attached != pid && IsProcessAlive(attached)) return;
-    const auto request = MotionRequestFor(exe);
-    if (request.mode == core::MotionMode::Off && !hdrFix && !liveAtStart) return;
+    pc::StartRequest request;
+    request.motion = MotionRequestFor(exe);
+    if (request.motion.mode == core::MotionMode::Off && !hdrFix && !liveAtStart) return;
+    request.sdrHdr = SdrHdrRequestFor(exe);
+    if (RuleFor(exe).pacing == core::kPacingNvidia && NvidiaDriverHere()) request.driverPacing = core::DriverPacingRequest::On;   // 2.22: before its Vulkan device.
     // 60 fps at 120 Hz: switch the display before the game sets up its own.
-    if (request.mode != core::MotionMode::Off) SwitchMotionDisplayAtStart(pid, exe);
+    if (request.motion.mode != core::MotionMode::Off) SwitchMotionDisplayAtStart(pid, exe);
     pc::Attach(pid, RuleFor(exe).antiCheatOverride, &request);
-    ApplySdrHdrFor(exe);   // Written as the DLL answers, before the game makes its swap chain.
-    if (RuleFor(exe).pacing == core::kPacingNvidia && NvidiaDriverHere()) pc::SetDriverPacing(core::DriverPacingRequest::On);   // 2.22: likewise, its Vulkan device.
+    ApplySdrHdrFor(exe);   // The display's values again: reading them can take longer than the game's start, so only now.
     NoteHdrStart(pid, exe);
 }
 
@@ -7406,7 +7463,7 @@ void AutoPacingTick(const pc::HostStatus& live) {
     facts.reflex = LimitedGameReflex();
     facts.frameGeneration = GameHasFrameGeneration();
     facts.gpuCut = g_settings.gpuCut;
-    g_autoPacing.Tick(facts, {g_limiterRecentFps, static_cast<double>(LiveCapFps()), live.gpuCutState == core::GpuCutState::Cutting});
+    g_autoPacing.Tick(facts, {g_limiterRecentFps, static_cast<double>(TearHideFps(live, LiveCapFps())), live.gpuCutState == core::GpuCutState::Cutting});
     // Kept apart from the game's own settings: a game the user never touched stays one.
     if (AutoFoundGpuMaxed() != g_autoPacing.GpuMaxed()) {
         core::ToggleListItem(g_settings.gpuMaxedGames, core::LowerName(g_limiterExe));
@@ -7902,6 +7959,12 @@ std::wstring LimiterReport() {
                 << LoadCapNow(live, LiveCapFps()) << L" of " << LiveCapFps() << L" fps, went down " << live.loadCapDrops << L" and up " << live.loadCapRaises
                 << L" times, frames not ready in time " << live.loadCapMissed << L" of " << live.loadCapFrames
                 << L", frame work " << FormatNumber(live.loadCapWorkUs / 1000.0, 2) << L" ms. " << LoadCapStatusText(live, LiveCapFps()) << L"\n";
+        }
+        if (TearHideChecked()) {
+            out << L"Hide tearing (experimental): on, " << (ExpOn(kExpTearLine) ? L"tear line moved " + TearMoveText(TearMove()) : L"whole frames") << L", now "
+                << core::TearHideStateName(live.tearState) << L", display " << FormatNumber(live.tearScreenHz, 3) << L" Hz, game held to " << FormatNumber(live.tearFps, 2)
+                << L" fps, handed over " << FormatNumber(live.tearBeforeUs / 1000.0, 2) << L" ms before the refresh, frames " << live.tearFrames << L", missed their refresh "
+                << live.tearRepeats << L", waiting now " << live.tearWaiting << L", line emptied " << live.tearDrains << L" times. " << TearHideStatusText(live) << L"\n";
         }
         // 1.63: with any pacing, and without a game. (1.60 wrote it only with Low
         // latency pacing, so the first report from a real PC had no motion line.)
@@ -8525,7 +8588,8 @@ void SyncLoadCapLow(int fps) {
     InvalidateRect(combo, nullptr, TRUE);
 }
 
-void SaveLoadCapRule(const std::function<void(core::GameRule&)>& change) {
+// A rule changed by a switch or list under Pacing.
+void SavePacingRule(const std::function<void(core::GameRule&)>& change) {
     if (!LimiterHasGame()) return;
     auto rule = RuleFor(g_limiterExe);
     change(rule);
@@ -8591,6 +8655,15 @@ void UpdateLimiterUi() {
         static bool shownLoadCap = false;
         if (shownLoadCap != rule.loadCap) { shownLoadCap = rule.loadCap; InvalidateRect(g_controls.loadCap, nullptr, FALSE); }
         SyncLoadCapLow(rule.loadCapLow);
+    }
+    if (HWND control = g_controls.hideTearing) {
+        if (IsWindowEnabled(control) != (pacingOn ? TRUE : FALSE)) EnableWindow(control, pacingOn);
+        static bool shownHide = false;
+        if (shownHide != rule.hideTearing) { shownHide = rule.hideTearing; InvalidateRect(control, nullptr, FALSE); }
+        static std::wstring shownTip;
+        std::wstring tip = TearHideStatusText(pc::Status());
+        if (tip.empty()) tip = core::TearHideText(core::TearHideBlock::None, core::TearHideState::Off, false, false);
+        if (tip != shownTip) { shownTip = tip; SetTooltipText(control, tip); }
     }
     static int shownPacing = -2;
     static bool shownAuto = false;
@@ -8774,7 +8847,7 @@ int MaxTextWidth(std::initializer_list<const wchar_t*> texts, HFONT font) {
 
 // Header, tiles, sparkline (68 DIP at least), limiter, cap slider, method, auto pacing, pacing, status and the bottom row, with 8/16 gaps.
 // 1.90: and the load-based cap's row in the Experimental build.
-int OverviewMinHeight() { return Ui(224) + RowH() * 6 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? RowH() + Ui(8) : 0); }
+int OverviewMinHeight() { return Ui(224) + RowH() * 6 + UiTextHeight() + Ui(2) + (kExperimentalBuild ? 2 * (RowH() + Ui(8)) : 0); }
 
 void LayoutOverviewRows(int w, int h);
 
@@ -8882,6 +8955,10 @@ void LayoutOverviewRows(int w, int h) {
     const int choices = NvidiaDriverHere() ? 3 : 2, choiceW = choices == 3 ? segW : (w - labelW) / 2;
     for (int i = 0; i < choices; ++i) Place(c.pacings[static_cast<size_t>(i)], labelW + i * choiceW, y, i == choices - 1 ? w - labelW - i * choiceW : choiceW, row);
     y += row + Ui(8);
+    if (c.hideTearing) {
+        Place(c.hideTearing, 0, y, UiTextWidth(kHideTearingText) + Ui(14) + Ui(kSwitchW) + Ui(12) + UiTextWidth(L"Off") + Ui(8), row);
+        y += row + Ui(8);
+    }
     if (c.loadCap) {
         const int comboW = ComboWidthForText(UiTextWidth(LoadCapLowText(160).c_str()));
         Place(c.loadCap, 0, y, w - comboW - Ui(8), row);
@@ -10392,13 +10469,29 @@ int LayoutSettingsPage(int w) {
     }
     open = header(5);
     SetVisible({c.capNewGames, c.gpuCut, c.antiCheatLabel, c.antiCheatEngine, c.driverHint, c.removeCaps, GuideLink(core::Guide::Limiter)}, open);
+    if (c.tearWay) {
+        SetVisible({c.tearWayLabel, c.tearWay}, open);
+        SetVisible({c.tearLineLabel, c.tearLine, c.tearLineReadout}, open && ExpOn(kExpTearLine));
+    }
     if (open) {
         Place(c.capNewGames, 0, y, w - PlaceGuide(core::Guide::Limiter, y, w, row), row);
         y += row + RowGap();
         Place(c.gpuCut, 0, y, w, row);
         y += row + RowGap();
+        if (c.tearWay) {
+            Place(c.tearWayLabel, 0, y, labelW, row);
+            PlaceCombo(c.tearWay, labelW, y, std::min(ctrlW, std::max({fieldW, ComboFitWidth(c.tearWay), ComboFitWidth(c.antiCheatEngine)})), row);
+            y += row + RowGap();
+            if (ExpOn(kExpTearLine)) {
+                const int readW = std::max(SliderReadoutWidth(), UiTextWidth(TearMoveText(-245).c_str()) + Ui(4));
+                Place(c.tearLineLabel, 0, y, labelW, row);
+                PlaceSlider(c.tearLine, labelW, y, ctrlW - readW - RowGap(), row);
+                Place(c.tearLineReadout, labelW + ctrlW - readW, y, readW, row);
+                y += row + RowGap();
+            }
+        }
         Place(c.antiCheatLabel, 0, y, labelW, row);
-        PlaceCombo(c.antiCheatEngine, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.antiCheatEngine))), row);
+        PlaceCombo(c.antiCheatEngine, labelW, y, std::min(ctrlW, std::max({fieldW, ComboFitWidth(c.antiCheatEngine), c.tearWay ? ComboFitWidth(c.tearWay) : 0})), row);
         y += row + RowGap();
         const int hintH = UiWrappedTextHeight(ControlText(c.driverHint), w);
         Place(c.driverHint, 0, y, w, hintH);
@@ -11337,7 +11430,8 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     const auto notice = core::MotionNoticeFor(state, g_motionToldState);
     if (notice == core::MotionNotice::None) return;
     g_motionToldState = state;
-    const std::wstring restart = core::MotionNeedsGameRestart(GsyncAppAtStart(), FlickerChecked(core::LowerName(g_limiterExe))) ? core::kMotionRestartNotice : L"";
+    const bool needsRestart = core::MotionNeedsGameRestart(GsyncAppAtStart(), FlickerChecked(core::LowerName(g_limiterExe)));
+    const std::wstring restart = needsRestart ? core::kMotionRestartNotice : L"";
     const std::wstring off = L" " + MotionKeysText() + L" turns it off.";
     if (notice == core::MotionNotice::Showing && core::MotionStrobes(mode)) {
         g_motionCheckToldAt = now;
@@ -11348,7 +11442,7 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     else if (notice == core::MotionNotice::Checking)
         // 1.85 (EeK): it measures while you play; no report to save.
         ShowToast(std::wstring(MotionModeLabel(mode)) + L": check only. Accept the flicker warning on Flatline's Motion tab to use it." + restart + off, monitor);
-    else if (const auto ended = core::MotionEndedText(live.motionError); !ended.empty())
+    else if (const auto ended = core::MotionEndedNotice(live.motionError, needsRestart); !ended.empty())
         ShowToast(std::wstring(MotionModeLabel(mode)) + L": " + ended, monitor);
     else
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
@@ -11359,7 +11453,7 @@ std::wstring MotionHintText() {
         return L"Only in the Experimental build for now: Settings > About > Update channel.";
     if (!MotionClarityAvailable())
         return L"Motion clarity is off: turn it on above, then pick a mode.";
-    return L"For DirectX 11 and 12 games, borderless or windowed. Online, it can get you banned.";
+    return L"Borderless or windowed DirectX 11, 12 and Vulkan games. Online, it can get you banned.";
 }
 
 std::wstring MotionWarningText() {
@@ -11452,7 +11546,7 @@ std::wstring MotionUnsupportedText(uint32_t api, int32_t error) {
     case core::kMotionErrorFormat: return L"Not supported in this " + (api ? name + L" game" : std::wstring(L"game")) + L"'s display format. The game runs as usual.";
     // 1.60 (the display-paced presenter):
     case core::kMotionErrorApi:
-        return (api ? L"Not supported in " + name + L" games yet." : std::wstring(L"Not supported in this game yet.")) + L" It works in DirectX 11 and 12 games.";
+        return (api ? L"Not supported in " + name + L" games yet." : std::wstring(L"Not supported in this game yet.")) + L" It works in DirectX 11, 12 and Vulkan games.";
     case core::kMotionErrorFullscreen: return L"Switch the game to borderless or windowed mode. It can't run in exclusive fullscreen.";
     case core::kMotionErrorSharing: return L"The graphics driver can't hand the game's frames to Flatline. A newer driver may help.";
     case core::kMotionErrorSlow: return L"Stopped: the graphics card has no time left for it. Lower the game's settings or cap, then pick the mode again.";
@@ -11511,6 +11605,8 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.state = static_cast<int32_t>(live.motionState);
     r.error = live.motionError;
     if (live.motionApi) r.api = MotionApiName(live.motionApi);
+    if (live.motionApi == core::kMotionApiVulkan && (live.motionSetup & core::kMotionWayShared)) r.api += L" (frames shared on the graphics card)";
+    if (live.motionApi == core::kMotionApiVulkan && (live.motionSetup & core::kMotionWayMemory)) r.api += L" (frames copied through memory)";
     r.wait = live.motionWait; r.waitSeen = live.motionWaitSeen; r.shows = live.motionShows;
     r.step = live.motionStep; r.stepError = live.motionStepError;
     r.have = live.motionHave;
@@ -12428,7 +12524,9 @@ std::wstring SdrHdrStatusText() {
         // 1.58: Windows HDR turned on after the game set up its picture (Phosphor turns it on as a game starts).
         if (live.hdrDisplayOn || (g_hdrDisplay.known && g_hdrDisplay.hdrOn))
             return live.sdrHdrSeen & 1 ? L"Starting…" : L"Restart the game to see it in HDR.";   // Joined at the start, it follows the display.
-        return live.sdrHdrSeen & 1 ? L"Turn on Windows HDR above." : L"Turn on Windows HDR above, then restart the game.";
+        if (live.sdrHdrSeen & 1) return L"Turn on Windows HDR above.";
+        // Experimental turns Windows HDR on itself as the game starts (KeepWindowsHdr).
+        return kExperimentalBuild ? L"Restart the game to see it in HDR." : L"Turn on Windows HDR above, then restart the game.";
     case core::kSdrHdrFailed: return L"Flatline couldn't convert this game's picture, so it stays in SDR.";
     default: return core::SdrHdrWorksIn(live.presentApi, kExperimentalBuild) ? L"Starting…" : kNotForSdrHdr;
     }
@@ -14040,6 +14138,7 @@ void CreateSettingsControls(HWND window) {
         c.pacings[2] = AddButton(p, kIdPacingFirst + 2, L"NVIDIA");
         ShowWindow(c.pacings[2], SW_HIDE);   // UpdateLimiterUi shows it once an NVIDIA driver answers.
         if (kExperimentalBuild) {
+            c.hideTearing = AddButton(p, kIdHideTearing, kHideTearingText);
             c.loadCap = AddButton(p, kIdLoadCap, kLoadCapText);
             c.loadCapLow = AddCombo(p, kIdLoadCapLow);
             SyncLoadCapLow(core::kLoadCapDefaultLowFps);
@@ -14259,6 +14358,15 @@ void CreateSettingsControls(HWND window) {
         section(5);
         c.capNewGames = AddButton(p, kIdCapNewGames, L"Cap new games");
         c.gpuCut = AddButton(p, kIdGpuCut, L"Cut GPU lag");
+        if (kExperimentalBuild) {
+            c.tearWayLabel = AddLabel(p, kIdTearWayLabel, L"Hide tearing");
+            c.tearWay = AddCombo(p, kIdTearWay);
+            for (const auto* item : {L"Whole frames", L"Tear line, like RTSS"}) SendMessageW(c.tearWay, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
+            SendMessageW(c.tearWay, CB_SETCURSEL, ExpOn(kExpTearLine) ? 1 : 0, 0);
+            c.tearLineLabel = AddLabel(p, kIdTearLineLabel, L"Tear line");
+            c.tearLine = AddSlider(p, kIdTearLine, -kTearMoveSteps, kTearMoveSteps, TearMove() / kTearMoveStep, 1);
+            c.tearLineReadout = AddLabel(p, kIdTearLineReadout, TearMoveText(TearMove()).c_str(), SS_RIGHT | SS_CENTERIMAGE);
+        }
         c.antiCheatLabel = AddLabel(p, kIdAntiCheatLabel, L"Anti-cheat");
         c.antiCheatEngine = AddCombo(p, kIdAntiCheatEngine);
         for (const auto* item : {L"Driver cap", L"Game's own limiter"}) SendMessageW(c.antiCheatEngine, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(item));
@@ -14484,6 +14592,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.pacings[0], L"Smoothest motion, slightly more input lag. For slower games.");
     AddTooltip(c.pacings[1], L"Less input lag. Can cost some fps on a maxed GPU.");
     if (c.loadCap) {
+        AddTooltip(c.hideTearing, core::TearHideText(core::TearHideBlock::None, core::TearHideState::Off, false, false));
         AddTooltip(c.loadCap, L"Lowers the cap while the game can't keep up.");
         AddTooltip(c.loadCapLow, L"Lowest cap allowed. G-SYNC Pulsar needs 90+ fps.");
     }
@@ -14513,7 +14622,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.motionPanel, L"Prevents a lingering ghost image on LCDs.");
     AddTooltip(c.motionStrobeSetup, L"Tests whether this display really flashes.");
     AddTooltip(c.motionTest, L"Keys: 1-4 mode, C split, F rate, G scan, arrows speed, Esc.");
-    AddTooltip(c.motionCompare, L"Left half without motion clarity, same brightness.");
+    AddTooltip(c.motionCompare, L"Compare the halves while something on screen is moving.");
     AddTooltip(c.motionHotkey, L"Toggles motion clarity in game. Backspace clears.");
     AddTooltip(c.checkOverlays, L"Finds apps that limit or draw over your game.");
     AddTooltip(c.resetItems, L"Default items and look. Position stays.");
@@ -14560,6 +14669,10 @@ void CreateSettingsControls(HWND window) {
         AddTooltip(c.expMotion, L"Off until a game has a mode. G-SYNC pauses there.");
     }
     AddTooltip(c.pacings[2], L"Least input lag. For DirectX and Vulkan games without Reflex.");
+    if (c.tearWay) {
+        AddTooltip(c.tearWay, L"Whole frames never tear. The tear line has less lag, but tears when the GPU is maxed out.");
+        AddTooltip(c.tearLine, L"Moves the tear line up or down, if it shows.");
+    }
     AddTooltip(c.gpuCut, L"Less lag with a maxed GPU. Costs some fps; rare stutter.");
     AddTooltip(c.powerYellow, L"POWER turns yellow here. No alert.");
     AddTooltip(c.powerRed, L"POWER turns red here. No alert.");
@@ -16438,6 +16551,36 @@ void ResizeRepaintCheck(const std::wstring& folder, DWORD style) {
     g_sectionOpen = {};
 }
 
+// --osd-preview (2.24): Windows must not blank a button, check box or switch before Flatline draws it, or it flickers
+// as the pointer comes and goes. Every one on every tab gets the erase message on a marked picture, which has to stay
+// as it was. Results in hover-check.txt.
+void HoverEraseCheck(const std::wstring& folder, DWORD style) {
+    std::wofstream log(std::filesystem::path(folder) / L"hover-check.txt");
+    HWND window = CreateWindowExW(WS_EX_APPWINDOW, L"Flatline.Settings", FLATLINE_TITLE_W, style, 0, 0, 640, 560, nullptr, nullptr, g_instance, nullptr);
+    std::vector<HWND> buttons;
+    if (window) EnumChildWindows(window, [](HWND child, LPARAM list) -> BOOL {
+        wchar_t name[16]{};
+        GetClassNameW(child, name, 16);
+        if (_wcsicmp(name, L"Button") == 0 && (GetWindowLongPtrW(child, GWL_STYLE) & BS_TYPEMASK) == BS_OWNERDRAW) reinterpret_cast<std::vector<HWND>*>(list)->push_back(child);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&buttons));
+    int blanked = 0;
+    for (HWND button : buttons) {
+        RECT size{}; GetClientRect(button, &size);
+        const int w = std::max<int>(size.right, 1), h = std::max<int>(size.bottom, 1);
+        const auto pixels = DrawnPixels(w, h, [&](HDC dc, HDC) {
+            Fill(dc, {0, 0, w, h}, RGB(255, 0, 255));
+            SendMessageW(button, WM_ERASEBKGND, reinterpret_cast<WPARAM>(dc), 0);
+            GdiFlush();
+        });
+        if (!pixels.empty() && std::all_of(pixels.begin(), pixels.end(), [](uint32_t pixel) { return (pixel & 0xFFFFFF) == 0xFF00FF; })) continue;
+        ++blanked;
+        log << L"blanked: control " << GetDlgCtrlID(button) << L"\n";
+    }
+    if (window) DestroyWindow(window);
+    log << (blanked || buttons.empty() ? L"FAILED: " : L"PASSED: ") << blanked << L" of " << buttons.size() << L" controls blanked before they are drawn\n";
+}
+
 void FillPreviewData() {
     g_osdPreviewMode = true;
     g_monitoring = true;
@@ -16967,6 +17110,31 @@ int RunOsdPreview(const std::wstring& folder) {
                 });
             }
         g_settings.themeMode = 0; g_settings.darkMode = true;
+        // 2.24, Experimental: Hide tearing on for the game, and its way under Settings > Limiter.
+        if (kExperimentalBuild) {
+            capture300(L"app-overview-hide-tearing-300pct.bmp", [] {
+                SampleOverviewGame(core::LimiterEngine::Live);
+                auto rule = RuleFor(g_limiterExe);
+                rule.hideTearing = true;
+                g_gameRules.Set(g_limiterExe, rule);
+            });
+            SetExpValue(kExpTearLine, L"1");
+            SetExpValue(kExpTearMove, L"-25");
+            SendMessageW(g_controls.tearWay, CB_SETCURSEL, 1, 0);
+            SendMessageW(g_controls.tearLine, TBM_SETPOS, TRUE, -5);
+            SetWindowTextW(g_controls.tearLineReadout, TearMoveText(-25).c_str());
+            for (const bool dark : {true, false}) {
+                g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
+                capture300(dark ? L"app-settings-tear-line-300pct.bmp" : L"app-settings-tear-line-light-300pct.bmp", [] {
+                    g_activeTab = kSettingsTab;
+                    g_sectionOpen = {}; g_sectionOpen[5] = true;
+                    g_scroll[kSettingsTab] = 0;
+                });
+            }
+            SetExpValue(kExpTearLine, L"");
+            SetExpValue(kExpTearMove, L"");
+            g_settings.themeMode = 0; g_settings.darkMode = true;
+        }
         // 2.11: NVIDIA in the Pacing row.
         g_sampleNvidiaPacing = true;
         const int defaultH = MulDiv(FullClientHeight(), 96, static_cast<int>(g_windowDpi));
@@ -17230,6 +17398,7 @@ int RunOsdPreview(const std::wstring& folder) {
             g_uiZoom = 100;
         }
         ResizeRepaintCheck(folder, style);
+        HoverEraseCheck(folder, style);
         NoticeAloneCheck(folder);
         // Pop-up dialogs: the update offer (paragraphs and bullets) and uninstall
         // (command links, check box), dark and light, at 100% and 300%.
@@ -17880,11 +18049,20 @@ bool HandleCommand(HWND window, int id, int code, HWND control) {
             LimiterTick();
         }
         return true;
-    case kIdLoadCap: if (click) SaveLoadCapRule([](core::GameRule& rule) { rule.loadCap = !rule.loadCap; }); return true;
+    case kIdLoadCap: if (click) SavePacingRule([](core::GameRule& rule) { rule.loadCap = !rule.loadCap; }); return true;
+    case kIdHideTearing: if (click) SavePacingRule([](core::GameRule& rule) { rule.hideTearing = !rule.hideTearing; }); return true;
+    case kIdTearWay:
+        if (code == CBN_SELCHANGE) {
+            SetExpValue(kExpTearLine, SendMessageW(control, CB_GETCURSEL, 0, 0) == 1 ? L"1" : L"");
+            SaveSettings();
+            ApplyGpuCut();
+            LayoutSettingsControls(g_settingsWindow);   // The slider comes with the tear line.
+        }
+        return true;
     case kIdLoadCapLow:
         if (code == CBN_SELCHANGE) {
             const auto fps = static_cast<int>(SendMessageW(control, CB_GETITEMDATA, static_cast<WPARAM>(SendMessageW(control, CB_GETCURSEL, 0, 0)), 0));
-            SaveLoadCapRule([fps](core::GameRule& rule) { rule.loadCapLow = fps; });
+            SavePacingRule([fps](core::GameRule& rule) { rule.loadCapLow = fps; });
         }
         return true;
     case kIdExpMotion: if (click) ToggleExpMotion(); return true;
@@ -17958,6 +18136,14 @@ void HandleSlider(HWND slider, int code) {
         ApplyLiveCap();   // The live limiter follows the slider while it moves.
         if (code == TB_ENDTRACK || code == TB_THUMBPOSITION) CommitManualCap(position);
         else SetTimer(g_settingsWindow, kCapCommitTimer, 400, nullptr);
+        return;
+    }
+    if (slider == c.tearLine) {
+        const int milli = position * kTearMoveStep;
+        SetExpValue(kExpTearMove, milli ? std::to_wstring(milli) : L"");
+        SetTextIfChanged(c.tearLineReadout, TearMoveText(milli));
+        ApplyGpuCut();
+        ScheduleSave();
         return;
     }
     if (slider == c.motionGain) {
@@ -18461,6 +18647,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int showCommand) {
     // The motion clarity test pattern and the build's self-test (1.24): windows of their own, no settings.
     if (commandLine.find(L"--probe-selftest-run") != std::wstring::npos) return flatline::motiontest::RunProbeSelfTestChild(instance, commandLine);
     if (commandLine.find(L"--probe-selftest") != std::wstring::npos) return flatline::motiontest::RunProbeSelfTest(commandLine);
+    if (commandLine.find(L"--tearhide-selftest-run") != std::wstring::npos) return flatline::motiontest::RunTearHideSelfTestChild(instance, commandLine);
     if (commandLine.find(L"--loadcap-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLoadCapSelfTestChild(instance, commandLine);
     if (commandLine.find(L"--latency-selftest-run") != std::wstring::npos) return flatline::motiontest::RunLatencySelfTestChild(instance, commandLine);
     if (commandLine.find(L"--latency-selftest") != std::wstring::npos) return flatline::motiontest::RunLatencySelfTest(commandLine);

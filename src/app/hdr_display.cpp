@@ -9,6 +9,7 @@
 #include <shlguid.h>
 #include <shobjidl.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <fstream>
@@ -248,7 +249,9 @@ core::HdrDisplayFacts ReadDisplay(HMONITOR monitor) {
     core::HdrDisplayFacts facts;
     if (const auto test = TestDisplay(); !test.empty()) {
         std::string state;
-        std::ifstream(std::filesystem::path(test)) >> state;
+        int slowMs = 0;   // A real display can take this long to answer after HDR changed.
+        std::ifstream(std::filesystem::path(test)) >> state >> slowMs;
+        if (slowMs > 0) Sleep(static_cast<DWORD>((std::min)(slowMs, 2000)));
         facts.known = facts.hdrSupported = true;
         facts.hdrOn = state == "on";
         return facts;

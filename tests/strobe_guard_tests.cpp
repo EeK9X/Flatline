@@ -420,14 +420,14 @@ TEST(SimSteadyPictureInWaitingCoversMostFreezes) {
     CHECK(covered >= 20);   // Not none: the docs say so too.
 }
 
-TEST(ACheckThatCantPassEndsInSeconds) {
+TEST(ACheckThatCantPassEndsInHalfAMinute) {
     // EeK's 2.16 report: 33 missed refreshes a second, "checking" for 508 seconds.
     Display d;
     int refreshes = 0;
     while (!d.guard.GaveUp() && refreshes < 120 * 60) d.Next(++refreshes % 3 ? 1 : 0);
     CHECK(d.guard.Hopeless());
     CHECK(d.guard.failures == 0);   // Nothing strobed.
-    CHECK(refreshes <= 120 * (StrobeGuard::kBadSeconds + 1));
+    CHECK(refreshes <= 120 * (StrobeGuard::kSettleSeconds + StrobeGuard::kBadSeconds + 1));
     CHECK(d.guard.State() == StrobeProof::GaveUp);
     d.Clean(600);
     CHECK(!d.guard.MayStrobe());    // Off is off, until the user turns it on again.
@@ -445,7 +445,7 @@ TEST(ACheckThatCantPassEndsInSeconds) {
         seconds += 4;
         if (static_cast<int>(seconds) % 20 == 0) slow.guard.Restart();
     }
-    CHECK(seconds >= 55 && seconds <= 70);
+    CHECK(seconds >= 145 && seconds <= 160);
 
     // No numbers from the display.
     Display blind;
@@ -453,7 +453,7 @@ TEST(ACheckThatCantPassEndsInSeconds) {
     refreshes = 0;
     while (!blind.guard.GaveUp() && refreshes < 120 * 60) { ++refreshes; blind.look.now += blind.period; blind.guard.Look(blind.look, blind.period); }
     CHECK(blind.guard.last == StrobeFault::NoTiming);
-    CHECK(refreshes <= 120 * (StrobeGuard::kBlindSeconds + 1));
+    CHECK(refreshes <= 120 * (StrobeGuard::kSettleSeconds + StrobeGuard::kBlindSeconds + 1));
 }
 
 TEST(ADisplayThatSettlesAfterALoadingScreenStillGetsItsTurn) {
@@ -461,6 +461,46 @@ TEST(ADisplayThatSettlesAfterALoadingScreenStillGetsItsTurn) {
     for (int i = 0; i < 4 * 120; ++i) d.Next(i % 10 ? 1 : 0);   // Four rough seconds.
     d.Clean(3);
     for (int i = 0; i < 4 * 120; ++i) d.Next(i % 10 ? 1 : 0);
+    d.Clean(StrobeGuard::kProofSeconds[0] + 1);
+    CHECK(d.guard.MayStrobe());
+}
+
+TEST(MissesInTheFirstTwoMinutesDontEndTheCheck) {
+    // EeK's 2.14 report: 111 missed refreshes, all in the game's first 2 minutes, then 715 seconds without one.
+    for (uint32_t seed : {1u, 2u, 3u, 4u, 5u}) {
+        Display d;
+        for (int i = 0; i < 120 * 120; ++i) { seed = seed * 1664525u + 1013904223u; d.Next(seed / 4294967296.0 < 111.0 / (120 * 120) ? 0 : 1); }
+        CHECK(!d.guard.GaveUp());
+        d.Clean(StrobeGuard::kProofSeconds[0] + 1);
+        CHECK(d.guard.MayStrobe());
+    }
+}
+
+TEST(PickingAModeInARunningGameDoesntEndTheCheck) {
+    // EeK, 2.17 to 2.23: the change itself makes the game and the display stumble, and the check gave up after 5 seconds of that.
+    for (int rough : {6, 12, 20}) {
+        Display d;
+        for (int i = 0; i < rough * 120; ++i) d.Next(i % 4 ? 1 : 0);   // 30 misses a second.
+        CHECK(!d.guard.GaveUp());
+        CHECK(!d.guard.MayStrobe());
+        d.Clean(StrobeGuard::kProofSeconds[0] - 1);
+        CHECK(!d.guard.MayStrobe());    // The whole proof, from the last miss on.
+        d.Clean(2);
+        CHECK(d.guard.MayStrobe());
+        // Another mode picked: it may all happen again.
+        d.guard.TryAgain();
+        for (int i = 0; i < rough * 120; ++i) d.Next(i % 4 ? 1 : 0);
+        CHECK(!d.guard.GaveUp());
+    }
+}
+
+TEST(ADisplayWithoutNumbersWhileItChangesItsRateGetsItsTurn) {
+    Display d;
+    d.look.timed = false;
+    for (int i = 0; i < 12 * 120; ++i) { d.look.now += d.period; d.guard.Look(d.look, d.period); }
+    CHECK(!d.guard.GaveUp());
+    d.look.timed = true;
+    d.look.syncTime = d.look.now;
     d.Clean(StrobeGuard::kProofSeconds[0] + 1);
     CHECK(d.guard.MayStrobe());
 }
@@ -492,7 +532,7 @@ TEST(MissesThatWereBlinksArentForgottenByTurningItOffAndOn) {
 TEST(SimDisplaysSeenOnRealPcsAreGivenUpOn) {
     for (double slips : {33.0, 4.2}) {
         Scenario s;
-        s.seconds = 30;
+        s.seconds = 62;
         s.slipsPerSecond = slips;
         Each(s, [](const Result& r) { CHECK(r.gaveUp); CHECK(r.failures == 0); });
     }
