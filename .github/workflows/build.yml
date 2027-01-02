@@ -431,7 +431,7 @@ jobs:
         shell: pwsh
         run: ./tests/windows/get_drivers.ps1 drivers
 
-      # Motion clarity in a Vulkan game (2.26), on Mesa's software driver. It can't share pictures with Direct3D, so
+      # Motion clarity in a Vulkan game (2.24), on Mesa's software driver. It can't share pictures with Direct3D, so
       # this runs the slower way, through the PC's memory; the direct one needs a real graphics card.
       - name: Motion clarity self-test (Vulkan)
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)

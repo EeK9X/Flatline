@@ -504,7 +504,7 @@ enum class MotionStep : int32_t {
     PresentPicture = 12, // Showing a picture.
 };
 
-// PacerBlock::motionSetup (2.26): how a Vulkan game's frames come to Flatline.
+// PacerBlock::motionSetup (2.24): how a Vulkan game's frames come to Flatline.
 constexpr uint32_t kMotionWayShared = 1u << 6;   // Straight on the graphics card.
 constexpr uint32_t kMotionWayMemory = 1u << 7;   // Through the PC's memory.
 
