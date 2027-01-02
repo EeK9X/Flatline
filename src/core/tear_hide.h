@@ -103,13 +103,13 @@ public:
     int Behind() const { return m_behind; }
     uint64_t Repeats() const { return m_repeats; }   // Times a frame came too late for its refresh.
     uint64_t Drains() const { return m_drains; }     // Times the line of waiting frames was emptied.
-    bool GpuDone() const { return m_gpuDone; }
 
     static constexpr double kLastMomentMs = 0.3;     // A frame handed over later than this before a refresh misses it.
     static constexpr double kFirstWaitS = 2, kLongestWaitS = 300;
 
 private:
     double Before(TearHideWay way, double trim, double blank) const;
+    double Next() const;        // The refresh after the newest frame's that the next one is for.
 
     double m_tps;
     RefreshGrid m_grid;

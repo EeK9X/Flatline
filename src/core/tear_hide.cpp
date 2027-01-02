@@ -52,21 +52,21 @@ double TearHideCap(double capFps, double recommendedFps) { return recommendedFps
 TearHider::TearHider(int64_t ticksPerSecond) : m_tps(ticksPerSecond > 0 ? static_cast<double>(ticksPerSecond) : 1.0) { Reset(); }
 
 void TearHider::Reset() {
-    const double tps = m_tps;
-    const double call = m_call;
-    const uint64_t repeats = m_repeats, drains = m_drains;
     m_grid = {};
     m_way = TearHideWay::Off;
     m_share = 1;
-    m_lead.Reset(tps / 1000);
-    m_call = call;
+    m_lead.Reset(m_tps / 1000);
     m_before = m_target = m_landed = 0;
     m_gpuDone = m_skip = false;
     m_behind = m_usual = 0;
     m_behindSince = m_ignoreUntil = m_drainedAt = 0;
-    m_wait = kFirstWaitS;
-    m_repeats = repeats;
-    m_drains = drains;
+    m_wait = kFirstWaitS;   // What the present call takes and the counts stay.
+}
+
+double TearHider::Next() const {
+    double next = m_grid.At(m_target + m_share * m_grid.period);
+    if (m_way == TearHideWay::WholeFrames) next = std::max(next, m_grid.At(m_landed + m_grid.period));   // Two frames never meet at one refresh.
+    return m_skip ? m_grid.At(next + m_grid.period) : next;
 }
 
 double TearHider::Before(TearHideWay way, double trim, double blank) const {
@@ -88,9 +88,7 @@ int64_t TearHider::Slot(int64_t now, const RefreshGrid& grid, int share, TearHid
     const double first = grid.AtOrAfter(t + m_before);   // The first refresh this frame can wait for.
     if (m_target <= 0) m_target = first;
     else {
-        double next = grid.At(m_target + m_share * grid.period);
-        if (way == TearHideWay::WholeFrames) next = std::max(next, grid.At(m_landed + grid.period));   // Two frames never meet at one refresh.
-        if (m_skip) next = grid.At(next + grid.period);
+        double next = Next();
         if (t - next > grid.period) next = way == TearHideWay::WholeFrames ? first : grid.AtOrBefore(t + m_before);   // A stall: start again from here.
         m_target = next;
     }
@@ -151,13 +149,7 @@ void TearHider::Shown(int behind, int64_t nowTicks) {
     }
 }
 
-int64_t TearHider::NextSlot() const {
-    if (m_target <= 0) return 0;
-    double next = m_grid.At(m_target + m_share * m_grid.period);
-    if (m_way == TearHideWay::WholeFrames) next = std::max(next, m_grid.At(m_landed + m_grid.period));
-    if (m_skip) next += m_grid.period;
-    return static_cast<int64_t>(std::llround(next - m_before));
-}
+int64_t TearHider::NextSlot() const { return m_target > 0 ? static_cast<int64_t>(std::llround(Next() - m_before)) : 0; }
 
 const wchar_t* TearHideText(TearHideBlock block, TearHideState state, bool running, bool oldDll) {
     if (!running) return L"No tearing, with less lag than V-Sync, on screens without G-SYNC or FreeSync. Turn V-Sync off in the game.";

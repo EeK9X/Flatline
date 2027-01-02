@@ -228,6 +228,16 @@ core::LoadCapState MarkGameFrame(const FrameSource& source, bool submit) {
     return marked ? core::LoadCapState::Running : core::LoadCapState::NoSignal;
 }
 
+// The same, and notes it for what follows the frame.
+core::LoadCapState MarkAndNote(const FrameSource& source, bool submit) {
+    const core::LoadCapState state = MarkGameFrame(source, submit);
+    g_fenceFrame = state == core::LoadCapState::Running;
+    g_markLate = state == core::LoadCapState::LateLoad;
+    g_prevMarkQpc = g_markQpc;
+    g_markQpc = g_fenceFrame ? Qpc() : 0;
+    return state;
+}
+
 // Before Present: marks the end of the frame's GPU work, and hands it over before the
 // limiter holds the frame. Every 8th frame is timed: the wait for the frame's slot then
 // also wakes when the GPU is done (in Smooth; Low latency times it in its wait after Present).
@@ -243,11 +253,7 @@ void LoadCapBeforeWait(core::PacerBlock* block, const FrameSource& source, int64
         g_loadStart = 0;
         return;
     }
-    const core::LoadCapState state = MarkGameFrame(source, true);
-    g_fenceFrame = state == core::LoadCapState::Running;
-    g_markLate = state == core::LoadCapState::LateLoad;
-    g_prevMarkQpc = g_markQpc;
-    g_markQpc = g_fenceFrame ? Qpc() : 0;
+    const core::LoadCapState state = MarkAndNote(source, true);
     if (state != core::LoadCapState::Running) {
         block->loadCapState = static_cast<int32_t>(state);
         block->loadCapNowMilliFps = 0;
@@ -446,12 +452,8 @@ int64_t HideSlot(core::PacerBlock* block, const FrameSource& source, int64_t arr
         }
     }
     // A Vulkan frame is with the GPU already, and only Low latency needs to know when it is done.
-    const bool needed = !source.vulkan || block->pacingPoint == static_cast<int32_t>(core::PacingPoint::LowLatency);
-    const core::LoadCapState mark = needed ? MarkGameFrame(source, true) : core::LoadCapState::Off;
-    g_fenceFrame = mark == core::LoadCapState::Running;
-    g_markLate = mark == core::LoadCapState::LateLoad;
-    g_prevMarkQpc = g_markQpc;
-    g_markQpc = g_fenceFrame ? Qpc() : 0;
+    if (!source.vulkan || block->pacingPoint == static_cast<int32_t>(core::PacingPoint::LowLatency)) MarkAndNote(source, true);
+    else g_fenceFrame = false;
     const int64_t slot = g_hider->Slot(Qpc(), reading.grid, g_hideShare, g_hideWhole ? core::TearHideWay::WholeFrames : core::TearHideWay::TearLine,
                                        std::clamp(block->tearMoveMilli, -250, 250) / 1000.0, reading.blank);
     block->tearState = static_cast<int32_t>(g_hideWhole ? core::TearHideState::WholeFrames : core::TearHideState::TearLine);
@@ -481,6 +483,8 @@ void HideNote(IDXGISwapChain* swapChain) {
     if (SUCCEEDED(swapChain->GetLastPresentCount(&id))) g_hideFrames[g_hideNext++ % std::size(g_hideFrames)] = {id, g_hider->Target()};
 }
 
+double PacedInterval() { return g_hideOn ? g_hider->IntervalTicks() : g_pacer->IntervalTicks(); }
+
 void UpdateLowLatencyStatsLocked(core::PacerBlock* block, bool lowLatency, bool cutOn, bool fence, bool cutting) {
     if (!lowLatency) {
         block->gpuCutState = static_cast<int32_t>(core::GpuCutState::Off);
@@ -490,7 +494,7 @@ void UpdateLowLatencyStatsLocked(core::PacerBlock* block, bool lowLatency, bool 
     core::GpuCutState state = core::GpuCutState::Off;
     if (cutOn) state = !fence ? (g_markLate ? core::GpuCutState::LateLoad : core::GpuCutState::NoFence) : cutting ? core::GpuCutState::Cutting : core::GpuCutState::Ready;
     block->gpuCutState = static_cast<int32_t>(state);
-    block->leadUs = g_pacer->Active() ? static_cast<int32_t>(TicksToUs(g_lead->Lead(g_hideOn ? g_hider->IntervalTicks() : g_pacer->IntervalTicks()))) : 0;
+    block->leadUs = g_pacer->Active() ? static_cast<int32_t>(TicksToUs(g_lead->Lead(PacedInterval()))) : 0;
     block->gpuFrameUs = g_gpuCut->Engaged() ? static_cast<int32_t>(TicksToUs(g_gpuCut->GpuFrameTicks())) : 0;
     block->gpuQueuedMilli = g_avgQueued < 0 ? -1 : static_cast<int32_t>(g_avgQueued * 1000.0 + 0.5);
     block->gpuCutWaitUs = static_cast<int32_t>(TicksToUs(g_avgCutWaitTicks));
@@ -599,7 +603,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
         if (!cutting) g_avgCutWaitTicks *= 0.95;
         // Early start: one lead before the next slot on the frame clock.
         if (const int64_t slot = g_hideOn ? g_hider->NextSlot() : g_pacer->NextSlot(); slot > 0) {
-            const int64_t start = slot - static_cast<int64_t>(g_lead->Lead(g_hideOn ? g_hider->IntervalTicks() : g_pacer->IntervalTicks()));
+            const int64_t start = slot - static_cast<int64_t>(g_lead->Lead(PacedInterval()));
             release = std::max(release, start);
         }
         UpdateLowLatencyStatsLocked(block, true, cutOn, fence && flatline::gpufence::Supported(), cutting);
@@ -686,11 +690,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
     if (g_loadOn || g_hideOn) {
         // Marked before the wait already (LoadCapBeforeWait, HideSlot).
     } else if (lowLatency) {
-        const core::LoadCapState mark = MarkGameFrame(source, false);
-        g_fenceFrame = mark == core::LoadCapState::Running;
-        g_markLate = mark == core::LoadCapState::LateLoad;
-        g_prevMarkQpc = g_markQpc;
-        g_markQpc = g_fenceFrame ? Qpc() : 0;
+        MarkAndNote(source, false);
     } else {
         if (g_fenceFrame) flatline::gpufence::Forget();   // Left Low latency: let go of the game's objects.
         g_fenceFrame = false;
