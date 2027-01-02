@@ -6455,6 +6455,7 @@ int TearHideFps(const pc::HostStatus& live, int cap);
 bool MotionWantedNow();
 bool HdrFixWantedNow();
 bool SdrHdrWantedNow();
+pc::SdrHdrRequest SdrHdrRequestFor(const std::wstring& exe);
 void ApplySdrHdrFor(const std::wstring& exe);
 void NoteHdrStart(DWORD pid, const std::wstring& exe);
 void RestoreWindowsHdr();
@@ -7245,13 +7246,15 @@ void OnGameStart(DWORD pid) {
     // One game at a time: leave a game the limiter is working in alone.
     const DWORD attached = pc::AttachedProcess();
     if (attached && attached != pid && IsProcessAlive(attached)) return;
-    const auto request = MotionRequestFor(exe);
-    if (request.mode == core::MotionMode::Off && !hdrFix && !liveAtStart) return;
+    pc::StartRequest request;
+    request.motion = MotionRequestFor(exe);
+    if (request.motion.mode == core::MotionMode::Off && !hdrFix && !liveAtStart) return;
+    request.sdrHdr = SdrHdrRequestFor(exe);
+    if (RuleFor(exe).pacing == core::kPacingNvidia && NvidiaDriverHere()) request.driverPacing = core::DriverPacingRequest::On;   // 2.22: before its Vulkan device.
     // 60 fps at 120 Hz: switch the display before the game sets up its own.
-    if (request.mode != core::MotionMode::Off) SwitchMotionDisplayAtStart(pid, exe);
+    if (request.motion.mode != core::MotionMode::Off) SwitchMotionDisplayAtStart(pid, exe);
     pc::Attach(pid, RuleFor(exe).antiCheatOverride, &request);
-    ApplySdrHdrFor(exe);   // Written as the DLL answers, before the game makes its swap chain.
-    if (RuleFor(exe).pacing == core::kPacingNvidia && NvidiaDriverHere()) pc::SetDriverPacing(core::DriverPacingRequest::On);   // 2.22: likewise, its Vulkan device.
+    ApplySdrHdrFor(exe);   // The display's values again: reading them can take longer than the game's start, so only now.
     NoteHdrStart(pid, exe);
 }
 
@@ -12520,7 +12523,9 @@ std::wstring SdrHdrStatusText() {
         // 1.58: Windows HDR turned on after the game set up its picture (Phosphor turns it on as a game starts).
         if (live.hdrDisplayOn || (g_hdrDisplay.known && g_hdrDisplay.hdrOn))
             return live.sdrHdrSeen & 1 ? L"Starting…" : L"Restart the game to see it in HDR.";   // Joined at the start, it follows the display.
-        return live.sdrHdrSeen & 1 ? L"Turn on Windows HDR above." : L"Turn on Windows HDR above, then restart the game.";
+        if (live.sdrHdrSeen & 1) return L"Turn on Windows HDR above.";
+        // Experimental turns Windows HDR on itself as the game starts (KeepWindowsHdr).
+        return kExperimentalBuild ? L"Restart the game to see it in HDR." : L"Turn on Windows HDR above, then restart the game.";
     case core::kSdrHdrFailed: return L"Flatline couldn't convert this game's picture, so it stays in SDR.";
     default: return core::SdrHdrWorksIn(live.presentApi, kExperimentalBuild) ? L"Starting…" : kNotForSdrHdr;
     }

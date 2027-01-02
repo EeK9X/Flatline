@@ -1455,6 +1455,10 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
             Shot(main, L"hdr-restart-" + api);
             end(game);
             Pause(4500);
+            // As after HDR changed on a real display: reading it takes longer than the game's start. Flatline then joined
+            // the game too late and asked for another restart, for ever.
+            std::ofstream(hdr, std::ios::trunc) << "off 700";
+            PostMessageW(main, WM_DISPLAYCHANGE, 32, 0);
             game = start(late);
             Check(waitFor(hdrOn, 15000), what + L"it goes on with the restarted game");
             const auto runs = [&] {

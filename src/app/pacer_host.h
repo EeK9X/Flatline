@@ -203,6 +203,14 @@ struct SdrHdrRequest {
     bool operator==(const SdrHdrRequest&) const = default;
 };
 
+// What a starting game is asked from the DLL's first moment. Given with Attach: its thread may load the DLL before
+// anything asked for later arrives.
+struct StartRequest {
+    MotionRequest motion;
+    SdrHdrRequest sdrHdr;
+    core::DriverPacingRequest driverPacing = core::DriverPacingRequest::Off;
+};
+
 // FlatlinePacer.dll is next to Flatline.exe.
 bool DllAvailable();
 
@@ -210,9 +218,8 @@ bool DllAvailable();
 // Attaching to another process detaches from the previous one first.
 // allowAntiCheat: the user's per-game override; load even when anti-cheat is found.
 // A different value for the same process re-runs the check.
-// starting (1.25): the game was seen starting (motion clarity); waits for
-// Windows to set it up, then writes these motion settings as the DLL loads.
-void Attach(DWORD processId, bool allowAntiCheat = false, const MotionRequest* starting = nullptr);
+// starting (1.25): the game was seen starting; waits for Windows to set it up, then loads the DLL with these.
+void Attach(DWORD processId, bool allowAntiCheat = false, const StartRequest* starting = nullptr);
 // Sets the previous game's cap to pass-through and forgets it. keepCap leaves
 // the cap running in that game (another app came to the front, the game still runs).
 void Detach(bool keepCap = false);
