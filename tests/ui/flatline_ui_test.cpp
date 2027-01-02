@@ -1449,10 +1449,12 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
         if (HWND window = WaitWindow(Pid(game), kHdrGameClass, 15000)) ToFront(window);
         return game;
     };
-    const auto shows = [&] {   // The HDR tab follows the game, by its window's title.
+    // The HDR tab follows the game. Its header is the window's title, the same for all of them here, so the report says
+    // which one: a click too early changed the game before it.
+    const auto shows = [&](const wchar_t* exe) {
         return waitFor([&, n = 0]() mutable {
             if (wine && n++ % 25 == 0) if (HWND window = FindWindowW(kHdrGameClass, nullptr)) ToFront(window);
-            return Contains(Text(Control(main, kIdHdrGameHeader)), L"typed") && IsWindowEnabled(Control(main, kIdSdrHdrOn));
+            return Contains(Text(Control(main, kIdHdrGameHeader)), L"typed") && IsWindowEnabled(Control(main, kIdSdrHdrOn)) && Contains(ReportText(main), L"Game: " + std::wstring(exe) + L" (running)");
         }, 20000);
     };
     const auto end = [&](HANDLE game) { Kill(game); CloseHandle(game); };
@@ -1465,7 +1467,7 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
             const Case closed{L"closedgame.exe", "", 400, L""};
             const fs::path rules = folder / L"Profiles" / L"Apps" / L"closedgame.exe.ini";
             HANDLE game = start(closed);
-            Check(shows(), L"Load question: the HDR tab knows the game");
+            Check(shows(closed.game), L"Load question: the HDR tab knows the game");
             end(game);
             Pause(3000);
             const auto on = [&] { return SendMessageW(Control(main, kIdSdrHdrOn), BM_GETCHECK, 0, 0) == BST_CHECKED; };
@@ -1501,7 +1503,7 @@ void SdrHdrRun(const fs::path& exe, const std::wstring& only) {
             const std::wstring api = dx12 ? L"dx12" : vulkan ? L"vulkan" : L"dx11", what = L"Windows HDR, " + api + L": ";
             std::ofstream(colors, std::ios::trunc) << "1";
             HANDLE game = start(late);
-            Check(shows(), what + L"the tab shows the game");
+            Check(shows(name), what + L"the tab shows the game");
             ClickLater(main, kIdSdrHdrOn);
             HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500);
             Check(!asked, what + L"no warning in a game where no anti-cheat was found");
