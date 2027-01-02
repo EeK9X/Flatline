@@ -15,6 +15,8 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 2. The title bar and About show the same version as the zip name. UI: First start, About.
 3. Every tab opens, and every control fits inside the window, at the default size and at every text size.
    UI: Every tab, Text size; `--osd-preview` resize-check.txt and dialog-check.txt (100 to 525%).
+   Buttons, check boxes and switches don't flicker as the pointer comes and goes, on any tab (bug fixed in 2.24).
+   `--osd-preview` hover-check.txt.
    A list of choices (Keep overlays out of games, Stop RGB and sensor apps) shows each choice's note on one line, has even
    margins and is never taller than a 4K TV at 300% (bug fixed in 2.15). `--osd-preview` dialog-check.txt and
    dialog-overlays pictures. Unit: DialogWrapEvensOnlyShortLastLines.

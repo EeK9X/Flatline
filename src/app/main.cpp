@@ -5311,6 +5311,8 @@ LRESULT CALLBACK ButtonSubclassProc(HWND window, UINT message, WPARAM wParam, LP
         InvalidateRect(window, nullptr, TRUE);
     } else if (message == WM_ENABLE || message == WM_SETFOCUS || message == WM_KILLFOCUS) {
         InvalidateRect(window, nullptr, TRUE);
+    } else if (message == WM_ERASEBKGND) {
+        return 1;   // Drawn whole at every paint (PaintBuffered): blanked first by Windows, it flickered on hover (2.24).
     } else if (message == BM_GETCHECK) {
         // Drawn check boxes keep their state in the settings, not the button: answer with what is drawn, so
         // screen readers and the UI test see the same thing as the user.
@@ -16543,6 +16545,36 @@ void ResizeRepaintCheck(const std::wstring& folder, DWORD style) {
     g_sectionOpen = {};
 }
 
+// --osd-preview (2.24): Windows must not blank a button, check box or switch before Flatline draws it, or it flickers
+// as the pointer comes and goes. Every one on every tab gets the erase message on a marked picture, which has to stay
+// as it was. Results in hover-check.txt.
+void HoverEraseCheck(const std::wstring& folder, DWORD style) {
+    std::wofstream log(std::filesystem::path(folder) / L"hover-check.txt");
+    HWND window = CreateWindowExW(WS_EX_APPWINDOW, L"Flatline.Settings", FLATLINE_TITLE_W, style, 0, 0, 640, 560, nullptr, nullptr, g_instance, nullptr);
+    std::vector<HWND> buttons;
+    if (window) EnumChildWindows(window, [](HWND child, LPARAM list) -> BOOL {
+        wchar_t name[16]{};
+        GetClassNameW(child, name, 16);
+        if (_wcsicmp(name, L"Button") == 0 && (GetWindowLongPtrW(child, GWL_STYLE) & BS_TYPEMASK) == BS_OWNERDRAW) reinterpret_cast<std::vector<HWND>*>(list)->push_back(child);
+        return TRUE;
+    }, reinterpret_cast<LPARAM>(&buttons));
+    int blanked = 0;
+    for (HWND button : buttons) {
+        RECT size{}; GetClientRect(button, &size);
+        const int w = std::max<int>(size.right, 1), h = std::max<int>(size.bottom, 1);
+        const auto pixels = DrawnPixels(w, h, [&](HDC dc, HDC) {
+            Fill(dc, {0, 0, w, h}, RGB(255, 0, 255));
+            SendMessageW(button, WM_ERASEBKGND, reinterpret_cast<WPARAM>(dc), 0);
+            GdiFlush();
+        });
+        if (!pixels.empty() && std::all_of(pixels.begin(), pixels.end(), [](uint32_t pixel) { return (pixel & 0xFFFFFF) == 0xFF00FF; })) continue;
+        ++blanked;
+        log << L"blanked: control " << GetDlgCtrlID(button) << L"\n";
+    }
+    if (window) DestroyWindow(window);
+    log << (blanked || buttons.empty() ? L"FAILED: " : L"PASSED: ") << blanked << L" of " << buttons.size() << L" controls blanked before they are drawn\n";
+}
+
 void FillPreviewData() {
     g_osdPreviewMode = true;
     g_monitoring = true;
@@ -17360,6 +17392,7 @@ int RunOsdPreview(const std::wstring& folder) {
             g_uiZoom = 100;
         }
         ResizeRepaintCheck(folder, style);
+        HoverEraseCheck(folder, style);
         NoticeAloneCheck(folder);
         // Pop-up dialogs: the update offer (paragraphs and bullets) and uninstall
         // (command links, check box), dark and light, at 100% and 300%.
