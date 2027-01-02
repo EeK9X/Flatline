@@ -1693,7 +1693,18 @@ int wmain(int argc, wchar_t** argv) {
             const bool quiet = Text(cpuTemp) == L"CPU temperature" && !on(kIdCpuTempNote) && !on(kIdCpuSource);
             Click(main, kIdOsdItemCpuTemp, 500);
             Check(quiet && becomes(true) && on(kIdCpuSource), L"Overlay: CPU temperature says when no monitoring tool gives one");
-            Shot(main, L"overlay-cpu-temperature-no-tool");
+            const auto shotAtEnd = [&](const wchar_t* name) {   // The CPU items are below the fold.
+                for (int y = 0; y < 40; ++y) {
+                    RECT note{}, page{};
+                    GetWindowRect(Control(main, kIdCpuTempNote), &note);
+                    GetWindowRect(GetParent(cpuTemp), &page);
+                    if (note.bottom <= page.bottom) break;
+                    SendMessageW(GetParent(cpuTemp), WM_VSCROLL, SB_LINEDOWN, 0);
+                }
+                Sleep(300);
+                Shot(main, name);
+            };
+            shotAtEnd(L"overlay-cpu-temperature-no-tool");
             HANDLE tool = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 4260, L"CoreTempMappingObjectEx");
             if (auto* data = static_cast<BYTE*>(tool ? MapViewOfFile(tool, FILE_MAP_WRITE, 0, 0, 0) : nullptr)) {
                 const auto put = [&](size_t at, auto value) { std::memcpy(data + at, &value, sizeof(value)); };
@@ -1709,6 +1720,7 @@ int wmain(int argc, wchar_t** argv) {
                 Sleep(3000);
             };
             pick(1);
+            shotAtEnd(L"overlay-cpu-temperature-windows-only");
             const auto windows = ReportText(main);
             Check(on(kIdCpuTempNote) && Contains(windows, L"(Windows only)") && !Contains(windows, L"from Core Temp"), L"Overlay: Windows only doesn't ask the tools");
             pick(0);
