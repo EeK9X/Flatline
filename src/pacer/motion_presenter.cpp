@@ -248,6 +248,8 @@ private:
     bool EnsureMeasure();
     bool Measure(const Params& params, ID3D11ShaderResourceView* view, float* bins);
     void Capture(const core::RefreshPlan& plan, int missed);
+    bool SavePicture(ID3D11Texture2D* staging, int number);
+    void SaveKept();
     void WriteBlock(const core::RefreshPlan& plan);
     void Show();
     void Hide(core::MotionState state, int32_t why = 0);
@@ -386,6 +388,7 @@ private:
     // Self-test captures.
     wchar_t m_captureFolder[MAX_PATH]{};
     int m_captureCount = 0, m_captureTaken = 0, m_captureLines = 0;
+    std::vector<ID3D11Texture2D*> m_kept;   // m_testWaits: pictures still to be saved, from number 0 on.
     static constexpr int kCaptureLines = 6000;
     bool m_selfTest = false;
     bool m_noHold = false;   // Self-test pixel runs: repeated refreshes and an unproven lock are counted but don't stop the strobing.
@@ -524,6 +527,7 @@ bool Presenter::Init() {
 
 void Presenter::Destroy() {
     if (m_osdBuild.joinable()) m_osdBuild.join();
+    SaveKept();
     if (m_captureLog) { fclose(m_captureLog); m_captureLog = nullptr; }
     {
         Lock lock;
@@ -1273,6 +1277,26 @@ bool Presenter::Measure(const Params& params, ID3D11ShaderResourceView* view, fl
     return true;
 }
 
+bool Presenter::SavePicture(ID3D11Texture2D* staging, int number) {
+    D3D11_TEXTURE2D_DESC desc{};
+    staging->GetDesc(&desc);
+    D3D11_MAPPED_SUBRESOURCE mapped{};
+    if (FAILED(m_ctx->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) return false;
+    wchar_t path[MAX_PATH + 64]{};
+    swprintf(path, std::size(path), L"%ls\\refresh%03d.bmp", m_captureFolder, number);
+    WriteBmp(path, static_cast<const uint8_t*>(mapped.pData), mapped.RowPitch, desc.Width, desc.Height, m_format == DXGI_FORMAT_B8G8R8A8_UNORM);
+    m_ctx->Unmap(staging, 0);
+    return true;
+}
+
+void Presenter::SaveKept() {
+    for (size_t i = 0; i < m_kept.size(); ++i) {
+        SavePicture(m_kept[i], static_cast<int>(i));
+        m_kept[i]->Release();
+    }
+    m_kept.clear();
+}
+
 // Self-test only: one line per picture about to be presented (what it is), and
 // the picture itself for the first few once things have settled.
 void Presenter::Capture(const core::RefreshPlan& plan, int missed) {
@@ -1286,15 +1310,15 @@ void Presenter::Capture(const core::RefreshPlan& plan, int missed) {
         ID3D11Texture2D* staging = nullptr;
         if (SUCCEEDED(m_dev->CreateTexture2D(&desc, nullptr, &staging))) {
             m_ctx->CopyResource(staging, m_back);
-            D3D11_MAPPED_SUBRESOURCE mapped{};
-            if (SUCCEEDED(m_ctx->Map(staging, 0, D3D11_MAP_READ, 0, &mapped))) {
-                wchar_t path[MAX_PATH + 64]{};
-                swprintf(path, std::size(path), L"%ls\\refresh%03d.bmp", m_captureFolder, m_captureTaken);
-                WriteBmp(path, static_cast<const uint8_t*>(mapped.pData), mapped.RowPitch, desc.Width, desc.Height, m_format == DXGI_FORMAT_B8G8R8A8_UNORM);
-                m_ctx->Unmap(staging, 0);
+            if (m_testWaits) {
+                // Saved after the last one: saving takes most of a refresh, between drawing a picture for a moment and
+                // handing it over. This display shows a late picture late, so that alone would make the motion uneven.
+                m_kept.push_back(staging);
                 saved = m_captureTaken;
+            } else {
+                if (SavePicture(staging, m_captureTaken)) saved = m_captureTaken;
+                staging->Release();
             }
-            staging->Release();
         }
         ++m_captureTaken;
     }
@@ -1576,6 +1600,7 @@ void Presenter::Run() {
         }
         m_wake = done;
         if (FAILED(hr)) { m_step = core::MotionStep::PresentPicture; Fail(hr); break; }
+        if (m_captureTaken >= m_captureCount) SaveKept();
         TakeOsd();
         CompareNewest(0);
         if (hr != S_OK) {
