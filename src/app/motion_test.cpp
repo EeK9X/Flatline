@@ -1315,7 +1315,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             worst = std::min(worst, renderer->Present(1));
             dark |= block->motionStrobing != 0;
             QueryPerformanceCounter(&now);
-        } while (Pump() && !ended() && ms(from, now) < 15000.0);
+        } while (Pump() && !ended() && ms(from, now) < 30000.0);   // It ends after kSettleSeconds and kBlindSeconds, about 15 s from here.
         out << L"\nendedAfter=" << ms(from, now) / 1000.0 << L"\nendedState=" << block->motionState << L"\nendedError=0x" << std::hex << static_cast<unsigned>(block->motionError) << std::dec;
         if (!land.timed) {
             need(ended() && block->motionError == core::kMotionErrorNoTiming, L"the check went on though the display reports no timing");

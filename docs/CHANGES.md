@@ -7,20 +7,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 
 ## 2.25
 ### Stable
-- A tidier window: explanations moved into tooltips, so point at a setting to read about it. Warnings and things you need to act on stay on screen
-- "Learn more" links appear only where a tooltip isn't enough, and the Guide link is in Settings > About
-- Switches no longer have the word "On" or "Off" beside them. Screen readers still say it
-- "Not a game" is now called "Ignore"
-- In Settings > Detection, "Ignored apps" and "Never ignored" are lists of check boxes instead of text boxes. Your lists are kept
-- "Apps that flicker" on the G-SYNC tab is now "Flicker fix", with a switch for each app. Your apps are kept
-- "Prefer layered on DXGI swapchain" is now a switch
-- Features that load into the game show one short line: "Warning: may trigger anti-cheat in online games"
-- HDR tab: shorter names, such as Brighter and Peak
-- New: press Alt+O in a game to open Flatline over it, and again to go back. Change or clear it in Settings > Shortcuts
-- Fixed: buttons, check boxes and switches flickered when the pointer moved over them
-- Fixed: after a shortcut or the tray menu opened another tab, the keyboard still went to a control on the old one
-- Fixed: "Fix this game's HDR" did nothing in some DirectX 11 and 12 games
-- Fixed: starting a game with "Make this game HDR" on now turns Windows HDR on, instead of asking you to restart every time
+none
 
 ### Experimental
 - Motion tab: the running game has its own switch beside its name, replacing the switch for all games. Games where motion clarity was off stay off
@@ -41,7 +28,6 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - Radeon Chill cap is now a switch (AMD cards, still not tried on a real one)
 - Fixed: after a shortcut or the tray menu opened another tab, the keyboard still went to a control on the old one
 - Still being tested, off by default: Lower the cap and Hide tearing (Overview, under Pacing); CPU temperature (Overlay tab); Radeon Chill cap and Flicker fix, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
-- Includes everything in Stable 2.25
 
 ## 2.24
 ### Stable
