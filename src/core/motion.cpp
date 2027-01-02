@@ -429,12 +429,13 @@ std::wstring MotionReportText(const MotionReport& r) {
     return out;
 }
 
-std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool needsRestart) {
+std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool cantRun, int64_t gsyncAppAtStart) {
     if (!nvidia) return L"";
     if (fixed && byMotion)
         return std::wstring(L"G-SYNC is off in this game's NVIDIA profile (Monitor Technology: Fixed Refresh). It comes back when you pick Off.") +
-               (needsRestart ? L" Restart the game once so it applies." : L"");
+               (MotionNeedsGameRestart(gsyncAppAtStart, fixed) ? L" Restart the game once so it applies." : L"");
     if (fixed) return L"G-SYNC is off in this game's NVIDIA profile, from G-SYNC > Apps that flicker.";
+    if (on && cantRun) return std::wstring(L"Flatline leaves G-SYNC on in this game.") + (gsyncAppAtStart == 4 ? L" Restart the game to get G-SYNC back." : L"");
     if (on) return L"G-SYNC is still on for this game. Turn motion clarity off and on again to turn it off.";
     return L"Turns G-SYNC off in this game's NVIDIA profile, and back on when you pick Off.";
 }
@@ -447,8 +448,9 @@ std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstr
     return out.empty() ? L"none" : out;
 }
 
-std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, int64_t gsyncAppAtStart) {
+std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, bool cantRun, int64_t gsyncAppAtStart) {
     if (!nvidia) return L"Fixed refresh: not set (needs an NVIDIA graphics card and driver)";
+    if (!fixed && cantRun) return L"Fixed refresh: not set in this game's NVIDIA profile. Motion clarity can't run in this game, so G-SYNC stays on";
     if (!fixed) return L"Fixed refresh: not set in this game's NVIDIA profile, so G-SYNC can set the refresh. Turn motion clarity off and on for this game to set it";
     std::wstring out = byMotion ? L"Fixed refresh: set in this game's NVIDIA profile for motion clarity"
                                 : L"Fixed refresh: set in this game's NVIDIA profile (from Apps that flicker)";

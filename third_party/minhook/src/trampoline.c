@@ -1,4 +1,4 @@
-﻿/*
+/*
  *  MinHook - The Minimalistic API Hooking Library for x64/x86
  *  Copyright (C) 2009-2017 Tsuda Kageyu.
  *  All rights reserved.
@@ -62,6 +62,10 @@ static BOOL IsCodePadding(LPBYTE pInst, UINT size)
 {
     UINT i;
 
+    // The range can span two pages.
+    if (!IsExecutableAddress(pInst) || !IsExecutableAddress(pInst + size - 1))
+        return FALSE;
+
     if (pInst[0] != 0x00 && pInst[0] != 0x90 && pInst[0] != 0xCC)
         return FALSE;
 
@@ -106,10 +110,11 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
     };
 #endif
 
-    UINT8     oldPos   = 0;
-    UINT8     newPos   = 0;
-    ULONG_PTR jmpDest  = 0;     // Destination address of an internal jump.
-    BOOL      finished = FALSE; // Is the function completed?
+    UINT8     oldPos     = 0;
+    UINT8     newPos     = 0;
+    ULONG_PTR jmpDest    = 0;     // Destination address of an internal jump.
+    ULONG_PTR resizedEnd = 0;     // End of the last instruction with an altered length.
+    BOOL      finished   = FALSE; // Is the function completed?
 #if defined(_M_X64) || defined(__x86_64__)
     UINT8     instBuf[16];
 #endif
@@ -119,15 +124,19 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
 
     do
     {
-        HDE       hs;
-        UINT      copySize;
+        HDE       hs       = { 0 };
+        UINT      copySize = 0;
         LPVOID    pCopySrc;
         ULONG_PTR pOldInst = (ULONG_PTR)ct->pTarget     + oldPos;
         ULONG_PTR pNewInst = (ULONG_PTR)ct->pTrampoline + newPos;
 
-        copySize = HDE_DISASM((LPVOID)pOldInst, &hs);
-        if (hs.flags & F_ERROR)
-            return FALSE;
+        // The bytes past the long jump might not be code, or even be mapped.
+        if (oldPos < sizeof(JMP_REL))
+        {
+            copySize = HDE_DISASM((LPVOID)pOldInst, &hs);
+            if (hs.flags & F_ERROR)
+                return FALSE;
+        }
 
         pCopySrc = (LPVOID)pOldInst;
         if (oldPos >= sizeof(JMP_REL))
@@ -145,12 +154,19 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
             finished = TRUE;
         }
 #if defined(_M_X64) || defined(__x86_64__)
-        else if ((hs.modrm & 0xC7) == 0x05)
+        else if ((hs.modrm & 0xC7) == 0x05 && (hs.flags & F_DISP32))
         {
             // Instructions using RIP relative addressing. (ModR/M = 00???101B)
+            // MOV to/from CR and DR can have the same ModR/M, but no displacement.
 
             // Modify the RIP relative address.
-            PUINT32 pRelAddr;
+            PUINT32  pRelAddr;
+            LONG_PTR relAddr
+                = (pOldInst + hs.len + (INT32)hs.disp.disp32) - (pNewInst + hs.len);
+
+            // The address is out of reach from the trampoline function.
+            if (relAddr != (INT32)relAddr)
+                return FALSE;
 
             // Avoid using memcpy to reduce the footprint.
 #ifndef ALLOW_INTRINSICS
@@ -162,8 +178,7 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
 
             // Relative address is stored at (instruction length - immediate value length - 4).
             pRelAddr = (PUINT32)(instBuf + hs.len - ((hs.flags & 0x3C) >> 2) - 4);
-            *pRelAddr
-                = (UINT32)((pOldInst + hs.len + (INT32)hs.disp.disp32) - (pNewInst + hs.len));
+            *pRelAddr = (UINT32)relAddr;
 
             // Complete the function if JMP (FF /4).
             if (hs.opcode == 0xFF && hs.modrm_reg == 4)
@@ -173,7 +188,11 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
         else if (hs.opcode == 0xE8)
         {
             // Direct relative CALL
-            ULONG_PTR dest = pOldInst + hs.len + (INT32)hs.imm.imm32;
+            ULONG_PTR dest;
+            if (hs.flags & F_IMM16)
+                return FALSE;
+
+            dest = pOldInst + hs.len + (INT32)hs.imm.imm32;
 #if defined(_M_X64) || defined(__x86_64__)
             call.address = dest;
 #else
@@ -189,6 +208,8 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
 
             if (hs.opcode == 0xEB) // isShort jmp
                 dest += (INT8)hs.imm.imm8;
+            else if (hs.flags & F_IMM16)
+                return FALSE;
             else
                 dest += (INT32)hs.imm.imm32;
 
@@ -196,6 +217,10 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
             if ((ULONG_PTR)ct->pTarget <= dest
                 && dest < ((ULONG_PTR)ct->pTarget + sizeof(JMP_REL)))
             {
+                // Can't jump back over an instruction with an altered length.
+                if (dest < resizedEnd)
+                    return FALSE;
+
                 if (jmpDest < dest)
                     jmpDest = dest;
             }
@@ -215,7 +240,7 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
         }
         else if ((hs.opcode & 0xF0) == 0x70
             || (hs.opcode & 0xFC) == 0xE0
-            || (hs.opcode2 & 0xF0) == 0x80)
+            || (hs.opcode == 0x0F && (hs.opcode2 & 0xF0) == 0x80))
         {
             // Direct relative Jcc
             ULONG_PTR dest = pOldInst + hs.len;
@@ -223,6 +248,8 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
             if ((hs.opcode & 0xF0) == 0x70      // Jcc
                 || (hs.opcode & 0xFC) == 0xE0)  // LOOPNZ/LOOPZ/LOOP/JECXZ
                 dest += (INT8)hs.imm.imm8;
+            else if (hs.flags & F_IMM16)
+                return FALSE;
             else
                 dest += (INT32)hs.imm.imm32;
 
@@ -230,6 +257,10 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
             if ((ULONG_PTR)ct->pTarget <= dest
                 && dest < ((ULONG_PTR)ct->pTarget + sizeof(JMP_REL)))
             {
+                // Can't jump back over an instruction with an altered length.
+                if (dest < resizedEnd)
+                    return FALSE;
+
                 if (jmpDest < dest)
                     jmpDest = dest;
             }
@@ -253,17 +284,28 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
                 copySize = sizeof(jcc);
             }
         }
-        else if ((hs.opcode & 0xFE) == 0xC2)
+        else if ((hs.opcode & 0xFE) == 0xC2
+            || (hs.opcode == 0xFF && (hs.modrm_reg == 4 || hs.modrm_reg == 5)))
         {
-            // RET (C2 or C3)
+            // RET (C2 or C3) or indirect JMP (FF /4 or FF /5)
 
             // Complete the function if not in a branch.
             finished = (pOldInst >= jmpDest);
         }
-
-        // Can't alter the instruction length in a branch.
-        if (pOldInst < jmpDest && copySize != hs.len)
+        else if (hs.flags & F_RELATIVE)
+        {
+            // Other relative instructions, such as XBEGIN, are not supported.
             return FALSE;
+        }
+
+        if (copySize != hs.len)
+        {
+            // Can't alter the instruction length in a branch.
+            if (pOldInst < jmpDest)
+                return FALSE;
+
+            resizedEnd = pOldInst + hs.len;
+        }
 
         // Trampoline function is too large.
         if ((newPos + copySize) > TRAMPOLINE_MAX_SIZE)
@@ -276,6 +318,30 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
         ct->oldIPs[ct->nIP] = oldPos;
         ct->newIPs[ct->nIP] = newPos;
         ct->nIP++;
+
+#if defined(_M_X64) || defined(__x86_64__)
+        // CALL_ABS and JCC_ABS have a second instruction, map it as well. Keep it
+        // after the entry above, the first match is used for old to new mapping.
+        if (pCopySrc == &call || pCopySrc == &jcc)
+        {
+            if (ct->nIP >= ARRAYSIZE(ct->oldIPs))
+                return FALSE;
+
+            if (pCopySrc == &call)
+            {
+                // JMP +10: the call has returned, continue after it.
+                ct->oldIPs[ct->nIP] = oldPos + hs.len;
+                ct->newIPs[ct->nIP] = newPos + 6;
+            }
+            else
+            {
+                // JMP [RIP+6]: the flags are unchanged, evaluate the original Jcc again.
+                ct->oldIPs[ct->nIP] = oldPos;
+                ct->newIPs[ct->nIP] = newPos + 2;
+            }
+            ct->nIP++;
+        }
+#endif
 
         // Avoid using memcpy to reduce the footprint.
 #ifndef ALLOW_INTRINSICS
@@ -299,9 +365,6 @@ BOOL CreateTrampolineFunction(PTRAMPOLINE ct)
         }
 
         // Can we place the long jump above the function?
-        if (!IsExecutableAddress((LPBYTE)ct->pTarget - sizeof(JMP_REL)))
-            return FALSE;
-
         if (!IsCodePadding((LPBYTE)ct->pTarget - sizeof(JMP_REL), sizeof(JMP_REL)))
             return FALSE;
 

@@ -992,15 +992,15 @@ TEST(MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile) {
     CHECK(MotionFixedToUndo(L"screamer.exe, Game.exe, gone.exe", {L"chrome.exe", L"game.exe", L"screamer.exe"}) ==
           (std::vector<std::wstring>{L"screamer.exe", L"game.exe"}));
     CHECK(MotionFixedToUndo(L"", {L"chrome.exe"}).empty());
-    CHECK(MotionFixedRefreshText(false, false, false, -1) == L"Fixed refresh: not set (needs an NVIDIA graphics card and driver)");
-    CHECK(MotionFixedRefreshText(true, false, false, 0).find(L"not set in this game's NVIDIA profile, so G-SYNC can set the refresh") != std::wstring::npos);
-    CHECK(MotionFixedRefreshText(true, true, true, 0) ==
+    CHECK(MotionFixedRefreshText(false, false, false, false, -1) == L"Fixed refresh: not set (needs an NVIDIA graphics card and driver)");
+    CHECK(MotionFixedRefreshText(true, false, false, false, 0).find(L"not set in this game's NVIDIA profile, so G-SYNC can set the refresh") != std::wstring::npos);
+    CHECK(MotionFixedRefreshText(true, true, true, false, 0) ==
           L"Fixed refresh: set in this game's NVIDIA profile for motion clarity; the game started before that, so G-SYNC runs until it is restarted");
-    CHECK(MotionFixedRefreshText(true, true, false, 4) == L"Fixed refresh: set in this game's NVIDIA profile (from Apps that flicker); on since the game started");
+    CHECK(MotionFixedRefreshText(true, true, false, false, 4) == L"Fixed refresh: set in this game's NVIDIA profile (from Apps that flicker); on since the game started");
     MotionReport r;
     r.setting = true; r.game = true; r.loaded = true; r.dllVersion = kMotionLatchDll;
     r.state = static_cast<int32_t>(MotionState::Checking); r.refreshHz = 120; r.checkOnly = true;
-    r.fixedRefresh = MotionFixedRefreshText(true, true, true, 4);
+    r.fixedRefresh = MotionFixedRefreshText(true, true, true, false, 4);
     CHECK(MotionReportText(r).find(L"  Fixed refresh: set in this game's NVIDIA profile for motion clarity; on since the game started\n") != std::wstring::npos);
     CHECK(PresentModeVrrText(L"Hardware Composed: Independent Flip", L"Composed: Flip") == L". G-SYNC can set the refresh of Flatline's window");
     CHECK(PresentModeVrrText(L"Hardware: Independent Flip", L"") == L". G-SYNC can set the refresh of Flatline's window");
@@ -1009,6 +1009,22 @@ TEST(MotionClarityKeepsGsyncOffByFixedRefreshInTheGamesProfile) {
     CHECK(PresentModeVrrText(L"Composed: Copy with GPU", L"Composed: Flip") ==
           L". Windows composes Flatline's window and the game is hidden, so G-SYNC for full screen only can't set the refresh");
     CHECK(PresentModeVrrText(L"", L"").empty());
+}
+
+TEST(GsyncStaysOnWhereMotionClarityCantRun) {
+    // 2.23 (issue 95): picking a mode took G-SYNC away in Vulkan games too, where motion clarity can't run.
+    for (const auto error : {kMotionErrorApi, kMotionErrorQueue, kMotionErrorFormat, kMotionErrorSharing}) CHECK(MotionCantRunInGame(MotionState::Unsupported, error));
+    // The player can change these, or the next run may go better: G-SYNC stays off for it.
+    for (const auto error : {kMotionErrorFullscreen, kMotionErrorLateLoad, kMotionErrorNoVsync, kMotionErrorSlow, kMotionErrorUnsteady, kMotionErrorNoTiming, kMotionErrorMisses})
+        CHECK(!MotionCantRunInGame(MotionState::Unsupported, error));
+    // The last reason stays in the block while it runs.
+    CHECK(!MotionCantRunInGame(MotionState::Running, kMotionErrorApi));
+    CHECK(!MotionCantRunInGame(MotionState::Off, kMotionErrorApi));
+    CHECK(MotionDriverText(true, true, false, false, true, 0) == L"Flatline leaves G-SYNC on in this game.");
+    CHECK(MotionDriverText(true, true, false, false, true, 4) == L"Flatline leaves G-SYNC on in this game. Restart the game to get G-SYNC back.");
+    CHECK(MotionDriverText(true, true, true, false, true, 4).find(L"Apps that flicker") != std::wstring::npos);   // The user's own choice stays.
+    CHECK(MotionFixedRefreshText(true, false, false, true, 4) ==
+          L"Fixed refresh: not set in this game's NVIDIA profile. Motion clarity can't run in this game, so G-SYNC stays on");
 }
 
 TEST(MotionTellsAPauseOnlyWhenItLastsAndIsntThePlayers) {
@@ -1021,15 +1037,15 @@ TEST(MotionTellsAPauseOnlyWhenItLastsAndIsntThePlayers) {
 
 TEST(MotionTabSaysWhatFlatlineChangedInTheDriver) {
     // 1.84 (EeK): motion clarity must say exactly what it changes, and where.
-    const auto set = MotionDriverText(true, true, true, true, true);
+    const auto set = MotionDriverText(true, true, true, true, false, 0);
     CHECK(set.find(L"G-SYNC is off in this game's NVIDIA profile (Monitor Technology: Fixed Refresh)") != std::wstring::npos);
     CHECK(set.find(L"It comes back when you pick Off.") != std::wstring::npos);
     CHECK(set.find(L"Restart the game once") != std::wstring::npos);
-    CHECK(MotionDriverText(true, true, true, true, false).find(L"Restart") == std::wstring::npos);
-    CHECK(MotionDriverText(true, true, true, false, false).find(L"from G-SYNC > Apps that flicker") != std::wstring::npos);
-    CHECK(MotionDriverText(true, true, false, false, false).find(L"G-SYNC is still on for this game") != std::wstring::npos);
-    CHECK(MotionDriverText(true, false, false, false, false).find(L"Turns G-SYNC off in this game's NVIDIA profile, and back on when you pick Off.") != std::wstring::npos);
-    CHECK(MotionDriverText(false, true, false, false, false).empty());   // No NVIDIA: nothing to say.
+    CHECK(MotionDriverText(true, true, true, true, false, 4).find(L"Restart") == std::wstring::npos);
+    CHECK(MotionDriverText(true, true, true, false, false, 4).find(L"from G-SYNC > Apps that flicker") != std::wstring::npos);
+    CHECK(MotionDriverText(true, true, false, false, false, 0).find(L"G-SYNC is still on for this game") != std::wstring::npos);
+    CHECK(MotionDriverText(true, false, false, false, false, 0).find(L"Turns G-SYNC off in this game's NVIDIA profile, and back on when you pick Off.") != std::wstring::npos);
+    CHECK(MotionDriverText(false, true, false, false, false, -1).empty());   // No NVIDIA: nothing to say.
     CHECK(MotionGamesText({}) == L"none");
     CHECK(MotionGamesText({{L"screamer.exe", L"CRT beam"}, {L"game.exe", L"Black frames"}}) == L"game.exe (Black frames), screamer.exe (CRT beam)");
 }

@@ -859,6 +859,14 @@ void ReadChainOutput(IDXGISwapChain* chain, DXGI_FORMAT format, int& encoding, d
     fullFrameNits = encoding && haveDesc ? desc.MaxFullFrameLuminance : 0.0;
 }
 
+HRESULT CallPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters, PresentFn present, Present1Fn present1) {
+    if (present1) {
+        DXGI_PRESENT_PARAMETERS none{};
+        return present1(static_cast<IDXGISwapChain1*>(swapChain), syncInterval, flags, parameters ? parameters : &none);
+    }
+    return present(swapChain, syncInterval, flags);
+}
+
 void NoteQueue(ID3D12CommandQueue* queue) { t_lastQueue = queue; }
 ID3D12CommandQueue* LastQueue() { return t_lastQueue; }
 
@@ -887,23 +895,23 @@ bool Present(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXG
     // Motion clarity: the frame goes to the presenter, which draws the fixes for
     // HDR games with it. While it isn't running (starting, the game's window not
     // in front, not supported here) the frame is presented as usual, below.
+    // A present with DO_NOT_WAIT may be refused, and the game then sends the same frame again: it would be handed
+    // over, or graded, twice. Once Flatline has taken a frame, its present waits instead, so it is never refused (2.23).
+    const UINT waits = flags & ~static_cast<UINT>(DXGI_PRESENT_DO_NOT_WAIT);
     if (Enabled()) {
         g_presenterUsed = true;
-        // DO_NOT_WAIT may be refused and sent again: the frame would be handed over
-        // twice. A game that presents that way runs as usual, and the Motion tab says so.
-        if (flags & DXGI_PRESENT_DO_NOT_WAIT) NoteUnsupported(core::kMotionApiNone, core::kMotionErrorFormat);
-        else if (presenter::Submit(swapChain, syncInterval, flags, parameters, present, present1, result)) return true;
+        if (presenter::Submit(swapChain, syncInterval, waits, parameters, present, present1, result)) return true;
     }
     if (HdrFixWanted()) {
         // 1.42: the fixes are drawn into the game's frame and it is presented as
         // the game asked (VRR, tearing and its own sync interval kept).
-        // DO_NOT_WAIT may be refused and sent again: grading it twice would apply the fixes twice.
-        if (flags & (DXGI_PRESENT_DO_NOT_WAIT | DXGI_PRESENT_TEST)) return false;
+        if (flags & DXGI_PRESENT_TEST) return false;
         Engine* engine = EnsureEngine(swapChain);
         if (!engine) return false;   // EnsureEngine wrote why.
         engine->chain = swapChain;
-        GradeFrame(*engine);
-        return false;   // The caller presents the frame.
+        if (GradeFrame(*engine) == GradeResult::None || waits == flags) return false;   // The caller presents the frame.
+        result = CallPresent(swapChain, syncInterval, waits, parameters, present, present1);
+        return true;
     }
     g_gradeFailed = nullptr;
     WriteHdrFixState(core::kHdrFixOff);

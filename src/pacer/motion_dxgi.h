@@ -37,6 +37,9 @@ bool Present(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXG
              PresentFn present, Present1Fn present1, HRESULT& result);
 
 // Shared with motion clarity's presenter (motion_presenter.cpp):
+// The game's own present call: Present1 when it was called with parameters.
+HRESULT CallPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters,
+                    PresentFn present, Present1Fn present1);
 // The typeless family of a back buffer format, and the view that reads its raw values.
 bool FormatFamily(DXGI_FORMAT format, DXGI_FORMAT& typeless, DXGI_FORMAT& view);
 // Compiles an entry point of motion_shader.h (d3dcompiler_47.dll, loaded on first use).

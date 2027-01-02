@@ -507,7 +507,7 @@ enum class MotionStep : int32_t {
 enum MotionApi : uint32_t {
     kMotionApiNone = 0,
     kMotionApiD3D9 = 9,       // 1.25.
-    kMotionApiD3D10 = 10,     // 1.29, PacerBlock::presentApi only (motion clarity has no Direct3D 10 engine).
+    kMotionApiD3D10 = 10,     // 1.29. Motion clarity has no Direct3D 10 engine.
     kMotionApiD3D11 = 11,
     kMotionApiD3D12 = 12,
     kMotionApiVulkan = 20,    // 1.25.
@@ -534,6 +534,12 @@ enum MotionError : int32_t {
 };
 constexpr bool MotionCheckEnded(int32_t error) {
     return error == kMotionErrorUnsteady || error == kMotionErrorNoTiming || error == kMotionErrorNoStandby || error == kMotionErrorMisses;
+}
+
+// 2.23: motion clarity can't run in this game however often it is tried. Not exclusive fullscreen, a late join, a slow
+// card or a check of the display that ended: the player can change those, or the next run may go better.
+constexpr bool MotionCantRunInGame(MotionState state, int32_t error) {
+    return state == MotionState::Unsupported && (error == kMotionErrorApi || error == kMotionErrorQueue || error == kMotionErrorFormat || error == kMotionErrorSharing);
 }
 
 enum PacerUpscaler : uint32_t {

@@ -1,4 +1,4 @@
-﻿/*
+/*
  * Hacker Disassembler Engine 32 C
  * Copyright (c) 2008-2009, Vyacheslav Patkov.
  * All rights reserved.
@@ -86,7 +86,7 @@ unsigned int hde32_disasm(const void *code, hde32s *hs)
 
         hs->opcode = c;
         if (c == 0xc5) {
-            NEED(3);
+            NEED(2);
             map = 1;
             p++;
         } else if (c == 0x62) {
@@ -100,7 +100,7 @@ unsigned int hde32_disasm(const void *code, hde32s *hs)
             map = *p & 0x07;
             p += 3;
         } else {
-            NEED(4);
+            NEED(3);
             map = *p & 0x1f;
             p += 2;
         }
@@ -143,12 +143,6 @@ unsigned int hde32_disasm(const void *code, hde32s *hs)
             case 5: case 6:             /* half-precision maps, EVEX only */
                 if (c != 0x62)
                     hs->flags |= F_ERROR | F_ERROR_OPCODE;
-                else if (map == 5 && (opcode == 0x08 || opcode == 0x0a ||
-                                      opcode == 0x26 || opcode == 0x27 ||
-                                      opcode == 0x56 || opcode == 0x57 ||
-                                      opcode == 0x66 || opcode == 0x67 ||
-                                      opcode == 0xc2))
-                    cflags |= C_IMM8;   /* the 0F 3A forms of that map */
                 break;
             default:
                 hs->flags |= F_ERROR | F_ERROR_OPCODE;
@@ -198,12 +192,15 @@ unsigned int hde32_disasm(const void *code, hde32s *hs)
                              mand == PRE_NONE))) {
             ;                           /* ud2 and getsec take no operand */
         } else if (map0f && (opcode == 0xa6 || opcode == 0xa7 ||
-                                   opcode == 0xb9 || opcode == 0xff)) {
-            cflags = C_MODRM;           /* PadLock, ud1 and ud0 */
+                                   opcode == 0xb9)) {
+            cflags = C_MODRM;           /* PadLock and ud1 */
         } else {
             hs->flags |= F_ERROR | F_ERROR_OPCODE;
-            if (map0f && (opcode & -3) == 0x24)
-                cflags = C_MODRM;       /* the test registers: shape only */
+            /* Shape only, not a claim to know the opcode: the test
+             * registers, and ud0, whose ModR/M byte only some processors
+             * consume. Its length cannot be right for every one of them. */
+            if (map0f && ((opcode & -3) == 0x24 || opcode == 0xff))
+                cflags = C_MODRM;
         }
     }
 
