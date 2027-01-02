@@ -5,6 +5,41 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.26
+### Stable
+none
+
+### Experimental
+- Hide tearing now gives DirectX 9 and Vulkan games whole frames too, so nothing tears there either. Before, they always used the tear line
+- If a Vulkan game or a fullscreen DirectX 9 game already runs when you turn it on, it may need one restart. Point at the switch to see what it does now
+- Tested with simulated screens and software graphics drivers so far. If a game tears, stutters or doesn't start, turn Hide tearing off for it and send a report
+- Fixed: Flatline's cap let go for half a second when a Vulkan game changed its resolution or window
+
+## 2.25
+### Stable
+none
+
+### Experimental
+- New: Settings > General > View > Expanded opens a wider window with the settings side by side. Compact, the window you know, stays the default
+- Motion tab: the running game has its own switch beside its name, replacing the switch for all games. Games where motion clarity was off stay off
+- Motion tab: your other games are in a list with a switch each. Sort it by last played, name or date added, and show all games, or only those on or off
+- Click a game in that list to change its settings without starting it
+- Motion tab: display type, gamma, Split screen and strobing are now under Display settings
+- The Alt+M shortcut moved to Settings > Shortcuts
+- A tidier window: explanations moved into tooltips, so point at a setting to read about it. Warnings and things you need to act on stay on screen
+- "Learn more" links appear only where a tooltip isn't enough, and the Guide link is in Settings > About
+- Switches no longer have the word "On" or "Off" beside them. Screen readers still say it
+- "Not a game" is now called "Ignore"
+- In Settings > Detection, "Ignored apps" and "Never ignored" are lists of check boxes instead of text boxes. Your lists are kept
+- "Apps that flicker" on the G-SYNC tab is now "Flicker fix", with a switch for each app. Your apps are kept
+- "Prefer layered on DXGI swapchain" is now a switch
+- Features that load into the game show one short line: "Warning: may trigger anti-cheat in online games"
+- HDR tab: shorter names, such as Brighter and Peak
+- Lower the cap is now a switch, and its fps box shows only while it is on
+- Radeon Chill cap is now a switch (AMD cards, still not tried on a real one)
+- Fixed: after a shortcut or the tray menu opened another tab, the keyboard still went to a control on the old one
+- Still being tested, off by default: Lower the cap and Hide tearing (Overview, under Pacing); CPU temperature (Overlay tab); Radeon Chill cap and Flicker fix, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+
 ## 2.24
 ### Stable
 none

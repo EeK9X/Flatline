@@ -209,6 +209,7 @@ struct StartRequest {
     MotionRequest motion;
     SdrHdrRequest sdrHdr;
     core::DriverPacingRequest driverPacing = core::DriverPacingRequest::Off;
+    bool wholeFrames = false;   // 2.26: Hide tearing.
 };
 
 // FlatlinePacer.dll is next to Flatline.exe.

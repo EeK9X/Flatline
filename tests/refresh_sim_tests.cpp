@@ -43,9 +43,9 @@ double LowFrequencySwing(const std::vector<double>& light, double sampleHz, doub
 struct Mode { const char* name; int shaderScan; };
 const Mode kModes[]{
     {"black frames", 0},
-    {"CRT beam, whole screen at once", kShaderScanKeepColors},
-    {"CRT beam, top to bottom", kShaderScanKeepColors + kShaderScanRolling},
-    {"CRT beam, top to bottom, sharper", kShaderScanKeepColors + kShaderScanRolling + kShaderScanSharp},
+    {"CRT Beam, whole screen at once", kShaderScanKeepColors},
+    {"CRT Beam, top to bottom", kShaderScanKeepColors + kShaderScanRolling},
+    {"CRT Beam, top to bottom, sharper", kShaderScanKeepColors + kShaderScanRolling + kShaderScanSharp},
 };
 
 // A 60 fps game on every display the task names. Where 60 fps is no whole

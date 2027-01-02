@@ -116,3 +116,8 @@ TEST(ToggleListItemAddsAndRemoves) {
     CHECK(ToggleListItem(empty, L"x.exe"));
     CHECK(empty == L"x.exe");
 }
+
+TEST(ListItemsKeepTheNamesAsWritten) {
+    CHECK(ListItems(L" A.exe, b.EXE;\r\nc d.exe,, ") == (std::vector<std::wstring>{L"A.exe", L"b.EXE", L"c d.exe"}));
+    CHECK(ListItems(L"").empty());
+}

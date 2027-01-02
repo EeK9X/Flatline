@@ -38,21 +38,24 @@ struct Mode {
     bool operator==(const Mode& o) const { return !wcscmp(device, o.device) && hz == o.hz && shown == o.shown && all == o.all; }
 };
 
+struct Best { HWND window = nullptr; LONG area = 0; };
+BOOL CALLBACK Bigger(HWND window, LPARAM context) {
+    DWORD owner = 0;
+    RECT r{};
+    auto& best = *reinterpret_cast<Best*>(context);
+    if (GetWindowThreadProcessId(window, &owner) && owner == GetCurrentProcessId() && IsWindowVisible(window) && GetWindowRect(window, &r))
+        if (const LONG area = (r.right - r.left) * (r.bottom - r.top); area > best.area) best = {window, area};
+    return TRUE;
+}
+
 HWND GameWindow() {
     static HWND last = nullptr;
     DWORD pid = 0;
     if (const HWND front = GetForegroundWindow(); front && GetWindowThreadProcessId(front, &pid) && pid == GetCurrentProcessId()) return last = front;
     if (last && IsWindow(last)) return last;
     // In the background from the start: its biggest window.
-    struct Best { HWND window = nullptr; LONG area = 0; } best;
-    EnumWindows([](HWND window, LPARAM context) -> BOOL {
-        DWORD owner = 0;
-        RECT r{};
-        auto& best = *reinterpret_cast<Best*>(context);
-        if (GetWindowThreadProcessId(window, &owner) && owner == GetCurrentProcessId() && IsWindowVisible(window) && GetWindowRect(window, &r))
-            if (const LONG area = (r.right - r.left) * (r.bottom - r.top); area > best.area) best = {window, area};
-        return TRUE;
-    }, reinterpret_cast<LPARAM>(&best));
+    Best best;
+    EnumWindows(&Bigger, reinterpret_cast<LPARAM>(&best));
     return last = best.window;
 }
 

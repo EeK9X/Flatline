@@ -31,6 +31,7 @@ bool g_earlyMotionSet = false;
 MotionRequest g_earlyMotion;
 SdrHdrRequest g_sdrHdr;   // 1.43: for the attached game, written when its DLL answers.
 core::DriverPacingRequest g_driverPacing = core::DriverPacingRequest::Off;   // Likewise (2.22): a Vulkan game's device is made for it.
+bool g_earlyWhole = false;   // Likewise (2.26): Hide tearing, for a Vulkan game's swap chain and a DirectX 9 game's device.
 
 void SetSdrHdrLocked(core::PacerBlock* b, DWORD processId) {
     if (!b || b->dllVersion < 14300) return;
@@ -288,17 +289,19 @@ void Worker(uint64_t generation, DWORD processId, bool allowAntiCheat, bool earl
         const auto dll = DllPath(wow64);
         std::error_code ec;
         if (!std::filesystem::exists(dll, ec)) { Finish(generation, HostState::Failed, dll.filename().wstring() + L" is missing. Keep it next to Flatline.exe.", {}, nullptr, nullptr); return; }
-        HANDLE hdr = nullptr, nvidia = nullptr;
+        HANDLE hdr = nullptr, nvidia = nullptr, tear = nullptr;
         {
             std::lock_guard lock(g_mutex);
             const auto ask = [&](const wchar_t* prefix) { return CreateEventW(nullptr, TRUE, FALSE, (std::wstring(prefix) + std::to_wstring(processId)).c_str()); };
             if (generation == g_generation && g_sdrHdr.on && g_sdrHdr.holdGame) hdr = ask(core::kPacerHdrPrefix);
             if (generation == g_generation && g_driverPacing == core::DriverPacingRequest::On) nvidia = ask(core::kPacerNvidiaPrefix);
+            if (generation == g_generation && g_earlyWhole) tear = ask(core::kPacerTearPrefix);
         }
         std::wstring error;
         const bool loaded = LoadDll(processId, wow64, dll, error);
         if (hdr) CloseHandle(hdr);
         if (nvidia) CloseHandle(nvidia);
+        if (tear) CloseHandle(tear);
         if (!loaded) { Finish(generation, HostState::Failed, error, {}, nullptr, nullptr); return; }
         for (int i = 0; i < 40 && !OpenBlock(processId, mapping, block); ++i) Sleep(50);
         if (!block) { Finish(generation, HostState::Failed, L"The limiter loaded but didn't answer.", {}, nullptr, nullptr); return; }
@@ -383,6 +386,7 @@ void Attach(DWORD processId, bool allowAntiCheat, const StartRequest* starting) 
     g_earlyMotion = request.motion;
     g_sdrHdr = request.sdrHdr;
     g_driverPacing = request.driverPacing;
+    g_earlyWhole = request.wholeFrames;
     const uint64_t generation = ++g_generation;
     std::thread(Worker, generation, processId, allowAntiCheat, starting != nullptr).detach();
 }

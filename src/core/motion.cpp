@@ -178,11 +178,11 @@ MotionNotice MotionNoticeFor(int32_t state, int32_t told) {
 
 const wchar_t* MotionModeName(MotionMode mode) {
     switch (mode) {
-    case MotionMode::CrtBeam: return L"CRT beam";
+    case MotionMode::CrtBeam: return L"CRT Beam";
     case MotionMode::Pulsar: return L"Pulsar-style";
-    case MotionMode::Steady: return L"Steady motion";
-    case MotionMode::Display: return L"Display strobing";
-    default: return L"Black frames";
+    case MotionMode::Steady: return L"Steady Motion";
+    case MotionMode::Display: return L"Display Strobing";
+    default: return L"Black Frames";
     }
 }
 
@@ -256,10 +256,10 @@ std::wstring MotionWaitLength(uint32_t seconds) {
 
 std::wstring MotionEndedText(int32_t error) {
     switch (error) {
-    case kMotionErrorUnsteady: return L"Off: your display keeps missing refreshes, so it would flicker. Steady motion works without flashing.";
-    case kMotionErrorNoTiming: return L"Off: this display doesn't report when it shows each picture. Steady motion works without that.";
-    case kMotionErrorNoStandby: return L"Off: Flatline can't keep a normal picture ready here in case the PC stops for a moment. Try Steady motion.";
-    case kMotionErrorMisses: return L"Off until the game restarts: your display missed a refresh three times. Try Steady motion.";
+    case kMotionErrorUnsteady: return L"Off: your display keeps missing refreshes, so it would flicker. Steady Motion works without flashing.";
+    case kMotionErrorNoTiming: return L"Off: this display doesn't report when it shows each picture. Steady Motion works without that.";
+    case kMotionErrorNoStandby: return L"Off: Flatline can't keep a normal picture ready here in case the PC stops for a moment. Try Steady Motion.";
+    case kMotionErrorMisses: return L"Off until the game restarts: your display missed a refresh three times. Try Steady Motion.";
     default: return {};
     }
 }
@@ -270,7 +270,7 @@ std::wstring MotionEndedNotice(int32_t error, bool needsRestart) {
 
 std::wstring MotionEndedStatus(int32_t error) {
     const auto text = MotionEndedText(error);
-    return text.empty() || error == kMotionErrorMisses ? text : text + L" To check again, pick Off, then the mode.";
+    return text.empty() || error == kMotionErrorMisses ? text : text + L" To check again, turn it off and on.";
 }
 
 std::wstring PresentModeVrrText(const std::wstring& ownModel, const std::wstring& gameModel) {
@@ -374,7 +374,7 @@ std::wstring MotionReportText(const MotionReport& r) {
            (r.selfPaced ? L", the game sets its own pace" : L"") + L"\n";
     if (r.steady && r.dllVersion >= kMotionSteadyDll) {
         const auto cost = SteadyCostText(r.steadyCompareMicros, r.steadyShowMicros);
-        out += L"  Steady motion: " + std::to_wstring(r.steadyAdvanced) + L" pictures moved on to their refresh, " + std::to_wstring(r.steadyRepeats) +
+        out += L"  Steady Motion: " + std::to_wstring(r.steadyAdvanced) + L" pictures moved on to their refresh, " + std::to_wstring(r.steadyRepeats) +
                L" game frames that were the one before again, " + std::to_wstring(r.steadyCuts) + (r.dllVersion < kMotionPaceDll ? std::wstring(L" shown as they were (a cut, a menu or a hitch).")
                     : L" shown as they were (a cut or a flash) and " + std::to_wstring(r.steadyTorn) + L" after a hitch, " + std::to_wstring(r.steadyLate) + L" pictures too late for their refresh.") + (cost.empty() ? L"" : L" " + cost) + L"\n";
     }
@@ -448,31 +448,12 @@ std::wstring MotionReportText(const MotionReport& r) {
     return out;
 }
 
-std::wstring MotionDriverText(bool nvidia, bool on, bool fixed, bool byMotion, bool cantRun, int64_t gsyncAppAtStart) {
-    if (!nvidia) return L"";
-    if (fixed && byMotion)
-        return std::wstring(L"G-SYNC is off in this game's NVIDIA profile (Monitor Technology: Fixed Refresh). It comes back when you pick Off.") +
-               (MotionNeedsGameRestart(gsyncAppAtStart, fixed) ? L" Restart the game once so it applies." : L"");
-    if (fixed) return L"G-SYNC is off in this game's NVIDIA profile, from G-SYNC > Apps that flicker.";
-    if (on && cantRun) return std::wstring(L"Flatline leaves G-SYNC on in this game.") + (gsyncAppAtStart == 4 ? L" Restart the game to get G-SYNC back." : L"");
-    if (on) return L"G-SYNC is still on for this game. Turn motion clarity off and on again to turn it off.";
-    return L"Turns G-SYNC off in this game's NVIDIA profile, and back on when you pick Off.";
-}
-
-std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstring>>& gameAndMode) {
-    auto sorted = gameAndMode;
-    std::sort(sorted.begin(), sorted.end());
-    std::wstring out;
-    for (const auto& [game, mode] : sorted) out += (out.empty() ? L"" : L", ") + game + L" (" + mode + L")";
-    return out.empty() ? L"none" : out;
-}
-
 std::wstring MotionFixedRefreshText(bool nvidia, bool fixed, bool byMotion, bool cantRun, int64_t gsyncAppAtStart) {
     if (!nvidia) return L"Fixed refresh: not set (needs an NVIDIA graphics card and driver)";
     if (!fixed && cantRun) return L"Fixed refresh: not set in this game's NVIDIA profile. Motion clarity can't run in this game, so G-SYNC stays on";
     if (!fixed) return L"Fixed refresh: not set in this game's NVIDIA profile, so G-SYNC can set the refresh. Turn motion clarity off and on for this game to set it";
     std::wstring out = byMotion ? L"Fixed refresh: set in this game's NVIDIA profile for motion clarity"
-                                : L"Fixed refresh: set in this game's NVIDIA profile (from Apps that flicker)";
+                                : L"Fixed refresh: set in this game's NVIDIA profile (from Flicker fix)";
     if (MotionNeedsGameRestart(gsyncAppAtStart, fixed)) out += L"; the game started before that, so G-SYNC runs until it is restarted";
     else if (gsyncAppAtStart == 4) out += L"; on since the game started";   // VRR_APP_OVERRIDE: Fixed Refresh.
     return out;

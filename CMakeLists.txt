@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 2.24 LANGUAGES C CXX)
+project(Flatline VERSION 2.26 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -67,6 +67,7 @@ add_library(spikebuster_core STATIC
     src/core/reflex.cpp
     src/core/refresh_pacing.cpp
     src/core/display_strobe.cpp
+    src/core/motion_list.cpp
     src/core/strobe_guard.cpp
     src/core/steady_motion.cpp
     src/core/motion_capture_check.cpp
@@ -127,6 +128,8 @@ if(WIN32)
         src/core/load_cap.cpp
         src/core/tear_hide.cpp
         src/pacer/display_clock.cpp
+        src/pacer/present_mode.cpp
+        src/pacer/whole_frames.cpp
         src/core/driver_pacing.cpp
         src/pacer/nv_sleep.cpp
         src/pacer/nv_sleep_nvapi.cpp
@@ -313,7 +316,7 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
     target_include_directories(flatline_ui_test PRIVATE third_party/vulkan/include)
     target_compile_definitions(flatline_ui_test PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00)
     target_compile_options(flatline_ui_test PRIVATE /W4 /WX /EHsc /utf-8 /permissive-)
-    target_link_libraries(flatline_ui_test PRIVATE dwmapi shell32 ole32 oleaut32 user32 gdi32)
+    target_link_libraries(flatline_ui_test PRIVATE dwmapi shell32 ole32 oleaut32 oleacc user32 gdi32)
     target_compile_features(flatline_ui_test PRIVATE cxx_std_20)
     # Stand-in AMD and Intel driver for the UI test's --other-gpu run. Not shipped.
     add_library(fake_gpu_driver SHARED tests/ui/fake_gpu_driver.cpp)
@@ -420,6 +423,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/pacer_tests.cpp
         tests/game_filter_tests.cpp
         tests/motion_tests.cpp
+        tests/motion_list_tests.cpp
         tests/refresh_sim_tests.cpp
         tests/steady_pace_tests.cpp
         tests/standby_queue_tests.cpp
@@ -438,9 +442,12 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/driver_pacing_tests.cpp
         tests/auto_pacing_tests.cpp
         tests/tear_hide_tests.cpp
+        tests/present_mode_tests.cpp
+        src/pacer/present_mode.cpp
         tests/property_tests.cpp
     )
     target_link_libraries(spikebuster_tests PRIVATE spikebuster_core)
+    target_include_directories(spikebuster_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
     if(TARGET flatline_linux)
         target_sources(spikebuster_tests PRIVATE tests/linux/launch_tests.cpp tests/linux/store_tests.cpp)
         target_link_libraries(spikebuster_tests PRIVATE flatline_linux)

@@ -47,7 +47,7 @@ std::wstring OtherGpuStatus(const OtherGpu& gpu, int vrrMinHz);
 // Lines for the report file.
 std::wstring OtherGpuReport(const OtherGpu& gpu);
 
-// Apps that flicker on AMD: FreeSync goes off a moment after a listed app comes to the front and back
+// Flicker fix on AMD: FreeSync goes off a moment after a listed app comes to the front and back
 // on a little later than it leaves, so quick switches between windows don't blank the screen.
 // Milliseconds to wait, 0 when nothing has to change. `offOn`: display FreeSync is off on now (empty:
 // none); `wanted`: display it should be off on (empty: none).

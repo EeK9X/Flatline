@@ -77,7 +77,7 @@ namespace {
 #define FLATLINE_TEST_VK_INSTANCE(X) \
     X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceMemoryProperties) \
     X(vkCreateDevice) X(vkGetDeviceProcAddr) X(vkCreateWin32SurfaceKHR) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) \
-    X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR)
+    X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR)
 #define FLATLINE_TEST_VK_DEVICE(X) \
     X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) \
     X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) X(vkQueueSubmit) X(vkCreateCommandPool) X(vkDestroyCommandPool) X(vkAllocateCommandBuffers) \
@@ -107,7 +107,10 @@ public:
                L"\nvkPresents=" + std::to_wstring(presents_) + L"\nvkAcquireFailures=" + std::to_wstring(acquireFailures_) +
                L"\nvkLastAcquire=" + std::to_wstring(lastAcquire_) + L"\nvkLastPresentError=" + std::to_wstring(lastPresentError_);
     }
-    bool Init(HWND window, int width, int height) {
+    bool Init(HWND window, int width, int height, VkGame game) {
+        game_ = game;
+        width_ = width;
+        height_ = height;
         motionApi = core::kMotionApiVulkan;
         name = L"Vulkan";
         HMODULE loader = LoadSystemDll(L"vulkan-1.dll");
@@ -117,11 +120,12 @@ public:
         if (!createInstance) return Fail(L"Vulkan isn't installed.");
         VkApplicationInfo app{VK_STRUCTURE_TYPE_APPLICATION_INFO};
         app.pApplicationName = "Flatline motion test";
-        app.apiVersion = VK_API_VERSION_1_0;
-        const char* extensions[]{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME};
+        app.apiVersion = game_ == VkGame::TearingNamed ? VK_API_VERSION_1_1 : VK_API_VERSION_1_0;
+        const bool named = game_ == VkGame::TearingNamed;
+        const char* extensions[]{VK_KHR_SURFACE_EXTENSION_NAME, VK_KHR_WIN32_SURFACE_EXTENSION_NAME, VK_KHR_GET_SURFACE_CAPABILITIES_2_EXTENSION_NAME, VK_EXT_SURFACE_MAINTENANCE_1_EXTENSION_NAME};
         VkInstanceCreateInfo instanceInfo{VK_STRUCTURE_TYPE_INSTANCE_CREATE_INFO};
         instanceInfo.pApplicationInfo = &app;
-        instanceInfo.enabledExtensionCount = 2;
+        instanceInfo.enabledExtensionCount = named ? 4 : 2;
         instanceInfo.ppEnabledExtensionNames = extensions;
         if (createInstance(&instanceInfo, nullptr, &instance_) != VK_SUCCESS) return Fail(L"Couldn't start Vulkan.");
 #define FLATLINE_LOAD(fn) fn = reinterpret_cast<PFN_##fn>(getInstanceProc(instance_, #fn)); if (!fn) return Fail(L"Vulkan is incomplete (" #fn ").");
@@ -154,11 +158,15 @@ public:
         queueInfo.queueFamilyIndex = family_;
         queueInfo.queueCount = 1;
         queueInfo.pQueuePriorities = &priority;
-        const char* deviceExtensions[]{VK_KHR_SWAPCHAIN_EXTENSION_NAME};
+        const char* deviceExtensions[]{VK_KHR_SWAPCHAIN_EXTENSION_NAME, VK_EXT_SWAPCHAIN_MAINTENANCE_1_EXTENSION_NAME};
+        VkPhysicalDeviceSwapchainMaintenance1FeaturesEXT maintenance{};
+        maintenance.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SWAPCHAIN_MAINTENANCE_1_FEATURES_EXT;
+        maintenance.swapchainMaintenance1 = VK_TRUE;
         VkDeviceCreateInfo deviceInfo{VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO};
         deviceInfo.queueCreateInfoCount = 1;
         deviceInfo.pQueueCreateInfos = &queueInfo;
-        deviceInfo.enabledExtensionCount = 1;
+        if (named) deviceInfo.pNext = &maintenance;
+        deviceInfo.enabledExtensionCount = named ? 2 : 1;
         deviceInfo.ppEnabledExtensionNames = deviceExtensions;
         if (vkCreateDevice(physical_, &deviceInfo, nullptr, &device_) != VK_SUCCESS) return Fail(L"Couldn't start the Vulkan device.");
 #define FLATLINE_LOAD(fn) fn = reinterpret_cast<PFN_##fn>(vkGetDeviceProcAddr(device_, #fn)); if (!fn) return Fail(L"Vulkan is incomplete (" #fn ").");
@@ -177,31 +185,14 @@ public:
         for (const auto& f : list)
             if ((f.format == VK_FORMAT_B8G8R8A8_UNORM || f.format == VK_FORMAT_R8G8B8A8_UNORM) && f.colorSpace == VK_COLOR_SPACE_SRGB_NONLINEAR_KHR) { chosen = f; break; }
         format_ = chosen.format;
-        VkSurfaceCapabilitiesKHR caps{};
-        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps);
-        extent_ = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent : VkExtent2D{static_cast<uint32_t>(width), static_cast<uint32_t>(height)};
-        uint32_t images = std::max<uint32_t>(caps.minImageCount, 3);
-        if (caps.maxImageCount) images = std::min(images, caps.maxImageCount);
-        VkSwapchainCreateInfoKHR swapInfo{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
-        swapInfo.surface = surface_;
-        swapInfo.minImageCount = images;
-        swapInfo.imageFormat = chosen.format;
-        swapInfo.imageColorSpace = chosen.colorSpace;
-        swapInfo.imageExtent = extent_;
-        swapInfo.imageArrayLayers = 1;
-        // As most games ask: render target only. FlatlinePacer.dll adds what it needs.
-        swapInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT);
-        swapInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
-        swapInfo.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
-        swapInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
-        swapInfo.presentMode = VK_PRESENT_MODE_FIFO_KHR;
-        swapInfo.clipped = VK_TRUE;
-        canText_ = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) != 0;
-        if (vkCreateSwapchainKHR(device_, &swapInfo, nullptr, &swapchain_) != VK_SUCCESS) return Fail(L"Couldn't make the Vulkan swap chain.");
-        uint32_t imageCount = 0;
-        vkGetSwapchainImagesKHR(device_, swapchain_, &imageCount, nullptr);
-        images_.resize(imageCount);
-        vkGetSwapchainImagesKHR(device_, swapchain_, &imageCount, images_.data());
+        colorSpace_ = chosen.colorSpace;
+        if (game_ != VkGame::VSync) {
+            uint32_t modes = 0;
+            vkGetPhysicalDeviceSurfacePresentModesKHR(physical_, surface_, &modes, nullptr);
+            std::vector<VkPresentModeKHR> offered(modes);
+            if (modes) vkGetPhysicalDeviceSurfacePresentModesKHR(physical_, surface_, &modes, offered.data());
+            if (std::find(offered.begin(), offered.end(), VK_PRESENT_MODE_IMMEDIATE_KHR) == offered.end()) return Fail(L"This Vulkan driver always waits for the refresh.");
+        }
 
         VkAttachmentDescription attachment{};
         attachment.format = format_;
@@ -231,6 +222,62 @@ public:
         pass.dependencyCount = 1;
         pass.pDependencies = &dependency;
         if (vkCreateRenderPass(device_, &pass, nullptr, &renderPass_) != VK_SUCCESS) return Fail(L"Couldn't set up Vulkan drawing.");
+        if (!MakeChain()) return false;
+        VkSemaphoreCreateInfo semaphore{VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO};
+        VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
+        poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
+        poolInfo.queueFamilyIndex = family_;
+        if (vkCreateCommandPool(device_, &poolInfo, nullptr, &pool_) != VK_SUCCESS) return Fail(L"Couldn't set up Vulkan drawing.");
+        VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
+        allocate.commandPool = pool_;
+        allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+        allocate.commandBufferCount = kFrames;
+        VkCommandBuffer buffers[kFrames]{};
+        if (vkAllocateCommandBuffers(device_, &allocate, buffers) != VK_SUCCESS) return Fail(L"Couldn't set up Vulkan drawing.");
+        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
+        fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
+        for (int i = 0; i < kFrames; ++i) {
+            frames_[i].cmd = buffers[i];
+            if (vkCreateFence(device_, &fence, nullptr, &frames_[i].fence) != VK_SUCCESS ||
+                vkCreateSemaphore(device_, &semaphore, nullptr, &frames_[i].acquired) != VK_SUCCESS) return Fail(L"Couldn't set up Vulkan drawing.");
+        }
+        return true;
+    }
+
+    // The swap chain and what draws on its images; `old`: in place of this one.
+    bool MakeChain(VkSwapchainKHR old = VK_NULL_HANDLE) {
+        VkSurfaceCapabilitiesKHR caps{};
+        vkGetPhysicalDeviceSurfaceCapabilitiesKHR(physical_, surface_, &caps);
+        extent_ = caps.currentExtent.width != UINT32_MAX ? caps.currentExtent : VkExtent2D{static_cast<uint32_t>(width_), static_cast<uint32_t>(height_)};
+        uint32_t images = std::max<uint32_t>(caps.minImageCount, 3);
+        if (caps.maxImageCount) images = std::min(images, caps.maxImageCount);
+        VkSwapchainCreateInfoKHR swapInfo{VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR};
+        swapInfo.surface = surface_;
+        swapInfo.minImageCount = images;
+        swapInfo.imageFormat = format_;
+        swapInfo.imageColorSpace = colorSpace_;
+        swapInfo.imageExtent = extent_;
+        swapInfo.imageArrayLayers = 1;
+        // As most games ask: render target only. FlatlinePacer.dll adds what it needs.
+        swapInfo.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT);
+        swapInfo.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        swapInfo.preTransform = (caps.supportedTransforms & VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR) ? VK_SURFACE_TRANSFORM_IDENTITY_BIT_KHR : caps.currentTransform;
+        swapInfo.compositeAlpha = VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR;
+        swapInfo.presentMode = game_ != VkGame::VSync ? VK_PRESENT_MODE_IMMEDIATE_KHR : VK_PRESENT_MODE_FIFO_KHR;
+        swapInfo.clipped = VK_TRUE;
+        swapInfo.oldSwapchain = old;
+        const VkPresentModeKHR both[]{VK_PRESENT_MODE_IMMEDIATE_KHR, VK_PRESENT_MODE_FIFO_KHR};
+        VkSwapchainPresentModesCreateInfoEXT list{};
+        list.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODES_CREATE_INFO_EXT;
+        list.presentModeCount = 2;
+        list.pPresentModes = both;
+        if (game_ == VkGame::TearingNamed) swapInfo.pNext = &list;
+        canText_ = (caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_DST_BIT) != 0;
+        if (vkCreateSwapchainKHR(device_, &swapInfo, nullptr, &swapchain_) != VK_SUCCESS) return Fail(L"Couldn't make the Vulkan swap chain.");
+        uint32_t imageCount = 0;
+        vkGetSwapchainImagesKHR(device_, swapchain_, &imageCount, nullptr);
+        images_.resize(imageCount);
+        vkGetSwapchainImagesKHR(device_, swapchain_, &imageCount, images_.data());
         views_.resize(images_.size());
         framebuffers_.resize(images_.size());
         rendered_.resize(images_.size());
@@ -252,24 +299,16 @@ public:
             if (vkCreateFramebuffer(device_, &framebuffer, nullptr, &framebuffers_[i]) != VK_SUCCESS) return Fail(L"Couldn't set up Vulkan drawing.");
             if (vkCreateSemaphore(device_, &semaphore, nullptr, &rendered_[i]) != VK_SUCCESS) return Fail(L"Couldn't set up Vulkan drawing.");
         }
-        VkCommandPoolCreateInfo poolInfo{VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO};
-        poolInfo.flags = VK_COMMAND_POOL_CREATE_RESET_COMMAND_BUFFER_BIT;
-        poolInfo.queueFamilyIndex = family_;
-        if (vkCreateCommandPool(device_, &poolInfo, nullptr, &pool_) != VK_SUCCESS) return Fail(L"Couldn't set up Vulkan drawing.");
-        VkCommandBufferAllocateInfo allocate{VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO};
-        allocate.commandPool = pool_;
-        allocate.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
-        allocate.commandBufferCount = kFrames;
-        VkCommandBuffer buffers[kFrames]{};
-        if (vkAllocateCommandBuffers(device_, &allocate, buffers) != VK_SUCCESS) return Fail(L"Couldn't set up Vulkan drawing.");
-        VkFenceCreateInfo fence{VK_STRUCTURE_TYPE_FENCE_CREATE_INFO};
-        fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
-        for (int i = 0; i < kFrames; ++i) {
-            frames_[i].cmd = buffers[i];
-            if (vkCreateFence(device_, &fence, nullptr, &frames_[i].fence) != VK_SUCCESS ||
-                vkCreateSemaphore(device_, &semaphore, nullptr, &frames_[i].acquired) != VK_SUCCESS) return Fail(L"Couldn't set up Vulkan drawing.");
-        }
         return true;
+    }
+
+    void FreeChain() {
+        for (auto s : rendered_) if (s) vkDestroySemaphore(device_, s, nullptr);
+        for (auto f : framebuffers_) if (f) vkDestroyFramebuffer(device_, f, nullptr);
+        for (auto v : views_) if (v) vkDestroyImageView(device_, v, nullptr);
+        rendered_.clear();
+        framebuffers_.clear();
+        views_.clear();
     }
 
     ~RendererVk() override {
@@ -282,9 +321,7 @@ public:
                 if (f.acquired) vkDestroySemaphore(device_, f.acquired, nullptr);
             }
             if (pool_) vkDestroyCommandPool(device_, pool_, nullptr);
-            for (auto s : rendered_) if (s) vkDestroySemaphore(device_, s, nullptr);
-            for (auto f : framebuffers_) if (f) vkDestroyFramebuffer(device_, f, nullptr);
-            for (auto v : views_) if (v) vkDestroyImageView(device_, v, nullptr);
+            FreeChain();
             if (renderPass_) vkDestroyRenderPass(device_, renderPass_, nullptr);
             if (swapchain_) vkDestroySwapchainKHR(device_, swapchain_, nullptr);
             vkDestroyDevice(device_, nullptr);
@@ -363,11 +400,25 @@ public:
         present.swapchainCount = 1;
         present.pSwapchains = &swapchain_;
         present.pImageIndices = &image_;
+        const VkPresentModeKHR atOnce = VK_PRESENT_MODE_IMMEDIATE_KHR;
+        VkSwapchainPresentModeInfoEXT named{};
+        named.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT;
+        named.swapchainCount = 1;
+        named.pPresentModes = &atOnce;
+        if (game_ == VkGame::TearingNamed) present.pNext = &named;
         r = vkQueuePresentKHR(queue_, &present);
         ++presents_;
         if (r < 0) lastPresentError_ = r;
         // Off: show each frame for two refreshes, as the other renderers do.
         if (interval > 1 && r >= 0) RepeatFrame();
+        if (r == VK_SUBOPTIMAL_KHR && game_ == VkGame::Tearing) {   // As games do.
+            vkDeviceWaitIdle(device_);
+            FreeChain();
+            const VkSwapchainKHR old = swapchain_;
+            if (!MakeChain(old)) return VK_ERROR_INITIALIZATION_FAILED;
+            vkDestroySwapchainKHR(device_, old, nullptr);
+            ++remade;
+        }
         return r == VK_SUBOPTIMAL_KHR ? 0 : r;
     }
 
@@ -469,6 +520,9 @@ private:
     VkQueue queue_ = VK_NULL_HANDLE;
     VkPhysicalDeviceMemoryProperties memory_{};
     VkFormat format_ = VK_FORMAT_UNDEFINED;
+    VkColorSpaceKHR colorSpace_ = VK_COLOR_SPACE_SRGB_NONLINEAR_KHR;
+    VkGame game_ = VkGame::VSync;
+    int width_ = 0, height_ = 0;
     VkExtent2D extent_{};
     VkSwapchainKHR swapchain_ = VK_NULL_HANDLE;
     std::vector<VkImage> images_;
@@ -499,7 +553,7 @@ long g_lastDeviceRelease = -1;
 
 class RendererD3D9 final : public Renderer {
 public:
-    bool Init(HWND window, int width, int height, bool ex, bool vsync) {
+    bool Init(HWND window, int width, int height, bool ex, bool vsync, bool fullscreen) {
         motionApi = core::kMotionApiD3D9;
         name = ex ? L"Direct3D 9Ex" : L"Direct3D 9";
         HMODULE module = LoadSystemDll(L"d3d9.dll");
@@ -511,7 +565,7 @@ public:
         pp.BackBufferCount = 2;
         pp.SwapEffect = D3DSWAPEFFECT_DISCARD;
         pp.hDeviceWindow = window;
-        pp.Windowed = TRUE;
+        pp.Windowed = !fullscreen;
         // Like a game with V-SYNC off when asked: motion clarity turns it on.
         pp.PresentationInterval = vsync ? D3DPRESENT_INTERVAL_ONE : D3DPRESENT_INTERVAL_IMMEDIATE;
         const DWORD behavior = D3DCREATE_HARDWARE_VERTEXPROCESSING | D3DCREATE_FPU_PRESERVE;
@@ -523,8 +577,10 @@ public:
             if (!create || FAILED(create(D3D_SDK_VERSION, &d3d)) || !d3d) return Fail(L"Direct3D 9Ex is missing.");
             d3d_ = d3d;
             IDirect3DDevice9Ex* device = nullptr;
-            hr = d3d->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window, behavior, &pp, nullptr, &device);
-            if (FAILED(hr)) hr = d3d->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window, (behavior & ~D3DCREATE_HARDWARE_VERTEXPROCESSING) | D3DCREATE_SOFTWARE_VERTEXPROCESSING, &pp, nullptr, &device);
+            D3DDISPLAYMODEEX mode{sizeof(mode), static_cast<UINT>(width), static_cast<UINT>(height), 0, pp.BackBufferFormat, D3DSCANLINEORDERING_PROGRESSIVE};
+            D3DDISPLAYMODEEX* const shown = fullscreen ? &mode : nullptr;
+            hr = d3d->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window, behavior, &pp, shown, &device);
+            if (FAILED(hr)) hr = d3d->CreateDeviceEx(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, window, (behavior & ~D3DCREATE_HARDWARE_VERTEXPROCESSING) | D3DCREATE_SOFTWARE_VERTEXPROCESSING, &pp, shown, &device);
             device_ = device;
         } else {
             using CreateFn = IDirect3D9*(WINAPI*)(UINT);
@@ -552,7 +608,18 @@ public:
         // none, so a failure means something else (Flatline) held some.
         if (text_) { text_->Release(); text_ = nullptr; }
         D3DPRESENT_PARAMETERS pp = pp_;
-        return device_->Reset(&pp);
+        const HRESULT hr = device_->Reset(&pp);
+        if (SUCCEEDED(hr) && pp.PresentationInterval != pp_.PresentationInterval) return E_UNEXPECTED;   // The game's own words came back changed.
+        return hr;
+    }
+
+    bool WaitsForRefresh() override {
+        IDirect3DSwapChain9* chain = nullptr;
+        D3DPRESENT_PARAMETERS now{};
+        if (FAILED(device_->GetSwapChain(0, &chain)) || !chain) return false;
+        const bool known = SUCCEEDED(chain->GetPresentParameters(&now));
+        chain->Release();
+        return known && now.PresentationInterval != D3DPRESENT_INTERVAL_IMMEDIATE;
     }
 
     bool Draw(const std::vector<Layer>& layers) override {
@@ -781,15 +848,15 @@ private:
 
 long LastDeviceRelease() { return g_lastDeviceRelease; }
 
-std::unique_ptr<Renderer> MakeVulkan(HWND window, int width, int height, std::wstring& error) {
+std::unique_ptr<Renderer> MakeVulkan(HWND window, int width, int height, std::wstring& error, VkGame game) {
     auto r = std::make_unique<RendererVk>();
-    if (!r->Init(window, width, height)) { error = r->error; return nullptr; }
+    if (!r->Init(window, width, height, game)) { error = r->error; return nullptr; }
     return r;
 }
 
-std::unique_ptr<Renderer> MakeD3D9(HWND window, int width, int height, bool ex, bool vsync, std::wstring& error) {
+std::unique_ptr<Renderer> MakeD3D9(HWND window, int width, int height, bool ex, bool vsync, std::wstring& error, bool fullscreen) {
     auto r = std::make_unique<RendererD3D9>();
-    if (!r->Init(window, width, height, ex, vsync)) { error = r->error; return nullptr; }
+    if (!r->Init(window, width, height, ex, vsync, fullscreen)) { error = r->error; return nullptr; }
     return r;
 }
 

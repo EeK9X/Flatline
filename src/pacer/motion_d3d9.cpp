@@ -12,6 +12,7 @@
 #include "pacer/motion_loop.h"
 #include "pacer/nv_sleep.h"
 #include "pacer/shader_compiler.h"
+#include "pacer/whole_frames.h"
 
 namespace flatline::motion::d3d9 {
 namespace {
@@ -376,20 +377,26 @@ bool HookSlot(Slots& slots, void* target, void* const* detours) {
     return false;
 }
 
-// 1.60: motion clarity doesn't run on Direct3D 9, so the game's own V-SYNC
-// choice is left alone (before, a device made with a mode on was made to wait).
-void WantVsync(D3DPRESENT_PARAMETERS* params, DWORD behavior, D3DPRESENT_PARAMETERS& copy, D3DPRESENT_PARAMETERS*& use) {
-    (void)behavior;
-    (void)copy;
-    use = params;
-}
-
 // Direct3D writes the sizes it picked back into the game's parameters.
 void GiveBack(D3DPRESENT_PARAMETERS* params, const D3DPRESENT_PARAMETERS& copy, const D3DPRESENT_PARAMETERS* used) {
     if (!params || used != &copy) return;
     const UINT interval = params->PresentationInterval;
     *params = copy;
     params->PresentationInterval = interval;
+}
+
+// 2.26: makes or resets a device, waiting for the refresh where Hide tearing wants it (whole_frames.h). If that fails, the
+// game's own way, as if Flatline weren't there.
+template <typename Call>
+HRESULT WithWholeFrames(D3DPRESENT_PARAMETERS* params, DWORD behavior, const Call& call) {
+    D3DPRESENT_PARAMETERS copy{};
+    D3DPRESENT_PARAMETERS* const use = whole::D3D9Parameters(params, (behavior & D3DCREATE_ADAPTERGROUP_DEVICE) != 0, copy);
+    HRESULT hr = call(use);
+    if (use == params) return hr;
+    if (SUCCEEDED(hr)) { GiveBack(params, copy, use); return hr; }
+    hr = call(params);
+    if (SUCCEEDED(hr)) whole::D3D9Refused();
+    return hr;
 }
 
 using CreateDeviceFn = HRESULT(STDMETHODCALLTYPE*)(IDirect3D9*, UINT, D3DDEVTYPE, HWND, DWORD, D3DPRESENT_PARAMETERS*, IDirect3DDevice9**);
@@ -400,23 +407,23 @@ using ReleaseFn = ULONG(STDMETHODCALLTYPE*)(IUnknown*);
 
 template <int N>
 HRESULT STDMETHODCALLTYPE CreateDeviceDetour(IDirect3D9* d3d, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD behavior, D3DPRESENT_PARAMETERS* params, IDirect3DDevice9** device) {
-    D3DPRESENT_PARAMETERS copy{};
-    D3DPRESENT_PARAMETERS* use = nullptr;
-    WantVsync(params, behavior, copy, use);
-    const HRESULT hr = reinterpret_cast<CreateDeviceFn>(g_createSlots.original[N])(d3d, adapter, type, focus, behavior, use, device);
-    GiveBack(params, copy, use);
-    return hr;
+    return WithWholeFrames(params, behavior, [&](D3DPRESENT_PARAMETERS* use) {
+        return reinterpret_cast<CreateDeviceFn>(g_createSlots.original[N])(d3d, adapter, type, focus, behavior, use, device);
+    });
 }
 
 template <int N>
 HRESULT STDMETHODCALLTYPE CreateDeviceExDetour(IDirect3D9Ex* d3d, UINT adapter, D3DDEVTYPE type, HWND focus, DWORD behavior, D3DPRESENT_PARAMETERS* params,
                                                D3DDISPLAYMODEEX* mode, IDirect3DDevice9Ex** device) {
-    D3DPRESENT_PARAMETERS copy{};
-    D3DPRESENT_PARAMETERS* use = nullptr;
-    WantVsync(params, behavior, copy, use);
-    const HRESULT hr = reinterpret_cast<CreateDeviceExFn>(g_createExSlots.original[N])(d3d, adapter, type, focus, behavior, use, mode, device);
-    GiveBack(params, copy, use);
-    return hr;
+    return WithWholeFrames(params, behavior, [&](D3DPRESENT_PARAMETERS* use) {
+        return reinterpret_cast<CreateDeviceExFn>(g_createExSlots.original[N])(d3d, adapter, type, focus, behavior, use, mode, device);
+    });
+}
+
+// One for several displays takes a list of parameters, also in a Reset.
+DWORD BehaviorOf(IDirect3DDevice9* device) {
+    D3DDEVICE_CREATION_PARAMETERS made{};
+    return device && SUCCEEDED(device->GetCreationParameters(&made)) ? made.BehaviorFlags : static_cast<DWORD>(D3DCREATE_ADAPTERGROUP_DEVICE);
 }
 
 // Before a Reset: let go of Flatline's video memory on this device.
@@ -433,23 +440,13 @@ void BeforeReset(IDirect3DDevice9* device) {
 template <int N>
 HRESULT STDMETHODCALLTYPE ResetDetour(IDirect3DDevice9* device, D3DPRESENT_PARAMETERS* params) {
     BeforeReset(device);
-    D3DPRESENT_PARAMETERS copy{};
-    D3DPRESENT_PARAMETERS* use = nullptr;
-    WantVsync(params, 0, copy, use);
-    const HRESULT hr = reinterpret_cast<ResetFn>(g_resetSlots.original[N])(device, use);
-    GiveBack(params, copy, use);
-    return hr;
+    return WithWholeFrames(params, BehaviorOf(device), [&](D3DPRESENT_PARAMETERS* use) { return reinterpret_cast<ResetFn>(g_resetSlots.original[N])(device, use); });
 }
 
 template <int N>
 HRESULT STDMETHODCALLTYPE ResetExDetour(IDirect3DDevice9Ex* device, D3DPRESENT_PARAMETERS* params, D3DDISPLAYMODEEX* mode) {
     BeforeReset(device);
-    D3DPRESENT_PARAMETERS copy{};
-    D3DPRESENT_PARAMETERS* use = nullptr;
-    WantVsync(params, 0, copy, use);
-    const HRESULT hr = reinterpret_cast<ResetExFn>(g_resetExSlots.original[N])(device, use, mode);
-    GiveBack(params, copy, use);
-    return hr;
+    return WithWholeFrames(params, BehaviorOf(device), [&](D3DPRESENT_PARAMETERS* use) { return reinterpret_cast<ResetExFn>(g_resetExSlots.original[N])(device, use, mode); });
 }
 
 // The game let go of its device and only Flatline's objects hold it: free them

@@ -282,6 +282,7 @@ TEST(WholeFramesAreNeverRefusedOrTorn) {
 TEST(HideTearingSaysWhyItDoesNothing) {
     const auto text = [](TearHideBlock block, TearHideState state) { return std::wstring(TearHideText(block, state, true, false)); };
     CHECK(text(TearHideBlock::None, TearHideState::Varies).find(L"G-SYNC") != std::wstring::npos);
+    CHECK(text(TearHideBlock::None, TearHideState::TearLineOnce).find(L"restart the game") != std::wstring::npos);
     CHECK(text(TearHideBlock::NvidiaPacing, TearHideState::Off).find(L"NVIDIA pacing") != std::wstring::npos);
     CHECK(std::wstring(TearHideText(TearHideBlock::None, TearHideState::Off, true, true)).find(L"Restart") == 0);
 }

@@ -70,6 +70,12 @@ struct GameRule {
     // 1.31: 120 = run the display at 120 Hz for 60 fps while the game runs (the
     // "60 fps · display at 120 Hz" choice, or Auto settled on it: motionFps 0).
     int motionHz = 0;
+    // 2.25: the mode it goes back to when it is turned on again (0: motion clarity was never on here), and when that first
+    // was. Times are minutes since 1970; 0: not known.
+    int motionKept = 0;
+    int motionAdded = 0;
+    int lastPlayed = 0;          // Noted for the games in the Motion tab's list only.
+    std::wstring name{};         // The exe as Windows writes it ("Game.exe"), for that list.
     // 1.42: fixes for games with their own HDR (core/hdr_fix.h). Off by default.
     bool hdrFix = false;
     bool hdrBlackFloor = true;   // Gamma 2.2 shadows.
@@ -99,7 +105,7 @@ struct GameRule {
 
     bool LoadsFeatures() const { return motionMode != 0 || hdrFix || sdrHdr; }
     // "Flatline anyway" is for the limiter only: the features that load too start off and ask on their own.
-    void AllowLimiterDespiteAntiCheat() { antiCheatOverride = true; motionMode = 0; hdrFix = sdrHdr = false; }
+    void AllowLimiterDespiteAntiCheat() { antiCheatOverride = true; if (motionMode) motionKept = motionMode; motionMode = 0; hdrFix = sdrHdr = false; }
 };
 
 // Per-app profile file (Profiles\Apps\<exe>.ini), one key per line:
@@ -113,6 +119,7 @@ struct GameRule {
 //   join-at-start=0|1 (1.81)
 //   load-cap=0|1  load-cap-low=90 (1.90)
 //   hide-tearing=0|1 (2.24)
+//   motion-kept=off|black-frames|...  motion-added=0  last-played=0  name=Game.exe (2.25)
 //   load-told=0|1 (2.01)
 //   sdr-hdr-highlights=off|normal|bright-colors (1.51)
 //   sdr-hdr-colors=100 to 200, percent (2.19)

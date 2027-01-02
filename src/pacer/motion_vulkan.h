@@ -28,9 +28,11 @@ namespace flatline::motion::vulkan {
 using HookFn = bool (*)(void* target, void* detour, void** original);
 // Hooks a device's vkQueuePresentKHR into the limiter's present hook.
 using HookPresentFn = bool (*)(void* target);
+// 2.26: a swap chain is over (destroyed, or replaced by a new one): the next one is paced from its first frame.
+using ChainOverFn = void (*)(VkSwapchainKHR chain);
 
 // Hooks the Vulkan loader (vulkan-1.dll, loaded). Safe to call more than once.
-bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent);
+bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent, ChainOverFn chainOver);
 
 // What the app and the presenter tell a swap chain by.
 inline void* SwapchainKey(VkSwapchainKHR swapchain) { return reinterpret_cast<void*>(static_cast<uintptr_t>((uint64_t)(swapchain))); }

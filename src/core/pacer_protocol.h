@@ -369,6 +369,8 @@ constexpr const wchar_t* kPacerWakePrefix = L"Local\\FlatlinePacerWake.";
 constexpr const wchar_t* kPacerHdrPrefix = L"Local\\FlatlinePacerHdr.";
 // 2.22: the same for driverPacing, which a Vulkan game's device is made for.
 constexpr const wchar_t* kPacerNvidiaPrefix = L"Local\\FlatlinePacerNvidia.";
+// 2.26: and for tearHide (whole frames), which a Vulkan game's swap chain and a Direct3D 9 game's device are made for.
+constexpr const wchar_t* kPacerTearPrefix = L"Local\\FlatlinePacerTear.";
 
 // What FlatlinePacer.dll does with SDR to HDR (PacerBlock::sdrHdrState).
 enum SdrHdrState : int32_t {

@@ -125,23 +125,25 @@ TEST(PresentMethodNamesAndSuggestion) {
     CHECK(std::wstring(PresentMethodName(1)) == L"Prefer layered on DXGI swapchain");
     CHECK(std::wstring(PresentMethodName(2)) == L"Auto");
     CHECK(std::wstring(PresentMethodName(7)) == L"Unknown");
-    // Auto and Prefer native get the suggestion and point at the check box; layered doesn't.
-    for (int value : {0, 2}) {
-        const auto text = PresentMethodStatus(value);
-        CHECK(text.find(L"is better") != std::wstring::npos);
-        CHECK(text.find(L"check the box below") != std::wstring::npos);
-        CHECK(text.find(PresentMethodName(value)) != std::wstring::npos);
-    }
+    // Anything but layered: the switch is there and says it all.
+    for (int value : {0, 2, 7}) CHECK(PresentMethodStatus(value).empty());
     // One sentence on screen: at most 15 words, whatever the driver says.
     for (int value : {-1, 0, 1, 2, 7}) {
         std::wistringstream words(PresentMethodStatus(value));
         CHECK(std::distance(std::istream_iterator<std::wstring, wchar_t>(words), {}) <= 15);
     }
     CHECK(PresentMethodStatus(1).find(L"best setting") != std::wstring::npos);
-    // EeK (2026-12-10): with the best setting already on, say plainly that it is set and why there's no button.
+    // EeK (2026-12-10): with the best setting already on, say plainly that it is set and why there's no switch.
     CHECK(PresentMethodStatus(1).find(L"Already set") != std::wstring::npos);
-    CHECK(PresentMethodStatus(1).find(L"no button") != std::wstring::npos);
+    CHECK(PresentMethodStatus(1).find(L"no switch") != std::wstring::npos);
     CHECK(PresentMethodStatus(1).find(L"is better") == std::wstring::npos);
     CHECK(PresentMethodStatus(-1).find(L"NVIDIA driver") != std::wstring::npos);
     CHECK(EndSentences(PresentMethodTip()) == PresentMethodTip());
+}
+
+TEST(FrameDoublingsTooltipNamesTheDisplaysOwnNumbers) {
+    CHECK(FrameDoublingTip(144, 48, kFrameSplitDefault) == L"On your 144 Hz display it starts below 52.5 FPS (NVIDIA default) or 48 FPS (Only when needed).");
+    CHECK(FrameDoublingTip(144, 48, kFrameSplitLowest) == FrameDoublingTip(144, 48, kFrameSplitDefault));
+    CHECK(FrameDoublingTip(144, 48, 0x80000000u).find(L"Only when needed). Now: ") != std::wstring::npos);   // Another tool's value.
+    CHECK(FrameDoublingTip(0, 48, kFrameSplitDefault) == GsyncTweakFor(GsyncTweakId::FrameDoubling).tip);   // No display read yet.
 }

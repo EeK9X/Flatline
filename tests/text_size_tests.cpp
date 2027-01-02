@@ -39,3 +39,13 @@ TEST(SliderPositionsAreClamped) {
     CHECK_EQ(TextSizeAtStop(5), 150);
     CHECK_EQ(TextSizeAtStop(99), 150);
 }
+
+// The expanded view opens where it fits, if need be a little smaller, and else the compact one does.
+TEST(TheExpandedViewNeedsFourFifthsOfItsWidth) {
+    CHECK(ViewFits(1920, 720, 80));
+    CHECK(ViewFits(720, 720, 80));
+    CHECK(ViewFits(576, 720, 80));
+    CHECK(!ViewFits(575, 720, 80));
+    CHECK(ViewFits(3840, 2160, 80));    // A 4K TV at 300%.
+    CHECK(!ViewFits(1366, 2160, 80));
+}

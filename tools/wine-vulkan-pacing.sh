@@ -14,16 +14,7 @@ mkdir -p "$work"
 source tools/wine-pacer-dll.sh "$work" || exit 100
 x86_64-w64-mingw32-g++ "${flags[@]}" -static -o "$work/pacing_test.exe" tests/vulkan_pacing/pacing_test.cpp \
   src/app/motion_test_render.cpp src/core/motion.cpp -luser32 -lgdi32 -luuid || exit 100
-g++ -std=c++20 -O1 -fPIC -shared -fvisibility=hidden -o "$work/libstandin_driver.so" tests/vulkan_pacing/standin_driver.cpp -pthread || exit 100
-cp tests/vulkan_pacing/layer.json "$work/"
-
-# Wine runs without this shell's environment, so the layer goes where the Vulkan loader always looks, for this run only.
-layers=$HOME/.local/share/vulkan/implicit_layer.d
-manifest=$layers/flatline_test_standin.json
-log=/tmp/flatline-standin.log
-mkdir -p "$layers"
-trap 'rm -f "$manifest"' EXIT
-sed "s|\./libstandin_driver.so|$work/libstandin_driver.so|" "$work/layer.json" > "$manifest"
+source tools/wine-standin-driver.sh "$work" || exit 100
 
 export DISPLAY=${DISPLAY:-:96}
 pgrep -f "Xvfb $DISPLAY" >/dev/null || { Xvfb "$DISPLAY" -screen 0 1280x800x24 >/dev/null 2>&1 & sleep 2; }

@@ -138,10 +138,10 @@ TEST(PumboSourcePeakBecomesTheGamesPeak) {
 TEST(PumboColorMethodsBecomeBrightColors) {
     const auto luma = ImportReShadePreset("Techniques=AdvancedAutoHDR@AdvancedAutoHDR.fx\n[AdvancedAutoHDR.fx]\nAUTO_HDR_METHOD=1\n");
     CHECK(luma.sdrHdrHighlights == 1);
-    CHECK(Has(luma.applied, L"Highlights: Brighter highlights"));
+    CHECK(Has(luma.applied, L"Highlights: Brighter"));
     const auto blend = ImportReShadePreset("Techniques=AdvancedAutoHDR@AdvancedAutoHDR.fx\n[AdvancedAutoHDR.fx]\nAUTO_HDR_METHOD=6\n");
     CHECK(blend.sdrHdrHighlights == 2);
-    CHECK(Has(blend.applied, L"Highlights: Highlights and colors"));
+    CHECK(Has(blend.applied, L"Highlights: Brighter with colors"));
     GameRule rule;
     ApplyPresetImport(blend, rule);
     CHECK(rule.sdrHdr && rule.sdrHdrHighlights == 2);
