@@ -8,10 +8,10 @@ description: Use before each commit in Flatline, and when asked to check that Fl
 Proves the golden paths in `docs/golden-paths.md` still hold. It adds to the tests and never replaces them.
 
 1. Quick check (always, about a minute):
-   `bash tools/lint.sh && cmake --build build --parallel && ctest --test-dir build --output-on-failure 2>&1 | tail -5`
+   `set -o pipefail; bash tools/lint.sh && cmake --build build --parallel && ctest --test-dir build --output-on-failure 2>&1 | tail -5`
    (configure once with `cmake -S . -B build -DCMAKE_BUILD_TYPE=Release`).
 2. Walk in the real app (when the change touches `src/app`, `tests/ui` or anything a user sees):
-   `tools/wine-ui.sh 2>&1 | tail -8`. It takes CI's Windows build of this commit, builds the UI test from this
+   `set -o pipefail; tools/wine-ui.sh 2>&1 | tail -8`. It takes CI's Windows build of this commit, builds the UI test from this
    checkout and drives the app under Wine: first start, every tab, both themes, text sizes, About, update
    channel, Check at startup, restart, uninstall. Exit code 0 means every check passed except the known Wine
    differences it lists as `wine-only`.

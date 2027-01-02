@@ -190,7 +190,12 @@ IDXGIFactory2* MakeFactory() {
 // DXGI swap chains: presents with the sync interval.
 class RendererDxgi : public Renderer {
 public:
-    long Present(int interval) override { return swapChain ? swapChain->Present(static_cast<UINT>(interval), 0) : E_FAIL; }
+    long Present(int interval) override {
+        if (!swapChain) return E_FAIL;
+        HRESULT hr = S_OK;
+        while ((hr = swapChain->Present(static_cast<UINT>(interval), noWait ? DXGI_PRESENT_DO_NOT_WAIT : 0)) == DXGI_ERROR_WAS_STILL_DRAWING) Sleep(1);
+        return hr;
+    }
     IDXGISwapChain1* swapChain = nullptr;
     // Waits for the display's next refresh.
     void WaitRefresh() {
@@ -950,6 +955,7 @@ enum Variant {
     kAnyRate = 15,     // 1.97: strobing a game that runs at a rate of its own.
     kGame = 16,        // 1.98: exactly as in a game: only measuring, then allowed to strobe while it runs. Nothing may go dark before the proof.
     kWaits = 17,       // 2.00: steady motion on a display that waits for pictures (G-SYNC or VRR), as core::SteadyPace has to handle it.
+    kNoWait = 18,      // 2.23: a game that presents with DO_NOT_WAIT. Mode 0: the fixes for HDR games, in an HDR game like that.
 };
 
 // 1.89: what the screen itself shows at one point, from Windows' own picture of the desktop.
@@ -1004,11 +1010,12 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const bool compare = variant == kSplit;
     const bool check = variant == kCheck, noSync = variant == kNoSync;
     const bool freeze = variant >= kFreeze && variant <= kFreezeBare, ease = variant == kEase, anyRate = variant == kAnyRate, game = variant == kGame;
-    const bool flat = variant >= kFlat && !noSync && !anyRate && mode != core::MotionMode::Steady;   // The check run too: an even gray picture, to see it unchanged.
+    const bool flat = variant >= kFlat && variant != kNoWait && !noSync && !anyRate && mode != core::MotionMode::Steady;   // The check run too: an even gray picture, to see it unchanged.
     const bool stalls = variant == kStalls;
     const int crtScan = variant == kGlobal || variant == kFlatGlobal ? static_cast<int>(core::CrtScan::Global)
                       : variant == kSharp || variant == kFlatSharp ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
-    const bool hdr = variant == kHdr && (api == Api::D3D11 || api == Api::D3D12);
+    const bool fixes = variant == kNoWait && mode == core::MotionMode::Off;
+    const bool hdr = (variant == kHdr || fixes) && (api == Api::D3D11 || api == Api::D3D12);
     // 1.60: Direct3D 11 and 12 with black frames or CRT beam. Everything else must say so and leave the game alone.
     const bool steady = mode == core::MotionMode::Steady;   // 1.97: a picture of its own on every refresh.
     const bool supported = (api == Api::D3D11 || api == Api::D3D12) && (mode == core::MotionMode::BlackFrames || mode == core::MotionMode::CrtBeam || steady);
@@ -1032,7 +1039,27 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n";
         return 10;
     }
+    renderer->noWait = variant == kNoWait;
     double x = 0;
+    if (fixes) {
+        block->hdrFixOn = 1;
+        block->hdrFixWhiteNits = 200;
+        block->hdrFixBrightnessPct = 100;
+        block->motionSequence = block->motionSequence + 1;
+        long worst = 0;
+        for (int frame = 0; frame < 60 && Pump(); ++frame) {
+            renderer->Draw(Pattern(w, h, x += 6.0, 0, false, false));
+            worst = std::min(worst, renderer->Present(1));
+        }
+        const int32_t fixState = block->hdrFixState;
+        const bool ok = worst >= 0 && fixState == core::kHdrFixRunning;
+        out << L"api=" << ApiArg(api) << L"\nhdrFixState=" << fixState << L"\nworstPresent=0x" << std::hex << static_cast<unsigned>(worst) << std::dec;
+        if (!ok) out << L"\nFAIL: the fixes for HDR games didn't run";
+        out << L"\npass=" << (ok ? 1 : 0) << L"\n";
+        renderer.reset();
+        DestroyWindow(window);
+        return ok ? 0 : 5;
+    }
     LARGE_INTEGER freq{}, start{}, end{};
     QueryPerformanceFrequency(&freq);
     QueryPerformanceCounter(&start);
@@ -1291,7 +1318,10 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         need(endState == static_cast<int32_t>(core::MotionState::Unsupported), L"an unsupported game wasn't reported as unsupported");
         need(overlayChain == 0, L"the presenter started in an unsupported game");
         need(endShows == 0 && endSubmits == 0, L"frames were counted as shown in an unsupported game");
-        if (mode != core::MotionMode::Pulsar) need(endError == static_cast<int32_t>(core::kMotionErrorApi), L"the wrong reason was given for an unsupported game");
+        if (mode != core::MotionMode::Pulsar) {
+            need(endError == static_cast<int32_t>(core::kMotionErrorApi), L"the wrong reason was given for an unsupported game");
+            need(block->motionApi == renderer->motionApi, L"the wrong graphics API was named for an unsupported game");
+        }
     } else {
         if (steady) {
             // 1.97: it darkens nothing, so a build that may not strobe runs it as well.
@@ -2040,8 +2070,9 @@ int RunSelfTest(const std::wstring& commandLine) {
                      // 1.89: a presenter that freezes while strobing.
                      {L"d3d11", 1, kFreeze}, {L"d3d11", 1, kFreezeNoSync}, {L"d3d11", 1, kFreezeBare}, {L"d3d11", 1, kEase},
                      {L"d3d11", 1, kGame}, {L"d3d12", 2, kGame},   // 1.98.
+                     {L"d3d11", 0, kNoWait}, {L"d3d12", 0, kNoWait}, {L"d3d11", 1, kNoWait}, {L"d3d11", 4, kNoWait}, {L"d3d12", 4, kNoWait}, {L"d3d10", 1, kPlain},   // 2.23.
                      {L"vulkan", 1, kPlain}, {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
-    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits"};
+    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits", L"-no-wait"};
     // Optional second argument: only these APIs ("d3d11,d3d12").
     const std::wstring only = args.size() > 1 ? L"," + args[1] + L"," : std::wstring();
     std::wofstream summary(folder / L"results.txt");
@@ -2059,7 +2090,7 @@ int RunSelfTest(const std::wstring& commandLine) {
                                                                                : run.variant == kAnyRate ? L"|60|nohold|nosync" : run.variant == kCheck ? L"|12|check" : run.variant == kNoSync ? L"|4|nosync|lock"
                                                                                : run.variant == kFreeze ? L"|12|nohold|standby|freeze" : run.variant == kFreezeNoSync ? L"|12|nohold|nosync|standby|freeze"
                                                                                : run.variant == kFreezeBare ? L"|12|nohold|standby|freeze|bare" : run.variant == kEase ? L"|12|nohold|ease"
-                                                                               : run.variant >= kFlat ? L"|12|nohold" : L"|4"));
+                                                                               : run.variant == kNoWait ? L"|4" : run.variant >= kFlat ? L"|12|nohold" : L"|4"));
         SetEnvironmentVariableW(L"FLATLINE_MOTION_CAPTURE", run.variant == kGame ? nullptr : capture.c_str());
         std::wstring cmd = L"\"" + std::wstring(self) + L"\" --motion-selftest-run \"" + sub.wstring() + L"\" " + run.api + L" " + std::to_wstring(run.mode) + L" " + std::to_wstring(run.variant);
         STARTUPINFOW si{sizeof(si)};

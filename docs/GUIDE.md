@@ -114,7 +114,7 @@ Pictures on an OLED or LCD stay lit until the next one arrives, and your eyes sm
 
 ### What it changes on your PC
 
-On NVIDIA cards, Flatline turns G-SYNC off for each game you use it in, because the refresh rate has to stay still. It sets *Monitor Technology: Fixed Refresh* in that game's NVIDIA profile, and lists the game under **G-SYNC > Apps that flicker**. Picking **Off** for the game, unchecking the box at the top or uninstalling Flatline puts it back. The first time, restart the game.
+On NVIDIA cards, Flatline turns G-SYNC off for each game you use it in, because the refresh rate has to stay still. It sets *Monitor Technology: Fixed Refresh* in that game's NVIDIA profile, and lists the game under **G-SYNC > Apps that flicker**. Picking **Off** for the game, unchecking the box at the top or uninstalling Flatline puts it back. The first time, restart the game. Games it can't run in, such as Vulkan games, keep G-SYNC.
 
 With **60 fps · display at 120 Hz**, the display switches to 120 Hz while the game runs, then back.
 

@@ -44,6 +44,14 @@ inline ID3D11Device* Direct3D11Device(IDXGISwapChain* swapChain) {
     return d3d11;
 }
 
+// Only where Direct3D11Device has answered no: a Direct3D 10 game's swap chain.
+inline bool Direct3D10(IDXGISwapChain* swapChain) {
+    IUnknown* device = nullptr;
+    if (FAILED(swapChain->GetDevice(kIidD3D10Device, reinterpret_cast<void**>(&device))) || !device) return false;
+    device->Release();
+    return true;
+}
+
 // Flags for a CreateDeviceContextState on `device`: one made for a single thread wants its states made so too, or the call fails.
 inline UINT ContextStateFlags(ID3D11Device* device) {
     return (device->GetCreationFlags() & D3D11_CREATE_DEVICE_SINGLETHREADED) ? static_cast<UINT>(D3D11_1_CREATE_DEVICE_CONTEXT_STATE_SINGLETHREADED) : 0u;

@@ -200,7 +200,7 @@ Motion clarity was turned off in 1.56 after it flickered at random, lit only hal
 **What it supports**
 
 - DirectX 11 and 12 games in borderless or windowed mode. Exclusive fullscreen can't be covered by another window; the Motion tab says so and the game runs as usual.
-- DirectX 9, Vulkan and OpenGL games report "not supported yet" and run as usual. Pulsar-style is not offered.
+- DirectX 9, DirectX 10, Vulkan and OpenGL games report "not supported yet" and run as usual, with G-SYNC left on (2.23). Pulsar-style is not offered.
 - HDR, the bright-scene guard, split screen, the three CRT beam scans and the LCD guard work as before (same shader).
 
 **How it is checked (nobody has to watch a flickering screen)**
@@ -268,7 +268,7 @@ A perfect lock is still a 60 to 72 Hz strobe, like a CRT. It isn't safe for ever
 
 The same shader carries three fixes for games with their own HDR (core/hdr_fix.h, tested in tests/hdr_fix_tests.cpp): a gamma 2.2 black floor below the SDR reference white, a brightness factor and the BT.2390 EETF on the brightest channel (a 10,000-nit source fitted under the display's peak or a chosen peak; the other channels are scaled with it, so hue is kept). They are applied right after decoding to linear light, so motion clarity works on the fixed picture. With motion clarity off, `GradeFrame` (motion_loop.cpp) copies the game's frame, draws the fixed picture back into the same image and the game's own Present (DXGI) or Flatline's present of that image with the game's semaphores (Vulkan) shows it: no extra refreshes, no change to the sync interval. SDR frames are left alone.
 
-Details: scRGB colors outside sRGB have negative channels; the fixes grade each channel's size and keep its sign, so wide-gamut colors survive with motion clarity off. With motion clarity off, DirectX 11 and 12 keep one copy of the game's frame instead of three (the ring grows when motion clarity turns on; Vulkan always has three). Presents with `DXGI_PRESENT_DO_NOT_WAIT` or `DXGI_PRESENT_TEST` are left alone, since the game may send the same frame again. A swap chain where the fixes can't start is marked for the HDR tab only and isn't tried again until the fixes are turned off; motion clarity's own state isn't touched.
+Details: scRGB colors outside sRGB have negative channels; the fixes grade each channel's size and keep its sign, so wide-gamut colors survive with motion clarity off. With motion clarity off, DirectX 11 and 12 keep one copy of the game's frame instead of three (the ring grows when motion clarity turns on; Vulkan always has three). Presents with `DXGI_PRESENT_TEST` are left alone. A present with `DXGI_PRESENT_DO_NOT_WAIT` may be refused, and the game then sends the same frame again, so a frame Flatline has taken is presented without that flag (2.23). A swap chain where the fixes can't start is marked for the HDR tab only and isn't tried again until the fixes are turned off; motion clarity's own state isn't touched.
 
 ## SDR to HDR (1.43)
 

@@ -15,6 +15,18 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
 - Includes everything in Stable 2.24
 
+## 2.23
+### Stable
+none
+
+### Experimental
+- Fixed: motion clarity wouldn't start in some DirectX 11 and 12 games. Reported for Metroid Prime Origins, not tested in the game itself yet
+- Fixed: motion clarity turned G-SYNC off in games where it can't run, such as Vulkan games. Open the game once with Flatline running, then restart it to get G-SYNC back
+- Fixed: "Fix this game's HDR" did nothing in some DirectX 11 and 12 games
+- Fixed: the Motion tab called DirectX 10 games DirectX 12
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.19
+
 ## 2.22
 ### Stable
 none
