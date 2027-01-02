@@ -194,7 +194,7 @@ public:
     long Present(int interval) override {
         if (!swapChain) return E_FAIL;
         HRESULT hr = S_OK;
-        while ((hr = swapChain->Present(static_cast<UINT>(interval), noWait ? DXGI_PRESENT_DO_NOT_WAIT : 0)) == DXGI_ERROR_WAS_STILL_DRAWING) Sleep(1);
+        while ((hr = swapChain->Present(static_cast<UINT>(interval), noWait ? DXGI_PRESENT_DO_NOT_WAIT : 0)) == DXGI_ERROR_WAS_STILL_DRAWING) { ++refused; Sleep(1); }
         return hr;
     }
     IDXGISwapChain1* swapChain = nullptr;
@@ -1890,6 +1890,17 @@ int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine
         run(0.1);
         const int32_t offState = block->tearState;
         const Seen off = run(1);
+        // A game that sends a refused frame again: Flatline holds each frame for a refresh, so none may be refused. Asking
+        // for every 4th refresh fills the queue.
+        if (whole && api != Api::OpenGl) {
+            block->testScreenMilliHz = 50 * 1000;
+            block->tearHide = static_cast<int32_t>(core::TearHideWay::WholeFrames);
+            const bool again = reach(state, 10);
+            renderer->noWait = true;
+            for (int i = 0; i < 25; ++i) { Pump(); renderer->Draw({}); renderer->Present(4); }
+            out << L"refused=" << renderer->refused << L"\n";
+            need(again && renderer->refused == 0, L"a frame was refused and held for a refresh twice");
+        }
         out << L"steady=" << steady << L"\neveryFps=" << every.fps << L"\neveryBeforeMs=" << every.beforeMs << L"\nhalfFps=" << half.fps << L"\nhalfBeforeMs=" << half.beforeMs
             << L"\nlineFps=" << line.fps << L"\nlineBeforeMs=" << line.beforeMs << L"\nvaries=" << varies << L"\nfollowsFps=" << follows.fps << L"\noffFps=" << off.fps
             << L"\nframes=" << block->tearFrames << L"\nrepeats=" << block->tearRepeats << L"\ndrains=" << block->tearDrains << L"\n";

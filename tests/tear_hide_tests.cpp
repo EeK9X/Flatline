@@ -272,6 +272,13 @@ TEST(TwoSlowFramesAShortWhileApartDontLeaveAFrameWaiting) {
     }
 }
 
+TEST(WholeFramesAreNeverRefusedOrTorn) {
+    const auto plain = WholeFrameArguments(0, kDxgiAllowTearing | kDxgiDoNotWait | 0x4u);
+    CHECK(plain.syncInterval == 1);
+    CHECK(plain.flags == 0x4u);   // The game's other flags stay.
+    CHECK(WholeFrameArguments(2, 0).syncInterval == 2);
+}
+
 TEST(HideTearingSaysWhyItDoesNothing) {
     const auto text = [](TearHideBlock block, TearHideState state) { return std::wstring(TearHideText(block, state, true, false)); };
     CHECK(text(TearHideBlock::None, TearHideState::Varies).find(L"G-SYNC") != std::wstring::npos);
@@ -293,7 +300,7 @@ TEST(HideTearingIsSavedPerGameAndOffInOlderFiles) {
     GameRule fromProfile;
     CHECK(ReadAppProfile(WriteAppProfile(L"Game.exe", rule), exe, fromProfile));
     CHECK(fromProfile.hideTearing);
-    std::wstringstream old(L"a.exe|1|90|0|2|0|-1|0|0|0|0|1|1|0|100|0|0|1|0|0|0|1|0|90|0|100\n");   // 2.19 to 2.24.
+    std::wstringstream old(L"a.exe|1|90|0|2|0|-1|0|0|0|0|1|1|0|100|0|0|1|0|0|0|1|0|90|0|100\n");   // 2.19 to 2.23.
     loaded.Read(old);
     CHECK(!loaded.Get(L"a.exe").hideTearing);
 }

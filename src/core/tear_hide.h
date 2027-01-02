@@ -127,6 +127,15 @@ private:
     uint64_t m_repeats = 0, m_drains = 0;
 };
 
+// What a DXGI present has to say to put up whole frames only.
+constexpr uint32_t kDxgiDoNotWait = 0x8, kDxgiAllowTearing = 0x200;   // DXGI_PRESENT_*; pacer_dll.cpp checks the values.
+struct WholeFramePresent { uint32_t syncInterval, flags; };
+constexpr WholeFramePresent WholeFrameArguments(uint32_t syncInterval, uint32_t flags) {
+    // Tearing is only allowed with interval 0. DO_NOT_WAIT may be refused when the line is full, and the game then sends the
+    // same frame again: it would be held for a refresh twice.
+    return {syncInterval ? syncInterval : 1u, flags & ~(kDxgiAllowTearing | kDxgiDoNotWait)};
+}
+
 constexpr uint32_t kTearHideDll = 22400;   // FlatlinePacer.dll 2.24 and later.
 
 // What keeps Hide tearing from running in a game although its switch is on.

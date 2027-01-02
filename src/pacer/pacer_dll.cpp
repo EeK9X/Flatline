@@ -472,9 +472,11 @@ void HideReleased(core::PacerBlock* block, int64_t released) {
 }
 
 // The game's DXGI present, told to show whole frames only.
+static_assert(core::kDxgiDoNotWait == DXGI_PRESENT_DO_NOT_WAIT && core::kDxgiAllowTearing == DXGI_PRESENT_ALLOW_TEARING);
 void HideArguments(UINT& syncInterval, UINT& flags) {
-    syncInterval = std::max(1u, syncInterval);
-    flags &= ~static_cast<UINT>(DXGI_PRESENT_ALLOW_TEARING);   // Only allowed with interval 0.
+    const auto whole = core::WholeFrameArguments(syncInterval, flags);
+    syncInterval = whole.syncInterval;
+    flags = whole.flags;
 }
 
 // After it: DXGI's number for this frame.
