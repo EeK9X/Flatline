@@ -18,6 +18,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - HDR tab: shorter names, such as Brighter and Peak
 - New: press Alt+O in a game to open Flatline over it, and again to go back. Change or clear it in Settings > Shortcuts
 - Fixed: buttons, check boxes and switches flickered when the pointer moved over them
+- Fixed: after a shortcut or the tray menu opened another tab, the keyboard still went to a control on the old one
 - Fixed: "Fix this game's HDR" did nothing in some DirectX 11 and 12 games
 - Fixed: starting a game with "Make this game HDR" on now turns Windows HDR on, instead of asking you to restart every time
 
@@ -38,6 +39,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - HDR tab: shorter names, such as Brighter and Peak
 - Lower the cap is now a switch, and its fps box shows only while it is on
 - Radeon Chill cap is now a switch (AMD cards, still not tried on a real one)
+- Fixed: after a shortcut or the tray menu opened another tab, the keyboard still went to a control on the old one
 - Still being tested, off by default: Lower the cap and Hide tearing (Overview, under Pacing); CPU temperature (Overlay tab); Radeon Chill cap and Flicker fix, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
 - Includes everything in Stable 2.25
 

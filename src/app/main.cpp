@@ -5650,6 +5650,9 @@ void ShowActiveTab() {
         InvalidateRect(g_controls.tabs[static_cast<size_t>(i)], nullptr, TRUE);
     }
     if (g_activeTab != kSettingsTab) g_listedApps = {};
+    // Opened from a shortcut or the tray menu: the keys must not go to a control on the tab that was left.
+    if (const HWND focus = GetFocus(); focus && IsChild(g_settingsWindow, focus) && !IsWindowVisible(focus) && IsWindowVisible(g_settingsWindow))
+        SetFocus(g_controls.tabs[static_cast<size_t>(g_activeTab)]);
     UpdateAnalyzerRate();
 }
 
