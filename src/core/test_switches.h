@@ -9,7 +9,7 @@
 //   FLATLINE_TEST_BUILDS=<folder>          the update check reads latest*.json from this folder and never GitHub
 //                                          (a file named "limited" there: the API's hourly limit is reached)
 //   FLATLINE_TEST_HDR=<file>               a file with "on" or "off" in it stands in for the display's Windows HDR (2.11);
-//                                          a number after it: how many ms each reading takes (2.25);
+//                                          a number after it: how many ms each reading takes (2.24);
 //                                          <file>.colors beside it: "Automatically manage color for apps" (2.16);
 //                                          SDR to HDR takes the game's display for this one (2.16)
 //   FLATLINE_TEST_LINKS=<file>             web links are added to this file instead of opening the browser
