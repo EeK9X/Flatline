@@ -199,7 +199,7 @@ public:
     // 2.26, self-test: as Phosphor does. `filter`: each frame is painted over once it is drawn, and a copy from before that
     // is kept. `offer`: that copy is there for Flatline during the present.
     bool filter = false, offer = false;
-    IUnknown* unfiltered = nullptr;
+    IUnknown* unfiltered = nullptr;   // Not a reference of its own.
     // Waits for the display's next refresh.
     void WaitRefresh() {
         IDXGIOutput* output = nullptr;
@@ -247,7 +247,7 @@ public:
         if (buffer) { device_->CreateRenderTargetView(buffer, nullptr, &rtv_); buffer->Release(); }
         return rtv_ != nullptr;
     }
-    ~Renderer11() override { SafeRelease(unfiltered); SafeRelease(rtv_); SafeRelease(swapChain); SafeRelease(context_); SafeRelease(device_); }
+    ~Renderer11() override { SafeRelease(copy_); SafeRelease(rtv_); SafeRelease(swapChain); SafeRelease(context_); SafeRelease(device_); }
     bool Draw(const std::vector<Layer>& layers) override {
         const float bg[4]{kBackground.r, kBackground.g, kBackground.b, 1};
         context_->ClearRenderTargetView(rtv_, bg);
@@ -258,15 +258,16 @@ public:
         }
         if (filter) {
             ID3D11Texture2D* back = nullptr;
-            ID3D11Texture2D* copy = nullptr;
             swapChain->GetBuffer(0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back));
-            D3D11_TEXTURE2D_DESC desc{};
-            back->GetDesc(&desc);
-            desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
-            desc.MiscFlags = 0;
-            SafeRelease(unfiltered);
-            if (SUCCEEDED(device_->CreateTexture2D(&desc, nullptr, &copy))) context_->CopyResource(copy, back);
-            unfiltered = copy;
+            if (!copy_) {
+                D3D11_TEXTURE2D_DESC desc{};
+                back->GetDesc(&desc);
+                desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+                desc.MiscFlags = 0;
+                device_->CreateTexture2D(&desc, nullptr, &copy_);
+                unfiltered = copy_;
+            }
+            if (copy_) context_->CopyResource(copy_, back);
             back->Release();
             const float over[4]{1, 1, 1, 1};
             context_->ClearRenderTargetView(rtv_, over);
@@ -286,6 +287,7 @@ private:
     ID3D11Device* device_ = nullptr;
     ID3D11DeviceContext1* context_ = nullptr;
     ID3D11RenderTargetView* rtv_ = nullptr;
+    ID3D11Texture2D* copy_ = nullptr;   // `unfiltered`.
     IDXGISurface1* surface_ = nullptr;
     bool gdi_ = false;
     float scale_ = 1.0f;   // HDR self-test: bars at 10 x 80 nits.
@@ -407,7 +409,7 @@ public:
     }
     ~Renderer12() override {
         Wait();
-        SafeRelease(unfiltered);
+        SafeRelease(copy_);
         for (auto*& b : buffers_) SafeRelease(b);
         SafeRelease(list_); SafeRelease(allocator_); SafeRelease(fence_); SafeRelease(heap_);
         SafeRelease(swapChain3_); SafeRelease(swapChain); SafeRelease(queue_); SafeRelease(device_);
@@ -436,21 +438,21 @@ public:
             list_->ClearRenderTargetView(Rtv(index), c, static_cast<UINT>(layer.rects.size()), layer.rects.data());
         }
         if (filter) {
-            SafeRelease(unfiltered);   // Of the frame before: nothing uses it any more (Present).
+            if (!copy_) {
 #if defined(_MSC_VER) || !defined(_WIN32)
-            D3D12_RESOURCE_DESC desc = buffers_[index]->GetDesc();
+                D3D12_RESOURCE_DESC desc = buffers_[index]->GetDesc();
 #else
-            D3D12_RESOURCE_DESC desc{};
-            buffers_[index]->GetDesc(&desc);
+                D3D12_RESOURCE_DESC desc{};
+                buffers_[index]->GetDesc(&desc);
 #endif
-            desc.Flags = D3D12_RESOURCE_FLAG_NONE;
-            D3D12_HEAP_PROPERTIES heap{};
-            heap.Type = D3D12_HEAP_TYPE_DEFAULT;
-            ID3D12Resource* copy = nullptr;
-            device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), reinterpret_cast<void**>(&copy));
-            unfiltered = copy;
+                desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+                D3D12_HEAP_PROPERTIES heap{};
+                heap.Type = D3D12_HEAP_TYPE_DEFAULT;
+                device_->CreateCommittedResource(&heap, D3D12_HEAP_FLAG_NONE, &desc, D3D12_RESOURCE_STATE_COMMON, nullptr, __uuidof(ID3D12Resource), reinterpret_cast<void**>(&copy_));
+                unfiltered = copy_;
+            }
             barrier(D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_COPY_SOURCE);
-            if (copy) list_->CopyResource(copy, buffers_[index]);   // Its state goes up for the copy and back to common after it by itself.
+            if (copy_) list_->CopyResource(copy_, buffers_[index]);   // Its state goes up for the copy and back to common after it by itself.
             barrier(D3D12_RESOURCE_STATE_COPY_SOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
             const float over[4]{1, 1, 1, 1};
             list_->ClearRenderTargetView(Rtv(index), over, 0, nullptr);
@@ -488,6 +490,7 @@ private:
     UINT rtvSize_ = 0;
     float scale_ = 1.0f;   // HDR self-test: bars at 10 x 80 nits.
     ID3D12Resource* buffers_[kBuffers]{};
+    ID3D12Resource* copy_ = nullptr;   // `unfiltered`.
     ID3D12CommandAllocator* allocator_ = nullptr;
     ID3D12GraphicsCommandList* list_ = nullptr;
     ID3D12Fence* fence_ = nullptr;
@@ -1215,7 +1218,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     auto ranEnough = [&] {
         LARGE_INTEGER now{};
         QueryPerformanceCounter(&now);
-        return freeze ? ms(start, now) > 7000.0 : filtered ? runFrames >= 90 || ms(start, now) > 20000.0 : game ? runFrames >= 160 || ms(start, now) > 20000.0 : (running && runFrames >= 60) || ms(start, now) > 8000.0;
+        return freeze ? ms(start, now) > 7000.0 : filtered ? runFrames >= 130 || ms(start, now) > 20000.0 : game ? runFrames >= 160 || ms(start, now) > 20000.0 : (running && runFrames >= 60) || ms(start, now) > 8000.0;
     };
     // Steady motion: a part of the picture where nothing moves, on the screen itself, from before the presenter's first picture to after its last.
     const bool still = steady && supported && !hdr && !filtered;
@@ -1271,17 +1274,17 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             watch.Start(middle);
         }
         if (filtered && running && block->motionOverlayChain) {
-            if (runFrames == 39) {   // Phosphor's HDR has just been turned on.
+            if (runFrames == 79) {   // All pictures are saved by now. Phosphor's HDR has just been turned on.
                 ReplaceTableEntry(reinterpret_cast<void*>(static_cast<uintptr_t>(block->motionOverlayChain)), 13, reinterpret_cast<void*>(&CountResizeBuffers), reinterpret_cast<void**>(&g_realResizeBuffers));
                 PostMessageW(FindWindowW(L"FlatlineMotionPresenter", nullptr), WM_SIZE, SIZE_RESTORED, MAKELPARAM(w, h));
             }
-            if (runFrames == 59) {   // And now the filter stops coming with a picture from before it.
+            if (runFrames == 99) {   // And now the filter stops coming with a picture from before it.
                 resizes = g_resizes;
                 saidUnfiltered = says();
                 overlayUnder = block->motionOsdShown != 0;
                 filtered->offer = false;
             }
-            if (runFrames == 89) saidFiltered = says();
+            if (runFrames == 129) saidFiltered = says();
         }
         if (running) ++runFrames;
         else if (core::MotionPresenterShows(static_cast<core::MotionState>(block->motionState)) && block->motionSubframes >= 8) {
