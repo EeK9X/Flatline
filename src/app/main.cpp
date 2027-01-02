@@ -752,6 +752,7 @@ std::wstring GsyncCapAdvice(int capFps);
 void UpdatePresentationPage();
 void RenderOverlay();
 int ScreenshotDemoTab();
+int PageViewH();
 void LayoutScrollPage(int tab);
 core::GameRule RuleFor(const std::wstring& exe);
 void UpdateAnalyzerRate();
@@ -8382,9 +8383,10 @@ void PaintStatsTable(HWND window, HDC target) {
         SIZE size{}; GetTextExtentPoint32W(dc, row.label, static_cast<int>(wcslen(row.label)), &size);
         labelW = std::max(labelW, static_cast<int>(size.cx));
     }
-    labelW = std::min(labelW + Ui(16), width * 44 / 100);
+    const int cell = InCard(window) ? Ui(4) : Ui(8);
+    labelW = std::min(labelW + 2 * cell, width * 44 / 100);
     const int valueW = (width - labelW) / 2;
-    const int headerH = StatsTableHeaderHeight(), rowH = StatsTableRowHeight(), cell = Ui(8);
+    const int headerH = StatsTableHeaderHeight(), rowH = StatsTableRowHeight();
 
     HFONT headerFont = CreateFontW(-MulDiv(kUiFontTenths, static_cast<int>(g_uiDpi), 720), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY, DEFAULT_PITCH | FF_DONTCARE, UiFace());
@@ -8452,7 +8454,7 @@ void UpdateLatencyTips() {
     // The Change header: what the sign means.
     TOOLINFOW head{sizeof(head)};
     head.hwnd = table; head.uId = kLatencyTipBase + 0xFF; head.uFlags = TTF_SUBCLASS;
-    head.rect = {client.right * 80 / 100, 0, client.right, StatsTableHeaderHeight()};
+    head.rect = {client.right * 75 / 100, 0, client.right, StatsTableHeaderHeight()};
     head.lpszText = const_cast<wchar_t*>(kChangeTip);
     if (!g_latencyTipRows) SendMessageW(g_tooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&head));
     else SendMessageW(g_tooltip, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&head));
@@ -8493,17 +8495,32 @@ void PaintLatencyTable(HWND window, HDC target) {
     const auto before = L.sides[0].Summary(), after = L.sides[1].Summary();
     const int rows = LatencyTableRows();
     int labelW = 0;
+    const auto rowName = [&](int i) {   // A card's table is narrow: its shorter names, with the rest in the row's tooltip.
+        if (i == core::kLatencyMetricCount) return card ? L"GPU cost" : L"Filter GPU cost";
+        const auto metric = static_cast<core::LatencyMetric>(i);
+        return card && metric == core::LatencyMetric::Pc ? L"PC latency" : core::LatencyMetricName(metric);
+    };
     for (int i = 0; i < rows; ++i) {
-        const wchar_t* label = i < core::kLatencyMetricCount ? core::LatencyMetricName(static_cast<core::LatencyMetric>(i)) : L"Filter GPU time";
+        const wchar_t* label = rowName(i);
         SIZE size{}; GetTextExtentPoint32W(dc, label, static_cast<int>(wcslen(label)), &size);
         labelW = std::max(labelW, static_cast<int>(size.cx));
     }
-    const int cell = Ui(8);
-    labelW = std::min(labelW + cell * 2, width * 40 / 100);
-    const int valueW = (width - labelW) / 4;
+    const int cell = card ? Ui(4) : Ui(8);
+    labelW = card ? labelW + cell : std::min(labelW + cell * 2, width * 40 / 100);
+    const std::array<const wchar_t*, 4> heads{L"Now", autoMode ? L"Off" : L"Before", autoMode ? L"On" : L"After", L"Change"};
+    // Equal columns where there is room, else each as wide as its heading or a number needs, and an equal share of the rest.
+    const bool dot = autoMode || !card;   // Before the side being filled; no room for it beside Before and After in a card.
+    std::array<int, 4> columnW{};
+    columnW.fill((width - labelW) / 4);
+    if (card) {
+        int left = width - labelW;
+        for (size_t i = 0; i < heads.size(); ++i) left -= columnW[i] = std::max(TextWidth(heads[i], g_boldFont) + (dot && i == 2 ? Ui(12) : 0), UiTextWidth(L"88.8")) + Ui(6);
+        for (int& one : columnW) one += left / 4;
+    }
     auto column = [&](int index, int top, int bottom) {
-        const int left = labelW + valueW * index;
-        return RECT{left, top, index == 3 ? width - cell : left + valueW - Ui(2), bottom};
+        int left = labelW;
+        for (int i = 0; i < index; ++i) left += columnW[static_cast<size_t>(i)];
+        return RECT{left, top, index == 3 ? width - cell : left + columnW[static_cast<size_t>(index)] - Ui(2), bottom};
     };
     const int headerH = StatsTableHeaderHeight(), rowH = StatsTableRowHeight();
 
@@ -8512,15 +8529,14 @@ void PaintLatencyTable(HWND window, HDC target) {
     HGDIOBJ previous = SelectObject(dc, headerFont);
     SetTextColor(dc, muted);
     RECT h0{cell, 0, labelW, headerH - Ui(3)};
-    DrawTextW(dc, autoMode ? L"Phosphor, ms" : L"Comparison, ms", -1, &h0, DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
-    const std::array<const wchar_t*, 4> heads{L"Now", autoMode ? L"Off" : L"Before", autoMode ? L"On" : L"After", L"Change"};
+    DrawTextW(dc, card ? L"ms" : autoMode ? L"Phosphor, ms" : L"Comparison, ms", -1, &h0, DT_LEFT | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     // The side being filled right now is marked in the accent color.
     const int activeSide = autoMode ? (L.phosphorStatus.valid ? (L.phosphorStatus.drawing ? 1 : 0) : -1) : L.recording;
     for (int i = 0; i < 4; ++i) {
         RECT r = column(i, 0, headerH - Ui(3));
         const bool active = i - 1 == activeSide && activeSide >= 0;
         SetTextColor(dc, active ? AccentColor() : muted);
-        std::wstring head = active ? std::wstring(L"\u25CF ") + heads[static_cast<size_t>(i)] : std::wstring(heads[static_cast<size_t>(i)]);
+        std::wstring head = active && dot ? std::wstring(L"\u25CF ") + heads[static_cast<size_t>(i)] : std::wstring(heads[static_cast<size_t>(i)]);
         DrawTextW(dc, head.c_str(), -1, &r, DT_RIGHT | DT_BOTTOM | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS);
     }
     SelectObject(dc, previous); DeleteObject(headerFont);
@@ -8538,7 +8554,7 @@ void PaintLatencyTable(HWND window, HDC target) {
             // A cost, not a latency: set apart by a rule.
             HBRUSH line = CreateSolidBrush(rule);
             RECT top{0, y, width, y + std::max(1, Ui(1))}; FillRect(dc, &top, line); DeleteObject(line);
-            DrawTextW(dc, L"Filter GPU cost", -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+            DrawTextW(dc, rowName(i), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
             SetTextColor(dc, neutral);
             RECT now = column(0, y, y + rowH), on = column(2, y, y + rowH);
             const bool drawing = L.phosphorStatus.valid && L.phosphorStatus.drawing && L.phosphorStatus.gpuMs > 0;
@@ -8547,7 +8563,7 @@ void PaintLatencyTable(HWND window, HDC target) {
             continue;
         }
         const auto m = static_cast<core::LatencyMetric>(i);
-        DrawTextW(dc, core::LatencyMetricName(m), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+        DrawTextW(dc, rowName(i), -1, &label, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
         if (m == core::LatencyMetric::Pc && L.liveSummary.Value(m) <= 0 && before.Value(m) <= 0 && after.Value(m) <= 0 &&
             CurrentReflex() != core::ReflexSupport::Yes) {
             // 1.38: what Flatline knows about Reflex in this game, across the row.
@@ -9434,12 +9450,14 @@ int LayoutOverlayPage(int w) {
         y += row + RowGap();
     };
     // Buttons side by side, as wide as every list and slider, so all rows share both edges.
-    auto segments = [&](HWND label, auto& buttons) {
-        Place(label, 0, y, labelW, row);
+    auto segments = [&](HWND label, auto& buttons, int from = 0) {
+        if (!from) from = labelW;
+        const int wide = labelW + ctrlW - from;
+        Place(label, 0, y, from, row);
         const int count = static_cast<int>(buttons.size());
         for (int i = 0; i < count; ++i) {
-            const int x = labelW + i * ctrlW / count;
-            Place(buttons[static_cast<size_t>(i)], x, y, labelW + (i + 1) * ctrlW / count - x, row);
+            const int x = from + i * wide / count;
+            Place(buttons[static_cast<size_t>(i)], x, y, from + (i + 1) * wide / count - x, row);
         }
         y += row + RowGap();
     };
@@ -9494,7 +9512,7 @@ int LayoutOverlayPage(int w) {
     if (g_expanded) y = top;
     begin(rightX);
     const bool itemsOpen = title(c.itemsHeader, {c.presetLabel, c.presets[0], c.presets[1], c.presets[2]});
-    if (itemsOpen) segments(c.presetLabel, c.presets);   // Selected while the items match it exactly.
+    if (itemsOpen) segments(c.presetLabel, c.presets, g_expanded ? MaxTextWidth({L"Preset"}) + Ui(12) : 0);   // Selected while the items match it exactly.
     int widest = 0;
     for (int i = 0; i < core::kOsdItemCount; ++i) widest = std::max(widest, UiTextWidth(core::OsdItemName(static_cast<OsdItem>(i))));
     const int itemW = widest + Ui(30);
@@ -9627,9 +9645,9 @@ int LayoutOverlayPage(int w) {
         check(c.oledShift);
     }
     if (g_expanded) {
-        // Reset under the look, level with the end of the right column where that is a little longer.
+        // Reset under the look, level with the end of the right column where that is a little longer and all of it shows.
         EndCard(y);
-        const int rightEnd = y - CardGap(), resetY = rightEnd - row > leftEnd && rightEnd - row < leftEnd + Ui(200) ? rightEnd - row : leftEnd;
+        const int rightEnd = y - CardGap(), resetY = rightEnd - row > leftEnd && rightEnd - top <= PageViewH() ? rightEnd - row : leftEnd;
         StretchCard(lookCard, resetY - CardGap());
         Place(c.resetItems, 0, resetY, columnW, row);
         return std::max(rightEnd, resetY + row) + g_scroll[kOverlayTab];
@@ -9684,7 +9702,7 @@ int LayoutAnalyzerPage(int w) {
     y += statusH + Ui(8);
     const std::vector<HWND> buttons{c.analyzerVerify, c.analyzerExport, c.analyzerOpenLog, c.analyzerReset};
     // The expanded view: the graph as tall as the table leaves room for, the table in a card, the rest at its right.
-    const int full = w, sideW = (w - CardGap()) * 36 / 100, tableH = StatsTableHeight() + 2 * Ui(10);
+    const int full = w, sideW = (w - CardGap()) * 42 / 100, tableH = StatsTableHeight() + 2 * Ui(10);
     // Latency closed, Presentation open and the buttons under them: what the right column takes at first.
     const int factH = line + Ui(6), sideInner = sideW - 2 * CardPad();
     const int sideH = 2 * (row + Ui(8)) + Ui(8) + UiWrappedTextHeight(ControlText(c.presentationGrade), sideInner, g_boldFont) + Ui(8) + 5 * factH + Ui(6) + 2 * CardGap() + 2 * row + RowGap();
