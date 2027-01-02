@@ -35,6 +35,7 @@
 #include "pacer/color_space.h"
 #include "pacer/d3d_device.h"
 #include "pacer/motion_loop.h"
+#include "pacer/phosphor_link.h"
 #include "pacer/sdr_hdr.h"
 #include "pacer/steady_drawing.h"
 
@@ -86,6 +87,7 @@ struct Shared {   // Under g_lock.
     // 1.97, steady motion: when each frame shows the game's world (its own time), and what wakes the presenter for a new one.
     core::AdvanceClock clock;
     double own[kSlots]{};
+    bool unfiltered[kSlots]{};        // 2.26: Grabber::unfiltered of each frame.
     HANDLE frameEvent = nullptr;
     ID3D11Fence* copyFence = nullptr; // The presenter's two, each with a reference of its own.
     ID3D11Fence* readFence = nullptr;
@@ -233,6 +235,7 @@ private:
     bool WaitForRefresh(int64_t turnStart);   // True: by the display's vblank signal.
     Params BuildParams(const core::RefreshPlan& plan, int64_t now);
     void Draw(const Params& params, ID3D11ShaderResourceView* const views[3], ID3D11RenderTargetView* target);
+    void TellPhosphor(bool unfiltered);
     bool PresentStandby();
     void CompareNewest(int64_t until);
     void TakeCompared();
@@ -289,6 +292,8 @@ private:
     UINT m_standbyShown = 0;     // The last one that went up, by its present count.
     uint32_t m_standbys = 0;     // How many went out: the display counts them as presents, but they aren't pictures.
     uint32_t m_generation = 0;
+    bool m_resize = false;       // 2.26: asked to make the swap chain's buffers again (Pump).
+    bool m_toldUnfiltered = false;   // What the swap chain says (TellPhosphor).
     UINT m_width = 0, m_height = 0;
     DXGI_FORMAT m_format = DXGI_FORMAT_UNKNOWN;
     int m_encoding = 0;
@@ -390,6 +395,7 @@ private:
     SteadyDrawing m_drawing;
     HANDLE m_frameEvent = nullptr;  // A new frame of the game is ready (its copy is finished).
     double m_comparedArrival = 0, m_comparedOwn = 0;   // The frame being compared, or the last one that was.
+    bool m_comparedUnfiltered = false;
     double m_newArrival = 0;        // The newest frame's hand-over until a picture has shown it, else 0.
     int64_t m_loadAt = 0;           // SteadyFits: since when it counts,
     int m_compares = 0, m_slowSeconds = 0;   // the frames compared since, and the seconds in a row that didn't fit.
@@ -556,7 +562,19 @@ void Presenter::Destroy() {
 
 void Presenter::Pump() {
     MSG message{};
-    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) DispatchMessageW(&message);
+    while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+        // 2.26: Windows sends this one, and never posts it. Phosphor does, when its HDR is on: it can make a swap chain HDR
+        // only while that is being resized, the size it has included.
+        if (message.message == WM_SIZE && message.hwnd == m_window) m_resize = true;
+        DispatchMessageW(&message);
+    }
+}
+
+// 2.26: Phosphor filters Flatline's pictures where the game's came without its filter (pacer/phosphor_link.h).
+void Presenter::TellPhosphor(bool unfiltered) {
+    if (unfiltered == m_toldUnfiltered) return;
+    const DWORD yes = 1;
+    if (SUCCEEDED(m_swap->SetPrivateData(flatline::phosphor::kPictureHasNoFilter, unfiltered ? sizeof(yes) : 0, unfiltered ? &yes : nullptr))) m_toldUnfiltered = unfiltered;
 }
 
 void Presenter::Hide(core::MotionState state, int32_t why) {
@@ -896,6 +914,7 @@ void Presenter::Replan() {
 // swap chain follows it.
 bool Presenter::Reconfigure() {
     uint32_t generation = 0;
+    m_resize = false;
     {
         Lock lock;
         generation = g.ring.generation;
@@ -1149,6 +1168,8 @@ void Presenter::CompareNewest(int64_t until) {
         if (arrival <= m_comparedArrival) return;
         m_comparedArrival = arrival;
         m_comparedOwn = g.own[slot];
+        // The filter was turned on or off: what it changes isn't motion.
+        if (std::exchange(m_comparedUnfiltered, g.unfiltered[slot]) != g.unfiltered[slot]) m_drawing.Forget();
         frame = g.ring.texture[slot];
         frame->AddRef();
         g.ring.lastRead[slot] = ++m_picture;
@@ -1485,7 +1506,7 @@ void Presenter::Run() {
         // What this refresh shows.
         core::RefreshPlan plan;
         ID3D11ShaderResourceView* views[3]{};
-        bool ready = false, reconfigure = false;
+        bool ready = false, reconfigure = false, unfiltered = false;
         double arrival = 0;   // 1.77: when the game handed over the frame this picture starts showing.
         uint32_t have = m_rtv ? core::kMotionHaveSwapChain : 0;   // 1.63: what is there, for the report when nothing shows.
         const int missed = m_swap && m_shown ? Missed(m_wake) : 0;
@@ -1497,7 +1518,7 @@ void Presenter::Run() {
             m_fullFrameNits = g.ring.fullFrameNits;
             if (g.ring.texture[0]) have |= core::kMotionHaveImages;
             if (g.logic.Queue().HasFrame() || g.logic.Queue().Waiting() > 0) have |= core::kMotionHaveFrame;
-            if (g.ring.generation != m_generation) reconfigure = true;
+            if (g.ring.generation != m_generation || (m_resize && m_swap)) reconfigure = true;
             else if ((have & core::kMotionHaveImages) && (have & core::kMotionHaveFrame)) {
                 const uint64_t completed = m_copyFence ? m_copyFence->GetCompletedValue() : UINT64_MAX;
                 g.copiesDone = completed;
@@ -1507,6 +1528,7 @@ void Presenter::Run() {
                 ready = plan.show;
                 if (ready) {
                     if (plan.latched) arrival = g.logic.Queue().ShownArrival();
+                    unfiltered = g.unfiltered[plan.slots[0]];
                     ++m_picture;
                     for (int i = 0; i < 3; ++i) {
                         const int slot = plan.slots[i];
@@ -1565,6 +1587,7 @@ void Presenter::Run() {
                 }
                 if (ID3D11ShaderResourceView* shown = m_drawing.Show(static_cast<float>(advance), b->motionCompare != 0)) {
                     for (auto*& v : views) { v->Release(); v = shown; v->AddRef(); }
+                    unfiltered = m_comparedUnfiltered;
                     b->steadyAdvanced = b->steadyAdvanced + 1;
                     b->steadyAdvanceMilli = static_cast<int32_t>(std::lround(advance * 1000.0));
                 }
@@ -1627,6 +1650,7 @@ void Presenter::Run() {
         if (m_readFence && m_ctx4) m_ctx4->Signal(m_readFence, m_picture);
         if (m_selfTest) Capture(plan, missed);
         Show();
+        TellPhosphor(unfiltered);
         // One picture per refresh: the call returns once the display has taken
         // the picture before this one. Where it doesn't (1.64), this thread
         // waits for the refresh itself and the proof is gone.
@@ -1778,6 +1802,47 @@ private:
     DXGI_SWAP_CHAIN_DESC m_desc{};
 };
 
+// 2.26: whether Phosphor's picture can be copied where the back buffer would be.
+bool SameFamily(DXGI_FORMAT a, DXGI_FORMAT b) {
+    DXGI_FORMAT familyA{}, familyB{}, view{};
+    return FormatFamily(a, familyA, view) && FormatFamily(b, familyB, view) && familyA == familyB;
+}
+bool Replaces(ID3D11Texture2D* picture, ID3D11Texture2D* back) {
+    D3D11_TEXTURE2D_DESC a{}, b{};
+    picture->GetDesc(&a);
+    back->GetDesc(&b);
+    return a.Width == b.Width && a.Height == b.Height && a.MipLevels == 1 && a.ArraySize == 1 && a.SampleDesc.Count == 1 && SameFamily(a.Format, b.Format);
+}
+D3D12_RESOURCE_DESC DescOf(ID3D12Resource* resource) {
+#if defined(_MSC_VER)
+    return resource->GetDesc();
+#else
+    D3D12_RESOURCE_DESC desc{};
+    resource->GetDesc(&desc);
+    return desc;
+#endif
+}
+bool Replaces(ID3D12Resource* picture, ID3D12Resource* back) {
+    const auto a = DescOf(picture), b = DescOf(back);
+    return a.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D && a.Width == b.Width && a.Height == b.Height && a.MipLevels == 1 && a.DepthOrArraySize == 1 &&
+           a.SampleDesc.Count == 1 && SameFamily(a.Format, b.Format);
+}
+
+// The game's picture as it was before Phosphor's filter, where Phosphor has it for this present: `back` is that one then.
+template <class Picture>
+bool TakeUnfiltered(IDXGISwapChain* swapChain, Picture*& back) {
+    IUnknown* held = nullptr;
+    UINT size = sizeof(held);
+    if (FAILED(swapChain->GetPrivateData(flatline::phosphor::kUnfilteredPicture, &size, &held)) || !held) return false;
+    Picture* picture = nullptr;
+    held->QueryInterface(__uuidof(Picture), reinterpret_cast<void**>(&picture));
+    held->Release();
+    const bool taken = picture && Replaces(picture, back);
+    if (taken) std::swap(picture, back);
+    SafeRelease(picture);
+    return taken;
+}
+
 class Grabber11 final : public Grabber {
 public:
     ~Grabber11() override {
@@ -1808,6 +1873,7 @@ public:
         ID3D11Texture2D* back = nullptr;
         // 1.43: the real back buffer, not SDR to HDR's stand-in.
         if (FAILED(hr = flatline::sdrhdr::GetRealBuffer(static_cast<DxgiGame&>(game).chain, 0, __uuidof(ID3D11Texture2D), reinterpret_cast<void**>(&back))) || !back) return Copied::Failed;
+        unfiltered = TakeUnfiltered(static_cast<DxgiGame&>(game).chain, back);
         m_ctx->CopyResource(m_ring[slot], back);
         back->Release();
         fence = m_ring.Done();   // The game's own present follows only after its wait.
@@ -1913,6 +1979,7 @@ public:
         hr = flatline::sdrhdr::GetRealBuffer(chain3, chain3->GetCurrentBackBufferIndex(), __uuidof(ID3D12Resource), reinterpret_cast<void**>(&back));
         chain3->Release();
         if (FAILED(hr) || !back) return Copied::Failed;
+        unfiltered = TakeUnfiltered(swapChain, back);   // Its common state is the back buffer's present state.
         Cmd& c = m_cmds[m_next % std::size(m_cmds)];
         Wait(c.fence, 1000);
         if (FAILED(hr = c.allocator->Reset()) || FAILED(hr = c.list->Reset(c.allocator, nullptr))) { back->Release(); return Copied::Failed; }
@@ -2324,6 +2391,7 @@ bool Submit(Game& game) {
         Lock lock;
         release = g.logic.Publish(slot, fence, static_cast<double>(published));
         g.own[slot] = g.clock.Stamp(static_cast<double>(published));
+        g.unfiltered[slot] = g_grabber->unfiltered;
         if (Advancing() && g.frameEvent && (!fence || !g.copyFence || FAILED(g.copyFence->SetEventOnCompletion(fence, g.frameEvent)))) SetEvent(g.frameEvent);
         b->motionGateMicros = static_cast<int32_t>(g.logic.lastWait * 1e6 / static_cast<double>(host.qpcFrequency));
     }

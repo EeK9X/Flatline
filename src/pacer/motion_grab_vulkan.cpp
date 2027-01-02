@@ -153,6 +153,7 @@ public:
 
     bool Init(const VulkanGame& game) {
         api = core::kMotionApiVulkan;
+        unfiltered = true;   // Flatline comes before every Vulkan layer, and Phosphor filters in one.
         m_device = game.device;
         m_format = game.format;
         m_extent = game.chain.extent;
