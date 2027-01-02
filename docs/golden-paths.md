@@ -311,13 +311,16 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Experimental section (Overview checks); Close (saved settings carry over).
     A real game that maxes out the card: EeK's PC.
 
-82. Hide tearing (Experimental, off by default) hands each frame over just before the display's refresh and has DirectX 10
-    to 12 and OpenGL swap whole frames; the game gets every refresh, or the highest even share of them below a manual cap.
-    The tear line way, and DirectX 9 and Vulkan, swap in the blank instead. On a display that follows the game (G-SYNC,
+82. Hide tearing (Experimental, off by default) hands each frame over just before the display's refresh and has every
+    API swap whole frames; the game gets every refresh, or the highest even share of them below a manual cap. The tear line
+    way swaps in the blank instead, and so do a Vulkan game or a fullscreen DirectX 9 game that set up before it was turned
+    on, until a new swap chain (Vulkan games are asked for one), a device reset or the game's next start (2.26). On a display that follows the game (G-SYNC,
     FreeSync), with motion clarity, NVIDIA pacing, frame generation or the load-based cap, and when turned off, the normal
-    cap is back (2.24). Unit: tear_hide_tests. Self-test: `--latency-selftest` (-tearhide runs; on a made-up display),
-    `tools/wine-loadcap.sh vulkan,opengl,d3d11,d3d9 <folder> tearhide` in the session: run it when `src/pacer/display_clock.cpp`
-    or `src/core/tear_hide.cpp` changes. UI: tab Overview, Settings > Limiter. A real fixed-refresh display: reports from users.
+    cap is back (2.24), and a Vulkan game has its own present mode again. A Vulkan game's new swap chain keeps the cap from its
+    first frame (bug fixed in 2.26). Unit: tear_hide_tests, present_mode_tests. Self-test: `--latency-selftest` (-tearhide runs; on a made-up display),
+    `tools/wine-loadcap.sh vulkan,opengl,d3d11,d3d10,d3d9,d3d9ex <folder> tearhide` in the session, and again with `32` at the
+    end for 32-bit games: run it when `src/pacer/display_clock.cpp`, `whole_frames.cpp`, `present_mode.cpp` or
+    `src/core/tear_hide.cpp` changes. UI: tab Overview, Settings > Limiter. A real fixed-refresh display: reports from users.
 
 38. On an AMD or Intel card the G-SYNC tab (named FreeSync or VRR there) shows what the driver says, with nothing
     that needs NVIDIA, the report has the same values, and the Stable build writes nothing to the driver (1.93).

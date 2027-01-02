@@ -1844,10 +1844,54 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     return faults ? 5 : 0;
 }
 
-// --tearhide-selftest-run <folder> <api> <low latency 0|1, 2: this PC's own display> (2.24): Hide tearing on a made-up
+// Direct3D 9 in exclusive fullscreen (2.26): a device made before the switch keeps the tear line until the game's next Reset,
+// which also brings the game's own way back once the switch is off. The game never sees its parameters changed.
+int RunTearHideFullscreen(HINSTANCE instance, core::PacerBlock* block, Api api, std::wofstream& out) {
+    const int w = GetSystemMetrics(SM_CXSCREEN), h = GetSystemMetrics(SM_CYSCREEN);
+    HWND window = MakeWindow(instance, RECT{0, 0, w, h}, true, L"Flatline tearing self-test");
+    std::wstring error;
+    std::unique_ptr<Renderer> renderer = LoadApi(block, api) ? MakeD3D9(window, w, h, api == Api::D3D9Ex, false, error, true) : nullptr;
+    if (!renderer) { out << L"skipped=" << error << L"\n"; return 10; }
+    const auto reach = [&](core::TearHideState state) {
+        for (const ULONGLONG end = GetTickCount64() + 10000; GetTickCount64() < end;) {
+            Pump();
+            renderer->Draw({});
+            renderer->Present(0);
+            if (block->tearState == static_cast<int32_t>(state)) return true;
+        }
+        return false;
+    };
+    const bool before = renderer->WaitsForRefresh();
+    const auto hide = [&](bool on) { block->tearHide = static_cast<int32_t>(on ? core::TearHideWay::WholeFrames : core::TearHideWay::Off); };
+    hide(true);
+    const bool once = reach(core::TearHideState::TearLineOnce);
+    const long reset = renderer->ResetDevice();
+    const bool during = renderer->WaitsForRefresh(), whole = reach(core::TearHideState::WholeFrames);
+    hide(false);
+    const bool off = reach(core::TearHideState::Off);
+    const long resetOff = renderer->ResetDevice();
+    const bool after = renderer->WaitsForRefresh();
+    out << L"before=" << before << L"\nonce=" << once << L"\nreset=" << reset << L"\nduring=" << during << L"\nwhole=" << whole << L"\noff=" << off
+        << L"\nresetOff=" << resetOff << L"\nafter=" << after << L"\n";
+    renderer.reset();
+    hide(true);
+    renderer = MakeD3D9(window, w, h, api == Api::D3D9Ex, false, error, true);   // Hide tearing from the start.
+    const bool fromStart = renderer && renderer->WaitsForRefresh() && reach(core::TearHideState::WholeFrames);
+    out << L"fromStart=" << fromStart << L"\n";
+    renderer.reset();
+    DestroyWindow(window);
+    const bool ok = !before && once && reset == 0 && during && whole && off && resetOff == 0 && !after && fromStart;
+    if (!ok) out << L"FAIL: whole frames didn't come and go with the device\n";
+    return ok ? 0 : 5;
+}
+
+// --tearhide-selftest-run <folder> <api> <low latency 0|1, 2: this PC's own display, 3: fullscreen, 4: a Vulkan game that names
+// each frame's mode> (2.24): Hide tearing on a made-up
 // 50 Hz display. Frames have to go up once per refresh, just before its blank (in it, for the tear line), at half the
 // rate when the cap asks for it, at the cap again once the display follows the game, and at once when it is turned off.
 // On the PC's own display only the frame rate is judged: what Windows says about it depends on the display.
+// Vulkan (2.26): in Smooth the switch goes on in the running game, which is then asked for a new swap chain; in Low latency it
+// is on before the game sets up.
 int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const auto args = ArgsAfter(commandLine, L"--tearhide-selftest-run");
     if (args.size() < 3) return 2;
@@ -1863,8 +1907,13 @@ int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine
     block->pacingPoint = static_cast<int32_t>(lowLatency ? core::PacingPoint::LowLatency : core::PacingPoint::Smooth);
     block->gpuCut = lowLatency ? 1 : 0;
     const int w = 640, h = 360;
+    block->targetMilliFps = 45 * 1000;
+    block->testScreenMilliHz = real ? 0 : 50 * 1000;
+    if (IntArg(args, 2, 0) == 3) return RunTearHideFullscreen(instance, block, api, out);
+    const bool vulkan = api == Api::Vulkan, fromStart = vulkan && lowLatency, named = vulkan && IntArg(args, 2, 0) == 4;
+    if (fromStart) block->tearHide = static_cast<int32_t>(core::TearHideWay::WholeFrames);
     HWND window = MakeWindow(instance, RECT{60, 60, 60 + w, 60 + h}, false, L"Flatline tearing self-test");
-    std::unique_ptr<Renderer> renderer = MakeRenderer(block, api, window, w, h, true, false, error);
+    std::unique_ptr<Renderer> renderer = !vulkan ? MakeRenderer(block, api, window, w, h, true, false, error) : LoadApi(block, api) ? MakeVulkan(window, w, h, error, named ? VkGame::TearingNamed : VkGame::Tearing) : nullptr;
     if (!renderer) { out << L"api=" << ApiArg(api) << L"\nskipped=" << error << L"\n"; return 10; }
     LARGE_INTEGER freq{};
     QueryPerformanceFrequency(&freq);
@@ -1896,8 +1945,6 @@ int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine
     int faults = 0;
     auto need = [&](bool ok, const wchar_t* what) { if (!ok) { ++faults; out << L"FAIL: " << what << L"\n"; } };
     auto about = [](double value, double goal) { return std::fabs(value - goal) < 0.02 * goal; };
-    block->targetMilliFps = 45 * 1000;
-    block->testScreenMilliHz = real ? 0 : 50 * 1000;
     block->tearHide = static_cast<int32_t>(core::TearHideWay::WholeFrames);
     if (real) {
         run(4);
@@ -1906,10 +1953,10 @@ int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine
             << L"\nbeforeMs=" << block->tearBeforeUs / 1000.0 << L"\nframes=" << block->tearFrames << L"\nrepeats=" << block->tearRepeats << L"\ndrains=" << block->tearDrains << L"\n";
         need(seen.fps > 15, L"the game nearly stood still");
     } else {
-        // Direct3D 10 to 12 and OpenGL swap whole frames; the others time the tear line.
-        const bool whole = api != Api::Vulkan && api != Api::D3D9 && api != Api::D3D9Ex && (api != Api::OpenGl || renderer->shaders);
+        const bool whole = api != Api::OpenGl || renderer->shaders;   // The OpenGL that comes with Windows can't.
         const auto state = whole ? core::TearHideState::WholeFrames : core::TearHideState::TearLine;
-        const bool checked = reach(core::TearHideState::Checking, 1), steady = reach(state, 10);
+        const bool checked = reach(core::TearHideState::Checking, 1), once = !vulkan || fromStart || named || reach(core::TearHideState::TearLineOnce, 10), steady = reach(state, 10);
+        const int asked = renderer->remade;
         run(0.5);
         const Seen every = run(2);
         block->tearCapMilliFps = 30 * 1000;
@@ -1929,7 +1976,7 @@ int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine
         const Seen off = run(1);
         // A game that sends a refused frame again: Flatline holds each frame for a refresh, so none may be refused. Asking
         // for every 4th refresh fills the queue.
-        if (whole && api != Api::OpenGl) {
+        if (api == Api::D3D10 || api == Api::D3D11 || api == Api::D3D12) {
             block->testScreenMilliHz = 50 * 1000;
             block->tearHide = static_cast<int32_t>(core::TearHideWay::WholeFrames);
             const bool again = reach(state, 10);
@@ -1942,6 +1989,8 @@ int RunTearHideSelfTestChild(HINSTANCE instance, const std::wstring& commandLine
             << L"\nlineFps=" << line.fps << L"\nlineBeforeMs=" << line.beforeMs << L"\nvaries=" << varies << L"\nfollowsFps=" << follows.fps << L"\noffFps=" << off.fps
             << L"\nframes=" << block->tearFrames << L"\nrepeats=" << block->tearRepeats << L"\ndrains=" << block->tearDrains << L"\n";
         need(checked, L"it didn't look at the display first");
+        out << L"remade=" << asked << L" then " << renderer->remade << L"\n";
+        need(!vulkan || (once && asked == (fromStart || named ? 0 : 1) && renderer->remade == (named ? 0 : asked + 1)), L"the game wasn't asked for a new swap chain once each way");
         need(steady, L"it didn't start on a display that keeps its own time");
         need(about(every.fps, 50), L"the game didn't get every refresh");
         // Low latency lets the game go a while before the next frame's slot, so when it was let go says nothing there.
@@ -2016,12 +2065,12 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
         if (!runOne(run, name, L"--loadcap-selftest-run") && !runOne(run, name + L"-2", L"--loadcap-selftest-run")) ++failures;
     };
     auto tearHide = [&](const Run& run) {   // 2.24: the same.
-        const auto name = std::wstring(run.api) + L"-tearhide" + (run.cut == 2 ? L"-real" : run.cut ? L"-lowlatency" : L"");
+        const auto name = std::wstring(run.api) + L"-tearhide" + (run.cut == 4 ? L"-named" : run.cut == 3 ? L"-fullscreen" : run.cut == 2 ? L"-real" : run.cut ? L"-lowlatency" : L"");
         if (!runOne(run, name, L"--tearhide-selftest-run") && !runOne(run, name + L"-2", L"--tearhide-selftest-run")) ++failures;
     };
     if (args.size() > 2) {   // Only Hide tearing's, in these.
         std::wstringstream list(args[1]);
-        for (std::wstring api; std::getline(list, api, L',');) for (int variant : {0, 1}) tearHide(Run{api.c_str(), variant});
+        for (std::wstring api; std::getline(list, api, L',');) for (int variant : {0, 1, 3, 4}) if (variant < 3 || (variant == 3 ? api.starts_with(L"d3d9") : api == L"vulkan")) tearHide(Run{api.c_str(), variant});
         summary << L"failures=" << failures << L"\n";
         return failures ? 1 : 0;
     }
@@ -2037,7 +2086,7 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
     for (const auto& run : runs) if (!runOne(run, std::wstring(run.api) + (run.cut ? L"-cut" : L"-nocut"))) ++failures;
     // Vulkan and full OpenGL have no driver on the runner: tools/wine-loadcap.sh runs those.
     for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d12", 1}, Run{L"d3d10", 0}, Run{L"d3d9", 0}, Run{L"d3d9ex", 1}, Run{L"opengl", 0}}) loadCap(run);
-    for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d11", 1}, Run{L"d3d11", 2}, Run{L"d3d12", 0}, Run{L"d3d12", 2}, Run{L"d3d10", 0}, Run{L"d3d9", 1}}) tearHide(run);
+    for (const auto& run : {Run{L"d3d11", 0}, Run{L"d3d11", 1}, Run{L"d3d11", 2}, Run{L"d3d12", 0}, Run{L"d3d12", 2}, Run{L"d3d10", 0}, Run{L"d3d9", 1}, Run{L"d3d9", 3}, Run{L"d3d9ex", 3}}) tearHide(run);
     // Where the renderer runs frames ahead (WARP does), the cut must leave fewer frames waiting.
     const auto compare = [&](const std::wstring& api) {
         auto& off = results[api + L"-nocut"];

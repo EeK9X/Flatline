@@ -5,6 +5,16 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.26
+### Stable
+none
+
+### Experimental
+- Hide tearing now gives DirectX 9 and Vulkan games whole frames too, so nothing tears there either. Before, they always used the tear line
+- If a Vulkan game or a fullscreen DirectX 9 game already runs when you turn it on, it may need one restart. Point at the switch to see what it does now
+- Tested with simulated screens and software graphics drivers so far. If a game tears, stutters or doesn't start, turn Hide tearing off for it and send a report
+- Fixed: Flatline's cap let go for half a second when a Vulkan game changed its resolution or window
+
 ## 2.25
 ### Stable
 none

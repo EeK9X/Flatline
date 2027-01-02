@@ -68,7 +68,7 @@ When the graphics card needs almost the whole refresh, one frame waits in line. 
 
 **Settings > Limiter > Hide tearing** has two ways:
 
-- **Whole frames** never tears in DirectX 10, 11, 12 and OpenGL games. In DirectX 9 and Vulkan games Flatline can't ask for whole frames yet and uses the tear line.
+- **Whole frames** never tears. It works in DirectX 9 to 12, OpenGL and Vulkan games. If a Vulkan game or a fullscreen DirectX 9 game was already running when you turned it on, the tear line may be used until you restart the game. Flatline then joins that game at its start from now on.
 - **Tear line, like RTSS** swaps frames in the short gap between two refreshes, where you can't see the tear. This has the least lag, but when the graphics card is maxed out the tear shows. If you see a line at the top or bottom, move it off the screen with the **Tear line** slider.
 
 It doesn't run together with NVIDIA pacing, motion clarity, frame generation or Lower the cap.

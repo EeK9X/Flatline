@@ -56,6 +56,7 @@
 #include "pacer/sdr_hdr_screen.h"
 #include "pacer/motion_vulkan.h"
 #include "pacer/dxgi_join.h"
+#include "pacer/whole_frames.h"
 
 #include <algorithm>
 #include <array>
@@ -334,6 +335,7 @@ void LoadCapFrameEnd(core::PacerBlock* block) {
 core::TearHider* g_hider{};
 bool g_hideOn = false;            // This frame waits for its refresh instead of the cap's slot.
 bool g_hideWhole = false;         // ... and goes up whole: the API is told to wait for the refresh.
+bool g_hideOnce = false;          // ... and could, from the game's next start on (whole_frames.h).
 int64_t g_hideReleased = 0;
 int g_hideShare = 1;
 bool g_hideLate = false;          // No word from DXGI: a frame was seen to miss its refresh, and one waits since.
@@ -384,17 +386,27 @@ struct GlSwap {
 } g_glSwap;
 
 void HideOff(core::PacerBlock* block, core::TearHideState state) {
-    g_hideOn = g_hideWhole = false;
+    g_hideOn = g_hideWhole = g_hideOnce = false;
     if (block->tearState != static_cast<int32_t>(state)) block->tearState = static_cast<int32_t>(state);
     if (block->tearRateMilliFps) block->tearRateMilliFps = 0;
     if (block->tearWaiting) block->tearWaiting = 0;
 }
 
+// Can this frame go up whole?
+flatline::whole::Can CanBeWhole(const FrameSource& source) {
+    using flatline::whole::Can;
+    if (source.dxgi) return Can::Yes;
+    if (source.openGl) return g_glSwap.Ready() ? Can::Yes : Can::No;
+    return source.vulkan ? flatline::whole::VulkanChains().Whole(source.vulkanChain) : flatline::whole::D3D9(source.d3d9, source.d3d9Chain);
+}
+
 // Before Present: may this frame wait for its refresh? Returns the rate the cap has to hold meanwhile (the user's own, or a
 // little less while the display is watched).
 int32_t HideBegin(core::PacerBlock* block, const FrameSource& source, int32_t milliFps, flatline::display::Reading& reading) {
+    using flatline::whole::Now, flatline::whole::Say;
     const auto way = static_cast<core::TearHideWay>(std::clamp(block->tearHide, 0, 2));
     if (way == core::TearHideWay::Off || milliFps <= 0 || flatline::nvsleep::Active() || block->loadCapLowMilliFps > 0 || flatline::motion::Enabled()) {
+        Say(way == core::TearHideWay::Off || milliFps <= 0 ? Now::Undecided : Now::LeftAlone);   // No cap yet: the game is starting.
         if (g_hideOn || block->tearState) { HideOff(block, core::TearHideState::Off); flatline::display::Stop(); }
         return milliFps;
     }
@@ -404,7 +416,9 @@ int32_t HideBegin(core::PacerBlock* block, const FrameSource& source, int32_t mi
     using Verdict = core::RefreshPhase::Verdict;
     if (!reading.known || reading.verdict != Verdict::Steady) {
         HideOff(block, !reading.known ? core::TearHideState::NoDisplay : reading.verdict == Verdict::Varies ? core::TearHideState::Varies : core::TearHideState::Checking);
-        if (!reading.known || reading.verdict == Verdict::Varies || reading.hz <= 0) return milliFps;
+        const bool alone = !reading.known || reading.verdict == Verdict::Varies || reading.hz <= 0;
+        Say(alone ? Now::LeftAlone : Now::Undecided);
+        if (alone) return milliFps;
         // With G-SYNC or FreeSync the refresh follows the game, which shows once the game runs a bit off the display's own rate.
         const int share = core::RefreshShare(reading.hz, block->tearCapMilliFps / 1000.0);
         return static_cast<int32_t>(0.93 * reading.hz * 1000 / share);
@@ -417,7 +431,10 @@ int32_t HideBegin(core::PacerBlock* block, const FrameSource& source, int32_t mi
         for (auto& frame : g_hideFrames) frame = {};
     }
     g_hideOn = true;
-    g_hideWhole = way == core::TearHideWay::WholeFrames && (source.dxgi || (source.openGl && g_glSwap.Ready()));
+    Say(Now::InUse);
+    const auto can = way == core::TearHideWay::WholeFrames ? CanBeWhole(source) : flatline::whole::Can::No;
+    g_hideWhole = can == flatline::whole::Can::Yes;
+    g_hideOnce = can == flatline::whole::Can::FromTheStart;
     g_hideShare = core::RefreshShare(reading.hz, block->tearCapMilliFps / 1000.0);
     return milliFps;
 }
@@ -451,12 +468,13 @@ int64_t HideSlot(core::PacerBlock* block, const FrameSource& source, int64_t arr
             if (g_hider->Drains() != drains) g_hideLate = false;
         }
     }
-    // A Vulkan frame is with the GPU already, and only Low latency needs to know when it is done.
-    if (!source.vulkan || block->pacingPoint == static_cast<int32_t>(core::PacingPoint::LowLatency)) MarkAndNote(source, true);
+    // A Vulkan frame is with the GPU already, and only Low latency and whole frames need to know when it is done. On a queue
+    // without graphics nobody can say (gpufence): a frame that waits in line then isn't noticed.
+    if (!source.vulkan || g_hideWhole || block->pacingPoint == static_cast<int32_t>(core::PacingPoint::LowLatency)) MarkAndNote(source, true);
     else g_fenceFrame = false;
     const int64_t slot = g_hider->Slot(Qpc(), reading.grid, g_hideShare, g_hideWhole ? core::TearHideWay::WholeFrames : core::TearHideWay::TearLine,
                                        std::clamp(block->tearMoveMilli, -250, 250) / 1000.0, reading.blank);
-    block->tearState = static_cast<int32_t>(g_hideWhole ? core::TearHideState::WholeFrames : core::TearHideState::TearLine);
+    block->tearState = static_cast<int32_t>(g_hideWhole ? core::TearHideState::WholeFrames : g_hideOnce ? core::TearHideState::TearLineOnce : core::TearHideState::TearLine);
     return slot;
 }
 
@@ -857,6 +875,7 @@ bool IsPrimaryChain(void* key, OverlayFn overlayOf) {
 
 // Direct3D 9, OpenGL and Vulkan: keyed by device, window or queue; no overlay check.
 bool IsPrimarySwapChain(void* key) { return IsPrimaryChain(key, [] { return false; }); }
+void* VkKey(VkSwapchainKHR chain) { return reinterpret_cast<void*>(static_cast<uintptr_t>((uint64_t)chain)); }
 bool IsPrimaryDxgiSwapChain(IDXGISwapChain* swapChain) {
     return IsPrimaryChain(swapChain, [swapChain] { return IsOverlaySwapChain(swapChain); });
 }
@@ -1008,7 +1027,7 @@ void* const kPresentDetours[kSlots]{reinterpret_cast<void*>(&HookPresent<0>), re
 void* const kPresent1Detours[kSlots]{reinterpret_cast<void*>(&HookPresent1<0>), reinterpret_cast<void*>(&HookPresent1<1>)};
 
 // Direct3D 9: motion clarity (motion_d3d9.h) as for DXGI.
-HRESULT D3D9Paced(void* key, const wchar_t* api, const flatline::motion::d3d9::PresentCall& call, void* caller) {
+HRESULT D3D9Paced(void* key, const wchar_t* api, flatline::motion::d3d9::PresentCall call, void* caller) {
     NotePresentApi(core::kMotionApiD3D9, caller);
     const bool pace = t_depth == 0 && IsPrimarySwapChain(key);
     ++t_depth;
@@ -1021,6 +1040,7 @@ HRESULT D3D9Paced(void* key, const wchar_t* api, const flatline::motion::d3d9::P
     if (motion) flatline::motion::NoteUnsupported(core::kMotionApiD3D9, core::kMotionErrorApi);
     else if (pace) flatline::motion::EndMotion();
     if (pace) flatline::sdrhdr::screen::PresentD3D9(call.device, call.swapChain, call.window, call.source, call.dest);
+    if (capWaits && !motion && g_hideWhole) call.flags &= ~(DWORD{D3DPRESENT_DONOTWAIT} | 0x100u);   // As WholeFrameArguments. 0x100: D3DPRESENT_FORCEIMMEDIATE, which MinGW lacks.
     HRESULT hr = S_OK;
     if (call.swapPresent) hr = call.swapPresent(call.swapChain, call.source, call.dest, call.window, call.dirty, call.flags);
     else if (call.presentEx) hr = call.presentEx(static_cast<IDirect3DDevice9Ex*>(call.device), call.source, call.dest, call.window, call.dirty, call.flags);
@@ -1059,16 +1079,21 @@ HRESULT STDMETHODCALLTYPE HookD3D9SwapPresent(IDirect3DSwapChain9* swapChain, co
 
 // Vulkan: motion clarity (motion_vulkan.h) as for DXGI. The loader's export and
 // the driver's function are both hooked; the inner call (depth 1) passes through.
+thread_local bool t_inVulkan = false;
 template <int N>
 VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* info) {
     NotePresentApi(core::kMotionApiVulkan, _ReturnAddress());
-    void* key = info && info->swapchainCount && info->pSwapchains ? reinterpret_cast<void*>(static_cast<uintptr_t>((uint64_t)(info->pSwapchains[0]))) : static_cast<void*>(queue);
+    void* key = info && info->swapchainCount && info->pSwapchains ? VkKey(info->pSwapchains[0]) : static_cast<void*>(queue);
     const bool pace = t_depth == 0 && IsPrimarySwapChain(key);
     ++t_depth;
     const bool motion = pace && flatline::motion::Enabled();
     const bool capWaits = pace && (!motion || flatline::motion::GamePacing());
     if (pace) CountPresent();
     if (capWaits) Pace(L"Vulkan QueuePresent", true, {.vulkan = queue, .vulkanChain = info && info->swapchainCount && info->pSwapchains ? info->pSwapchains[0] : VK_NULL_HANDLE});
+    // 2.26: whole frames (whole_frames.h). Also for what a DirectX game on DXVK presents, from a thread of DXVK's own.
+    const bool outer = !std::exchange(t_inVulkan, true);
+    flatline::presentmode::Chains::Presenting presenting;
+    if (outer) info = flatline::whole::VulkanChains().Present(info, flatline::whole::Wanted() && flatline::whole::InUse(), presenting);
     VkResult result = VK_SUCCESS;
     const bool grade = pace && !motion && flatline::motion::HdrFixWanted();   // 1.42: fixes for HDR games.
     if (pace && !motion) flatline::motion::EndMotion();
@@ -1078,6 +1103,10 @@ VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* in
     } else {
         if (!((motion || grade) && flatline::motion::vulkan::Present(queue, info, g_vkPresent[N], result))) result = g_vkPresent[N](queue, info);
         if (pace) result = flatline::sdrhdr::vulkan::AfterPresent(info, result);
+    }
+    if (outer) {
+        result = flatline::whole::AfterVulkanPresent(info, result, !pace);
+        t_inVulkan = false;
     }
     if (capWaits) Pace(L"Vulkan QueuePresent", false);
     --t_depth;
@@ -1412,10 +1441,16 @@ bool VkHookPresent(void* target) {
     return status == MH_OK || status == MH_ERROR_ENABLED;
 }
 
+// Without this, its successor would run without the cap for half a second (TakesPacing).
+void VkChainOver(VkSwapchainKHR chain) {
+    void* paced = VkKey(chain);
+    g_primarySwapChain.compare_exchange_strong(paced, nullptr);
+}
+
 bool HookVulkan() {
     HMODULE vulkan = GetModuleHandleW(L"vulkan-1.dll");
     if (!vulkan) return false;
-    flatline::motion::vulkan::Install(vulkan, &HookNow, &VkHookPresent);
+    flatline::motion::vulkan::Install(vulkan, &HookNow, &VkHookPresent, &VkChainOver);
     bool ok = false;
     if (void* exported = reinterpret_cast<void*>(GetProcAddress(vulkan, "vkQueuePresentKHR")))
         ok = AddHook(exported, kVkPresentDetours, g_vkPresentTarget, reinterpret_cast<void**>(g_vkPresent), kVkSlots);
@@ -1836,7 +1871,8 @@ VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*
     if (IsDll(data->baseName, L"vulkan-1.dll")) {
         flatline::sdrhdr::vulkan::HoldGame(module, &HookNow);
         // 2.22: NVIDIA pacing has to see the game make its device, so these don't wait for the watcher. 2.24: so has motion clarity.
-        if (g_block && (g_block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On) || flatline::motion::Enabled())) flatline::motion::vulkan::Install(module, &HookNow, &VkHookPresent);
+        // 2.26: and Hide tearing its first swap chain.
+        if (g_block && (g_block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On) || g_block->tearHide || flatline::motion::Enabled())) flatline::motion::vulkan::Install(module, &HookNow, &VkHookPresent, &VkChainOver);
     }
     SetEvent(g_loadEvent);
 }
@@ -1966,6 +2002,7 @@ void CreateBlock() {
             flatline::sdrhdr::AllowHold();
         }
         if (asked(core::kPacerNvidiaPrefix)) g_block->driverPacing = static_cast<int32_t>(core::DriverPacingRequest::On);
+        if (asked(core::kPacerTearPrefix)) g_block->tearHide = static_cast<int32_t>(core::TearHideWay::WholeFrames);
     }
     g_block->protocol = core::kPacerProtocol;
     g_block->dllVersion = FLATLINE_VERSION_MAJOR * 10000 + FLATLINE_VERSION_MINOR * 100;

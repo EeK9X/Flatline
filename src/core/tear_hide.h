@@ -5,13 +5,14 @@
 //
 //   Whole frames (the normal way). Each frame is handed over just before a refresh, and the graphics API
 //   is asked to swap whole frames only (DXGI sync interval 1, OpenGL swap interval 1). Nothing can tear.
+//   Vulkan and Direct3D 9 are asked as the game sets up its graphics (pacer/whole_frames.h); a game that
+//   did so before has the tear line meanwhile.
 //   What makes V-Sync slow is finished frames waiting in line. Here the game can't run ahead, so none do,
 //   until the GPU needs so long that a frame misses its refresh. Then one frame waits, which keeps the
 //   motion even, and the line is emptied again once there is room (TearHider::Shown).
 //
-//   Tear line (the advanced choice, as RTSS scanline sync does it; also Vulkan and Direct3D 9, whose swap
-//   can't be changed in a running game). The swap is timed for the blank between two refreshes, where the
-//   tear isn't seen. A frame that isn't ready then goes up at once, with a tear. Least lag of all.
+//   Tear line (the advanced choice, as RTSS scanline sync does it). The swap is timed for the blank
+//   between two refreshes, where the tear isn't seen. A frame that isn't ready then goes up at once, with a tear. Least lag of all.
 //
 // RefreshPhase knows where the display is from a few readings a second of the line it draws, and whether
 // it keeps its own time at all: with G-SYNC or FreeSync it follows the game, there is no tearing to hide,
@@ -37,6 +38,7 @@ enum class TearHideState : int32_t {
     TearLine = 3,
     Varies = 4,        // The refresh follows the game (G-SYNC, FreeSync): left alone.
     NoDisplay = 5,     // Windows doesn't say where the display is.
+    TearLineOnce = 6,  // 2.26: the tear line, and whole frames from the game's next start on.
 };
 
 // A refresh that starts its blank at `anchor`, and one every `period` after it.

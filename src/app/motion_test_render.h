@@ -47,6 +47,8 @@ public:
     // Self-test: what a game does on alt-tab or a mode change (Direct3D 9
     // Reset; nothing elsewhere). Returns 0, or the API's error code.
     virtual long ResetDevice() { return 0; }
+    // Self-test, Direct3D 9: the device waits for the refresh.
+    virtual bool WaitsForRefresh() { return false; }
     // Self-test: extra "key=value" lines about the run (renderer specific).
     virtual std::wstring Details() { return {}; }
     // The MotionApi number FlatlinePacer.dll reports for this renderer.
@@ -61,6 +63,7 @@ public:
     // DXGI only: presents with DO_NOT_WAIT, and sends a refused frame again, as some games do (2.23).
     bool noWait = false;
     int refused = 0;   // How often it was.
+    int remade = 0;    // Vulkan: new swap chains, because a present asked for one.
 
 protected:
     // Renderers without GDI surfaces: puts the text strip (top-down BGRA rows) on the frame.
@@ -80,9 +83,12 @@ private:
 long LastDeviceRelease();
 
 // Each returns nullptr and says why in `error` when the API can't start here.
-std::unique_ptr<Renderer> MakeVulkan(HWND window, int width, int height, std::wstring& error);
+// A game with V-SYNC on, one with it off that makes a new swap chain when a present says it should, or one that names the
+// mode with each present and could name another (VK_EXT_swapchain_maintenance1, as DXVK does).
+enum class VkGame { VSync, Tearing, TearingNamed };
+std::unique_ptr<Renderer> MakeVulkan(HWND window, int width, int height, std::wstring& error, VkGame game = VkGame::VSync);
 // vsync false: like a game with V-SYNC off (FlatlinePacer.dll turns it on for motion clarity).
-std::unique_ptr<Renderer> MakeD3D9(HWND window, int width, int height, bool ex, bool vsync, std::wstring& error);
+std::unique_ptr<Renderer> MakeD3D9(HWND window, int width, int height, bool ex, bool vsync, std::wstring& error, bool fullscreen = false);
 std::unique_ptr<Renderer> MakeOpenGl(HWND window, int width, int height, std::wstring& error);
 
 } // namespace flatline::motiontest

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 2.25 LANGUAGES C CXX)
+project(Flatline VERSION 2.26 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -128,6 +128,8 @@ if(WIN32)
         src/core/load_cap.cpp
         src/core/tear_hide.cpp
         src/pacer/display_clock.cpp
+        src/pacer/present_mode.cpp
+        src/pacer/whole_frames.cpp
         src/core/driver_pacing.cpp
         src/pacer/nv_sleep.cpp
         src/pacer/nv_sleep_nvapi.cpp
@@ -440,9 +442,12 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/driver_pacing_tests.cpp
         tests/auto_pacing_tests.cpp
         tests/tear_hide_tests.cpp
+        tests/present_mode_tests.cpp
+        src/pacer/present_mode.cpp
         tests/property_tests.cpp
     )
     target_link_libraries(spikebuster_tests PRIVATE spikebuster_core)
+    target_include_directories(spikebuster_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/vulkan/include)
     if(TARGET flatline_linux)
         target_sources(spikebuster_tests PRIVATE tests/linux/launch_tests.cpp tests/linux/store_tests.cpp)
         target_link_libraries(spikebuster_tests PRIVATE flatline_linux)

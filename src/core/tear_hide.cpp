@@ -166,6 +166,7 @@ const wchar_t* TearHideText(TearHideBlock block, TearHideState state, bool runni
     case TearHideState::Checking: return L"Checking the screen's refresh rate.";
     case TearHideState::WholeFrames: return L"Working: the screen only gets whole frames.";
     case TearHideState::TearLine: return L"Working: tears are kept off the screen. Some can show when the GPU is maxed out.";
+    case TearHideState::TearLineOnce: return L"Working: tears are kept off the screen. After you restart the game, none can show.";
     case TearHideState::Varies: return L"Not needed: G-SYNC or FreeSync already prevents tearing here.";
     case TearHideState::NoDisplay: return L"Windows doesn't report this screen's timing, so tearing can't be hidden.";
     }
@@ -178,6 +179,7 @@ const wchar_t* TearHideStateName(TearHideState state) {
     case TearHideState::Checking: return L"checking the display";
     case TearHideState::WholeFrames: return L"whole frames";
     case TearHideState::TearLine: return L"tear line";
+    case TearHideState::TearLineOnce: return L"tear line until the game's next start, then whole frames";
     case TearHideState::Varies: return L"left alone, the refresh rate follows the game";
     case TearHideState::NoDisplay: return L"no display timing from Windows";
     }

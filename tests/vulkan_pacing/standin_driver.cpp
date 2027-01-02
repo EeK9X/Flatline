@@ -1,7 +1,8 @@
 // A Vulkan layer that plays an NVIDIA driver with VK_NV_low_latency2, for tools/wine-vulkan-pacing.sh: the session has no
 // NVIDIA card. It checks what the extension asks of its caller, and holds a swap chain to the interval it was given.
 // The interval picks the part it plays: 51 fps never lets the game go, 52 fps doesn't hold the cap, 53 fps refuses the mode.
-// At vkDestroyDevice it adds a line to /tmp/flatline-standin.log.
+// At vkDestroyDevice it adds a line to /tmp/flatline-standin.log. Its `shown` are the present modes the game's frames went up
+// with, in order (0: at once, 2: with the refresh), for Hide tearing (tools/wine-loadcap.sh).
 #include <vulkan/vulkan.h>
 #include <vulkan/vk_layer.h>
 
@@ -35,6 +36,9 @@ struct Device {
     Clock::time_point last;
     std::thread signal;
     int sleeps, presents, sleepsSincePresent, twice, modes, offs, bad;
+    std::map<VkSwapchainKHR, VkPresentModeKHR> modeOf;
+    std::string shown;
+    VkPresentModeKHR lastShown;
 
     template <typename T> T Next(const char* name) { return reinterpret_cast<T>(next(handle, name)); }
     bool Plays(double fps) const { return intervalUs == static_cast<uint32_t>(1e6 / fps + 0.5); }
@@ -128,7 +132,7 @@ void VKAPI_CALL DestroyDevice(VkDevice device, const VkAllocationCallbacks* allo
     Device& d = DeviceOf(device);
     if (d.signal.joinable()) d.signal.join();
     if (FILE* log = fopen("/tmp/flatline-standin.log", "a")) {
-        fprintf(log, "pacing=%d modes=%d offs=%d sleeps=%d presents=%d twice=%d bad=%d stillOn=%d\n", d.pacing, d.modes, d.offs, d.sleeps, d.presents, d.twice, d.bad, d.on != VK_NULL_HANDLE);
+        fprintf(log, "pacing=%d modes=%d offs=%d sleeps=%d presents=%d shown=%s twice=%d bad=%d stillOn=%d\n", d.pacing, d.modes, d.offs, d.sleeps, d.presents, d.shown.c_str(), d.twice, d.bad, d.on != VK_NULL_HANDLE);
         fclose(log);
     }
     const auto destroy = d.Next<PFN_vkDestroyDevice>("vkDestroyDevice");
@@ -145,7 +149,7 @@ VkResult VKAPI_CALL CreateSwapchain(VkDevice device, const VkSwapchainCreateInfo
     for (auto* n = static_cast<const VkBaseInStructure*>(info->pNext); n; n = n->pNext)
         if (n->sType == VK_STRUCTURE_TYPE_SWAPCHAIN_LATENCY_CREATE_INFO_NV) latency = reinterpret_cast<const VkSwapchainLatencyCreateInfoNV*>(n)->latencyModeEnable;
     const VkResult r = d.Next<PFN_vkCreateSwapchainKHR>("vkCreateSwapchainKHR")(device, info, allocator, swapchain);
-    if (r == VK_SUCCESS) d.chains[*swapchain] = latency;
+    if (r == VK_SUCCESS) { d.chains[*swapchain] = latency; d.modeOf[*swapchain] = info->presentMode; }
     return r;
 }
 
@@ -160,6 +164,11 @@ VkResult VKAPI_CALL QueuePresent(VkQueue queue, const VkPresentInfoKHR* info) {
     Device& d = DeviceOf(queue);
     ++d.presents;
     d.sleepsSincePresent = 0;
+    VkPresentModeKHR& mode = d.modeOf[info->pSwapchains[0]];
+    for (auto* n = static_cast<const VkBaseInStructure*>(info->pNext); n; n = n->pNext)
+        if (n->sType == VK_STRUCTURE_TYPE_SWAPCHAIN_PRESENT_MODE_INFO_EXT) mode = reinterpret_cast<const VkSwapchainPresentModeInfoEXT*>(n)->pPresentModes[0];
+    if (d.shown.empty() || mode != d.lastShown) d.shown += (d.shown.empty() ? "" : ".") + std::to_string(mode);
+    d.lastShown = mode;
     return d.Next<PFN_vkQueuePresentKHR>("vkQueuePresentKHR")(queue, info);
 }
 

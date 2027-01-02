@@ -30,6 +30,7 @@
 #include "pacer/nv_sleep_vulkan.h"
 #include "pacer/sdr_hdr.h"
 #include "pacer/sdr_hdr_vulkan.h"
+#include "pacer/whole_frames.h"
 
 #include <vulkan/vulkan_win32.h>   // vkCreateWin32SurfaceKHR (the header only needs windows.h).
 
@@ -41,6 +42,7 @@ namespace core = spikebuster::core;
 HMODULE g_loader = nullptr;
 HookFn g_hook = nullptr;
 HookPresentFn g_hookPresent = nullptr;
+ChainOverFn g_chainOver = nullptr;
 SRWLOCK g_lock = SRWLOCK_INIT;
 
 struct Lock {
@@ -1012,8 +1014,8 @@ void NoteSwapchain(Device& device, HWND window, VkSwapchainKHR handle, const VkS
     else g_swapchains.push_back(std::move(s));
 }
 
-VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, const VkSwapchainCreateInfoKHR* info,
-                           const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain) {
+VkResult MakeSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, const VkSwapchainCreateInfoKHR* info,
+                       const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain) {
     Device* d = nullptr;
     HWND window = nullptr;
     {
@@ -1059,7 +1061,30 @@ VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, c
     return r;
 }
 
+// 2.26: whole frames, where Hide tearing wants them (whole_frames.h). If that fails, the game's own way.
+VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, const VkSwapchainCreateInfoKHR* info,
+                           const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain) {
+    if (!info || !swapchain) return MakeSwapchain(original, device, info, allocator, swapchain);
+    presentmode::Chains::Making making;
+    presentmode::Chains::Plan(*info, whole::Wanted(), making);
+    bool refused = false;
+    VkResult r = MakeSwapchain(original, device, &making.info, allocator, swapchain);
+    if (making.changed && r < 0 && r != VK_ERROR_DEVICE_LOST && r != VK_ERROR_SURFACE_LOST_KHR) {
+        VkSwapchainCreateInfoKHR game = *info;
+        game.oldSwapchain = VK_NULL_HANDLE;   // Used up by the try that failed.
+        r = MakeSwapchain(original, device, &game, allocator, swapchain);
+        refused = true;
+    }
+    if (r == VK_SUCCESS) {
+        whole::VulkanChains().Made(*swapchain, making, refused);
+        if (info->oldSwapchain) g_chainOver(info->oldSwapchain);
+    }
+    return r;
+}
+
 void ForgetSwapchain(VkSwapchainKHR handle) {
+    whole::VulkanChains().Forget(handle);
+    g_chainOver(handle);
     presenter::Forget(SwapchainKey(handle));
     Lock lock;
     if (g_engine && g_engine->Handle() == handle) { DestroyEngine(); g_engineSwapchain = VK_NULL_HANDLE; Reset(); }
@@ -1208,12 +1233,13 @@ void VKAPI_CALL DestroySurfaceDetour(VkInstance instance, VkSurfaceKHR surface, 
 
 } // namespace
 
-bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent) {
+bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent, ChainOverFn chainOver) {
     if (!loader || !hook) return false;
     Step(kVkStepInstall);
     g_loader = loader;
     g_hook = hook;
     g_hookPresent = hookPresent;
+    g_chainOver = chainOver;
     g_getDeviceProcAddr = reinterpret_cast<PFN_vkGetDeviceProcAddr>(GetProcAddress(loader, "vkGetDeviceProcAddr"));
     g_memoryProperties = reinterpret_cast<PFN_vkGetPhysicalDeviceMemoryProperties>(GetProcAddress(loader, "vkGetPhysicalDeviceMemoryProperties"));
     g_queueFamilies = reinterpret_cast<PFN_vkGetPhysicalDeviceQueueFamilyProperties>(GetProcAddress(loader, "vkGetPhysicalDeviceQueueFamilyProperties"));

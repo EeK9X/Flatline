@@ -7386,7 +7386,7 @@ core::TearHideBlock TearHideBlockNow(int cap) {
 // It runs in the game now. Not from the DLL's word alone, as in LoadCapNow.
 bool TearHidden(const pc::HostStatus& live) {
     return TearHideChecked() && TearHideBlockNow(LiveCapNow()) == core::TearHideBlock::None &&
-           (live.tearState == core::TearHideState::WholeFrames || live.tearState == core::TearHideState::TearLine) && live.tearFps > 0;
+           (live.tearState == core::TearHideState::WholeFrames || live.tearState == core::TearHideState::TearLine || live.tearState == core::TearHideState::TearLineOnce) && live.tearFps > 0;
 }
 
 // The rate the game is held to: an even share of the refreshes while tearing is hidden.
@@ -7401,12 +7401,13 @@ std::wstring TearHideStatusText(const pc::HostStatus& live) {
 void ApplyGpuCut() {
     pc::SetGpuCut(GpuCutWanted());
     const int cap = LiveCapNow();
-    {
+    const bool here = pc::AttachedProcess() == g_limiterPid;   // Another one is starting: OnGameStart's stays.
+    if (here) {
         const bool line = ExpOn(kExpTearLine);
         const bool hides = TearHideChecked() && cap > 0 && TearHideBlockNow(cap) == core::TearHideBlock::None;
         pc::SetTearHide(!hides ? core::TearHideWay::Off : line ? core::TearHideWay::TearLine : core::TearHideWay::WholeFrames, core::TearHideCap(cap, RecommendedFps()), line ? TearMove() : 0);
     }
-    if (pc::AttachedProcess() == g_limiterPid) pc::SetDriverPacing(DriverPacingWanted());   // Another one is starting: OnGameStart's stays.
+    if (here) pc::SetDriverPacing(DriverPacingWanted());
     const bool lowers = LoadCapChecked() && cap > 0 && LoadCapBlockNow(cap) == core::LoadCapBlock::None;
     pc::SetLoadCap(lowers ? RuleFor(g_limiterExe).loadCapLow : 0);
 }
@@ -7489,6 +7490,9 @@ void OnGameStart(DWORD pid) {
     if (request.motion.mode == core::MotionMode::Off && !hdrFix && !liveAtStart) return;
     request.sdrHdr = SdrHdrRequestFor(exe);
     if (RuleFor(exe).pacing == core::kPacingNvidia && NvidiaDriverHere()) request.driverPacing = core::DriverPacingRequest::On;   // 2.22: before its Vulkan device.
+    // 2.26: before a Vulkan game's swap chain and a DirectX 9 game's device. Once the game runs, the limiter decides (ApplyGpuCut).
+    request.wholeFrames = kExperimentalBuild && RuleFor(exe).hideTearing && !ExpOn(kExpTearLine) && request.motion.mode == core::MotionMode::Off &&
+                          request.driverPacing == core::DriverPacingRequest::Off;
     // 60 fps at 120 Hz: switch the display before the game sets up its own.
     if (request.motion.mode != core::MotionMode::Off) SwitchMotionDisplayAtStart(pid, exe);
     pc::Attach(pid, RuleFor(exe).antiCheatOverride, &request);
@@ -7590,9 +7594,9 @@ void LimiterStep() {
         const bool dxgiGame = live.presentApi == core::kMotionApiD3D10 || live.presentApi == core::kMotionApiD3D11 || live.presentApi == core::kMotionApiD3D12;
         const bool wrapped = DxgiJoinMissed(live) || (live.dxgiJoin == core::kDxgiJoinFound && dxgiGame);
         // 1.95: and a Vulkan game with the load-based cap, which has to see the game set up its graphics.
-        // The GPU lag cut and NVIDIA pacing (2.22) need the same.
+        // The GPU lag cut, NVIDIA pacing (2.22) and Hide tearing (2.26, also DirectX 9) need the same.
         const bool lateLoad = (LoadCapChecked() && live.loadCapState == core::LoadCapState::LateLoad) || live.gpuCutState == core::GpuCutState::LateLoad ||
-                              live.driverPacingState == core::DriverPacingState::LateLoad;
+                              live.driverPacingState == core::DriverPacingState::LateLoad || (TearHideChecked() && live.tearState == core::TearHideState::TearLineOnce);
         if ((wrapped || lateLoad) && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
             auto rule = RuleFor(g_limiterExe);
             rule.joinAtStart = true;
