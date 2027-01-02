@@ -22,7 +22,9 @@
 
 #include "core/motion.h"
 #include "pacer/gpu_fence.h"
+#include "pacer/motion_grab_vulkan.h"
 #include "pacer/motion_loop.h"
+#include "pacer/motion_presenter.h"
 #include "pacer/motion_spirv.h"
 #include "pacer/nv_sleep.h"
 #include "pacer/nv_sleep_vulkan.h"
@@ -93,6 +95,7 @@ struct Device {
     FLATLINE_VK_DEVICE_FUNCTIONS(FLATLINE_VK_MEMBER)
 #undef FLATLINE_VK_MEMBER
     bool complete = false;
+    Sharing sharing;
 };
 
 struct Swapchain {
@@ -105,6 +108,8 @@ struct Swapchain {
     VkExtent2D extent{};
     VkPresentModeKHR presentMode = VK_PRESENT_MODE_FIFO_KHR;
     VkImageUsageFlags usage = 0;
+    std::vector<VkImage> images;
+    bool exclusive = false;   // The game has taken the whole display for itself.
 };
 
 std::vector<std::unique_ptr<Device>> g_devices;
@@ -938,6 +943,8 @@ private:
 
 Engine* g_engine = nullptr;
 VkSwapchainKHR g_engineSwapchain = VK_NULL_HANDLE;
+void* g_fixFailed = nullptr;   // The swap chain the fixes for HDR games can't be drawn in, until a setting changes.
+uint32_t g_fixFailedSequence = 0;
 
 void DestroyEngine() {
     delete g_engine;
@@ -950,7 +957,7 @@ void DestroyEngine() {
 
 constexpr int kSlots = 4;
 struct Slots { void* target[kSlots]{}; void* original[kSlots]{}; };
-Slots g_createSwapchainSlots, g_destroySwapchainSlots, g_destroyDeviceSlots, g_swapchainImagesSlots;
+Slots g_createSwapchainSlots, g_destroySwapchainSlots, g_destroyDeviceSlots, g_swapchainImagesSlots, g_acquireExclusiveSlots, g_releaseExclusiveSlots;
 
 bool HookSlot(Slots& slots, void* target, void* const* detours) {
     if (!target || !g_hook) return false;
@@ -987,6 +994,24 @@ HWND GuessWindow() {
     return find.found;
 }
 
+// For motion clarity. `info`: as the swap chain was made.
+void NoteSwapchain(Device& device, HWND window, VkSwapchainKHR handle, const VkSwapchainCreateInfoKHR& info, std::vector<VkImage> images) {
+    Swapchain s;
+    s.handle = handle;
+    s.device = &device;
+    s.surface = info.surface;
+    s.window = window;
+    s.format = info.imageFormat;
+    s.colorSpace = info.imageColorSpace;
+    s.extent = info.imageExtent;
+    s.presentMode = info.presentMode;
+    s.usage = info.imageUsage;
+    s.images = std::move(images);
+    Lock lock;
+    if (Swapchain* existing = FindSwapchain(handle)) *existing = std::move(s);
+    else g_swapchains.push_back(std::move(s));
+}
+
 VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, const VkSwapchainCreateInfoKHR* info,
                            const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain) {
     Device* d = nullptr;
@@ -1000,19 +1025,23 @@ VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, c
     // SDR to HDR (2.21) makes its own. The game's swap chain is used up by a try that failed.
     const sdrhdr::vulkan::DeviceInfo made{device, d->physical, g_getDeviceProcAddr};
     bool spent = false;
-    if (sdrhdr::vulkan::CreateSwapchain(made, window ? window : GuessWindow(), original, *info, allocator, swapchain, spent)) return VK_SUCCESS;
+    VkSurfaceCapabilitiesKHR caps{};
+    if (!g_surfaceCapabilities || g_surfaceCapabilities(d->physical, info->surface, &caps) != VK_SUCCESS) caps = {};
+    const VkImageUsageFlags copies = caps.supportedUsageFlags & VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    if (sdrhdr::vulkan::CreateSwapchain(made, window ? window : GuessWindow(), original, *info, copies, allocator, swapchain, spent)) {
+        VkSwapchainCreateInfoKHR real = *info;
+        auto images = sdrhdr::vulkan::RealImages(*swapchain, real, copies);
+        NoteSwapchain(*d, window ? window : GuessWindow(), *swapchain, real, std::move(images));
+        return VK_SUCCESS;
+    }
     VkSwapchainCreateInfoKHR game = *info;
     if (spent) game.oldSwapchain = VK_NULL_HANDLE;
     info = &game;
     const sdrhdr::OwnCalls own;   // A driver may make a DXGI swap chain in here, which is not the game's.
-    // Ask for what the fixes for HDR games need: images that can be copied and
-    // drawn on (harmless when they're off). 1.60: motion clarity doesn't run on
-    // Vulkan, so the game's own present mode and image count are left alone.
+    // Ask for what motion clarity and the fixes for HDR games need: images that
+    // can be copied and drawn on (harmless when they're off).
     VkSwapchainCreateInfoKHR wanted = *info;
-    VkSurfaceCapabilitiesKHR caps{};
-    if (g_surfaceCapabilities && g_surfaceCapabilities(d->physical, info->surface, &caps) == VK_SUCCESS) {
-        wanted.imageUsage |= caps.supportedUsageFlags & (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
-    }
+    wanted.imageUsage |= caps.supportedUsageFlags & (VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT);
     VkResult r = nvsleep::vulkan::CreateSwapchain(original, device, wanted, allocator, swapchain);   // 2.22: one the NVIDIA driver can pace, where asked for.
     if (r != VK_SUCCESS) {
         game.oldSwapchain = wanted.oldSwapchain;
@@ -1020,25 +1049,18 @@ VkResult OnCreateSwapchain(PFN_vkCreateSwapchainKHR original, VkDevice device, c
         r = nvsleep::vulkan::CreateSwapchain(original, device, wanted, allocator, swapchain);
     }
     if (r == VK_SUCCESS && swapchain) {
-        Lock lock;
-        Swapchain s;
-        s.handle = *swapchain;
-        s.device = d;
-        s.surface = info->surface;
-        s.window = window;
-        s.format = wanted.imageFormat;
-        s.colorSpace = wanted.imageColorSpace;
-        s.extent = wanted.imageExtent;
-        s.presentMode = wanted.presentMode;
-        s.usage = wanted.imageUsage;
-        if (Swapchain* existing = FindSwapchain(s.handle)) *existing = s;
-        else g_swapchains.push_back(s);
+        uint32_t count = 0;
+        d->vkGetSwapchainImagesKHR(device, *swapchain, &count, nullptr);
+        std::vector<VkImage> images(count);
+        if (!count || d->vkGetSwapchainImagesKHR(device, *swapchain, &count, images.data()) != VK_SUCCESS) images.clear();
+        NoteSwapchain(*d, window, *swapchain, wanted, std::move(images));
         sdrhdr::vulkan::NoteSwapchain(made, window ? window : GuessWindow(), *swapchain, *info);
     }
     return r;
 }
 
 void ForgetSwapchain(VkSwapchainKHR handle) {
+    presenter::Forget(SwapchainKey(handle));
     Lock lock;
     if (g_engine && g_engine->Handle() == handle) { DestroyEngine(); g_engineSwapchain = VK_NULL_HANDLE; Reset(); }
     g_swapchains.erase(std::remove_if(g_swapchains.begin(), g_swapchains.end(), [&](const Swapchain& s) { return s.handle == handle; }), g_swapchains.end());
@@ -1046,6 +1068,13 @@ void ForgetSwapchain(VkSwapchainKHR handle) {
 
 void ForgetDevice(VkDevice device) {
     gpufence::ForgetVulkan(device);
+    std::vector<VkSwapchainKHR> left;   // Left behind by the game.
+    {
+        Lock lock;
+        for (const Swapchain& s : g_swapchains) if (s.device && s.device->device == device) left.push_back(s.handle);
+    }
+    for (const VkSwapchainKHR s : left) presenter::Forget(SwapchainKey(s));
+    vulkan::ForgetDevice(device);
     Lock lock;
     if (g_engine && g_engine->DeviceHandle() == device) { DestroyEngine(); g_engineSwapchain = VK_NULL_HANDLE; Reset(); }
     Device* d = FindDevice(device);
@@ -1077,23 +1106,48 @@ void VKAPI_CALL DestroyDeviceDetour(VkDevice device, const VkAllocationCallbacks
     reinterpret_cast<PFN_vkDestroyDevice>(g_destroyDeviceSlots.original[N])(device, allocator);
 }
 
+void NoteExclusive(VkSwapchainKHR swapchain, bool on) {
+    Lock lock;
+    if (Swapchain* s = FindSwapchain(swapchain)) s->exclusive = on;
+}
+
+template <int N>
+VkResult VKAPI_CALL AcquireExclusiveDetour(VkDevice device, VkSwapchainKHR swapchain) {
+    const VkResult r = reinterpret_cast<PFN_vkAcquireFullScreenExclusiveModeEXT>(g_acquireExclusiveSlots.original[N])(device, swapchain);
+    if (r == VK_SUCCESS) NoteExclusive(swapchain, true);
+    return r;
+}
+
+template <int N>
+VkResult VKAPI_CALL ReleaseExclusiveDetour(VkDevice device, VkSwapchainKHR swapchain) {
+    NoteExclusive(swapchain, false);
+    return reinterpret_cast<PFN_vkReleaseFullScreenExclusiveModeEXT>(g_releaseExclusiveSlots.original[N])(device, swapchain);
+}
+
 #define FLATLINE_VK_DETOURS(name) {reinterpret_cast<void*>(&name<0>), reinterpret_cast<void*>(&name<1>), reinterpret_cast<void*>(&name<2>), reinterpret_cast<void*>(&name<3>)}
 void* const kCreateSwapchainDetours[kSlots] FLATLINE_VK_DETOURS(CreateSwapchainDetour);
 void* const kDestroySwapchainDetours[kSlots] FLATLINE_VK_DETOURS(DestroySwapchainDetour);
 void* const kDestroyDeviceDetours[kSlots] FLATLINE_VK_DETOURS(DestroyDeviceDetour);
 void* const kSwapchainImagesDetours[kSlots] FLATLINE_VK_DETOURS(SwapchainImagesDetour);
+void* const kAcquireExclusiveDetours[kSlots] FLATLINE_VK_DETOURS(AcquireExclusiveDetour);
+void* const kReleaseExclusiveDetours[kSlots] FLATLINE_VK_DETOURS(ReleaseExclusiveDetour);
 #undef FLATLINE_VK_DETOURS
 
 VkResult VKAPI_CALL CreateDeviceDetour(VkPhysicalDevice physical, const VkDeviceCreateInfo* info, const VkAllocationCallbacks* allocator, VkDevice* device) {
     // 2.22: with the extension NVIDIA pacing needs, where it was picked for this game.
     const auto* block = HostInfo().block;
     const bool nvidia = block && block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On);
-    const VkResult r = nvsleep::vulkan::CreateDevice(g_loader, nvidia, g_createDevice, physical, info, allocator, device);
+    const auto create = [&](const VkDeviceCreateInfo& with) { return nvsleep::vulkan::CreateDevice(g_loader, nvidia, g_createDevice, physical, &with, allocator, device); };
+    // 2.24: and with those that hand motion clarity its frames, where that is on for this game.
+    Sharing sharing;
+    const VkResult r = Enabled() && info && device ? CreateSharingDevice(g_loader, physical, *info, create, sharing)
+                                                   : nvsleep::vulkan::CreateDevice(g_loader, nvidia, g_createDevice, physical, info, allocator, device);
     Step(kVkStepCreateDevice);
     if (r != VK_SUCCESS || !device || !*device || !info || !g_getDeviceProcAddr) return r;
     auto d = std::make_unique<Device>();
     d->device = *device;
     d->physical = physical;
+    d->sharing = sharing;
     bool complete = true;
 #define FLATLINE_VK_LOAD(name) \
     d->name = reinterpret_cast<PFN_##name>(g_getDeviceProcAddr(d->device, #name)); \
@@ -1126,6 +1180,8 @@ VkResult VKAPI_CALL CreateDeviceDetour(VkPhysicalDevice physical, const VkDevice
     HookSlot(g_destroySwapchainSlots, reinterpret_cast<void*>(g_getDeviceProcAddr(d->device, "vkDestroySwapchainKHR")), kDestroySwapchainDetours);
     HookSlot(g_destroyDeviceSlots, reinterpret_cast<void*>(g_getDeviceProcAddr(d->device, "vkDestroyDevice")), kDestroyDeviceDetours);
     HookSlot(g_swapchainImagesSlots, reinterpret_cast<void*>(d->vkGetSwapchainImagesKHR), kSwapchainImagesDetours);
+    HookSlot(g_acquireExclusiveSlots, reinterpret_cast<void*>(g_getDeviceProcAddr(d->device, "vkAcquireFullScreenExclusiveModeEXT")), kAcquireExclusiveDetours);
+    HookSlot(g_releaseExclusiveSlots, reinterpret_cast<void*>(g_getDeviceProcAddr(d->device, "vkReleaseFullScreenExclusiveModeEXT")), kReleaseExclusiveDetours);
     if (g_hookPresent) Step(g_hookPresent(reinterpret_cast<void*>(g_getDeviceProcAddr(d->device, "vkQueuePresentKHR"))) ? kVkStepPresentHooked : kVkStepPresentHookFailed);
     Lock lock;
     g_devices.push_back(std::move(d));
@@ -1198,12 +1254,37 @@ bool FindQueue(VkQueue queue, QueueInfo& info) {
     return false;
 }
 
+bool ShowMotion(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, VkResult& result) {
+    if (!Enabled()) return false;
+    const auto no = [](int32_t error) { NoteUnsupported(core::kMotionApiVulkan, error); return false; };
+    if (!info || info->swapchainCount != 1 || !info->pSwapchains || !info->pImageIndices) return no(core::kMotionErrorQueue);
+    GameDevice device;
+    GameChain chain;
+    bool known = false, shared = false, copies = false;
+    {
+        Lock lock;
+        if (const Swapchain* s = FindSwapchain(info->pSwapchains[0]); s && s->device && s->device->complete) {
+            known = true;
+            const Device& d = *s->device;
+            device = {g_loader, g_getDeviceProcAddr, d.device, d.physical, d.sharing, queue};
+            for (const auto& [handle, family] : d.queues)
+                if (handle == queue && family < d.families.size()) { device.family = family; device.flags = d.families[family].queueFlags; }
+            chain = {s->handle, s->window, s->format, s->colorSpace, s->extent, s->images, s->exclusive};
+            shared = s->presentMode == VK_PRESENT_MODE_SHARED_DEMAND_REFRESH_KHR || s->presentMode == VK_PRESENT_MODE_SHARED_CONTINUOUS_REFRESH_KHR;
+            copies = (s->usage & VK_IMAGE_USAGE_TRANSFER_SRC_BIT) != 0;
+        }
+    }
+    if (!known) return no(core::kMotionErrorLateLoad);   // Flatline arrived after the game made its device or swap chain.
+    if (!device.flags || shared || chain.images.empty() || !copies) return no(core::kMotionErrorQueue);
+    if (!chain.window) chain.window = GuessWindow();
+    return ShowFrame(device, chain, *info, present, result);
+}
+
 bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, VkResult& result) {
-    // 1.60: motion clarity has no display-paced presenter on Vulkan yet. The
-    // fixes for HDR games (1.42) are drawn into the game's frame as before.
-    const bool grade = HdrFixWanted();
-    if (Enabled()) NoteUnsupported(core::kMotionApiVulkan, core::kMotionErrorApi);
-    if (!grade) {
+    // The presenter draws the fixes for HDR games with its picture. While it
+    // isn't running they go into the game's frame.
+    if (ShowMotion(queue, info, present, result)) return true;
+    if (!HdrFixWanted()) {
         WriteHdrFixState(core::kHdrFixOff);
         if (g_engine || g_engineSwapchain) {
             Lock lock;
@@ -1214,18 +1295,18 @@ bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR 
         return false;
     }
     if (!info || info->swapchainCount != 1 || !info->pSwapchains || !info->pImageIndices) {
-        if (grade) WriteHdrFixState(core::kHdrFixUnsupported);
-        else NoteUnsupported(core::kMotionApiVulkan, core::kMotionErrorFormat);
+        WriteHdrFixState(core::kHdrFixUnsupported);
         return false;
     }
     const VkSwapchainKHR handle = info->pSwapchains[0];
-    void* key = reinterpret_cast<void*>(static_cast<uintptr_t>((uint64_t)(handle)));
+    void* key = SwapchainKey(handle);
     if (g_engineSwapchain != handle) {
         Lock lock;
         DestroyEngine();
         g_engineSwapchain = handle;
     }
-    if (Failed(key)) {
+    const uint32_t sequence = HostInfo().block ? HostInfo().block->motionSequence : 0;
+    if (g_fixFailed == key && g_fixFailedSequence == sequence) {
         if (g_engine) { Lock lock; DestroyEngine(); }
         return false;   // The state was written when it failed.
     }
@@ -1238,15 +1319,17 @@ bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR 
         }
         if (!d || !d->complete) {
             // Flatline arrived after the game made its device or swap chain.
-            Fail(key, core::kMotionApiVulkan, core::kMotionErrorLateLoad, true);
-            if (grade) WriteHdrFixState(core::kHdrFixLateLoad);
+            g_fixFailed = key;
+            g_fixFailedSequence = sequence;
+            WriteHdrFixState(core::kHdrFixLateLoad);
             return false;
         }
         if (!copy.window) copy.window = GuessWindow();
         auto engine = std::make_unique<Engine>(*d, copy);
         if (!engine->Init(queue)) {
-            Fail(key, core::kMotionApiVulkan, engine->error, engine->errorUnsupported);
-            if (grade) WriteHdrFixState(engine->errorUnsupported ? core::kHdrFixUnsupported : core::kHdrFixFailed);
+            g_fixFailed = key;
+            g_fixFailedSequence = sequence;
+            WriteHdrFixState(engine->errorUnsupported ? core::kHdrFixUnsupported : core::kHdrFixFailed);
             return false;
         }
         Lock lock;

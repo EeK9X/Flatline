@@ -102,7 +102,7 @@ struct PacerBlock {
     // after it, up to the next start, are refreshes the DLL added. Entry i is at
     // motionStartQpc[i % kMotionStartRing]; motionStartCount counts all written.
     uint32_t motionStartCount;
-    uint32_t motionSetup;         // Self-test details: Vulkan setup steps seen (bits, kVkStep* in motion_vulkan.cpp).
+    uint32_t motionSetup;         // Self-test details: Vulkan setup steps seen (bits, kVkStep* in motion_vulkan.cpp, and kMotionWay*).
     int64_t motionStartQpc[128];
 
     // The API the game itself presents with (1.29, DLL version 12900 and later): a
@@ -336,6 +336,21 @@ struct PacerBlock {
     int32_t sdrHdrColors;         // The Colors slider, percent (core::SdrHdrColors); 0 or 100: as the game drew them. Written by the app.
     uint32_t sdrHdrSeen;          // For the report, written by the DLL: 1: in the game before its first swap chain; the game's
                                   // swap chain when it was looked at: format << 8, swap effect << 16.
+
+    // 2.24 (DLL 2.24 and later), Hide tearing (core/tear_hide.h). Written by the app:
+    int32_t tearHide;             // core::TearHideWay.
+    int32_t tearCapMilliFps;      // The game gets the highest even share of the refreshes up to this; 0: every refresh.
+    int32_t tearMoveMilli;        // Moves the tear line, in 1/1000 of a refresh, down for more than 0.
+    int32_t testScreenMilliHz;    // Tests only: a made-up display with this refresh rate; below 0: one that follows the game.
+    // Written by the DLL:
+    int32_t tearState;            // core::TearHideState.
+    int32_t tearRateMilliFps;     // The rate the game is held to now (0: the cap's own).
+    int32_t tearScreenMilliHz;    // The display's refresh rate.
+    int32_t tearBeforeUs;         // Frames are handed over this long before their refresh.
+    uint32_t tearFrames;
+    uint32_t tearRepeats;         // Times a frame missed its refresh.
+    uint32_t tearDrains;          // Times a waiting frame was taken out of line.
+    uint32_t tearWaiting;         // Frames waiting in line now.
 };
 
 // How FlatlinePacer.dll found a DXGI game's Present (PacerBlock::dxgiJoin, 1.81).
@@ -489,6 +504,10 @@ enum class MotionStep : int32_t {
     PresentPicture = 12, // Showing a picture.
 };
 
+// PacerBlock::motionSetup (2.24): how a Vulkan game's frames come to Flatline.
+constexpr uint32_t kMotionWayShared = 1u << 6;   // Straight on the graphics card.
+constexpr uint32_t kMotionWayMemory = 1u << 7;   // Through the PC's memory.
+
 enum MotionApi : uint32_t {
     kMotionApiNone = 0,
     kMotionApiD3D9 = 9,       // 1.25.
@@ -507,7 +526,7 @@ enum MotionError : int32_t {
     kMotionErrorFormat = 0x464C0004,      // The swap chain's pixel format isn't supported.
     kMotionErrorSwapUsage = 0x464C0005,   // Vulkan: the swap chain images can't be copied or cleared. Restart the game.
     // 1.60 (motion clarity paced by the display):
-    kMotionErrorApi = 0x464C0006,         // Not Direct3D 11 or 12 (Vulkan, Direct3D 9, OpenGL: not yet).
+    kMotionErrorApi = 0x464C0006,         // Not Direct3D 11, 12 or Vulkan (Direct3D 9 and 10, OpenGL: not yet).
     kMotionErrorFullscreen = 0x464C0007,  // Exclusive fullscreen: Flatline's window can't show over it. Use borderless or windowed.
     kMotionErrorSharing = 0x464C0008,     // The graphics driver can't share the game's frames with Flatline's presenter.
     kMotionErrorSlow = 0x464C0009,        // Steady motion: the graphics card can't draw the pictures in time beside the game.

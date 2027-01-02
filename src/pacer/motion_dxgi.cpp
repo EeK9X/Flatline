@@ -870,20 +870,12 @@ HRESULT CallPresent(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, co
 void NoteQueue(ID3D12CommandQueue* queue) { t_lastQueue = queue; }
 ID3D12CommandQueue* LastQueue() { return t_lastQueue; }
 
-namespace {
-bool g_presenterUsed = false;   // A frame went to the presenter since motion clarity was last off.
-}
-
 // Motion clarity was turned off (the game's next frame after it, on any API):
 // the presenter is gone before that frame shows, and the state says off again.
 void EndMotion() {
     if (Enabled()) return;
     auto* b = HostInfo().block;
-    if (g_presenterUsed) {
-        g_presenterUsed = false;
-        presenter::Stop();
-        Reset();
-    }
+    if (presenter::Stop()) Reset();
     if (b && b->motionState != static_cast<int32_t>(core::MotionState::Off)) {
         SetState(core::MotionState::Off);
         b->motionWait = static_cast<int32_t>(core::MotionWait::None);   // Off is no reason to wait (1.63); what was seen stays.
@@ -899,7 +891,6 @@ bool Present(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXG
     // over, or graded, twice. Once Flatline has taken a frame, its present waits instead, so it is never refused (2.23).
     const UINT waits = flags & ~static_cast<UINT>(DXGI_PRESENT_DO_NOT_WAIT);
     if (Enabled()) {
-        g_presenterUsed = true;
         if (presenter::Submit(swapChain, syncInterval, waits, parameters, present, present1, result)) return true;
     }
     if (HdrFixWanted()) {

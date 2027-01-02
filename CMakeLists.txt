@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 2.23 LANGUAGES C CXX)
+project(Flatline VERSION 2.24 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -53,9 +53,11 @@ add_library(spikebuster_core STATIC
     src/core/low_latency.cpp
     src/core/load_cap.cpp
     src/core/auto_pacing.cpp
+    src/core/tear_hide.cpp
     src/core/driver_pacing.cpp
     src/core/motion.cpp
     src/core/moved_settings.cpp
+    src/core/cpu_temp.cpp
     src/core/osd.cpp
     src/core/overlays.cpp
     src/core/overlay_block.cpp
@@ -116,11 +118,15 @@ if(WIN32)
         src/core/strobe_guard.cpp
         src/core/steady_motion.cpp
         src/pacer/steady_drawing.cpp
+        src/pacer/split_marks.cpp
         src/pacer/motion_vulkan.cpp
+        src/pacer/motion_grab_vulkan.cpp
         src/pacer/motion_d3d9.cpp
         src/core/frame_pacer.cpp
         src/core/low_latency.cpp
         src/core/load_cap.cpp
+        src/core/tear_hide.cpp
+        src/pacer/display_clock.cpp
         src/core/driver_pacing.cpp
         src/pacer/nv_sleep.cpp
         src/pacer/nv_sleep_nvapi.cpp
@@ -251,6 +257,7 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
         src/app/overlay_block.cpp
         src/app/background_apps.cpp
         src/app/sensors.cpp
+        src/app/cpu_temp_reader.cpp
         src/app/pacer_host.cpp
         src/app/game_start_watch.cpp
         src/app/display_mode.cpp
@@ -402,6 +409,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/limiter_tests.cpp
         tests/game_join_tests.cpp
         tests/ingame_keys_tests.cpp
+        tests/cpu_temp_tests.cpp
         tests/osd_tests.cpp
         tests/shortcut_tests.cpp
         tests/text_size_tests.cpp
@@ -429,6 +437,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/load_cap_tests.cpp
         tests/driver_pacing_tests.cpp
         tests/auto_pacing_tests.cpp
+        tests/tear_hide_tests.cpp
         tests/property_tests.cpp
     )
     target_link_libraries(spikebuster_tests PRIVATE spikebuster_core)
@@ -462,7 +471,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
     add_test(NAME spikebuster_tests COMMAND spikebuster_tests)
     if(WIN32)
         # Steady motion's shaders on Direct3D 11 (Windows' software device where there is no graphics card).
-        add_executable(steady_gpu_test tests/steady_gpu_test.cpp src/pacer/steady_drawing.cpp)
+        add_executable(steady_gpu_test tests/steady_gpu_test.cpp src/pacer/steady_drawing.cpp src/pacer/split_marks.cpp)
         target_include_directories(steady_gpu_test PRIVATE src tests)
         target_compile_features(steady_gpu_test PRIVATE cxx_std_20)
         target_compile_definitions(steady_gpu_test PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 NOMINMAX)

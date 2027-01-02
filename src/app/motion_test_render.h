@@ -60,6 +60,7 @@ public:
     bool blend = false;
     // DXGI only: presents with DO_NOT_WAIT, and sends a refused frame again, as some games do (2.23).
     bool noWait = false;
+    int refused = 0;   // How often it was.
 
 protected:
     // Renderers without GDI surfaces: puts the text strip (top-down BGRA rows) on the frame.

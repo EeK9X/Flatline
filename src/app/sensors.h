@@ -11,11 +11,15 @@
 // (GetSystemTimes, NtQuerySystemInformation), effective clock from the
 // "% Processor Performance" counter that Task Manager uses, RAM from
 // GlobalMemoryStatusEx. CPU temperature and power need a kernel driver, which
-// SpikeBuster does not install, so they are not offered.
+// Flatline does not install: power is not offered. The temperature is Windows'
+// ACPI thermal zone, often not the CPU's, or in the Experimental build the value
+// of a monitoring tool when one runs (cpu_temp_reader.h).
 //
 // One background thread reads once a second, and only the groups the overlay
 // shows. Nothing runs while nothing is requested.
 #pragma once
+
+#include "core/cpu_temp.h"
 
 #include <windows.h>
 #include <cstdint>
@@ -28,6 +32,8 @@ struct Request {
     bool gpuPower = false;   // Opt-in.
     bool gpuVoltage = false; // Opt-in.
     bool cpu = false;        // Usage, clock, RAM.
+    bool cpuTemp = false;       // Also without the rest of the CPU readings.
+    bool cpuTempTools = false;  // From a monitoring tool when one runs, else from Windows.
 };
 
 struct Values {
@@ -48,7 +54,10 @@ struct Values {
     int cpuUsagePct = -1;
     int cpuBusiestCorePct = -1;
     int cpuClockMhz = -1;
-    int cpuTempC = -1;       // ACPI thermal zone; -1 when Windows exposes none.
+    int cpuTempC = -1;       // -1 when neither a tool nor Windows gives one.
+    core::CpuTempTool cpuTempTool = core::CpuTempTool::None;   // None: Windows' ACPI thermal zone.
+    bool cpuTempRead = false;         // Asked for this time,
+    bool cpuTempToolsAsked = false;   // the tools too.
     double ramUsedGb = -1;
     double ramTotalGb = -1;
 

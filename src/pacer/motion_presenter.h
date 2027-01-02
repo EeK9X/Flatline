@@ -23,7 +23,7 @@
 //
 // The window only shows while the game's window is in front and presenting;
 // otherwise the game presents as usual. Exclusive fullscreen is not supported
-// (nothing can show over it). Direct3D 11 and 12.
+// (nothing can show over it). Direct3D 11 and 12, and Vulkan since 2.24.
 //
 // The logic is in core/refresh_pacing.h, with its display-timing simulation in
 // tests/refresh_sim_tests.cpp; Flatline.exe --motion-selftest runs this file.
@@ -39,6 +39,7 @@
 #include <dxgi1_2.h>
 
 #include "pacer/motion_dxgi.h"
+#include "pacer/motion_grabber.h"
 
 namespace flatline::motion::presenter {
 
@@ -50,10 +51,14 @@ bool OnThread();
 // the frame was handed over and the game's own present was called (`result`).
 // False: not running (starting, waiting for the game's window, not supported
 // here: the block's state says which); present the frame as usual.
+bool Submit(Game& game);
 bool Submit(IDXGISwapChain* swapChain, UINT syncInterval, UINT flags, const DXGI_PRESENT_PARAMETERS* parameters,
             PresentFn present, Present1Fn present1, HRESULT& result);
 
-// The mode went off: stops the thread and frees everything.
-void Stop();
+// The swap chain with this key (Game::Key) goes: nothing of it is in use any more.
+void Forget(void* key);
+
+// The mode went off: stops the thread and frees everything. False: no frame had come since the last time.
+bool Stop();
 
 } // namespace flatline::motion::presenter

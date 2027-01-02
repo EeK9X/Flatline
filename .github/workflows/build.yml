@@ -200,6 +200,15 @@ jobs:
           Get-Content $log | Write-Host
           if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Stale pictures after a resize"; exit 1 }
 
+      # Hover check (2.24): a button, check box or switch that Windows blanks before Flatline draws it flickers.
+      - name: Hover check
+        shell: pwsh
+        run: |
+          $log = Join-Path $PWD "osd-preview/hover-check.txt"
+          if (-not (Test-Path $log)) { Write-Error "The hover check did not run"; exit 1 }
+          Get-Content $log | Write-Host
+          if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Controls flicker on hover"; exit 1 }
+
       # Dialog text check (1.56): a details link or button whose text is cut off fails the build.
       - name: Dialog text check
         shell: pwsh
@@ -421,6 +430,19 @@ jobs:
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)
         shell: pwsh
         run: ./tests/windows/get_drivers.ps1 drivers
+
+      # Motion clarity in a Vulkan game (2.24), on Mesa's software driver. It can't share pictures with Direct3D, so
+      # this runs the slower way, through the PC's memory; the direct one needs a real graphics card.
+      - name: Motion clarity self-test (Vulkan)
+        if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)
+        shell: pwsh
+        run: |
+          $out = Join-Path $PWD "motion-selftest-vulkan"
+          $proc = Start-Process -FilePath "build/Release/Flatline.exe" -ArgumentList @("--motion-selftest", "`"$out`"", "vulkan") -PassThru
+          if (-not $proc.WaitForExit(300000)) { $proc.Kill(); Write-Error "Motion self-test timed out"; exit 1 }
+          $results = Get-Content (Join-Path $out "results.txt") -ErrorAction SilentlyContinue
+          $results | Write-Host
+          if ($proc.ExitCode -ne 0 -or $results -cmatch "SKIPPED") { Write-Error "Motion clarity self-test failed in Vulkan (exit $($proc.ExitCode))"; exit 1 }
 
       - name: UI tests (Experimental edition)
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)

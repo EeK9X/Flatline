@@ -77,6 +77,7 @@ float2 GrayNow(int level, int2 p) { return GrayNowTexture.Load(int3(Within(p, Gr
 float2 GrayBefore(int level, float2 p) { return GrayBeforeTexture.SampleLevel(Smooth, (p + 0.5f) / float2(GrayAt(level)), level); }
 float2 ParentFlow(int2 c) { return RawTexture.Load(int3(Within(c, (GrayAt(Level + 1) + 3) / 4), 0)).xy; }
 float2 PastFlow(float2 c) { return PastFlowTexture.Load(int3(Within(int2(c), Cells), 0)).xy; }
+float4 PastCell(int2 c) { return PastFlowTexture.Load(int3(Within(c, Cells), 0)); }
 float4 RawFlow(int2 c) { return RawTexture.Load(int3(Within(c, Cells), 0)); }
 float4 Flow(int2 c) { return FlowTexture.Load(int3(Within(c, Cells), 0)); }
 float4 Flow1(int2 c) { return Land1.Load(int3(Within(c, Cells), 0)); }

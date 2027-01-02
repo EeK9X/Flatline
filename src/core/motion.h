@@ -183,6 +183,9 @@ std::wstring MotionGamesText(const std::vector<std::pair<std::wstring, std::wstr
 // Added to motion clarity's in-game notice while MotionNeedsGameRestart.
 // 1.84: it names the driver change (EeK: say exactly what it changes).
 constexpr const wchar_t* kMotionRestartNotice = L" Flatline turned G-SYNC off for this game in the NVIDIA driver (Fixed Refresh): restart the game once so it applies.";
+// The in-game notice when the check ended. G-SYNC still on until the restart changes the length of the
+// refreshes, so no check can pass before it (empty: another reason, MotionEndedText).
+std::wstring MotionEndedNotice(int32_t error, bool needsRestart);
 // 1.84: a pause worth a notice: the game stopped drawing, or its window is hidden or has no
 // size, for 3 s or more (not another window in front: that is the player's own doing).
 constexpr bool MotionPauseWorthTelling(int32_t wait, uint64_t pausedMs) {
@@ -199,6 +202,12 @@ enum class MotionNotice { None, Showing, CantRun, Checking };
 // (Running) or unchanged (Checking, 1.64): those presents aren't game frames.
 constexpr bool MotionPresenterShows(MotionState state) { return state == MotionState::Running || state == MotionState::Checking; }
 MotionNotice MotionNoticeFor(int32_t state, int32_t told);
+
+// The mode's name in the game: the overlay and split screen.
+const wchar_t* MotionModeName(MotionMode mode);
+// Split screen's right label (2.24): the mode, or how long the display check still takes, as both halves
+// look the same until then. `checkSeconds` 0: no check runs. `checkOnly`: the flicker warning isn't accepted.
+std::wstring MotionSplitLabel(MotionMode mode, bool checkOnly, int checkSeconds);
 
 // The overlay's MOTION row (1.63): there while a mode is picked for the game,
 // so the overlay itself says which mode and frame rate run and whether motion

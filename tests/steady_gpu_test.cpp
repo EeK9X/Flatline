@@ -4,6 +4,7 @@
 #include <windows.h>
 #include <d3d11.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "advance_scenes.h"
+#include "pacer/split_marks.h"
 #include "pacer/steady_drawing.h"
 
 using namespace advancescene;
@@ -155,6 +157,47 @@ int main(int argc, char** argv) {
         Check(!Same(Download(device, context, drawing.Show(0.6f)), Download(device, context, drawing.Show(0)), Box{0, 0, 192, 128}), "moved on again");
         drawing.smallHeight = hardware ? 540 : 90;
         Check(drawing.Fit(static_cast<UINT>(scene.width), static_cast<UINT>(scene.height), DXGI_FORMAT_R8G8B8A8_UNORM, 0, 0), "and back");
+    }
+    for (const auto kind : {PixelMenu::Highlight, PixelMenu::Text, PixelMenu::Fighter}) {
+        // Steps of pixel art: nothing is known after a new size, then how much of a motion to carry on is kept from frame to frame.
+        PixelMenu menu;
+        menu.kind = kind;
+        menu.glides = kind == PixelMenu::Text;
+        constexpr int kWidth = PixelMenu::kWide * PixelMenu::kPixel, kHeight = PixelMenu::kHigh * PixelMenu::kPixel;
+        drawing.Fit(64, 64, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 0);
+        drawing.smallHeight = 540;
+        Check(drawing.Fit(kWidth, kHeight, DXGI_FORMAT_R8G8B8A8_UNORM, 0, 0), "images for a pixel art menu are made");
+        advancecpu::Advance steps;
+        double least = 120;
+        for (int f = 0; f <= 41; ++f) {
+            now = menu.Draw(f);
+            play(now);
+            drawing.Keep(true);
+            steps.Frame(now);
+            if (f == 9 || f == 17 || f == 20 || f == 21 || f == 41) {
+                const Picture ours = Download(device, context, drawing.Show(0.6f));
+                least = std::min(least, Closeness(ours, steps.Show(0.6f), Whole(ours)));
+            }
+        }
+        printf("  menu %d: %.1f dB from the processor's picture\n", static_cast<int>(kind), least);
+        Check(least > 38, "its steps come out as on the processor");
+    }
+    drawing.smallHeight = hardware ? 540 : 90;
+    Check(drawing.Fit(static_cast<UINT>(scene.width), static_cast<UINT>(scene.height), DXGI_FORMAT_R8G8B8A8_UNORM, 0, 0), "and back to the street");
+    for (const int height : {720, 2160}) {
+        // Split screen's marks: a white line, and text inside a darker box on each side of it.
+        const auto line = flatline::motion::SplitLine(height);
+        Check(line.height == height && line.pixels[static_cast<size_t>(line.width / 2)] == 0xFFFFFFFFu, "split screen's line is white");
+        const auto labels = flatline::motion::SplitLabels(height, L"Off", L"Display check: 12 s left");
+        int ink[2]{}, box[2]{};
+        for (size_t i = 0; i < labels.pixels.size(); ++i) {
+            const int side = static_cast<int>(i) % labels.width < labels.width / 2 ? 0 : 1;
+            const uint32_t c = labels.pixels[i];
+            if ((c & 0xFF) > 200) ++ink[side];
+            else if (c >> 24 > 200 && (c & 0xFF) < 40) ++box[side];
+        }
+        printf("  labels at %d: %d x %d, text %d and %d\n", height, labels.width, labels.height, ink[0], ink[1]);
+        Check(ink[0] > 20 && ink[1] > 3 * ink[0] && box[0] > 2 * ink[0] && box[1] > ink[1], "and has a label on each side");
     }
     if (hardware) {
         std::vector<ID3D11Texture2D*> frames;
