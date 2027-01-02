@@ -433,7 +433,7 @@ jobs:
           if (-not $proc.WaitForExit(300000)) { $proc.Kill(); Write-Error "Motion self-test timed out"; exit 1 }
           $results = Get-Content (Join-Path $out "results.txt") -ErrorAction SilentlyContinue
           $results | Write-Host
-          if ($proc.ExitCode -ne 0 -or $results -match "SKIPPED") { Write-Error "Motion clarity self-test failed in Vulkan (exit $($proc.ExitCode))"; exit 1 }
+          if ($proc.ExitCode -ne 0 -or $results -cmatch "SKIPPED") { Write-Error "Motion clarity self-test failed in Vulkan (exit $($proc.ExitCode))"; exit 1 }
 
       - name: UI tests (Experimental edition)
         if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.experimental)
