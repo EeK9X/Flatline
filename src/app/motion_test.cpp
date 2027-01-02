@@ -1216,6 +1216,8 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const int32_t endError = block->motionError;
     const uint64_t overlayChain = block->motionOverlayChain;
     const bool osdShown = core::OsdSharedPictureShown(block->motionOsdShown, osdFirst, osdLatest);
+    wchar_t frontClass[64] = {};   // another app's window in front explains wait=2
+    if (const HWND front = GetForegroundWindow()) GetClassNameW(front, frontClass, 64);
     out << L"api=" << ApiArg(api) << L"\nrenderer=" << renderer->name << L"\nmode=" << static_cast<int>(mode) << L"\nvariant=" << variant
         << L"\ndisplayHz=" << hz << L"\nstate=" << endState << L"\nerror=0x" << std::hex << static_cast<unsigned>(endError) << std::dec
         << L"\nmotionApi=" << block->motionApi << L"\nformat=" << block->motionFormat << L"\nratio=" << ratio
@@ -1232,7 +1234,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         << L"\nablBudgetNits=" << block->motionAblBudgetNits << L"\nablLimitNits=" << block->motionAblLimitNits << L"\nqueueKeep=" << block->motionQueueKeep << L"\nablReads=" << block->motionAblReads
         << L"\nshaderScan=" << block->motionShaderScan
         // 1.63: why it isn't showing, and the setup step that failed (the report's own words).
-        << L"\nwait=" << block->motionWait << L"\nwaitSeen=0x" << std::hex << block->motionWaitSeen << L"\nhave=0x" << block->motionHave << std::dec
+        << L"\nwait=" << block->motionWait << L"\nfront=" << frontClass << L"\nwaitSeen=0x" << std::hex << block->motionWaitSeen << L"\nhave=0x" << block->motionHave << std::dec
         << L"\nshows=" << block->motionShows << L"\nsubmits=" << block->motionSubmits
         << L"\nstep=" << block->motionStep << L"\nstepError=0x" << std::hex << static_cast<unsigned>(block->motionStepError) << std::dec
         // 1.64: the proof that the display takes one picture per refresh.
