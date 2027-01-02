@@ -445,7 +445,7 @@ TEST(ACheckThatCantPassEndsInHalfAMinute) {
         seconds += 4;
         if (static_cast<int>(seconds) % 20 == 0) slow.guard.Restart();
     }
-    CHECK(seconds >= 55 && seconds <= 70);
+    CHECK(seconds >= 145 && seconds <= 160);
 
     // No numbers from the display.
     Display blind;
@@ -463,6 +463,17 @@ TEST(ADisplayThatSettlesAfterALoadingScreenStillGetsItsTurn) {
     for (int i = 0; i < 4 * 120; ++i) d.Next(i % 10 ? 1 : 0);
     d.Clean(StrobeGuard::kProofSeconds[0] + 1);
     CHECK(d.guard.MayStrobe());
+}
+
+TEST(MissesInTheFirstTwoMinutesDontEndTheCheck) {
+    // EeK's 2.14 report: 111 missed refreshes, all in the game's first 2 minutes, then 715 seconds without one.
+    for (uint32_t seed : {1u, 2u, 3u, 4u, 5u}) {
+        Display d;
+        for (int i = 0; i < 120 * 120; ++i) { seed = seed * 1664525u + 1013904223u; d.Next(seed / 4294967296.0 < 111.0 / (120 * 120) ? 0 : 1); }
+        CHECK(!d.guard.GaveUp());
+        d.Clean(StrobeGuard::kProofSeconds[0] + 1);
+        CHECK(d.guard.MayStrobe());
+    }
 }
 
 TEST(PickingAModeInARunningGameDoesntEndTheCheck) {

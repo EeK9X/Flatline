@@ -65,11 +65,11 @@ public:
     static constexpr int kMaxFailures = 3;
     static constexpr double kProofSeconds[kMaxFailures] = {15, 60, 120};
     // When the check is hopeless: this many more bad seconds (kBadFaults failed checks each) than fair ones since the
-    // last clean second, or this many times the proof's length (a minute at least) without reaching it, or no numbers
+    // last clean second, or this many times the proof's length (kLeastPatience at least: the one real TV measured missed 111 refreshes in its first 2 minutes, then none in 12) without reaching it, or no numbers
     // from the display for kBlindSeconds. Bad seconds count once the display has had kSettleSeconds.
     static constexpr int kBadSeconds = 15, kBadFaults = 3;
     static constexpr double kSettleSeconds = 10;
-    static constexpr double kPatience = 3, kLeastPatience = 60, kBlindSeconds = 8;
+    static constexpr double kPatience = 3, kLeastPatience = 150, kBlindSeconds = 8;
     static constexpr double kPeriodTolerance = 0.05;  // Of a refresh: 5% more light on one refresh can't be seen as a flash.
     static constexpr int kBlindRefreshes = 3;         // No numbers, or no new picture, for this long: a failure.
 
