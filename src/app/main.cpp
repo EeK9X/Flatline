@@ -11430,7 +11430,8 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     const auto notice = core::MotionNoticeFor(state, g_motionToldState);
     if (notice == core::MotionNotice::None) return;
     g_motionToldState = state;
-    const std::wstring restart = core::MotionNeedsGameRestart(GsyncAppAtStart(), FlickerChecked(core::LowerName(g_limiterExe))) ? core::kMotionRestartNotice : L"";
+    const bool needsRestart = core::MotionNeedsGameRestart(GsyncAppAtStart(), FlickerChecked(core::LowerName(g_limiterExe)));
+    const std::wstring restart = needsRestart ? core::kMotionRestartNotice : L"";
     const std::wstring off = L" " + MotionKeysText() + L" turns it off.";
     if (notice == core::MotionNotice::Showing && core::MotionStrobes(mode)) {
         g_motionCheckToldAt = now;
@@ -11441,7 +11442,7 @@ void MotionNoticeTick(const pc::HostStatus& live) {
     else if (notice == core::MotionNotice::Checking)
         // 1.85 (EeK): it measures while you play; no report to save.
         ShowToast(std::wstring(MotionModeLabel(mode)) + L": check only. Accept the flicker warning on Flatline's Motion tab to use it." + restart + off, monitor);
-    else if (const auto ended = core::MotionEndedText(live.motionError); !ended.empty())
+    else if (const auto ended = core::MotionEndedNotice(live.motionError, needsRestart); !ended.empty())
         ShowToast(std::wstring(MotionModeLabel(mode)) + L": " + ended, monitor);
     else
         ShowToast(L"Motion clarity can't run in this game. Flatline's Motion tab says why.", monitor);
@@ -14621,7 +14622,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.motionPanel, L"Prevents a lingering ghost image on LCDs.");
     AddTooltip(c.motionStrobeSetup, L"Tests whether this display really flashes.");
     AddTooltip(c.motionTest, L"Keys: 1-4 mode, C split, F rate, G scan, arrows speed, Esc.");
-    AddTooltip(c.motionCompare, L"Left half without motion clarity, same brightness.");
+    AddTooltip(c.motionCompare, L"Compare the halves while something on screen is moving.");
     AddTooltip(c.motionHotkey, L"Toggles motion clarity in game. Backspace clears.");
     AddTooltip(c.checkOverlays, L"Finds apps that limit or draw over your game.");
     AddTooltip(c.resetItems, L"Default items and look. Position stays.");

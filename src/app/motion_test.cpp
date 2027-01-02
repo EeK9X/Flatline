@@ -160,11 +160,6 @@ std::vector<Layer> Pattern(int w, int h, double x, int activeMode, bool compare,
         const bool lit = i < 4 ? i == std::min(activeMode, 3) : compare;
         (lit ? accent : dim).rects.push_back({left, box, left + box, 2 * box});
     }
-    // Split screen: a line where the halves meet (left: motion clarity off; right: the mode).
-    if (compare) {
-        const int line = std::max(2, w / 960);
-        accent.rects.push_back({w / 2 - line, top, w / 2, h});
-    }
     for (auto* layer : {&white, &black}) {
         for (auto& r : layer->rects) { r.left = std::clamp<LONG>(r.left, 0, w); r.right = std::clamp<LONG>(r.right, 0, w); }
         layer->rects.erase(std::remove_if(layer->rects.begin(), layer->rects.end(), [](const RECT& r) { return r.right <= r.left; }), layer->rects.end());
@@ -879,6 +874,38 @@ bool ReadSavedRows(const std::filesystem::path& folder, int number, std::vector<
     return true;
 }
 
+// 2.24, split screen: the line stands in the middle of every picture once it is there. `gray`: over an even gray picture
+// of this light, the left half never changes (but for its label) while the right half strobes.
+template <class Out, class Need>
+void CheckSplit(const std::filesystem::path& folder, const std::vector<core::CaptureLine>& lines, double gray, Out& out, Need&& need) {
+    int saved = 0, withLine = 0, lost = 0, labels = 0, leftChanged = 0;
+    double rightLow = 9, rightHigh = 0;
+    for (const auto& line : lines) {
+        SavedPicture p;
+        if (line.saved < 0 || !ReadSaved(folder, line.saved, p)) continue;
+        ++saved;
+        const auto at = [&](int x, int y) { return static_cast<double>(p.light[static_cast<size_t>(y) * p.w + x]); };
+        const int middle = p.w / 2;
+        if (at(middle, p.h / 10) > 0.9 && at(middle, p.h / 2) > 0.9) ++withLine;
+        else if (withLine) ++lost;
+        if (gray <= 0) continue;
+        if (at(middle - 6, p.h * 24 / 25) < 0.5 * gray) ++labels;
+        for (int y = 0; y < p.h * 9 / 10; ++y) {
+            double left = 0, right = 0;
+            for (int x = 0; x < middle - 4; ++x) { left += at(x, y); right += at(p.w - 1 - x, y); }
+            left /= middle - 4; right /= middle - 4;
+            if (std::fabs(left - gray) > 0.03 * gray + 0.004) { ++leftChanged; break; }
+            rightLow = std::min(rightLow, right); rightHigh = std::max(rightHigh, right);
+        }
+    }
+    out << L"\nsplitPictures=" << saved << L"\nsplitLine=" << withLine << L"\nsplitLabels=" << labels << L"\nsplitLeftChanged=" << leftChanged << L"\nsplitRight=" << rightLow << L" to " << rightHigh;
+    need(saved >= 4 && withLine > 0 && lost == 0, L"split screen's line is missing");
+    if (gray <= 0) return;
+    need(labels > 0, L"split screen's label is missing");
+    need(leftChanged == 0, L"split screen changed the left half");
+    need(rightLow < 0.1 * gray && rightHigh > 1.3 * gray, L"split screen's right half didn't strobe");
+}
+
 // Where the middle band's bars (one every `spacing` pixels) are in part of a saved picture: 0 to `spacing`, to a fraction of a pixel.
 double BarsAt(const SavedPicture& p, int spacing, int left, int right) {
     double re = 0, im = 0;
@@ -912,8 +939,8 @@ void CheckSteady(const std::filesystem::path& folder, const std::vector<core::Ca
         brightest = std::max(brightest, light);
         ++saved;
         const auto step = [&](double from, double to) { return std::remainder(to - from, static_cast<double>(spacing)); };
-        const double at = BarsAt(picture, spacing, split ? 2 * spacing : 0, 4 * spacing);
-        const double left = BarsAt(picture, spacing, 0, 2 * spacing);
+        const double at = BarsAt(picture, spacing, split ? 3 * spacing : 0, 4 * spacing);   // Not where split screen's line is.
+        const double left = BarsAt(picture, spacing, 0, split ? spacing : 2 * spacing);
         if (saved > 1) {
             ++steps;
             if (std::fabs(step(before, at) - (shownAt - wasAt) / refreshMs * move) <= 0.4 * move) ++even;
@@ -957,6 +984,7 @@ enum Variant {
     kGame = 16,        // 1.98: exactly as in a game: only measuring, then allowed to strobe while it runs. Nothing may go dark before the proof.
     kWaits = 17,       // 2.00: steady motion on a display that waits for pictures (G-SYNC or VRR), as core::SteadyPace has to handle it.
     kNoWait = 18,      // 2.23: a game that presents with DO_NOT_WAIT. Mode 0: the fixes for HDR games, in an HDR game like that.
+    kFlatSplit = 19,   // 2.24: split screen over the even gray picture: the left half stays as it is, the right half strobes.
 };
 
 // 1.89: what the screen itself shows at one point, from Windows' own picture of the desktop.
@@ -1008,7 +1036,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     const Api api = ApiFromArg(args[1]);
     const auto mode = static_cast<core::MotionMode>(std::clamp(IntArg(args, 2, 1), 0, 4));
     const int variant = IntArg(args, 3, 0);
-    const bool compare = variant == kSplit;
+    const bool compare = variant == kSplit || variant == kFlatSplit;
     const bool check = variant == kCheck, noSync = variant == kNoSync;
     const bool freeze = variant >= kFreeze && variant <= kFreezeBare, ease = variant == kEase, anyRate = variant == kAnyRate, game = variant == kGame;
     const bool flat = variant >= kFlat && variant != kNoWait && !noSync && !anyRate && mode != core::MotionMode::Steady;   // The check run too: an even gray picture, to see it unchanged.
@@ -1506,6 +1534,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(cadence.lateCycles + cadence.held >= 3, L"the hitches didn't show in the log (the run tested nothing)");
         }
 
+        if (compare) CheckSplit(folder, lines, flat ? std::pow(128.0 / 255.0, 2.2) * core::MotionDefaultGain(mode, ratio, false) : 0.0, out, need);
         if (check && !steady) {
             // The saved pictures are the game's own even gray, every one of them: nothing darkened, nothing brightened.
             const double gray = std::pow(128.0 / 255.0, 2.2);
@@ -1524,7 +1553,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
             need(changed == 0, L"check mode changed the game's picture");
         }
         // Light per row over each saved cycle (even gray picture): the same for every row.
-        if (flat && !check && !steady) {
+        if (flat && !check && !steady && !compare) {
             std::vector<std::vector<double>> cycle;
             int checked = 0, uneven = 0, wrongLevel = 0;
             double worst = 0;
@@ -2204,8 +2233,9 @@ int RunSelfTest(const std::wstring& commandLine) {
                      {L"d3d11", 1, kGame}, {L"d3d12", 2, kGame},   // 1.98.
                      {L"d3d11", 0, kNoWait}, {L"d3d12", 0, kNoWait}, {L"d3d11", 1, kNoWait}, {L"d3d11", 4, kNoWait}, {L"d3d12", 4, kNoWait}, {L"d3d10", 1, kPlain},   // 2.23.
                      {L"vulkan", 1, kPlain}, {L"vulkan", 2, kPlain}, {L"vulkan", 4, kPlain}, {L"vulkan", 1, kCheck}, {L"vulkan", 1, kStalls},   // 2.24.
+                     {L"d3d11", 1, kFlatSplit}, {L"d3d11", 2, kFlatSplit}, {L"d3d12", 1, kFlatSplit},   // 2.24.
                      {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
-    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits", L"-no-wait"};
+    static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits", L"-no-wait", L"-flat-split"};
     // Optional second argument: only these APIs ("d3d11,d3d12").
     const std::wstring only = args.size() > 1 ? L"," + args[1] + L"," : std::wstring();
     std::wofstream summary(folder / L"results.txt");

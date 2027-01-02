@@ -38,6 +38,14 @@ double TotalLight(double n, double tube, double ratio, double gain, int frames, 
 }
 } // namespace
 
+TEST(SplitScreenSaysWhatItsRightHalfShows) {
+    CHECK(MotionSplitLabel(MotionMode::Steady, false, 0) == L"Steady motion");
+    CHECK(MotionSplitLabel(MotionMode::Steady, true, 0) == L"Steady motion");   // It needs no permission to strobe, and Flatline gives it none.
+    CHECK(MotionSplitLabel(MotionMode::CrtBeam, false, 0) == L"CRT beam");
+    CHECK(MotionSplitLabel(MotionMode::CrtBeam, false, 12) == L"Display check: 12 s left");   // Both halves look the same until it ends.
+    CHECK(MotionSplitLabel(MotionMode::BlackFrames, true, 0) == L"Black frames · check only");
+}
+
 TEST(MotionRatesAt144Hz) {
     const auto bfi = MotionRates(MotionMode::BlackFrames, 144.0);
     CHECK_EQ(bfi.size(), size_t{1});   // 72 fps; 48 fps flickers too hard.
@@ -828,6 +836,11 @@ TEST(MotionSaysHowFarTheCheckIs) {
         CHECK((MotionEndedStatus(error).find(L"check again") != std::wstring::npos) == (error != kMotionErrorMisses));
     }
     CHECK(MotionEndedStatus(kMotionErrorSlow).empty());
+    // With G-SYNC still on until the game restarts, the notice says so: no check passes before that.
+    CHECK(MotionEndedNotice(kMotionErrorUnsteady, true).find(L"restart the game once") != std::wstring::npos);
+    CHECK(MotionEndedNotice(kMotionErrorUnsteady, false) == MotionEndedText(kMotionErrorUnsteady));
+    CHECK(MotionEndedNotice(kMotionErrorNoTiming, true) == MotionEndedText(kMotionErrorNoTiming));
+    CHECK(MotionEndedNotice(kMotionErrorSlow, true).empty());
     CHECK(MotionCheckEnded(kMotionErrorNoStandby) && !MotionCheckEnded(kMotionErrorSlow) && !MotionCheckEnded(0));
     CHECK(MotionWaitLength(15) == L"15 seconds");
     CHECK(MotionWaitLength(120) == L"2 minutes");
