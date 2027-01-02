@@ -25,6 +25,10 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 4. Dark theme is the default, and Light switches every page. UI: First start (dark title bar), Settings.
 5. The text size slider has 5 stops with 100% in the middle, and Reset window size goes back to the default
    size. Unit: text_size_tests. UI: Text size.
+86. Settings > General > View switches between Compact, the default, and Expanded, a 720 x 604 window with two columns. Both
+   have the same settings, and the choice is kept. Expanded keeps the layout rules on every tab and in every section at
+   every text size, shrinks to 80% on a narrower screen, and opens compact where even that doesn't fit (2.25).
+   Unit: TheExpandedViewNeedsFourFifthsOfItsWidth. UI: Expanded view; `--osd-preview` resize-check.txt and app-expanded pictures.
 6. A window size dragged by hand is not kept after a restart. UI: Close, drag-size not kept.
 7. Settings and per-game caps read back exactly what was saved, and a damaged file never crashes it.
    Unit: PropertyGameRulesReadBackWhatWasSaved, PropertyDamagedRuleFilesStayInRange. UI: Close (settings saved).

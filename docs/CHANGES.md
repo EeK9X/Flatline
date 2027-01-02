@@ -16,6 +16,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - "Prefer layered on DXGI swapchain" is now a switch
 - Features that load into the game show one short line: "Warning: may trigger anti-cheat in online games"
 - HDR tab: shorter names, such as Brighter and Peak
+- New: Settings > General > View > Expanded opens a wider window with the settings side by side. Compact, the window you know, stays the default
 - New: press Alt+O in a game to open Flatline over it, and again to go back. Change or clear it in Settings > Shortcuts
 - Fixed: buttons, check boxes and switches flickered when the pointer moved over them
 - Fixed: after a shortcut or the tray menu opened another tab, the keyboard still went to a control on the old one
@@ -23,6 +24,7 @@ Say what changed for people using Flatline, one short line each. "none" under St
 - Fixed: starting a game with "Make this game HDR" on now turns Windows HDR on, instead of asking you to restart every time
 
 ### Experimental
+- New: Settings > General > View > Expanded opens a wider window with the settings side by side. Compact, the window you know, stays the default
 - Motion tab: the running game has its own switch beside its name, replacing the switch for all games. Games where motion clarity was off stay off
 - Motion tab: your other games are in a list with a switch each. Sort it by last played, name or date added, and show all games, or only those on or off
 - Click a game in that list to change its settings without starting it

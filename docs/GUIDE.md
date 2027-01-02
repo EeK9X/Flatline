@@ -3,6 +3,7 @@
 The longer explanations behind Flatline's tabs. The **Guide** links in the app open the matching section.
 
 - [Opening Flatline from a game](#opening-flatline-from-a-game)
+- [Window size](#window-size)
 - [Limiter](#limiter)
 - [Overlay](#overlay)
 - [G-SYNC and FreeSync](#g-sync-and-freesync)
@@ -15,6 +16,15 @@ The longer explanations behind Flatline's tabs. The **Guide** links in the app o
 Press Alt+O in a game to open Flatline on the Overview tab for that game, then press it again to go back. Flatline's window returns to how it was: in the tray, minimized or open. The game loses focus while Flatline is open, and a game in exclusive fullscreen may minimize, so borderless works best.
 
 The shortcut works only while a game is in front, so Alt+O stays free in other apps. Change it in **Settings > Shortcuts**, or press Backspace there to clear it. It starts empty if another Flatline shortcut already uses Alt+O.
+
+## Window size
+
+Settings > General > View has two choices:
+
+- **Compact**: a narrow window, one setting under another.
+- **Expanded**: a wider window with the settings side by side, so there is less to scroll and open.
+
+Both have the same settings. If your screen is too narrow for Expanded, Flatline opens in Compact there.
 
 ## Limiter
 

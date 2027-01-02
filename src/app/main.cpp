@@ -5698,6 +5698,14 @@ constexpr UINT_PTR kGroupAnimTimerId = 77;
 
 LRESULT CALLBACK PageSubclassProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam, UINT_PTR, DWORD_PTR tabData) {
     const int tab = static_cast<int>(tabData);
+    if (message == spikebuster::dialogs::kCardMessage) {
+        const auto& boxes = g_pageBoxes[static_cast<size_t>(tab)];
+        if (!g_expanded || wParam >= boxes.size()) return -1;
+        const auto& box = boxes[wParam];
+        if (lParam == 2) return box.card;
+        const int up = g_scroll[static_cast<size_t>(tab)];
+        return lParam ? MAKELONG(box.r.right, box.r.bottom - up) : MAKELONG(box.r.left, box.r.top - up);
+    }
     if (message == WM_LBUTTONDOWN) CommitCapEdit(true);   // Clicking elsewhere saves a typed cap.
     if (message == WM_VSCROLL && !lParam) {
         SCROLLINFO info{sizeof(info), SIF_ALL}; GetScrollInfo(window, SB_VERT, &info);
@@ -17324,11 +17332,15 @@ void ResizeRepaintCheck(const std::wstring& folder, DWORD style) {
     AdjustWindowRectExForDpi(&box, style, FALSE, WS_EX_APPWINDOW, static_cast<UINT>(dpi));
     const int wide = box.right - box.left, tall = box.bottom - box.top;
     int failures = 0;
-    struct Case { const wchar_t* name; int tab; bool shrink; };
+    struct Case { const wchar_t* name; int tab; bool shrink; bool expanded = false; };
     for (const Case& test : {Case{L"overview-shrink", kOverviewTab, true}, Case{L"overview-grow", kOverviewTab, false},
                              Case{L"overlay-shrink", kOverlayTab, true}, Case{L"settings-shrink", kSettingsTab, true},
-                             Case{L"analyzer-shrink", kAnalyzerTab, true}, Case{L"gsync-shrink", kGsyncTab, true}}) {
+                             Case{L"analyzer-shrink", kAnalyzerTab, true}, Case{L"gsync-shrink", kGsyncTab, true},
+                             Case{L"expanded-overview-shrink", kOverviewTab, true, true}, Case{L"expanded-overview-grow", kOverviewTab, false, true},
+                             Case{L"expanded-overlay-shrink", kOverlayTab, true, true}, Case{L"expanded-analyzer-shrink", kAnalyzerTab, true, true},
+                             Case{L"expanded-settings-shrink", kSettingsTab, true, true}, Case{L"expanded-motion-shrink", kMotionTab, true, true}}) {
         g_activeTab = test.tab;
+        g_settings.expandedView = g_expanded = test.expanded;
         g_settings.windowSaved = false;
         if (test.tab == kSettingsTab) { g_sectionOpen = {}; g_sectionOpen[0] = true; }
         HWND window = CreateWindowExW(WS_EX_APPWINDOW, L"Flatline.Settings", FLATLINE_TITLE_W, style, 0, 0,
@@ -17370,6 +17382,7 @@ void ResizeRepaintCheck(const std::wstring& folder, DWORD style) {
     }
     log << (failures ? L"FAILED: " : L"PASSED: ") << failures << L" case(s) with stale pictures\n";
     g_activeTab = kOverviewTab;
+    g_settings.expandedView = g_expanded = false;
     g_sectionOpen = {};
 }
 
@@ -18179,6 +18192,28 @@ int RunOsdPreview(const std::wstring& folder) {
             g_settings.textSize = 100;
         }
         g_uiZoom = 100;
+        // The expanded view (2.25) at its default size, and as large as 150% text makes it there.
+        g_settings.expandedView = g_expanded = true;
+        for (const bool dark : {true, false}) {
+            g_settings.themeMode = dark ? 0 : 1; g_settings.darkMode = dark;
+            const auto expanded = [&](const wchar_t* tab, auto&& prepare) {
+                captureSized((std::wstring(L"app-expanded-") + tab + (dark ? L"-300pct.bmp" : L"-light-300pct.bmp")).c_str(), kExpandedClientW, kExpandedClientH, prepare);
+            };
+            const auto open = [](int tab) { return [tab] { FillPreviewData(); g_activeTab = tab; g_scroll = {}; }; };
+            expanded(L"overview", [&] { SampleOverviewGame(core::LimiterEngine::Live); });
+            expanded(L"overlay", open(kOverlayTab));
+            expanded(L"analyzer", open(kAnalyzerTab));
+            expanded(L"gsync", [] { SampleGsync(); });
+            if (kExperimentalBuild) expanded(L"motion", [] { SampleMotion(2, 0, 0); });
+            expanded(L"hdr", [] { SampleHdr(true); });
+            expanded(L"settings", [] { g_activeTab = kSettingsTab; g_sectionOpen = {}; g_scroll = {}; });
+        }
+        g_uiZoom = 150;
+        g_settings.textSize = 150;
+        captureSized(L"app-expanded-settings-text150-300pct.bmp", MulDiv(kExpandedClientW, 150, 100), 640, [] { g_activeTab = kSettingsTab; g_sectionOpen = {}; g_scroll = {}; });
+        g_settings.textSize = 100;
+        g_uiZoom = 100;
+        g_settings.expandedView = g_expanded = false;
         g_settings.themeMode = 0; g_settings.darkMode = true;
         g_forcedUiDpi = 0;
         // 1.36: the zoom follows the window's width, and the default size follows the text size.
