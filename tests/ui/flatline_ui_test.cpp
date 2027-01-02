@@ -66,7 +66,7 @@ constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
 constexpr int kIdOsdItemRealFps = 1240 + 35;                 // main.cpp kIdItemFirst + OsdItem::RealFps (2.02)
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34, kIdOsdItemGraph = 1240 + 3, kIdOsdItemLatency = 1240 + 31;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
-constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748;         // The overlay and motion clarity shortcut fields.
+constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748, kIdOpenHotkey = 1685;         // The overlay and motion clarity shortcut fields.
 constexpr int kShortcutsSection = 1, kIdInGameKeysOn = 2190, kIdInGameKeyFirst = 2195;   // 1.81: in-game shortcuts
 constexpr int kIdEngineFirst = 1125;   // Method: Flatline, Driver, Game.
 constexpr int kIdPacingFirst = 1475;   // Smooth, Low latency, NVIDIA (2.11).
@@ -1030,6 +1030,53 @@ void OtherGpuRun(const fs::path& exe, const std::wstring& version, const fs::pat
         Check(!on(kIdNotGame) && waitFor([&] { return !excluded(); }, 5000) && named(), L"Not a game: another click undoes it in the same place");
         ToFront(game.window);
         Check(waitFor([&] { return IsWindowEnabled(Control(main, kIdSdrHdrOn)) != 0; }, 15000), L"Not a game: undone, the app is a game again");
+        {   // 2.24: Alt+O opens Flatline over the game and goes back to it.
+            const auto press = [&](WORD key) {
+                INPUT in[4]{};
+                for (int i = 0; i < 4; ++i) {   // Alt down, key down, key up, Alt up.
+                    in[i].type = INPUT_KEYBOARD;
+                    in[i].ki.wVk = i == 0 || i == 3 ? static_cast<WORD>(VK_MENU) : key;
+                    in[i].ki.dwFlags = i >= 2 ? KEYEVENTF_KEYUP : 0;
+                }
+                SendInput(4, in, sizeof(INPUT));
+            };
+            const auto free = [] {
+                const bool got = RegisterHotKey(nullptr, 0x4D37, MOD_ALT, 'O') != FALSE;
+                if (got) UnregisterHotKey(nullptr, 0x4D37);
+                return got;
+            };
+            const auto front = [&](HWND window) { return waitFor([&] { return GetForegroundWindow() == window; }, 5000); };
+            Click(main, kIdTabFirst + kHdrTab, 500);
+            ToFront(game.window);
+            Check(waitFor([&] { return !free(); }, 10000), L"Open shortcut: Flatline holds Alt+O while a game is in front");
+            press('O');
+            Check(front(main) && shown(Control(main, kIdGameName)) && named(), L"Open shortcut: Alt+O opens Flatline over the game, on the Overview with that game");
+            Pause(3000);   // Past the next look at the window in front.
+            Check(!free(), L"Open shortcut: still held while Flatline is open over the game");
+            press('O');
+            Check(front(game.window) && IsWindowVisible(main) && !IsIconic(main), L"Open shortcut: again goes back to the game, Flatline's window stays as it was");
+            ShowWindow(main, SW_MINIMIZE);
+            ToFront(game.window);
+            press('O');
+            Check(front(main) && !IsIconic(main), L"Open shortcut: a minimized Flatline opens");
+            press('O');
+            Check(front(game.window) && waitFor([&] { return IsIconic(main) != 0; }, 3000), L"Open shortcut: and is minimized again on the way back");
+            ShowWindow(main, SW_HIDE);
+            ToFront(game.window);
+            press('O');
+            Check(front(main) && IsWindowVisible(main), L"Open shortcut: Flatline opens from the tray");
+            press('O');
+            Check(front(game.window) && waitFor([&] { return !IsWindowVisible(main); }, 3000), L"Open shortcut: and is in the tray again on the way back");
+            SetWindowPos(game.window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            press('O');
+            Check(front(main) && (GetWindowLongPtrW(main, GWL_EXSTYLE) & WS_EX_TOPMOST), L"Open shortcut: Flatline shows above a game that stays on top");
+            press('O');
+            Check(front(game.window) && !(GetWindowLongPtrW(main, GWL_EXSTYLE) & WS_EX_TOPMOST), L"Open shortcut: and no longer stays on top itself");
+            SetWindowPos(game.window, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+            ShowWindow(main, SW_SHOWNOACTIVATE);
+            ToFront(main);
+            Check(waitFor(free, 10000), L"Open shortcut: free again when no game is in front");
+        }
         Click(main, kIdTabFirst + kGsyncTab, 1000);
     }
     if (!experimental) {
@@ -1979,6 +2026,14 @@ int wmain(int argc, wchar_t** argv) {
             SendMessageW(keys, WM_GETTEXT, std::size(text), reinterpret_cast<LPARAM>(text));
             return std::wstring(text);
         };
+        const bool openFree = RegisterHotKey(nullptr, 0x4D38, MOD_ALT, 'O') != FALSE;
+        if (openFree) UnregisterHotKey(nullptr, 0x4D38);
+        Check(openFree, L"Shortcuts: Alt+O stays free for other apps while no game is in front");
+        Check(Contains(ReportText(main), L"Open Flatline shortcut: Alt+O"), L"Shortcuts: the Open Flatline shortcut is Alt+O by default");
+        press('O');
+        HWND taken = WaitWindow(Pid(process), L"Flatline.Dialog", 2000);
+        Check(taken && Contains(DialogText(taken), L"Open Flatline shortcut") && typed() == L"Alt+F", L"Shortcuts: the overlay can't take Open Flatline's keys");
+        if (taken) Press(taken, IDOK);
         press('M');
         HWND refused = WaitWindow(Pid(process), L"Flatline.Dialog", 1000);
         if (Contains(version, L"Experimental")) {

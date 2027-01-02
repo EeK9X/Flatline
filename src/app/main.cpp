@@ -129,6 +129,7 @@ constexpr int kDiagnosticsHotkeyId = 0x5250; // Ctrl+Alt+D
 constexpr int kNotGameHotkeyId = 0x5251;     // Ctrl+Alt+N (1.21)
 constexpr int kInGameKeyIdFirst = 0x5253;    // 1.81: cap up, cap down, cap on and off, pacing (0x5253-0x5256), held only while a game is in front.
 constexpr int kMotionHotkeyId = 0x5252;      // Alt+M (1.63; before: Ctrl+Alt+M): motion clarity on and off in the game, held only while a game is in front.
+constexpr int kOpenHotkeyId = 0x5257;        // Alt+O (2.24): Flatline over the game and back, held while a game is in front or Flatline is open over one.
 constexpr UINT kTrayMessage = WM_APP + 1;
 constexpr UINT kForegroundChangedMessage = WM_APP + 2;
 constexpr UINT kDrsResultMessage = WM_APP + 4;  // NVIDIA driver worker finished a request.
@@ -204,6 +205,7 @@ enum : int {
     kIdReportMessage = 1678,             // 2.13: what Export report did, beside its button (Settings > Reports).
     // 1.21: "Not a game" shortcut; what anti-cheat games use.
     kIdNotGameHotkeyLabel = 1680, kIdNotGameHotkey, kIdAntiCheatLabel, kIdAntiCheatEngine,
+    kIdOpenHotkeyLabel, kIdOpenHotkey,   // 2.24
     // 1.22 Overlay: cards only, GPU and CPU titles, vendor colors, latency source, input lag.
     kIdCardsOnly = 1700, kIdHwTitleLabel, kIdHwTitle, kIdBrandColors, kIdLatencySourceLabel, kIdLatencySourceUnused, kIdOverlayLatencyInput,
     kIdStutterLine,                      // 2.14
@@ -357,6 +359,7 @@ struct Settings {
     bool windowSaved = false;
     int windowX = 0, windowY = 0, windowW = 0, windowH = 0;
     std::wstring hotkey = core::kOverlayShortcut;
+    std::wstring openHotkey = core::kOpenShortcut;   // 2.24
     std::wstring reportHotkey = L"Ctrl+Alt+D";
     std::wstring notGameHotkey = L"Ctrl+Alt+N";   // 1.21: "Not a game" for the app in front (a toggle).
     std::wstring gpuMaxedGames;   // Games that max out the graphics card, found by Auto pacing (core/auto_pacing.h).
@@ -497,7 +500,7 @@ struct Controls {
     HWND inGameKeysOn{};      // 1.81: the check box, then the 4 shortcuts.
     HWND inGameKeyLabels[4]{}, inGameKeys[4]{};
     HWND expMotion{};         // 1.60, Experimental build only.
-    HWND notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
+    HWND openHotkeyLabel{}, openHotkey{}, notGameHotkeyLabel{}, notGameHotkey{}, antiCheatLabel{}, antiCheatEngine{};
     HWND storageInfo{}, restoreSettings{}, uninstall{}, settingsCopyLabel{}, settingsCopy{}, openProfilesLabel{}, restoreLabel{}, uninstallLabel{};
     HWND powerYellowLabel{}, powerYellow{}, powerRedLabel{}, powerRed{}, powerAlertLabel{}, powerAlert{}, powerSound{}, powerCapGuard{}, powerCapFps{}, powerClose{}, powerHint{}, powerCapAfter{}, powerOverlayAlert{}, powerAlertAfter{}, powerAlertDelay{}, powerCapDelay{}, powerCloseDelay{}, powerCountdownLabel{}, powerCountdown{};
     HWND pacingLabel{};
@@ -909,7 +912,7 @@ constexpr SavedNumber kSavedNumbers[]{
 };
 constexpr SavedText kSavedTexts[]{
     {L"notGameHotkey", &Settings::notGameHotkey}, {L"motionHotkey", &Settings::motionHotkey}, {L"hintedGames", &Settings::hintedGames}, {L"gpuMaxedGames", &Settings::gpuMaxedGames},
-    {L"hotkey", &Settings::hotkey}, {L"reportHotkey", &Settings::reportHotkey}, {L"reportFolder", &Settings::reportFolder}, {L"flickerApps", &Settings::flickerApps},
+    {L"hotkey", &Settings::hotkey}, {L"openHotkey", &Settings::openHotkey}, {L"reportHotkey", &Settings::reportHotkey}, {L"reportFolder", &Settings::reportFolder}, {L"flickerApps", &Settings::flickerApps},
     {L"flickerHidden", &Settings::flickerHidden}, {L"motionFixedApps", &Settings::motionFixedApps}, {L"motionFixedOff", &Settings::motionFixedOff},
     {L"displayStrobes", &Settings::displayStrobes},
 };
@@ -925,6 +928,8 @@ bool LoadPlainSetting(const std::wstring& key, const std::wstring& value) {
     return true;
 }
 
+std::wstring InGameKeyText(size_t i);
+
 void LoadSettings() {
     std::error_code ec;
     auto path = SettingsPath();
@@ -935,6 +940,7 @@ void LoadSettings() {
     std::wstring line;
     bool haveOpacityPct = false;
     bool haveTheme = false;
+    bool haveOpenHotkey = false;
     int itemsVersion = 1;   // No version key: a 1.7 or older file.
     int shortcutDefaults = 0;   // No key: saved by 1.61 or older (core/shortcut_defaults.h).
     int gsyncList = 1;      // No gsyncList key: G-SYNC choice lists from before 1.61.
@@ -947,6 +953,7 @@ void LoadSettings() {
         const auto key = Lower(Trim(line.substr(0, equals)));
         const auto value = Trim(line.substr(equals + 1));
         try {
+            if (key == L"openhotkey") haveOpenHotkey = true;
             if (LoadPlainSetting(key, value)) continue;
             if (key == L"corner") g_settings.corner = static_cast<Corner>(std::clamp(std::stoi(value), 0, 3));
             else if (key == L"overlaypt") g_settings.overlayPt = std::clamp(std::stoi(value), 8, 24);
@@ -1006,6 +1013,9 @@ void LoadSettings() {
                                               {g_settings.reportHotkey, g_settings.notGameHotkey, g_settings.motionHotkey});
     g_settings.motionHotkey = core::UpgradeShortcut(g_settings.motionHotkey, shortcutDefaults, core::kMotionShortcut161, core::kMotionShortcut,
                                                     {g_settings.reportHotkey, g_settings.notGameHotkey, g_settings.hotkey});
+    if (!haveOpenHotkey)   // Saved before 2.24.
+        g_settings.openHotkey = core::NewShortcut(core::kOpenShortcut, {g_settings.hotkey, g_settings.reportHotkey, g_settings.notGameHotkey, g_settings.motionHotkey,
+                                                                        InGameKeyText(0), InGameKeyText(1), InGameKeyText(2), InGameKeyText(3)});
     for (size_t i = 0; i < g_settings.gsyncChoice.size(); ++i) {
         const auto& tweak = core::GsyncTweaks()[i];
         g_settings.gsyncChoice[i] = std::min(core::GsyncUpgradeSavedChoice(tweak.id, g_settings.gsyncChoice[i], gsyncList),
@@ -3631,9 +3641,11 @@ bool g_motionHotkeyRegistered = false;
 // to the front (another program held the keys just then) is tried again.
 void RegisterInGameKeys(bool showError);
 void RetryInGameKeys();
+void SyncOpenHotkey(bool retry);
 
 void SyncGameHotkeys(bool retry = false) {
     if (!g_settingsWindow) return;
+    SyncOpenHotkey(retry);
     if (g_gameForeground != g_gameHotkeysHeld) {
         g_gameHotkeysHeld = g_gameForeground;
         RegisterConfiguredHotkey(false);
@@ -4626,7 +4638,7 @@ void RecreateUiFont() {
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM font) -> BOOL {
         SendMessageW(child, WM_SETFONT, font, FALSE); return TRUE;   // Not drawn yet: every caller redraws the window once.
     }, reinterpret_cast<LPARAM>(g_uiFont));
-    for (HWND field : {g_controls.hotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow,
+    for (HWND field : {g_controls.hotkey, g_controls.openHotkey, g_controls.reportHotkey, g_controls.notGameHotkey, g_controls.motionHotkey, g_controls.exclusions, g_controls.allow,
                        g_controls.inGameKeys[0], g_controls.inGameKeys[1], g_controls.inGameKeys[2], g_controls.inGameKeys[3]})
         if (field) SendMessageW(field, EM_SETMARGINS, EC_LEFTMARGIN | EC_RIGHTMARGIN, MAKELONG(Ui(8), Ui(8)));
     ApplyTooltipTheme(g_tooltip);   // The old font is gone: the tooltip takes the new one.
@@ -4946,6 +4958,7 @@ const wchar_t* ShortcutTakenBy(HWND field, const std::wstring& text) {
     const auto key = Lower(text);
     auto uses = [&](HWND other, const std::wstring& keys) { return field != other && key == Lower(Trim(keys)); };
     if (uses(g_controls.hotkey, g_settings.hotkey)) return L"That's the overlay shortcut. Pick another.";
+    if (uses(g_controls.openHotkey, g_settings.openHotkey)) return L"That's the Open Flatline shortcut. Pick another.";
     if (uses(g_controls.reportHotkey, g_settings.reportHotkey)) return L"That's the report shortcut. Pick another.";
     if (uses(g_controls.notGameHotkey, g_settings.notGameHotkey)) return L"That's the Not a game shortcut. Pick another.";
     if (kExperimentalBuild && uses(g_controls.motionHotkey, g_settings.motionHotkey)) return L"That's the motion clarity shortcut. Pick another.";
@@ -5394,7 +5407,7 @@ LRESULT CALLBACK HotkeySubclassProc(HWND window, UINT message, WPARAM wParam, LP
             const int inGame = InGameKeyIndex(window);
             const std::wstring saved = inGame >= 0 ? InGameKeyText(static_cast<size_t>(inGame))
                                      : window == g_controls.reportHotkey ? g_settings.reportHotkey : window == g_controls.notGameHotkey ? g_settings.notGameHotkey :
-                                       window == g_controls.motionHotkey ? g_settings.motionHotkey : g_settings.hotkey;
+                                       window == g_controls.openHotkey ? g_settings.openHotkey : window == g_controls.motionHotkey ? g_settings.motionHotkey : g_settings.hotkey;
             SetWindowTextW(window, saved.c_str());
             SetFocus(GetParent(window));
             return 0;
@@ -7866,6 +7879,7 @@ std::wstring LimiterReport() {
     std::wstring line, tip;
     LimiterStatusText(line, tip);
     out << L"Status: " << line << L"\n";
+    out << L"Open Flatline shortcut: " << (Trim(g_settings.openHotkey).empty() ? std::wstring(L"none") : g_settings.openHotkey) << L"\n";
     out << L"In-game shortcuts: ";
     if (!InGameKeysOn()) out << L"off\n";
     else for (size_t i = 0; i < std::size(kInGameKeys); ++i)
@@ -10262,10 +10276,11 @@ int LayoutSettingsPage(int w) {
             labelRow(label, button, ctrlW);
     }
     open = header(1);
-    SetVisible({c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction, c.inGameKeysOn}, open);
+    SetVisible({c.openHotkeyLabel, c.openHotkey, c.hotkeyLabel, c.hotkey, c.reportHotkeyLabel, c.reportHotkey, c.notGameHotkeyLabel, c.notGameHotkey, c.reportActionLabel, c.reportAction, c.inGameKeysOn}, open);
     // 1.81: the 4 in-game shortcuts show while their box is checked.
     for (size_t i = 0; i < std::size(kInGameKeys); ++i) SetVisible({c.inGameKeyLabels[i], c.inGameKeys[i]}, open && InGameKeysOn());
     if (open) {
+        labelRow(c.openHotkeyLabel, c.openHotkey, fieldW);
         labelRow(c.hotkeyLabel, c.hotkey, fieldW);
         labelRow(c.notGameHotkeyLabel, c.notGameHotkey, fieldW);
         labelRow(c.reportHotkeyLabel, c.reportHotkey, fieldW);
@@ -14124,6 +14139,8 @@ void CreateSettingsControls(HWND window) {
         c.restoreSettings = AddButton(p, kIdRestoreSettings, L"Choose a folder");
         c.uninstall = AddButton(p, kIdUninstall, L"Uninstall Flatline");
         section(1);
+        c.openHotkeyLabel = AddLabel(p, kIdOpenHotkeyLabel, L"Open Flatline");
+        c.openHotkey = AddHotkeyField(p, kIdOpenHotkey, g_settings.openHotkey);
         c.hotkeyLabel = AddLabel(p, kIdHotkeyLabel, L"Overlay");
         c.hotkey = AddHotkeyField(p, kIdHotkey, g_settings.hotkey);
         c.reportHotkeyLabel = AddLabel(p, kIdReportHotkeyLabel, L"Report");
@@ -14510,6 +14527,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.analyzerVerify, L"60 s accuracy check against PresentMon.");
     AddTooltip(c.analyzerExport, L"Saves every frame to CSV.");
     AddTooltip(c.analyzerReset, L"Saves this session, starts a new one.");
+    AddTooltip(c.openHotkey, L"Works in games only. Same keys go back. Backspace clears.");
     AddTooltip(c.hotkey, L"In game only. Click, press keys; Backspace clears.");
     AddTooltip(c.reportHotkey, L"Click, then press keys. Backspace clears.");
     AddTooltip(c.inGameKeysOn, L"Change cap and pacing in game. Off frees keys.");
@@ -14559,19 +14577,22 @@ void CreateSettingsControls(HWND window) {
 
 bool RegisterNotGameHotkey(bool showError);
 bool RegisterMotionHotkey(bool showError);
+bool RegisterOpenHotkey(bool showError);
 
 void CommitHotkey(HWND field, const std::wstring& text) {
     const int inGame = InGameKeyIndex(field);
     const bool report = field == g_controls.reportHotkey;
     const bool notGame = field == g_controls.notGameHotkey;
     const bool motion = field == g_controls.motionHotkey;
-    std::wstring* setting = inGame >= 0 ? nullptr : &(report ? g_settings.reportHotkey : notGame ? g_settings.notGameHotkey : motion ? g_settings.motionHotkey : g_settings.hotkey);
+    const bool open = field == g_controls.openHotkey;
+    std::wstring* setting = inGame >= 0 ? nullptr : &(report ? g_settings.reportHotkey : notGame ? g_settings.notGameHotkey : motion ? g_settings.motionHotkey : open ? g_settings.openHotkey : g_settings.hotkey);
     auto current = [&] { return setting ? *setting : InGameKeyText(static_cast<size_t>(inGame)); };
     auto store = [&](const std::wstring& keys) { if (setting) *setting = keys; else SetInGameKeyText(static_cast<size_t>(inGame), keys); };
     const std::wstring previous = current();
     auto registerIt = [&](bool showError) {
         return inGame >= 0 ? RegisterInGameKey(static_cast<size_t>(inGame), showError)
-             : report ? RegisterReportHotkey(showError) : notGame ? RegisterNotGameHotkey(showError) : motion ? RegisterMotionHotkey(showError) : RegisterConfiguredHotkey(showError);
+             : report ? RegisterReportHotkey(showError) : notGame ? RegisterNotGameHotkey(showError) : motion ? RegisterMotionHotkey(showError)
+             : open ? RegisterOpenHotkey(showError) : RegisterConfiguredHotkey(showError);
     };
     if (text != previous) {
         if (const wchar_t* taken = ShortcutTakenBy(field, text)) {
@@ -14754,6 +14775,82 @@ void ShowSettings() {
     SetWindowPos(g_settingsWindow, HWND_NOTOPMOST, 0, 0, 0, 0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
     SetForegroundWindow(g_settingsWindow);
+}
+
+// ---------------------------------------------------------------- the Open Flatline shortcut (2.24)
+
+struct {
+    HWND game = nullptr;      // The window Flatline came up over, until another app is in front or the game is measured again.
+    int before = SW_SHOW;     // How Flatline's window was: SW_SHOW, SW_HIDE (in the tray) or SW_MINIMIZE.
+    bool topmost = false;     // Over a game that is topmost itself.
+} g_over;
+bool g_openHotkeyWanted = false, g_openHotkeyHeld = false;
+bool HandleCommand(HWND window, int id, int code, HWND control);
+
+bool FlatlineInFront() {
+    DWORD pid = 0;
+    GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    return pid == GetCurrentProcessId();
+}
+
+void LeaveTopmost() {
+    if (!g_over.topmost) return;
+    g_over.topmost = false;
+    SetWindowPos(g_settingsWindow, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+}
+
+// Blank turns it off. Without a game it is tried and let go, like the overlay shortcut.
+bool RegisterOpenHotkey(bool showError) {
+    UnregisterHotKey(g_settingsWindow, kOpenHotkeyId);
+    g_openHotkeyHeld = false;
+    if (Trim(g_settings.openHotkey).empty()) return true;
+    UINT modifiers = 0, virtualKey = 0;
+    if (!ParseHotkey(g_settings.openHotkey, modifiers, virtualKey) || !RegisterHotKey(g_settingsWindow, kOpenHotkeyId, modifiers, virtualKey)) {
+        if (showError) spikebuster::dialogs::ThemedMessageBox(g_settingsWindow,
+            L"That shortcut is already used by another application. Pick another one.", L"Flatline — Shortcut unavailable", MB_OK | MB_ICONWARNING);
+        return false;
+    }
+    if (g_openHotkeyWanted) g_openHotkeyHeld = true;
+    else UnregisterHotKey(g_settingsWindow, kOpenHotkeyId);
+    return true;
+}
+
+// Held while a game is in front, and on while Flatline is open over it, so the same keys go back.
+void SyncOpenHotkey(bool retry) {
+    if (g_over.game && !FlatlineInFront()) {
+        const HWND front = GetForegroundWindow();
+        if (!IsWindow(g_over.game) || g_gameForeground || (front && GetAncestor(front, GA_ROOT) != g_over.game)) {
+            g_over.game = nullptr;
+            LeaveTopmost();
+        }
+    }
+    const bool wanted = g_gameForeground || g_over.game;
+    if (wanted == g_openHotkeyWanted && !(retry && wanted && !g_openHotkeyHeld)) return;
+    g_openHotkeyWanted = wanted;
+    RegisterOpenHotkey(false);
+}
+
+void OpenOverGame() {
+    const HWND front = GetForegroundWindow();
+    if (!front) return;
+    g_over.game = GetAncestor(front, GA_ROOT);
+    g_over.before = !IsWindowVisible(g_settingsWindow) ? SW_HIDE : IsIconic(g_settingsWindow) ? SW_MINIMIZE : SW_SHOW;
+    g_over.topmost = (GetWindowLongPtrW(g_over.game, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    if (IsWindowEnabled(g_settingsWindow))   // Else a dialog is open: it comes up as it is.
+        HandleCommand(g_settingsWindow, kIdTabFirst + kOverviewTab, BN_CLICKED, g_controls.tabs[kOverviewTab]);
+    ShowWindow(g_settingsWindow, IsIconic(g_settingsWindow) ? SW_RESTORE : SW_SHOW);
+    if (g_over.topmost) SetWindowPos(g_settingsWindow, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    const HWND window = GetLastActivePopup(g_settingsWindow);
+    BringWindowToTop(window);
+    SetForegroundWindow(window);   // Windows allows it: the shortcut is Flatline's.
+}
+
+void BackToGame() {
+    if (!IsWindow(g_over.game)) { g_over.game = nullptr; LeaveTopmost(); return; }
+    LeaveTopmost();
+    if (IsIconic(g_over.game)) ShowWindowAsync(g_over.game, SW_RESTORE);
+    SetForegroundWindow(g_over.game);
+    if (g_over.before != SW_SHOW && IsWindowEnabled(g_settingsWindow)) ShowWindow(g_settingsWindow, g_over.before);
 }
 
 void ShowTrayMenu() {
@@ -18122,6 +18219,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (wParam == kNotGameHotkeyId) { ToggleNotAGameInFront(); return 0; }
         if (wParam == kMotionHotkeyId) { ToggleMotionInGame(); return 0; }
         if (wParam >= kInGameKeyIdFirst && wParam < kInGameKeyIdFirst + std::size(kInGameKeys)) { InGameKeyPressed(wParam - kInGameKeyIdFirst); return 0; }
+        if (wParam == kOpenHotkeyId) { if (FlatlineInFront()) BackToGame(); else OpenOverGame(); return 0; }
         if (wParam == kHotkeyId) { if (!CancelPowerSafeguard()) ToggleOverlayShown(); return 0; }
         break;
     case WM_ENDSESSION:
@@ -18247,6 +18345,7 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         KillTimer(window, kSampleTimer);
         if (g_overlayWindow) DestroyWindow(g_overlayWindow);
         if (g_hotkeyRegistered) UnregisterHotKey(window, kHotkeyId);
+        UnregisterHotKey(window, kOpenHotkeyId);
         UnregisterHotKey(window, kDiagnosticsHotkeyId);
         UnregisterHotKey(window, kNotGameHotkeyId);
         UnregisterHotKey(window, kMotionHotkeyId);

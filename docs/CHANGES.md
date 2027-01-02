@@ -5,6 +5,15 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.24
+### Stable
+- New: press Alt+O in a game to open Flatline over it, and again to go back
+- Change or clear the shortcut in Settings > Shortcuts. It starts empty if Alt+O is already one of your Flatline shortcuts
+
+### Experimental
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.24
+
 ## 2.22
 ### Stable
 none

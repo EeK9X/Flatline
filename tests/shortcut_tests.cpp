@@ -35,3 +35,9 @@ TEST(NewDefaultIsNotTakenFromAnotherShortcut) {
     CHECK_EQ(UpgradeShortcut(L"Ctrl+Alt+R", 0, kOverlayShortcut161, kOverlayShortcut, {L"alt+f", L"Ctrl+Alt+N"}), std::wstring(L"Ctrl+Alt+R"));
     CHECK_EQ(UpgradeShortcut(L"Ctrl+Alt+M", 0, kMotionShortcut161, kMotionShortcut, {L"Ctrl+Alt+D", L"Alt + M"}), std::wstring(L"Ctrl+Alt+M"));
 }
+
+TEST(OpenShortcutIsNotTakenFromAnotherShortcut) {
+    CHECK_EQ(NewShortcut(kOpenShortcut, {L"Alt+F", L"Ctrl+Alt+D", L"Ctrl+Alt+N", L"Alt+M", L""}), std::wstring(L"Alt+O"));
+    // The user's own shortcut already has those keys: the new one starts empty.
+    CHECK_EQ(NewShortcut(kOpenShortcut, {L"Alt+F", L"alt + o"}), std::wstring());
+}

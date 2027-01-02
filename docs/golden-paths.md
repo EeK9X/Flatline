@@ -244,6 +244,9 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 43. Flatline.exe loads Windows' DLLs from System32 only, also the ones those DLLs load (1.96), and a release holds the exact PresentMon file named in the
     build (1.94). CI: Check FlatlinePacer.dll imports, Package Flatline with PresentMon console. UI: Windows' own DLLs.
 
+79. Alt+O opens Flatline over the game on the Overview and goes back, with the window as it was: open, minimized or in
+    the tray. The keys stay free without a game, and aren't taken from another Flatline shortcut (2.24).
+    UI: the AMD run ("Open shortcut" checks), Experimental section. Unit: OpenShortcutIsNotTakenFromAnotherShortcut.
 34. Features that moved to Stable in 1.88 (in-game shortcuts, NVIDIA driver low latency, Prefer layered) are off by
     default and keep the settings they had in the Experimental build; after going back to Stable they stay off.
     Unit: moved_settings_tests. UI: Experimental section (Shortcuts and Overview checks);
