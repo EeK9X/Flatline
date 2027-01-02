@@ -1879,11 +1879,11 @@ int wmain(int argc, wchar_t** argv) {
             SetFocus(Control(main, kIdGroupFirst));
             AttachThreadInput(GetCurrentThreadId(), thread, FALSE);
             const auto focused = [&] { GUITHREADINFO gui{sizeof(gui)}; GetGUIThreadInfo(thread, &gui); return gui.hwndFocus ? GetDlgCtrlID(gui.hwndFocus) : 0; };
-            const int before = focused();
+            const int first = focused();
             Click(main, kIdTabFirst, 500);
             const int after = focused();
             Click(main, kIdTabFirst + 1, 500);
-            Check(before == kIdGroupFirst && after == kIdTabFirst, L"Opening another tab moves the keyboard to it (" + std::to_wstring(before) + L", then " + std::to_wstring(after) + L")");
+            Check(first == kIdGroupFirst && after == kIdTabFirst, L"Opening another tab moves the keyboard to it (" + std::to_wstring(first) + L", then " + std::to_wstring(after) + L")");
         }
         for (const auto& [item, child, what] : {std::tuple{kIdOsdItemGraph, kIdStutterLine, L"the graph's settings"}, std::tuple{kIdOsdItemLatency, kIdLatencyShowFirst, L"Latency shows"}}) {
             const bool was = checked(item);
