@@ -608,11 +608,12 @@ std::vector<std::wstring> GroupLayoutProblems(LayoutPage p, UINT dpi, const std:
         const auto [at, added] = columns.try_emplace(next->r.left, gap, name(a));
         if (!added && gap < at->second.first) at->second = {gap, name(a)};
     }
-    for (const auto& a : items) {   // A switch shares the column of the lists around it, and its name counts there.
+    for (const auto& a : items) {   // A switch or slider shares the column of the lists around it, and its name counts there.
         SIZE size{};
-        if (a.onOff) GetTextExtentPoint32W(dc, a.label.c_str(), static_cast<int>(a.label.size()), &size);
+        const auto names = [&](LONG left) { return a.onOff || (a.text && std::abs(a.r.right - left) <= 1); };   // A slider's name ends where its column starts.
+        if (a.onOff || a.text) GetTextExtentPoint32W(dc, a.label.c_str(), static_cast<int>(a.label.size()), &size);
         for (auto& [left, closest] : columns)
-            if (const int gap = static_cast<int>(left - a.r.left - size.cx); a.onOff && gap >= 0 && gap < closest.first) closest = {gap, name(a)};
+            if (const int gap = static_cast<int>(left - a.r.left - size.cx); names(left) && gap >= 0 && gap < closest.first) closest = {gap, name(a)};
     }
     SelectObject(dc, oldFont);
     DeleteObject(font);

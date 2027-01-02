@@ -5485,7 +5485,7 @@ LRESULT CALLBACK ButtonSubclassProc(HWND window, UINT message, WPARAM wParam, LP
     } else if (message == WM_GETOBJECT && (IsSwitchId(GetDlgCtrlID(window)) || GetDlgCtrlID(window) == kIdShowOverlay)) {
         NameSwitch(window, SendMessageW(window, BM_GETCHECK, 0, 0) == BST_CHECKED);   // One that is scrolled out of sight was never drawn.
     } else if (message == spikebuster::dialogs::kUnboxedMessage) {
-        return IsSwitchId(GetDlgCtrlID(window)) ? 3 : IsCheckId(GetDlgCtrlID(window)) ? 1 : IsGroupId(GetDlgCtrlID(window)) ? 2 : 0;
+        return IsSwitchId(GetDlgCtrlID(window)) ? 3 : IsCheckId(GetDlgCtrlID(window)) ? 1 : IsGroupId(GetDlgCtrlID(window)) || (g_expanded && IsSectionId(GetDlgCtrlID(window))) ? 2 : 0;
     }
     return DefSubclassProc(window, message, wParam, lParam);
 }
