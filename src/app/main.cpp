@@ -10459,12 +10459,11 @@ int LayoutSettingsPage(int w) {
     auto& c = g_controls;
     const int row = RowH(), line = UiTextHeight();
     int y = -g_scroll[kSettingsTab];
-    int labelW = 0, ctrlW = 0, fieldW = 0;   // Each section's own.
+    int labelW = 0, ctrlW = 0;   // Each section's own.
     auto header = [&](int index) {
         labelW = SettingsColumn(index);
         ctrlW = std::max(Ui(140), w - labelW);
-        fieldW = std::min(ctrlW, Ui(160));
-        if (index > 0) y += RowGap();
+        if (index > 0) y += Ui(10);
         Place(c.sections[static_cast<size_t>(index)], 0, y, w, row);
         y += row;
         const bool open = g_sectionOpen[static_cast<size_t>(index)];
@@ -10524,18 +10523,18 @@ int LayoutSettingsPage(int w) {
     // 1.81: the 4 in-game shortcuts show while their box is checked.
     for (size_t i = 0; i < std::size(kInGameKeys); ++i) SetVisible({c.inGameKeyLabels[i], c.inGameKeys[i]}, open && InGameKeysOn());
     if (open) {
-        labelRow(c.openHotkeyLabel, c.openHotkey, fieldW);
-        labelRow(c.hotkeyLabel, c.hotkey, fieldW);
-        if (c.motionHotkey) labelRow(c.motionHotkeyLabel, c.motionHotkey, fieldW);
-        labelRow(c.reportHotkeyLabel, c.reportHotkey, fieldW);
-        labelRow(c.notGameHotkeyLabel, c.notGameHotkey, fieldW);
+        labelRow(c.openHotkeyLabel, c.openHotkey, ctrlW);
+        labelRow(c.hotkeyLabel, c.hotkey, ctrlW);
+        if (c.motionHotkey) labelRow(c.motionHotkeyLabel, c.motionHotkey, ctrlW);
+        labelRow(c.reportHotkeyLabel, c.reportHotkey, ctrlW);
+        labelRow(c.notGameHotkeyLabel, c.notGameHotkey, ctrlW);
         Place(c.reportActionLabel, 0, y, labelW, row);
-        PlaceCombo(c.reportAction, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.reportAction))), row);
+        PlaceCombo(c.reportAction, labelW, y, ctrlW, row);
         y += row + RowGap();
         Place(c.inGameKeysOn, 0, y, w, row);
         y += row + RowGap();
         if (InGameKeysOn()) {
-            for (size_t i = 0; i < std::size(kInGameKeys); ++i) labelRow(c.inGameKeyLabels[i], c.inGameKeys[i], fieldW);
+            for (size_t i = 0; i < std::size(kInGameKeys); ++i) labelRow(c.inGameKeyLabels[i], c.inGameKeys[i], ctrlW);
             y += Ui(4);
         }
     }
@@ -10555,7 +10554,7 @@ int LayoutSettingsPage(int w) {
     else if (g_listedApps[0].empty() && g_listedApps[1].empty()) SyncAppLists();
     if (open) {
         Place(c.renderScaleLabel, 0, y, labelW, row);
-        PlaceCombo(c.renderScale, labelW, y, std::min(ctrlW, std::max(fieldW, ComboFitWidth(c.renderScale))), row);
+        PlaceCombo(c.renderScale, labelW, y, ctrlW, row);
         y += row + Ui(12);
         // A list: its label, its rows (five in sight, the rest by scrolling), then its buttons.
         auto list = [&](bool allow, HWND label, HWND box, std::initializer_list<HWND> buttons) {
@@ -10599,7 +10598,7 @@ int LayoutSettingsPage(int w) {
         y += row + RowGap();
         if (c.tearWay) {
             Place(c.tearWayLabel, 0, y, labelW, row);
-            PlaceCombo(c.tearWay, labelW, y, std::min(ctrlW, std::max({fieldW, ComboFitWidth(c.tearWay), ComboFitWidth(c.antiCheatEngine)})), row);
+            PlaceCombo(c.tearWay, labelW, y, ctrlW, row);
             y += row + RowGap();
             if (ExpOn(kExpTearLine)) {
                 const int readW = std::max(SliderReadoutWidth(), UiTextWidth(TearMoveText(-245).c_str()) + Ui(4));
@@ -10610,7 +10609,7 @@ int LayoutSettingsPage(int w) {
             }
         }
         Place(c.antiCheatLabel, 0, y, labelW, row);
-        PlaceCombo(c.antiCheatEngine, labelW, y, std::min(ctrlW, std::max({fieldW, ComboFitWidth(c.antiCheatEngine), c.tearWay ? ComboFitWidth(c.tearWay) : 0})), row);
+        PlaceCombo(c.antiCheatEngine, labelW, y, ctrlW, row);
         y += row + RowGap();
         y = FlowButtons({c.removeCaps}, y, w) + Ui(8);
     }
@@ -12381,7 +12380,7 @@ int LayoutMotionPage(int w) {
         if (gainInfo) text(c.motionGainInfo, Ui(10));
     }
     auto section = [&](HWND header, int id) {
-        y += Ui(4);
+        y += Ui(2);
         Place(header, 0, y, w, row);
         y += row + RowGap();
         return GroupOpen(id);
@@ -13499,7 +13498,7 @@ void ApplyDarkMode() {
     if (g_pageBrush) DeleteObject(g_pageBrush);
     if (g_editBrush) DeleteObject(g_editBrush);
     g_pageBrush = CreateSolidBrush(PageBg());
-    g_editBrush = CreateSolidBrush(g_settings.darkMode ? RGB(22, 24, 29) : RGB(255, 255, 255));
+    g_editBrush = CreateSolidBrush(g_settings.darkMode ? SurfaceBg() : RGB(255, 255, 255));
     ApplyTooltipTheme(g_tooltip);
     EnumChildWindows(g_settingsWindow, [](HWND child, LPARAM) -> BOOL {
         wchar_t cls[32]{};
@@ -18857,8 +18856,8 @@ LRESULT CALLBACK SettingsProc(HWND window, UINT message, WPARAM wParam, LPARAM l
         if (g_settings.darkMode) {
             HDC dc = reinterpret_cast<HDC>(wParam);
             SetTextColor(dc, TextColor());
-            SetBkColor(dc, RGB(22, 24, 29));
-            return reinterpret_cast<LRESULT>(g_editBrush);
+            SetBkColor(dc, message == WM_CTLCOLOREDIT ? SurfaceBg() : PageBg());   // Fields look like the lists under them (2.25).
+            return reinterpret_cast<LRESULT>(message == WM_CTLCOLOREDIT ? g_editBrush : g_pageBrush);
         }
         break;
     case kTrayMessage: {
