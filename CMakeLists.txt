@@ -56,6 +56,7 @@ add_library(spikebuster_core STATIC
     src/core/driver_pacing.cpp
     src/core/motion.cpp
     src/core/moved_settings.cpp
+    src/core/cpu_temp.cpp
     src/core/osd.cpp
     src/core/overlays.cpp
     src/core/overlay_block.cpp
@@ -251,6 +252,7 @@ if(WIN32 AND NOT FLATLINE_PACER_ONLY)
         src/app/overlay_block.cpp
         src/app/background_apps.cpp
         src/app/sensors.cpp
+        src/app/cpu_temp_reader.cpp
         src/app/pacer_host.cpp
         src/app/game_start_watch.cpp
         src/app/display_mode.cpp
@@ -402,6 +404,7 @@ if(SPIKEBUSTER_BUILD_TESTS)
         tests/limiter_tests.cpp
         tests/game_join_tests.cpp
         tests/ingame_keys_tests.cpp
+        tests/cpu_temp_tests.cpp
         tests/osd_tests.cpp
         tests/shortcut_tests.cpp
         tests/text_size_tests.cpp

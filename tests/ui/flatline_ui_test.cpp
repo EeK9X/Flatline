@@ -25,6 +25,7 @@
 #include <cwctype>
 #include <iterator>
 #include <random>
+#include <cstring>
 #include <filesystem>
 #include <functional>
 #include <map>
@@ -64,6 +65,7 @@ constexpr int kIdResetWindowSize = 1860;
 constexpr int kMotionTab = 4, kIdMotionHint = 1730, kIdMotionMode = 1734, kIdMotionStatus = 1744;
 constexpr int kIdMotionGame = 1732, kIdMotionGames = 1758, kIdMotionGamesOff = 1759, kIdMotionStrobeLine = 1760, kIdMotionStrobeSetup = 1761;   // 1.84: per game, first.
 constexpr int kReportHotkeyId = 0x5250;   // main.cpp kDiagnosticsHotkeyId: the report shortcut copies the report by default.   // 1.56: motion clarity off while rebuilt
+constexpr int kIdOsdItemCpuTemp = 1240 + 30, kIdCpuTempNote = 1239;   // main.cpp kIdItemFirst + OsdItem::CpuTemp, and its note (2.24)
 constexpr int kIdOsdItemRealFps = 1240 + 35;                 // main.cpp kIdItemFirst + OsdItem::RealFps (2.02)
 constexpr int kOverlayTab = 1, kIdOsdItemMotion = 1240 + 34, kIdOsdItemGraph = 1240 + 3, kIdOsdItemLatency = 1240 + 31;   // main.cpp kIdItemFirst + OsdItem::Motion (1.63)
 constexpr int kIdHotkey = 1403, kIdMotionHotkey = 1748, kIdOpenHotkey = 1685;         // The overlay and motion clarity shortcut fields.
@@ -1677,6 +1679,30 @@ int wmain(int argc, wchar_t** argv) {
         Click(main, kIdDesignFirst, 500);
         Click(main, kIdStutterLine, 500);
         for (int g = 1; g < kGroupCount; ++g) Click(main, kIdGroupFirst + g, 200);   // All open for the checks of every tab.
+        // 2.24: Experimental reads the CPU temperature from a monitoring tool, here a stand-in for Core Temp's shared memory.
+        HWND cpuTemp = Control(main, kIdOsdItemCpuTemp);
+        if (!Contains(version, L"Experimental")) {
+            Check(Text(cpuTemp) == L"System temp (ACPI)" && !on(kIdCpuTempNote), L"Overlay: Stable keeps System temp");
+        } else {
+            const auto becomes = [&](bool shown) { for (int i = 0; i < 50 && on(kIdCpuTempNote) != shown; ++i) Sleep(100); return on(kIdCpuTempNote) == shown; };
+            const bool quiet = Text(cpuTemp) == L"CPU temperature" && !on(kIdCpuTempNote);
+            Click(main, kIdOsdItemCpuTemp, 500);
+            Check(quiet && becomes(true), L"Overlay: CPU temperature says when no monitoring tool gives one");
+            Shot(main, L"overlay-cpu-temperature-no-tool");
+            HANDLE tool = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0, 4260, L"CoreTempMappingObjectEx");
+            if (auto* data = static_cast<BYTE*>(tool ? MapViewOfFile(tool, FILE_MAP_WRITE, 0, 0, 0) : nullptr)) {
+                const auto put = [&](size_t at, auto value) { std::memcpy(data + at, &value, sizeof(value)); };
+                put(1536, 2u); put(1540, 1u); put(1544, 58.0f); put(1548, 63.0f);   // 2 cores, 1 CPU, their temperatures.
+                UnmapViewOfFile(data);
+            }
+            const bool read = becomes(false);
+            const auto report = ReportText(main);
+            Check(read && Contains(report, L"CPU temperature 63 C, from Core Temp"), L"Overlay: CPU temperature comes from the monitoring tool that runs");
+            if (tool) CloseHandle(tool);
+            Check(becomes(true), L"Overlay: a closed tool gives no CPU temperature");
+            Click(main, kIdOsdItemCpuTemp, 500);
+            Check(!on(kIdCpuTempNote), L"Overlay: the CPU temperature note goes with its item");
+        }
         Click(main, kIdTabFirst + kSettingsTab, 800);
         Check(!on(kIdExport), L"Settings: Export report is inside Reports");
         Click(main, kIdSectionFirst + kReportsSection, 800);

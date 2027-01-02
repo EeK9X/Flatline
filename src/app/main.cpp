@@ -156,7 +156,7 @@ enum : int {
     kIdLayoutLabel = 1225, kIdLayoutFirst = 1226,   // One column, Two columns
     kIdSpanFirst = 1230,                 // 5 s, 10 s, 20 s
     kIdStyleHeader = 1233, kIdFpsSizeLabel = 1234, kIdFpsSizeFirst = 1235,   // Regular, Large
-    kIdCompactRows = 1237, kIdTooTall = 1238,
+    kIdCompactRows = 1237, kIdTooTall = 1238, kIdCpuTempNote = 1239,
     // 1.15: style, tile colors, update rate, OLED pixel shift.
     kIdDesignLabel = 1600, kIdDesignFirst = 1601,   // Classic, Tiles
     kIdTileThemeLabel = 1603, kIdTileTheme = 1604,
@@ -464,7 +464,7 @@ struct Controls {
     HWND cornerLabel{}, marginLabel{}, marginSlider{}, marginReadout{}, textLabel{}, textSlider{}, textReadout{};
     HWND bgLabel{}, bgSlider{}, bgReadout{}, spanLabel{}, itemsHeader{}, resetItems{};
     std::array<HWND, 4> corners{};
-    HWND layoutLabel{}, presetLabel{}, overlayMore{}, styleHeader{}, fpsSizeLabel{}, compactRows{}, tooTall{};
+    HWND layoutLabel{}, presetLabel{}, overlayMore{}, styleHeader{}, fpsSizeLabel{}, compactRows{}, tooTall{}, cpuTempNote{};
     std::array<HWND, 2> fpsSizes{};
     std::array<HWND, 2> layouts{};
     std::array<HWND, 3> spans{};
@@ -674,6 +674,7 @@ std::wstring g_sessionProcess;
 std::string g_sessionStarted;
 int g_analyzerTicks{};
 UINT g_analyzerIntervalMs{};
+bool g_cpuTempMissing{};   // No tool gives the CPU temperature (said on the Overlay tab, 2.24).
 bool g_overlayTooTall{};   // The overlay is taller than its screen (shown on the Overlay tab).
 // Built-in comparison with PresentMon's console tool.
 HANDLE g_verifyProcess{};
@@ -2186,7 +2187,7 @@ void AddHardwareBlocks(std::vector<OsdBlockRows>& blocks, core::OsdMask mask, bo
     auto shows = [&](OsdItem item) { return core::OsdShows(mask, item); };
     auto add = [&](OsdBlockRows& block, OsdItem item, bool have, const std::wstring& text) {
         if (!shows(item)) return false;
-        OsdRow row{core::OsdItemLabel(item), have ? text : none};
+        OsdRow row{kExperimentalBuild && item == OsdItem::CpuTemp ? core::kOsdCpuTempToolLabel : core::OsdItemLabel(item), have ? text : none};
         row.item = static_cast<int>(item);
         block.rows.push_back(row);
         return true;
@@ -2231,6 +2232,9 @@ void UpdateSensorRequest(bool overlayVisible) {
     request.gpuPower = core::OsdShows(mask, OsdItem::GpuPower) || PowerWatchWanted();   // Power safety reads it even when not shown.
     request.gpuVoltage = core::OsdShows(mask, OsdItem::GpuVoltage);
     request.cpu = (mask & core::kOsdCpuItems) != 0;
+    // Also while the Overlay tab is open, which says so when no tool gives one.
+    request.cpuTemp = kExperimentalBuild && core::OsdShows(g_settings.overlayItems, OsdItem::CpuTemp) &&
+        (overlayVisible || (g_settingsWindow && g_activeTab == kOverlayTab && IsWindowVisible(g_settingsWindow) && !IsIconic(g_settingsWindow)));
     spikebuster::sensors::SetRequest(request);
 }
 
@@ -6662,6 +6666,10 @@ bool CancelPowerSafeguard() {
 // Once a second: GPU power against the alert level (see PowerGuard).
 void PowerGuardTick() {
     UpdateSensorRequest(g_monitoring && g_gameForeground && g_settings.overlayShown && g_snapshot.valid);
+    if (const auto latest = spikebuster::sensors::Latest(); latest.cpuTempRead && (latest.cpuTempC < 0) != g_cpuTempMissing) {
+        g_cpuTempMissing = latest.cpuTempC < 0;
+        LayoutScrollPage(kOverlayTab);
+    }
     auto& p = g_power;
     const ULONGLONG now = GetTickCount64();
     if (p.capPid && !IsProcessAlive(p.capPid)) p.capPid = 0;
@@ -9004,6 +9012,8 @@ int LayoutOverlayPage(int w) {
         const auto items = core::OsdGroupItems(group, kOsdMotionOffered);
         for (const auto item : items) SetVisible(c.items[static_cast<size_t>(item)], open);
         SetVisible({c.groupScaleLabels[g], c.groupScales[g], c.groupScaleReadouts[g]}, open);
+        const bool noTool = open && group == core::OsdGroup::Cpu && g_cpuTempMissing && core::OsdShows(g_settings.overlayItems, OsdItem::CpuTemp);
+        if (group == core::OsdGroup::Cpu) SetVisible(c.cpuTempNote, noTool);
         const bool frames = group == core::OsdGroup::Frames;
         const bool graphRows = open && core::OsdShows(g_settings.overlayItems, OsdItem::Graph);
         const bool latencyRows = open && core::OsdShows(g_settings.overlayItems, OsdItem::Latency);
@@ -9022,6 +9032,11 @@ int LayoutOverlayPage(int w) {
                 y += perColumn * itemH;
             };
             grid(items.size(), [&](int i) { return c.items[static_cast<size_t>(items[static_cast<size_t>(i)])]; });
+            if (noTool) {
+                const int noteH = UiWrappedTextHeight(ControlText(c.cpuTempNote), w - indent);
+                Place(c.cpuTempNote, indent, y + Ui(4) + slide, w - indent, noteH);
+                y += Ui(4) + noteH;
+            }
             y += Ui(4);
             // The group's own text size (1.22). Its slider lines up with the ones above.
             Place(c.groupScaleLabels[g], indent, y + slide, labelW - indent, row);
@@ -14031,6 +14046,7 @@ void CreateSettingsControls(HWND window) {
         c.bgSlider = AddSlider(p, kIdBgSlider, 0, 100, g_settings.overlayOpacityPct, 5);
         c.bgReadout = AddLabel(p, kIdBgReadout, L"", SS_RIGHT | SS_CENTERIMAGE);
         c.tooTall = AddText(p, kIdTooTall, L"Taller than the screen: use smaller text or fewer items.", true);
+        c.cpuTempNote = AddText(p, kIdCpuTempNote, L"No reading. Start a supported monitoring tool. The Guide shows its setup.", true);
         c.itemsHeader = AddButton(p, kIdItemsHeader, L"Items");
         c.presetLabel = AddLabel(p, kIdOverlayPresetLabel, L"Preset");
         for (int i = 0; i < core::kOsdPresetCount; ++i)
@@ -14045,7 +14061,7 @@ void CreateSettingsControls(HWND window) {
             SetWindowSubclass(c.groupGrips[g], GroupGripSubclassProc, 1, static_cast<DWORD_PTR>(id));
             SetWindowLongPtrW(c.groupGrips[g], GWL_STYLE, GetWindowLongPtrW(c.groupGrips[g], GWL_STYLE) | WS_TABSTOP);
             for (const auto item : core::OsdGroupItems(group, kOsdMotionOffered))   // No Motion clarity box in the Stable build.
-                c.items[static_cast<size_t>(item)] = AddButton(p, kIdItemFirst + static_cast<int>(item), core::OsdItemName(item));
+                c.items[static_cast<size_t>(item)] = AddButton(p, kIdItemFirst + static_cast<int>(item), kExperimentalBuild && item == OsdItem::CpuTemp ? core::kOsdCpuTempToolName : core::OsdItemName(item));
             c.groupScaleLabels[g] = AddLabel(p, kIdGroupScaleLabelFirst + id, L"Size");
             c.groupScales[g] = AddSlider(p, kIdGroupScaleFirst + id, core::kOsdGroupScaleMin, core::kOsdGroupScaleMax, g_settings.groupScale[g], core::kOsdGroupScaleStep);
             c.groupScaleReadouts[g] = AddLabel(p, kIdGroupScaleReadoutFirst + id, L"", SS_RIGHT | SS_CENTERIMAGE);
@@ -14464,7 +14480,7 @@ void CreateSettingsControls(HWND window) {
     AddTooltip(c.groupAll[static_cast<size_t>(core::OsdGroup::Gpu)], L"All except power and voltage.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::GpuPower)], L"May cause stutter.");
     AddTooltip(c.items[static_cast<size_t>(OsdItem::GpuVoltage)], L"May cause stutter.");
-    AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuTemp)], L"Motherboard sensor, often unlike the CPU core reading.");
+    AddTooltip(c.items[static_cast<size_t>(OsdItem::CpuTemp)], kExperimentalBuild ? L"Needs a running monitoring tool: HWiNFO, Core Temp, MSI Afterburner, AIDA64, Libre Hardware Monitor or GPU-Z." : L"Motherboard sensor, often unlike the CPU core reading.");
     {
         static std::wstring frameGenTip;
         frameGenTip = FrameGenTip();
@@ -15092,6 +15108,8 @@ std::wstring DiagnosticsReport() {
                 << (v.voltageMv >= 0 ? FormatNumber(v.voltageMv, 0) + L" mV" : L"not read") << L"\n";
             out << L"CPU " << v.cpuUsagePct << L"% (busiest core " << v.cpuBusiestCorePct << L"%), " << v.cpuClockMhz << L" MHz, RAM "
                 << FormatNumber(v.ramUsedGb, 1) << L" / " << FormatNumber(v.ramTotalGb, 1) << L" GB\n";
+            if (kExperimentalBuild) out << L"CPU temperature " << (v.cpuTempC >= 0 ? std::to_wstring(v.cpuTempC) + L" C, from " + core::CpuTempToolName(v.cpuTempTool)
+                                                                  : v.cpuTempRead ? L"not found: no tool gives one" : L"not read") << L"\n";
         }
     }
     out << L"\n== Flatline CPU use ==\n" << CpuUseReport();

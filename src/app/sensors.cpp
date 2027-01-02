@@ -1,5 +1,8 @@
 #include "sensors.h"
 
+#include "cpu_temp_reader.h"
+#include "version.h"
+
 #include <nvapi.h>
 #include <pdh.h>
 #include <pdhmsg.h>
@@ -213,6 +216,7 @@ void OpenCpu() {
         if (!ok) { PdhCloseQuery(g_cpu.pdh); g_cpu.pdh = nullptr; }
         // No sample here: ReadCpu takes the first one, and the clock shows from the second, a second later.
     }
+    if (FLATLINE_EXPERIMENTAL_BUILD) return;   // Its CPU temperature comes from a tool (Worker).
     if (PdhOpenQueryW(nullptr, 0, &g_cpu.thermal) == ERROR_SUCCESS) {
         if (PdhAddEnglishCounterW(g_cpu.thermal, L"\\Thermal Zone Information(*)\\High Precision Temperature", 0, &g_cpu.zones) != ERROR_SUCCESS) {
             PdhCloseQuery(g_cpu.thermal); g_cpu.thermal = nullptr;
@@ -292,11 +296,17 @@ void Worker() {
     std::unique_lock lock(g_mutex);
     while (!g_stop) {
         const Request request = g_request;
-        if (request.gpu || request.gpuPower || request.gpuVoltage || request.cpu) {
+        if (request.gpu || request.gpuPower || request.gpuVoltage || request.cpu || request.cpuTemp) {
             lock.unlock();
             Values v;
             if (request.gpu || request.gpuPower || request.gpuVoltage) ReadGpu(request, v);
             if (request.cpu) ReadCpu(v);
+            if (request.cpuTemp) {
+                const auto reading = ReadCpuTemp();
+                v.cpuTempTool = reading.tool;
+                if (reading.celsius > 0) v.cpuTempC = static_cast<int>(std::lround(reading.celsius));
+                v.cpuTempRead = true;
+            }
             v.tick = GetTickCount64();
             lock.lock();
             g_latest = std::move(v);
@@ -332,8 +342,8 @@ void SetRequest(const Request& request) {
     bool wake = false;
     {
         std::lock_guard lock(g_mutex);
-        const bool before = g_request.gpu || g_request.gpuPower || g_request.gpuVoltage || g_request.cpu;
-        wake = !before || g_request.gpuPower != request.gpuPower || g_request.gpuVoltage != request.gpuVoltage;
+        const bool before = g_request.gpu || g_request.gpuPower || g_request.gpuVoltage || g_request.cpu || g_request.cpuTemp;
+        wake = !before || g_request.cpuTemp != request.cpuTemp || g_request.gpuPower != request.gpuPower || g_request.gpuVoltage != request.gpuVoltage;
         g_request = request;
     }
     if (wake) g_wake.notify_all();

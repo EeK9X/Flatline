@@ -54,6 +54,21 @@ Some settings appear only while they do something. **Graph span** and **Stutter 
 
 Fewer updates a second cost a little less CPU, which can keep frame times flatter on a slow PC. **OLED care** moves the overlay by 1 pixel every 3 minutes, so it doesn't stay on the same pixels.
 
+### CPU temperature
+
+Experimental build only. Flatline reads the CPU temperature from a monitoring tool you keep running, and there is nothing to set in Flatline. With several running, it uses the first one in this list that has a CPU reading.
+
+| Tool | What to turn on |
+|---|---|
+| HWiNFO | **Settings > Shared Memory Support**. The free version turns it off after 12 hours, so turn it on again |
+| Core Temp | Nothing, just keep it running |
+| MSI Afterburner | **Settings > Monitoring > CPU temperature** |
+| AIDA64 | **Preferences > External Applications > Enable shared memory**, and pick the CPU temperature |
+| Libre Hardware Monitor | **Options > Remote Web Server > Run**. Keep port 8085 |
+| GPU-Z | Nothing, just keep it running. Some PCs show no CPU temperature in it |
+
+CPU-Z and HWMonitor don't share readings with other apps, so Flatline can't use them.
+
 ## G-SYNC and FreeSync
 
 Many OLED screens change brightness slightly when the refresh rate jumps, and you see that as flicker. A steady cap is the first thing to try. The settings below help with what is left, on NVIDIA cards.
@@ -155,6 +170,7 @@ These come only in the Experimental build. Each one is off until you turn it on.
 | --- | --- | --- |
 | **Keep overlays out of games** | Settings > Experimental | The overlays you pick can't load into any game. Their own apps keep working. ReShade, Special K and your GPU's own tools are never blocked. If an Epic, EA or Ubisoft game doesn't start, allow that overlay again. |
 | **Stop RGB and sensor apps** | Settings > Experimental | Stops the services and startup entries of the apps you pick. If one controls your fans or pump, they go back to their defaults, so check your temperatures afterward. |
+| **CPU temperature** | Overlay tab, under CPU | See [above](#cpu-temperature). |
 | **Motion clarity** | Motion tab | See [above](#motion-clarity). |
 | **Lower the cap in heavy scenes** | Overview, under Pacing | Steps the cap down when the game can't hold it, and back up after 15 seconds with room. Not in games with NVIDIA Reflex or frame generation, or with NVIDIA pacing. If the game lowers its own resolution in heavy scenes, use only one of the two. |
 | **AMD switches** | FreeSync tab, on AMD cards | FreeSync off for apps that flicker, and Radeon Chill as the cap in games with anti-cheat. Turn off Radeon Anti-Lag and Radeon Boost first. Your own Chill setting comes back afterward. Not tried on a real AMD card yet. |
