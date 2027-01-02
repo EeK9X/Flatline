@@ -5275,6 +5275,8 @@ LRESULT CALLBACK ButtonSubclassProc(HWND window, UINT message, WPARAM wParam, LP
         InvalidateRect(window, nullptr, TRUE);
     } else if (message == WM_ENABLE || message == WM_SETFOCUS || message == WM_KILLFOCUS) {
         InvalidateRect(window, nullptr, TRUE);
+    } else if (message == WM_ERASEBKGND) {
+        return 1;   // Drawn whole at every paint (PaintBuffered): blanked first by Windows, it flickered on hover (2.26).
     } else if (message == BM_GETCHECK) {
         // Drawn check boxes keep their state in the settings, not the button: answer with what is drawn, so
         // screen readers and the UI test see the same thing as the user.
@@ -16288,7 +16290,7 @@ void ResizeRepaintCheck(const std::wstring& folder, DWORD style) {
     g_sectionOpen = {};
 }
 
-// --osd-preview (2.27): Windows must not blank a button, check box or switch before Flatline draws it, or it flickers
+// --osd-preview (2.26): Windows must not blank a button, check box or switch before Flatline draws it, or it flickers
 // as the pointer comes and goes. Every one on every tab gets the erase message on a marked picture, which has to stay
 // as it was. Results in hover-check.txt.
 void HoverEraseCheck(const std::wstring& folder, DWORD style) {

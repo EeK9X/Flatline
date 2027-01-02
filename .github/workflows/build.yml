@@ -200,7 +200,7 @@ jobs:
           Get-Content $log | Write-Host
           if (-not (Select-String -Path $log -Pattern "^PASSED" -Quiet)) { Write-Error "Stale pictures after a resize"; exit 1 }
 
-      # Hover check (2.27): a button, check box or switch that Windows blanks before Flatline draws it flickers.
+      # Hover check (2.26): a button, check box or switch that Windows blanks before Flatline draws it flickers.
       - name: Hover check
         shell: pwsh
         run: |
