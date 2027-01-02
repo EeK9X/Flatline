@@ -5664,6 +5664,18 @@ bool AppListed(bool allow, const std::wstring& name) {
     return std::find(items.begin(), items.end(), Lower(name)) != items.end();
 }
 
+// New rows for a list, its place kept. The text is for screen readers and for finding a row by its first letter.
+void FillRows(HWND list, const std::vector<std::wstring>& rows) {
+    const auto top = SendMessageW(list, LB_GETTOPINDEX, 0, 0), chosen = SendMessageW(list, LB_GETCURSEL, 0, 0);
+    SendMessageW(list, WM_SETREDRAW, FALSE, 0);
+    SendMessageW(list, LB_RESETCONTENT, 0, 0);
+    for (const auto& row : rows) SendMessageW(list, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(row.c_str()));
+    SendMessageW(list, LB_SETTOPINDEX, static_cast<WPARAM>(top), 0);
+    SendMessageW(list, LB_SETCURSEL, static_cast<WPARAM>(chosen), 0);
+    SendMessageW(list, WM_SETREDRAW, TRUE, 0);
+    InvalidateRect(list, nullptr, FALSE);
+}
+
 void SyncAppLists() {
     for (const bool allow : {false, true}) {
         HWND box = allow ? g_controls.allow : g_controls.exclusions;
@@ -5671,16 +5683,10 @@ void SyncAppLists() {
         auto& rows = g_listedApps[allow];
         for (const auto& name : core::ListItems(ListedSetting(allow)))
             if (std::none_of(rows.begin(), rows.end(), [&](const auto& row) { return Lower(row) == Lower(name); })) rows.push_back(name);
-        const auto top = SendMessageW(box, LB_GETTOPINDEX, 0, 0), chosen = SendMessageW(box, LB_GETCURSEL, 0, 0);
-        SendMessageW(box, WM_SETREDRAW, FALSE, 0);
-        SendMessageW(box, LB_RESETCONTENT, 0, 0);
-        for (const auto& name : rows)   // For screen readers and for finding an app by its first letter.
-            SendMessageW(box, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>((name + (AppListed(allow, name) ? L", checked" : L", not checked")).c_str()));
-        if (rows.empty()) SendMessageW(box, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"None"));
-        SendMessageW(box, LB_SETTOPINDEX, static_cast<WPARAM>(top), 0);
-        SendMessageW(box, LB_SETCURSEL, static_cast<WPARAM>(chosen), 0);
-        SendMessageW(box, WM_SETREDRAW, TRUE, 0);
-        InvalidateRect(box, nullptr, FALSE);
+        std::vector<std::wstring> texts;
+        for (const auto& name : rows) texts.push_back(name + (AppListed(allow, name) ? L", checked" : L", not checked"));
+        if (rows.empty()) texts.push_back(L"None");
+        FillRows(box, texts);
     }
 }
 
@@ -12077,17 +12083,10 @@ void SyncMotionList() {
                                  [](const auto& a, const auto& b) { return a.exe == b.exe && a.name == b.name && a.mode == b.mode && a.on == b.on; });
     if (same && SendMessageW(c.motionList, LB_GETCOUNT, 0, 0) == static_cast<LRESULT>(games.size())) return;   // A window opened anew starts empty.
     g_motionGames = std::move(games);
-    const auto top = SendMessageW(c.motionList, LB_GETTOPINDEX, 0, 0), chosen = SendMessageW(c.motionList, LB_GETCURSEL, 0, 0);
-    SendMessageW(c.motionList, WM_SETREDRAW, FALSE, 0);
-    SendMessageW(c.motionList, LB_RESETCONTENT, 0, 0);
-    for (const auto& game : g_motionGames) {   // The text is for screen readers and for finding a game by its first letter.
-        const std::wstring text = game.name + (game.on ? L", on, " : L", off, ") + MotionModeLabel(static_cast<core::MotionMode>(game.mode));
-        SendMessageW(c.motionList, LB_ADDSTRING, 0, reinterpret_cast<LPARAM>(text.c_str()));
-    }
-    SendMessageW(c.motionList, LB_SETTOPINDEX, static_cast<WPARAM>(top), 0);
-    SendMessageW(c.motionList, LB_SETCURSEL, static_cast<WPARAM>(chosen), 0);
-    SendMessageW(c.motionList, WM_SETREDRAW, TRUE, 0);
-    InvalidateRect(c.motionList, nullptr, FALSE);
+    std::vector<std::wstring> texts;
+    for (const auto& game : g_motionGames)
+        texts.push_back(game.name + (game.on ? L", on, " : L", off, ") + MotionModeLabel(static_cast<core::MotionMode>(game.mode)));
+    FillRows(c.motionList, texts);
 }
 
 // Puts the Motion tab's lists, slider and texts in line with the game and its state.
