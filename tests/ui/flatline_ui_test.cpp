@@ -674,7 +674,7 @@ bool Forbidden(HWND hwnd) {
     static const wchar_t* const kWords[] = {L"uninstall", L"update", L"http", L"ko-fi", L"github", L"feedback", L"restart",
         L"export", L"verify", L"open", L"find", L"license", L"folder", L"browse", L"report", L"download", L"install",
         L"quit", L"exit", L"tray", L"windows", L"driver", L"record", L"apply", L"block", L"copy", L"save", L"add",
-        L"remove", L"test"};
+        L"remove", L"test", L"session log"};
     for (const wchar_t* word : kWords)
         if (text.find(word) != std::wstring::npos) return true;
     return false;
@@ -719,6 +719,16 @@ void MouseAt(POINT screen, DWORD flags, DWORD data = 0) {
     SendInput(1, &i, sizeof(INPUT));
 }
 
+// Visible windows that aren't Flatline's: what a random click opened would cover the tests after it.
+struct Others { DWORD pid; std::vector<HWND> list; };
+BOOL CALLBACK CollectOthers(HWND hwnd, LPARAM param) {
+    auto* o = reinterpret_cast<Others*>(param);
+    DWORD pid = 0;
+    GetWindowThreadProcessId(hwnd, &pid);
+    if (pid != o->pid && IsWindowVisible(hwnd) && !IsIconic(hwnd)) o->list.push_back(hwnd);
+    return TRUE;
+}
+
 int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
     Log(L"Random-click run: seed " + std::to_wstring(seed) + L", " + std::to_wstring(seconds) + L" s");
     // A test machine only: on a PC with an NVIDIA driver, a random pick in a G-SYNC list would change its settings.
@@ -729,7 +739,13 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
     }
     std::mt19937 rng(seed);
     const auto pick = [&](int n) { return n > 0 ? std::uniform_int_distribution<int>(0, n - 1)(rng) : 0; };
+    // Links go to a file: a click on a Guide link opened the browser, which stayed over the tests after this one.
+    const fs::path links = exe.parent_path() / L"test-links.txt";
+    SetEnvironmentVariableW(L"FLATLINE_TEST_LINKS", links.c_str());
     HANDLE process = Start(exe, L"");
+    SetEnvironmentVariableW(L"FLATLINE_TEST_LINKS", nullptr);
+    Others before{Pid(process), {}};
+    EnumWindows(CollectOthers, reinterpret_cast<LPARAM>(&before));
     for (int i = 0; i < 2; ++i)   // The settings copy, then the limiter's notice.
         if (HWND first = WaitWindow(Pid(process), L"Flatline.Dialog", 30000)) { Press(first, 100); Press(first, IDOK); }
     HWND main = WaitWindow(Pid(process), L"Flatline.Settings", 30000);
@@ -832,6 +848,15 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
         Log(L"  repeat with: flatline_ui_test <folder> <version> <output> --random " + std::to_wstring(seed) + L" " + std::to_wstring(seconds));
     }
     Shot(main, L"random-click-end");
+    if (const std::wstring opened = ReadFileText(links); !opened.empty()) Log(L"  links clicked (none opened):\n" + opened);
+    Others after{Pid(process), {}};
+    EnumWindows(CollectOthers, reinterpret_cast<LPARAM>(&after));
+    for (HWND window : after.list) {
+        if (std::find(before.list.begin(), before.list.end(), window) != before.list.end()) continue;
+        wchar_t cls[64] = {};
+        GetClassNameW(window, cls, 64);
+        Log(L"  a window that isn't Flatline's opened during the run: " + std::wstring(cls) + L" \"" + Text(window).substr(0, 60) + L"\"");
+    }
     PostMessageW(main, WM_CLOSE, 0, 0);
     if (HWND asked = WaitWindow(Pid(process), L"Flatline.Dialog", 1500)) Press(asked, IDOK);
     WaitExit(process, 10000);
