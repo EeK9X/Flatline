@@ -1807,7 +1807,7 @@ int RunLoadCapSelfTestChild(HINSTANCE instance, const std::wstring& commandLine)
     return faults ? 5 : 0;
 }
 
-// --tearhide-selftest-run <folder> <api> <low latency 0|1, 2: this PC's own display> (2.25): Hide tearing on a made-up
+// --tearhide-selftest-run <folder> <api> <low latency 0|1, 2: this PC's own display> (2.24): Hide tearing on a made-up
 // 50 Hz display. Frames have to go up once per refresh, just before its blank (in it, for the tear line), at half the
 // rate when the cap asks for it, at the cap again once the display follows the game, and at once when it is turned off.
 // On the PC's own display only the frame rate is judged: what Windows says about it depends on the display.
@@ -1925,7 +1925,7 @@ std::map<std::wstring, double> ReadResult(const std::filesystem::path& file) {
 } // namespace
 
 // --latency-selftest <folder> [apis [tearhide]]: with a list such as "vulkan,opengl", only the
-// load-based cap in those (1.95; tools/wine-loadcap.sh), or only Hide tearing (2.25). Without: Direct3D 11 with the cut off and on, Direct3D 12 with it on.
+// load-based cap in those (1.95; tools/wine-loadcap.sh), or only Hide tearing (2.24). Without: Direct3D 11 with the cut off and on, Direct3D 12 with it on.
 // Fails when the fence path doesn't work, or when the cut leaves as many frames
 // waiting for the GPU as without it in a run where frames did wait.
 int RunLatencySelfTest(const std::wstring& commandLine) {
@@ -1967,7 +1967,7 @@ int RunLatencySelfTest(const std::wstring& commandLine) {
         const auto name = std::wstring(run.api) + L"-loadcap" + (run.cut == 2 ? L"-late" : run.cut ? L"-lowlatency" : L"");
         if (!runOne(run, name, L"--loadcap-selftest-run") && !runOne(run, name + L"-2", L"--loadcap-selftest-run")) ++failures;
     };
-    auto tearHide = [&](const Run& run) {   // 2.25: the same.
+    auto tearHide = [&](const Run& run) {   // 2.24: the same.
         const auto name = std::wstring(run.api) + L"-tearhide" + (run.cut == 2 ? L"-real" : run.cut ? L"-lowlatency" : L"");
         if (!runOne(run, name, L"--tearhide-selftest-run") && !runOne(run, name + L"-2", L"--tearhide-selftest-run")) ++failures;
     };

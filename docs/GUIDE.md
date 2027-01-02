@@ -2,12 +2,19 @@
 
 The longer explanations behind Flatline's tabs. The **Guide** links in the app open the matching section.
 
+- [Opening Flatline from a game](#opening-flatline-from-a-game)
 - [Limiter](#limiter)
 - [Overlay](#overlay)
 - [G-SYNC and FreeSync](#g-sync-and-freesync)
 - [Motion clarity](#motion-clarity)
 - [HDR](#hdr)
 - [Experimental features](#experimental-features)
+
+## Opening Flatline from a game
+
+Press Alt+O in a game to open Flatline on the Overview tab for that game, then press it again to go back. Flatline's window returns to how it was: in the tray, minimized or open. The game loses focus while Flatline is open, and a game in exclusive fullscreen may minimize, so borderless works best.
+
+The shortcut works only while a game is in front, so Alt+O stays free in other apps. Change it in **Settings > Shortcuts**, or press Backspace there to clear it. It starts empty if another Flatline shortcut already uses Alt+O.
 
 ## Limiter
 
@@ -63,6 +70,28 @@ Click a title, such as **Look**, to close or open its settings. **Preset** picks
 Some settings appear only while they do something. **Graph span** and **Stutter line** are inside the Frames group while *Frame time graph* is checked, and **Latency shows** while *Latency* is. **More options** has the layout, titles, update speed, vendor colors and OLED care. The layout and card settings are only there in the Classic style, because Tiles doesn't use them.
 
 Fewer updates a second cost a little less CPU, which can keep frame times flatter on a slow PC. **OLED care** moves the overlay by 1 pixel every 3 minutes, so it doesn't stay on the same pixels.
+
+### CPU temperature
+
+Experimental build only. **Read from** sets where the reading comes from.
+
+- **Automatic**, the default, uses a monitoring tool you keep running, and Windows' own sensor when none runs.
+- **Windows only** never looks at other tools.
+
+The overlay says **CPU TEMP** for a tool's reading and **SYS TEMP** for Windows' sensor. On many desktops Windows' sensor gives nothing. On other PCs it often reads the motherboard.
+
+With several tools running, Flatline uses the first one in this list that has a CPU reading.
+
+| Tool | What to turn on |
+|---|---|
+| HWiNFO | **Settings > Shared Memory Support**. The free version turns it off after 12 hours, so turn it on again |
+| Core Temp | Nothing, just keep it running |
+| MSI Afterburner | **Settings > Monitoring > CPU temperature** |
+| AIDA64 | **Preferences > External Applications > Enable shared memory**, and pick the CPU temperature |
+| Libre Hardware Monitor | **Options > Remote Web Server > Run**. Keep port 8085 |
+| GPU-Z | Nothing, just keep it running. Some PCs show no CPU temperature in it |
+
+CPU-Z and HWMonitor don't share readings with other apps, so Flatline can't use them.
 
 ## G-SYNC and FreeSync
 
@@ -165,6 +194,7 @@ These come only in the Experimental build. Each one is off until you turn it on.
 | --- | --- | --- |
 | **Keep overlays out of games** | Settings > Experimental | The overlays you pick can't load into any game. Their own apps keep working. ReShade, Special K and your GPU's own tools are never blocked. If an Epic, EA or Ubisoft game doesn't start, allow that overlay again. |
 | **Stop RGB and sensor apps** | Settings > Experimental | Stops the services and startup entries of the apps you pick. If one controls your fans or pump, they go back to their defaults, so check your temperatures afterward. |
+| **CPU temperature** | Overlay tab, under CPU | See [above](#cpu-temperature). |
 | **Motion clarity** | Motion tab | See [above](#motion-clarity). |
 | **Lower the cap in heavy scenes** | Overview, under Pacing | Steps the cap down when the game can't hold it, and back up after 15 seconds with room. Not in games with NVIDIA Reflex or frame generation, or with NVIDIA pacing. If the game lowers its own resolution in heavy scenes, use only one of the two. |
 | **Hide tearing** | Overview, under Pacing | See [above](#hide-tearing). Tested with simulated screens only. |

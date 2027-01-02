@@ -143,7 +143,7 @@ struct HostStatus {
     int32_t loadCapWorkUs = 0;
     uint32_t loadCapDrops = 0, loadCapRaises = 0;
     uint64_t loadCapFrames = 0, loadCapMissed = 0;
-    // Hide tearing (DLL 2.25 and later; core/tear_hide.h).
+    // Hide tearing (DLL 2.24 and later; core/tear_hide.h).
     core::TearHideState tearState = core::TearHideState::Off;
     double tearFps = 0;              // The rate the game is held to; 0: the cap's.
     double tearScreenHz = 0;
@@ -227,7 +227,7 @@ void SetCap(double fps, core::PacingPoint point, bool ramp);
 void SetGpuCut(bool on);
 // 1.90: the lowest cap for heavy scenes, 0 = the cap never moves (DLL 1.90 and later; PacerBlock::loadCapLowMilliFps).
 void SetLoadCap(int lowFps);
-// 2.25: Hide tearing (DLL 2.25 and later). The game gets the highest even share of the refreshes up to `capFps` (0: all);
+// 2.24: Hide tearing (DLL 2.24 and later). The game gets the highest even share of the refreshes up to `capFps` (0: all);
 // `moveMilli` moves the tear line, in 1/1000 of the screen.
 void SetTearHide(core::TearHideWay way, double capFps, int moveMilli);
 // 1.57: NVIDIA driver low latency (DLL 1.57 and later; PacerBlock::driverPacing). Before Running too:

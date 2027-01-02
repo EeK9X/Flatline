@@ -247,6 +247,13 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
 43. Flatline.exe loads Windows' DLLs from System32 only, also the ones those DLLs load (1.96), and a release holds the exact PresentMon file named in the
     build (1.94). CI: Check FlatlinePacer.dll imports, Package Flatline with PresentMon console. UI: Windows' own DLLs.
 
+80. Alt+O opens Flatline over the game on the Overview and goes back, with the window as it was: open, minimized or in
+    the tray. The keys stay free without a game, and aren't taken from another Flatline shortcut (2.24).
+    UI: the AMD run ("Open shortcut" checks), Experimental section. Unit: OpenShortcutIsNotTakenFromAnotherShortcut.
+81. Experimental: the overlay's CPU temperature comes from the monitoring tool that runs (HWiNFO, Core Temp, MSI
+    Afterburner, AIDA64, Libre Hardware Monitor, GPU-Z), or from Windows' sensor when none runs or "Windows only" is picked, and
+    the Overlay tab says which (2.24).
+    Unit: `tests/cpu_temp_tests.cpp`. UI: Overlay (a stand-in for Core Temp). The real tools: on a PC only.
 34. Features that moved to Stable in 1.88 (in-game shortcuts, NVIDIA driver low latency, Prefer layered) are off by
     default and keep the settings they had in the Experimental build; after going back to Stable they stay off.
     Unit: moved_settings_tests. UI: Experimental section (Shortcuts and Overview checks);
@@ -277,11 +284,11 @@ self-tests run by CI (`Flatline.exe --osd-preview`, `--motion-selftest`, `--late
     Experimental section (Overview checks); Close (saved settings carry over).
     A real game that maxes out the card: EeK's PC.
 
-80. Hide tearing (Experimental, off by default) hands each frame over just before the display's refresh and has DirectX 10
+82. Hide tearing (Experimental, off by default) hands each frame over just before the display's refresh and has DirectX 10
     to 12 and OpenGL swap whole frames; the game gets every refresh, or the highest even share of them below a manual cap.
     The tear line way, and DirectX 9 and Vulkan, swap in the blank instead. On a display that follows the game (G-SYNC,
     FreeSync), with motion clarity, NVIDIA pacing, frame generation or the load-based cap, and when turned off, the normal
-    cap is back (2.25). Unit: tear_hide_tests. Self-test: `--latency-selftest` (-tearhide runs; on a made-up display),
+    cap is back (2.24). Unit: tear_hide_tests. Self-test: `--latency-selftest` (-tearhide runs; on a made-up display),
     `tools/wine-loadcap.sh vulkan,opengl,d3d11,d3d9 <folder> tearhide` in the session: run it when `src/pacer/display_clock.cpp`
     or `src/core/tear_hide.cpp` changes. UI: tab Overview, Settings > Limiter. A real fixed-refresh display: reports from users.
 

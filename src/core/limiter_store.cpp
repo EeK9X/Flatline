@@ -163,7 +163,7 @@ void GameRules::Read(std::wistream& in) {
         // Field 26: SDR to HDR colors (2.19).
         if (f.size() >= 26) rule.sdrHdrColors = ToInt(f[25], kSdrHdrColorsDefault, kSdrHdrColorsDefault, kSdrHdrColorsMax);
         else FromBefore219(rule);
-        // Field 27: hide tearing (2.25).
+        // Field 27: hide tearing (2.24).
         if (f.size() >= 27) rule.hideTearing = ToInt(f[26], 0, 0, 1) != 0;
         m_rules[LowerName(f[0])] = rule;
     }

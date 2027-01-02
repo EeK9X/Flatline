@@ -18,6 +18,7 @@ What Flatline protects, from whom, and what it doesn't try to. Update this page 
 | RenoDX and Luma game lists from GitHub | Read when you press the button, for names and links only. Nothing is downloaded or run |
 | ReShade presets you import | Read as text. Nothing in them is run |
 | Windows and game data (window names, frame events, shared memory) | Treated as numbers and text, with length limits |
+| CPU temperature from a monitoring tool (shared memory, or Libre Hardware Monitor's page on this PC) | Read only, size-limited. Uses only 1 to 125 °C. Nothing leaves the PC |
 | Files in Flatline's own folder | Windows' DLLs are loaded from System32, never from here |
 | Guide, Source code and other links | Fixed addresses on GitHub and Ko-fi, opened in the browser without administrator rights |
 | Test switches (environment variables) | A file or folder they name must be inside Flatline's own folder |

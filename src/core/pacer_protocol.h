@@ -337,7 +337,7 @@ struct PacerBlock {
     uint32_t sdrHdrSeen;          // For the report, written by the DLL: 1: in the game before its first swap chain; the game's
                                   // swap chain when it was looked at: format << 8, swap effect << 16.
 
-    // 2.25 (DLL 2.25 and later), Hide tearing (core/tear_hide.h). Written by the app:
+    // 2.24 (DLL 2.24 and later), Hide tearing (core/tear_hide.h). Written by the app:
     int32_t tearHide;             // core::TearHideWay.
     int32_t tearCapMilliFps;      // The game gets the highest even share of the refreshes up to this; 0: every refresh.
     int32_t tearMoveMilli;        // Moves the tear line, in 1/1000 of a refresh, down for more than 0.

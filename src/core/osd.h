@@ -50,6 +50,8 @@ constexpr bool OsdNeedsRaise(bool moved, bool visible, bool onTop, uint64_t sinc
 
 // Checkbox labels on the Overlay tab, in overlay order.
 const wchar_t* OsdItemName(OsdItem item);
+// 2.24, Experimental: the item's name, and its label for a reading from a monitoring tool (core/cpu_temp.h).
+inline constexpr wchar_t kOsdCpuTempToolName[] = L"CPU temperature", kOsdCpuTempToolLabel[] = L"CPU TEMP";
 // Short label drawn in the overlay ("FPS", "1% LOW", ...); empty for the graph.
 const wchar_t* OsdItemLabel(OsdItem item);
 

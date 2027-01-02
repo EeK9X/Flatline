@@ -5,11 +5,14 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
-## 2.25
+## 2.24
 ### Stable
 none
 
 ### Experimental
+- New: press Alt+O in a game to open Flatline over it, and again to go back
+- Change or clear the shortcut in Settings > Shortcuts. It starts empty if Alt+O is already one of your Flatline shortcuts
+- The overlay's CPU group has CPU temperature, read from HWiNFO, Core Temp, MSI Afterburner, AIDA64, Libre Hardware Monitor or GPU-Z, else Windows' sensor. Or pick Windows only
 - New Hide tearing switch on the Overview, for screens without G-SYNC or FreeSync. The screen gets whole frames only, each just before its refresh, so there's less lag than with V-Sync and nothing to tune. Turn V-Sync off in the game
 - It keeps working when the graphics card is almost maxed out. If a game can't reach your refresh rate, lower its settings or set a manual cap of half the rate
 - It works in DirectX 10, 11, 12 and OpenGL. DirectX 9 and Vulkan games place the tear line between two refreshes instead, as RTSS scanline sync does

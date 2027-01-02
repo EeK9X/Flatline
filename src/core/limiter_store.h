@@ -93,7 +93,7 @@ struct GameRule {
     // 1.90 (Experimental): the cap steps down in heavy scenes, to loadCapLow at the least (core/load_cap.h).
     bool loadCap = false;
     int loadCapLow = 90;
-    bool hideTearing = false;    // 2.25 (Experimental): frames wait for the display's refresh (core/tear_hide.h).
+    bool hideTearing = false;    // 2.24 (Experimental): frames wait for the display's refresh (core/tear_hide.h).
     // 2.01: the user was told that motion clarity and the HDR features load into this game (core::LoadAskFor).
     bool loadTold = false;
 
@@ -112,7 +112,7 @@ struct GameRule {
 //   sdr-hdr=0|1  sdr-hdr-peak=0  sdr-hdr-limit=0|1  sdr-hdr-srgb=0|1 (1.43)
 //   join-at-start=0|1 (1.81)
 //   load-cap=0|1  load-cap-low=90 (1.90)
-//   hide-tearing=0|1 (2.25)
+//   hide-tearing=0|1 (2.24)
 //   load-told=0|1 (2.01)
 //   sdr-hdr-highlights=off|normal|bright-colors (1.51)
 //   sdr-hdr-colors=100 to 200, percent (2.19)

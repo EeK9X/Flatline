@@ -1,4 +1,4 @@
-// FlatlinePacer.dll (2.25): where the display is in its refresh, for Hide tearing (core/tear_hide.h).
+// FlatlinePacer.dll (2.24): where the display is in its refresh, for Hide tearing (core/tear_hide.h).
 //
 // A thread of its own asks Windows for the line the display draws, about 30 times a second while it looks
 // and 10 times after that (D3DKMTGetScanLine), so the game's threads never wait for it. It sleeps while nobody asks.

@@ -330,7 +330,7 @@ void LoadCapFrameEnd(core::PacerBlock* block) {
     g_loadStart = now;
 }
 
-// Hide tearing (2.25, Experimental; core/tear_hide.h). Off unless the app asks. All of it runs on the thread that presents.
+// Hide tearing (2.24, Experimental; core/tear_hide.h). Off unless the app asks. All of it runs on the thread that presents.
 core::TearHider* g_hider{};
 bool g_hideOn = false;            // This frame waits for its refresh instead of the cap's slot.
 bool g_hideWhole = false;         // ... and goes up whole: the API is told to wait for the refresh.
@@ -535,7 +535,7 @@ void Pace(const wchar_t* api, bool beforePresent, const FrameSource& source = {}
         milliFps = static_cast<int32_t>(g_loadCap->TargetFps() * 1000.0 + 0.5);
     }
     flatline::display::Reading reading;
-    if (beforePresent) milliFps = HideBegin(block, source, milliFps, reading);   // 2.25: does nothing unless the app asked.
+    if (beforePresent) milliFps = HideBegin(block, source, milliFps, reading);   // 2.24: does nothing unless the app asked.
     else if (block->tearState == static_cast<int32_t>(core::TearHideState::Checking)) milliFps = g_appliedMilliFps;
     if (milliFps != g_appliedMilliFps || ramp != g_appliedRamp) {
         g_pacer->SetTarget(milliFps > 0 ? milliFps / 1000.0 : 0.0, ramp != 0);

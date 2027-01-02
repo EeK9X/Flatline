@@ -1,4 +1,4 @@
-// Flatline core (2.25): Hide tearing, on a display with a fixed refresh rate.
+// Flatline core (2.24): Hide tearing, on a display with a fixed refresh rate.
 //
 // A tear shows where the display is drawing when one frame replaces another. Two ways to hide it, both
 // with the limiter's clock tied to the display's refreshes instead of a timer:
@@ -127,7 +127,7 @@ private:
     uint64_t m_repeats = 0, m_drains = 0;
 };
 
-constexpr uint32_t kTearHideDll = 22500;   // FlatlinePacer.dll 2.25 and later.
+constexpr uint32_t kTearHideDll = 22400;   // FlatlinePacer.dll 2.24 and later.
 
 // What keeps Hide tearing from running in a game although its switch is on.
 enum class TearHideBlock { None, MotionClarity, NvidiaPacing, FrameGeneration, LoadCap };
