@@ -76,9 +76,9 @@ Bytes GpuZ(const std::vector<Reading>& sensors) {
 
 TEST(CoreTempGivesTheHottestCoreInCelsius) {
     auto read = [](const Bytes& b) { return CoreTempCpu(b.data(), b.size()); };
-    CHECK(Near(read(CoreTemp({51, 63.5f, 58})), 63.5));
-    CHECK(Near(read(CoreTemp({122, 140}, true)), 60));
-    CHECK(Near(read(CoreTemp({49, 37}, false, true)), 63));   // Degrees left until 100.
+    CHECK(Near(read(CoreTemp({51.0f, 63.5f, 58.0f})), 63.5));
+    CHECK(Near(read(CoreTemp({122.0f, 140.0f}, true)), 60));
+    CHECK(Near(read(CoreTemp({49.0f, 37.0f}, false, true)), 63));   // Degrees left until 100.
     CHECK_EQ(read(CoreTemp({})), -1.0);
 }
 
@@ -95,12 +95,12 @@ TEST(HwInfoPicksTheCpuReading) {
 
 TEST(AfterburnerFindsTheCpuTemperatureSource) {
     auto read = [](const Bytes& b) { return AfterburnerCpu(b.data(), b.size(), kNow); };
-    CHECK(Near(read(Afterburner({{0x00, 75}, {0x80, 59}, {0x80, 62}, {0x90, 12}})), 62));
-    CHECK(Near(read(Afterburner({{0x80, 140}}, "\xB0" "F")), 60));
+    CHECK(Near(read(Afterburner({{0x00, 75.0f}, {0x80, 59.0f}, {0x80, 62.0f}, {0x90, 12.0f}})), 62));
+    CHECK(Near(read(Afterburner({{0x80, 140.0f}}, "\xB0" "F")), 60));
     CHECK_EQ(read(Afterburner({{0x80, std::numeric_limits<float>::max()}})), -1.0);   // A sensor with no reading.
-    CHECK_EQ(read(Afterburner({{0x00, 75}})), -1.0);
-    CHECK_EQ(read(Afterburner({{0x80, 62}}, "\xB0" "C", kNow - 3600)), -1.0);
-    auto later = Afterburner({{0x80, 62}});
+    CHECK_EQ(read(Afterburner({{0x00, 75.0f}})), -1.0);
+    CHECK_EQ(read(Afterburner({{0x80, 62.0f}}, "\xB0" "C", kNow - 3600)), -1.0);
+    auto later = Afterburner({{0x80, 62.0f}});
     Put<uint32_t>(later, 4, 0x00030000);   // A layout Flatline doesn't know.
     CHECK_EQ(read(later), -1.0);
 }
@@ -138,7 +138,7 @@ TEST(GpuZReadsItsCpuSensor) {
 // Cut short or damaged data gives no reading or a plausible one, and never reads outside it.
 TEST(DamagedToolDataIsSafe) {
     std::mt19937 random(7);
-    const std::vector<Bytes> good{CoreTemp({51, 63}), HwInfo({{1, "CPU Package", "\xB0" "C", 60}}), Afterburner({{0x80, 62}}), GpuZ({{0, "CPU Temperature", "\xB0" "C", 58}})};
+    const std::vector<Bytes> good{CoreTemp({51.0f, 63.0f}), HwInfo({{1, "CPU Package", "\xB0" "C", 60}}), Afterburner({{0x80, 62.0f}}), GpuZ({{0, "CPU Temperature", "\xB0" "C", 58}})};
     for (int round = 0; round < 4000; ++round) {
         const auto& from = good[static_cast<size_t>(round) % good.size()];
         // A copy of exactly the size given, so a read past it is seen by the memory checks.
