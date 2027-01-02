@@ -744,6 +744,12 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
         if (recent.size() > 12) recent.erase(recent.begin());
     };
     const ULONGLONG end = GetTickCount64() + static_cast<ULONGLONG>(seconds) * 1000;
+    // Real input goes to whatever is there: a click where the taskbar covers Flatline once opened Windows Search, which
+    // stayed over the tests after this one.
+    const auto flatlines = [&](HWND window) {
+        DWORD owner = 0;
+        return window && GetWindowThreadProcessId(window, &owner) && owner == Pid(process);
+    };
     int step = 0;
     bool ok = true;
     for (; GetTickCount64() < end; ++step) {
@@ -788,7 +794,7 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
             GetWindowRect(target, &r);
             POINT at{r.left + 1 + pick((std::max)(1, static_cast<int>(r.right - r.left - 2))), r.top + 1 + pick((std::max)(1, static_cast<int>(r.bottom - r.top - 2)))};
             HWND hit = WindowFromPoint(at);
-            if (!hit || Forbidden(hit)) continue;   // covered by something that must not be clicked
+            if (!flatlines(hit) || Forbidden(hit)) continue;   // covered by something that must not be clicked
             note(step, L"click id " + std::to_wstring(GetDlgCtrlID(target)) + L" \"" + Text(target).substr(0, 30) + L"\"");
             MouseAt(at, MOUSEEVENTF_LEFTDOWN);
             MouseAt(at, MOUSEEVENTF_LEFTUP);
@@ -798,6 +804,7 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
             GUITHREADINFO gui{sizeof(gui)};
             if (GetGUIThreadInfo(GetWindowThreadProcessId(main, nullptr), &gui) && gui.hwndFocus && Forbidden(gui.hwndFocus)) continue;
             const bool shift = pick(4) == 0;
+            if (!flatlines(GetForegroundWindow())) continue;
             note(step, L"key " + std::to_wstring(key) + (shift ? L" with Shift" : L""));
             SendKey(key, shift);
         } else if (action < 80) {   // scroll
@@ -805,6 +812,7 @@ int RandomClickRun(const fs::path& exe, unsigned seed, int seconds) {
             GetWindowRect(main, &r);
             POINT at{r.left + pick((std::max)(1, static_cast<int>(r.right - r.left))), r.top + 40 + pick((std::max)(1, static_cast<int>(r.bottom - r.top - 40)))};
             const int clicks = pick(7) - 3;
+            if (!flatlines(WindowFromPoint(at))) continue;
             note(step, L"scroll " + std::to_wstring(clicks));
             MouseAt(at, MOUSEEVENTF_WHEEL, static_cast<DWORD>(clicks * WHEEL_DELTA));
         } else if (action < 90) {   // resize, from half to one and a half times the size it opened at
