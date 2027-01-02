@@ -10,6 +10,12 @@
 // App, window and taskbar icon: a blue heart-monitor line, two spikes, then flat.
 IDI_SPIKEBUSTER ICON "spikebuster.ico"
 
+// PawnIO's signed modules for the CPU temperature (core/pawnio.h); Stable has neither the option nor the files.
+#if FLATLINE_EXPERIMENTAL_BUILD
+IDR_PAWNIO_AMD RCDATA "../../third_party/pawnio-modules/AMDFamily17.bin"
+IDR_PAWNIO_INTEL RCDATA "../../third_party/pawnio-modules/IntelMSR.bin"
+#endif
+
 
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION SPIKEBUSTER_VERSION_MAJOR, SPIKEBUSTER_VERSION_MINOR, SPIKEBUSTER_VERSION_BUILD, 0

@@ -1,3 +1,5 @@
 #pragma once
 #define IDI_SPIKEBUSTER 101
 #define IDR_MANIFEST 1
+#define IDR_PAWNIO_AMD 201
+#define IDR_PAWNIO_INTEL 202

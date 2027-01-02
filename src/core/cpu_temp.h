@@ -12,7 +12,7 @@
 
 namespace spikebuster::core {
 
-enum class CpuTempTool { None, CoreTemp, HwInfo, Afterburner, Aida64, LibreHardwareMonitor, GpuZ };
+enum class CpuTempTool { None, CoreTemp, HwInfo, Afterburner, Aida64, LibreHardwareMonitor, GpuZ, PawnIo };
 const wchar_t* CpuTempToolName(CpuTempTool tool);
 
 // Each returns degrees Celsius, or -1 without a usable reading.
