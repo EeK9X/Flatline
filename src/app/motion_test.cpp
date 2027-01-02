@@ -1016,7 +1016,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
                       : variant == kSharp || variant == kFlatSharp ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
     const bool fixes = variant == kNoWait && mode == core::MotionMode::Off;
     const bool hdr = (variant == kHdr || fixes) && (api == Api::D3D11 || api == Api::D3D12);
-    // 1.60: Direct3D 11 and 12 with black frames or CRT beam, and Vulkan since 2.26. Everything else must say so and leave the game alone.
+    // 1.60: Direct3D 11 and 12 with black frames or CRT beam, and Vulkan since 2.25. Everything else must say so and leave the game alone.
     const bool steady = mode == core::MotionMode::Steady;   // 1.97: a picture of its own on every refresh.
     const bool supported = (api == Api::D3D11 || api == Api::D3D12 || api == Api::Vulkan) && (mode == core::MotionMode::BlackFrames || mode == core::MotionMode::CrtBeam || steady);
     std::wofstream out(folder / L"result.txt");
@@ -1122,6 +1122,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     for (int frame = 0; (frame < frames || !ranEnough()) && Pump(); ++frame) {
         x += ownRate ? kSteadyFrame * kSteadyMove : 6.0;
         if (ownRate) pace.Wait(kSteadyFrame / std::max(hz, 1.0));
+        else if (check && api == Api::Vulkan) pace.Wait(1.0 / std::max(hz, 1.0));   // The build machine's Vulkan driver doesn't wait for the display, and the check leaves the game's pace alone.
         if (frame % 5 == 0) shareOsd();
         // The game shows its own pictures by now, and the presenter is still starting.
         if (frame == 3 && still) {
@@ -2059,7 +2060,7 @@ int RunSelfTest(const std::wstring& commandLine) {
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     struct Run { const wchar_t* api; int mode; int variant; };
-    // 1.60: Direct3D 11 and 12 run it (black frames 1, CRT beam 2), and Vulkan since 2.26. The other APIs and
+    // 1.60: Direct3D 11 and 12 run it (black frames 1, CRT beam 2), and Vulkan since 2.25. The other APIs and
     // Pulsar-style (3, no longer offered) must report "not supported" and leave the game alone.
     const Run runs[]{{L"d3d11", 1, kPlain}, {L"d3d11", 2, kPlain}, {L"d3d11", 1, kSplit}, {L"d3d11", 1, kHdr}, {L"d3d11", 2, kGlobal}, {L"d3d11", 2, kSharp},
                      {L"d3d11", 1, kStalls}, {L"d3d11", 2, kStalls}, {L"d3d11", 1, kFlat}, {L"d3d11", 2, kFlat}, {L"d3d11", 2, kFlatGlobal}, {L"d3d11", 2, kFlatSharp},
@@ -2076,7 +2077,7 @@ int RunSelfTest(const std::wstring& commandLine) {
                      {L"d3d11", 1, kFreeze}, {L"d3d11", 1, kFreezeNoSync}, {L"d3d11", 1, kFreezeBare}, {L"d3d11", 1, kEase},
                      {L"d3d11", 1, kGame}, {L"d3d12", 2, kGame},   // 1.98.
                      {L"d3d11", 0, kNoWait}, {L"d3d12", 0, kNoWait}, {L"d3d11", 1, kNoWait}, {L"d3d11", 4, kNoWait}, {L"d3d12", 4, kNoWait}, {L"d3d10", 1, kPlain},   // 2.23.
-                     {L"vulkan", 1, kPlain}, {L"vulkan", 2, kPlain}, {L"vulkan", 4, kPlain}, {L"vulkan", 1, kCheck}, {L"vulkan", 1, kStalls},   // 2.26.
+                     {L"vulkan", 1, kPlain}, {L"vulkan", 2, kPlain}, {L"vulkan", 4, kPlain}, {L"vulkan", 1, kCheck}, {L"vulkan", 1, kStalls},   // 2.25.
                      {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
     static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits", L"-no-wait"};
     // Optional second argument: only these APIs ("d3d11,d3d12").

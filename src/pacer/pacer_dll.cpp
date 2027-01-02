@@ -1654,7 +1654,7 @@ VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*
     for (const wchar_t* dll : kDirect3DDlls) if (IsDll(data->baseName, dll)) flatline::sdrhdr::HoldGame(&HookNow, dll, module);
     if (IsDll(data->baseName, L"vulkan-1.dll")) {
         flatline::sdrhdr::vulkan::HoldGame(module, &HookNow);
-        // 2.22: NVIDIA pacing has to see the game make its device, so these don't wait for the watcher. 2.26: so has motion clarity.
+        // 2.22: NVIDIA pacing has to see the game make its device, so these don't wait for the watcher. 2.25: so has motion clarity.
         if (g_block && (g_block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On) || flatline::motion::Enabled())) flatline::motion::vulkan::Install(module, &HookNow, &VkHookPresent);
     }
     SetEvent(g_loadEvent);
