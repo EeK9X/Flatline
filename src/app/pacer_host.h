@@ -220,7 +220,8 @@ void SetCap(double fps, core::PacingPoint point, bool ramp);
 void SetGpuCut(bool on);
 // 1.90: the lowest cap for heavy scenes, 0 = the cap never moves (DLL 1.90 and later; PacerBlock::loadCapLowMilliFps).
 void SetLoadCap(int lowFps);
-// 1.57: NVIDIA driver low latency (DLL 1.57 and later; PacerBlock::driverPacing).
+// 1.57: NVIDIA driver low latency (DLL 1.57 and later; PacerBlock::driverPacing). Before Running too:
+// written as the DLL answers, in time for a Vulkan game to make its device (2.22).
 void SetDriverPacing(core::DriverPacingRequest request);
 
 // Ignored until Running with a 1.24 DLL. Takes effect on the game's next frame.

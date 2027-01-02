@@ -1,15 +1,20 @@
 // FlatlinePacer.dll (1.57): NVIDIA driver low latency
-// (core/driver_pacing.h). Talks to the NVIDIA driver through NVAPI (MIT):
-// NvAPI_D3D_SetSleepMode turns the driver's low latency mode on with the cap as
-// its minimum frame interval, NvAPI_D3D_Sleep lets the driver hold the game at
-// the start of each frame. Direct3D 9 to 12.
+// (core/driver_pacing.h). Turns the driver's low latency mode on with the cap as
+// its minimum frame interval, and lets the driver hold the game at the start of
+// each frame: in Direct3D 9 to 12 through NVAPI (nv_sleep_nvapi.h), in Vulkan
+// with a device extension (nv_sleep_vulkan.h).
 //
 // All calls come from the game's present thread, after Present returns.
 #pragma once
 
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
 #include <windows.h>
 #include <d3d9.h>
 #include <dxgi.h>
+#define VK_NO_PROTOTYPES
+#include <vulkan/vulkan_core.h>
 
 #include <cstdint>
 
@@ -25,13 +30,17 @@ void NoteSwapChain(IDXGISwapChain* swapChain);
 void NoteDeviceD3D9(IDirect3DDevice9* device);
 // A Direct3D 9 device is being reset or is gone.
 void ForgetD3D9(IUnknown* device);
+// The same for Vulkan: the swap chain the game is about to present.
+void NoteVulkan(VkSwapchainKHR swapchain);
+// Before a Vulkan swap chain goes.
+void ForgetVulkan(VkSwapchainKHR swapchain);
 // The game presents with another API now: let go of the device (and turn the
 // driver's mode off first if Flatline turned it on).
 void Forget();
 
 // After Present, once per frame. Turns the driver's mode on, updates its
 // interval, or turns it off, as `request` says. With On and a state of Active
-// it then calls NvAPI_D3D_Sleep (the driver may wait here) and returns true:
+// it then asks the driver to hold the game (it may wait here) and returns true:
 // Flatline's own waits stand aside for this frame. `intervalUs`: the cap
 // (Flicker Guard already applied), 0 none. `frameUs`: the time since the frame before.
 bool AfterPresent(spikebuster::core::DriverPacingRequest request, uint32_t intervalUs, double frameUs,

@@ -1,7 +1,7 @@
 cmake_minimum_required(VERSION 3.24)
 # Version: MAJOR.MINOR here; the third number is the CI build number, so every
 # build handed out has its own name (Flatline-1.4.17-portable).
-project(Flatline VERSION 2.21 LANGUAGES C CXX)
+project(Flatline VERSION 2.22 LANGUAGES C CXX)
 set(SPIKEBUSTER_BUILD_NUMBER 0)
 if(DEFINED ENV{SPIKEBUSTER_BUILD_NUMBER})
     set(SPIKEBUSTER_BUILD_NUMBER "$ENV{SPIKEBUSTER_BUILD_NUMBER}")
@@ -123,6 +123,8 @@ if(WIN32)
         src/core/load_cap.cpp
         src/core/driver_pacing.cpp
         src/pacer/nv_sleep.cpp
+        src/pacer/nv_sleep_nvapi.cpp
+        src/pacer/nv_sleep_vulkan.cpp
         src/core/motion.cpp
         src/pacer/gpu_fence.cpp
         src/pacer/color_space.cpp
@@ -154,9 +156,9 @@ if(WIN32)
     set_source_files_properties(${MINHOOK_ROOT}/src/buffer.c ${MINHOOK_ROOT}/src/hook.c ${MINHOOK_ROOT}/src/trampoline.c
         ${MINHOOK_ROOT}/src/hde/${FLATLINE_HDE}.c PROPERTIES COMPILE_OPTIONS "/W0")
     target_link_libraries(FlatlinePacer PRIVATE user32 uuid)
-    # 1.57: NVIDIA driver low latency (src/pacer/nv_sleep.cpp), NVAPI (MIT).
+    # 1.57: NVIDIA driver low latency (src/pacer/nv_sleep_nvapi.cpp), NVAPI (MIT).
     target_include_directories(FlatlinePacer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nvapi)
-    set_source_files_properties(src/pacer/nv_sleep.cpp PROPERTIES COMPILE_OPTIONS "/W0")
+    set_source_files_properties(src/pacer/nv_sleep_nvapi.cpp PROPERTIES COMPILE_OPTIONS "/W0")
     if(CMAKE_SIZEOF_VOID_P EQUAL 8)
         target_link_libraries(FlatlinePacer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/third_party/nvapi/amd64/nvapi64.lib)
     else()

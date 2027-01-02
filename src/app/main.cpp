@@ -6799,7 +6799,7 @@ void LimiterStatusText(std::wstring& line, std::wstring& tip) {
                     tip += L"\nThis game has NVIDIA Reflex: turn it on in the game for the lowest lag.";
                 else if (!g_settings.gpuCut)
                     tip += L"\nCut GPU lag is off (Settings > Limiter).";
-                else if (live.gpuCutState == core::GpuCutState::LateLoad)
+                else if (live.gpuCutState == core::GpuCutState::LateLoad && live.driverPacingState != core::DriverPacingState::LateLoad)   // Says so already.
                     tip += L"\nRestart the game to cut extra lag when the GPU is maxed out.";
                 else if (live.gpuCutState == core::GpuCutState::NoFence)
                     tip += L"\nThis game's graphics API is too old to cut extra lag when the GPU is maxed out.";
@@ -7010,8 +7010,8 @@ core::ReflexSupport LimitedGameReflex() {
 }
 
 // 1.57: with NVIDIA pacing the driver paces the game (core/driver_pacing.h).
-core::DriverPacingRequest DriverPacingWanted(int cap) {
-    return core::DriverPacingFor(EffectivePacing(), cap, LimitedGameReflex());
+core::DriverPacingRequest DriverPacingWanted() {
+    return core::DriverPacingFor(EffectivePacing(), LimitedGameReflex());
 }
 
 // 2.11: whether NVIDIA can be picked in the Pacing row for this game.
@@ -7047,7 +7047,7 @@ core::LoadCapBlock LoadCapBlockNow(int cap) {
     s.gameReflex = CurrentReflex() == core::ReflexSupport::Yes;
     s.frameGeneration = GameHasFrameGeneration();
     s.motionClarity = MotionWantedNow();
-    s.driverPacing = DriverPacingWanted(cap) == core::DriverPacingRequest::On;
+    s.driverPacing = cap > 0 && DriverPacingWanted() == core::DriverPacingRequest::On;
     s.capFps = cap;
     s.lowFps = RuleFor(g_limiterExe).loadCapLow;
     return core::LoadCapBlocked(s);
@@ -7077,7 +7077,7 @@ std::wstring LoadCapStatusText(const pc::HostStatus& live, int cap) {
 void ApplyGpuCut() {
     pc::SetGpuCut(GpuCutWanted());
     const int cap = LiveCapNow();
-    pc::SetDriverPacing(DriverPacingWanted(cap));
+    if (pc::AttachedProcess() == g_limiterPid) pc::SetDriverPacing(DriverPacingWanted());   // Another one is starting: OnGameStart's stays.
     const bool lowers = LoadCapChecked() && cap > 0 && LoadCapBlockNow(cap) == core::LoadCapBlock::None;
     pc::SetLoadCap(lowers ? RuleFor(g_limiterExe).loadCapLow : 0);
 }
@@ -7161,6 +7161,7 @@ void OnGameStart(DWORD pid) {
     if (request.mode != core::MotionMode::Off) SwitchMotionDisplayAtStart(pid, exe);
     pc::Attach(pid, RuleFor(exe).antiCheatOverride, &request);
     ApplySdrHdrFor(exe);   // Written as the DLL answers, before the game makes its swap chain.
+    if (RuleFor(exe).pacing == core::kPacingNvidia && NvidiaDriverHere()) pc::SetDriverPacing(core::DriverPacingRequest::On);   // 2.22: likewise, its Vulkan device.
     NoteHdrStart(pid, exe);
 }
 
@@ -7248,9 +7249,10 @@ void LimiterStep() {
         const bool dxgiGame = live.presentApi == core::kMotionApiD3D10 || live.presentApi == core::kMotionApiD3D11 || live.presentApi == core::kMotionApiD3D12;
         const bool wrapped = DxgiJoinMissed(live) || (live.dxgiJoin == core::kDxgiJoinFound && dxgiGame);
         // 1.95: and a Vulkan game with the load-based cap, which has to see the game set up its graphics.
-        // The GPU lag cut needs the same.
-        const bool lateLoadCap = (LoadCapChecked() && live.loadCapState == core::LoadCapState::LateLoad) || live.gpuCutState == core::GpuCutState::LateLoad;
-        if ((wrapped || lateLoadCap) && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
+        // The GPU lag cut and NVIDIA pacing (2.22) need the same.
+        const bool lateLoad = (LoadCapChecked() && live.loadCapState == core::LoadCapState::LateLoad) || live.gpuCutState == core::GpuCutState::LateLoad ||
+                              live.driverPacingState == core::DriverPacingState::LateLoad;
+        if ((wrapped || lateLoad) && live.processId == g_limiterPid && !RuleFor(g_limiterExe).joinAtStart) {
             auto rule = RuleFor(g_limiterExe);
             rule.joinAtStart = true;
             g_gameRules.Set(g_limiterExe, rule);
@@ -14479,7 +14481,7 @@ void CreateSettingsControls(HWND window) {
         // 1.84: it does change something outside the game (G-SYNC off in the NVIDIA driver).
         AddTooltip(c.expMotion, L"Off until a game has a mode. G-SYNC pauses there.");
     }
-    AddTooltip(c.pacings[2], L"Least input lag. DirectX games without Reflex.");
+    AddTooltip(c.pacings[2], L"Least input lag. For DirectX and Vulkan games without Reflex.");
     AddTooltip(c.gpuCut, L"Less lag with a maxed GPU. Costs some fps; rare stutter.");
     AddTooltip(c.powerYellow, L"POWER turns yellow here. No alert.");
     AddTooltip(c.powerRed, L"POWER turns red here. No alert.");

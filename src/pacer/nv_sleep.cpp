@@ -1,13 +1,17 @@
 #include "pacer/nv_sleep.h"
 #include "pacer/d3d_device.h"
 #include "pacer/motion_dxgi.h"
+#include "pacer/nv_sleep_nvapi.h"
+#include "pacer/nv_sleep_vulkan.h"
 
 #include <d3d11.h>
 #include <d3d12.h>
-#include <nvapi.h>
+
+#include <algorithm>
 
 namespace flatline::nvsleep {
 
+using spikebuster::core::DriverMode;
 using spikebuster::core::DriverPacingRequest;
 using spikebuster::core::DriverPacingState;
 
@@ -17,54 +21,32 @@ SRWLOCK g_lock = SRWLOCK_INIT;
 void* g_swapChain = nullptr;      // The swap chain the device came from (compared only, not referenced).
 IUnknown* g_device = nullptr;     // The game's Direct3D device, referenced unless g_isD3D9.
 bool g_isD3D9 = false;
-spikebuster::core::DriverCapCheck g_capCheck;
-bool g_weEnabled = false;         // Flatline turned the driver's mode on for g_device.
-bool g_gameSleeps = false;        // The game itself uses the driver's sleep on g_device: hands off.
-bool g_failed = false;            // The driver refused SetSleepMode on g_device.
-uint32_t g_appliedUs = 0;         // Interval last sent.
-bool g_active = false;
+VkSwapchainKHR g_vulkan = VK_NULL_HANDLE;   // Or the game's Vulkan swap chain.
+DriverMode g_mode;                // The driver's mode on that device or swap chain.
 
-int g_nvapi = 0;                  // 0 not tried, 1 ready, -1 no NVIDIA driver.
+struct Driver final : DriverMode::Driver {
+    bool SetMode(bool on, uint32_t intervalUs) override {
+        return g_vulkan ? vulkan::SetMode(g_vulkan, on, intervalUs) : g_device && nvapi::SetMode(g_device, on, intervalUs);
+    }
+    // In Vulkan that is known from the game's device (vulkan::StateOf).
+    bool GameSleeps() override { return !g_vulkan && nvapi::GameSleeps(g_device); }
+} g_driver;
 
-bool NvApiReady() {
-    if (g_nvapi == 0) g_nvapi = NvAPI_Initialize() == NVAPI_OK ? 1 : -1;
-    return g_nvapi == 1;
-}
-
-bool SetMode(IUnknown* device, bool on, uint32_t intervalUs) {
-    NV_SET_SLEEP_MODE_PARAMS params{};
-    params.version = NV_SET_SLEEP_MODE_PARAMS_VER;
-    params.bLowLatencyMode = on ? 1 : 0;
-    params.bLowLatencyBoost = 0;   // No forced max clocks: power and heat stay as they were.
-    params.minimumIntervalUs = on ? intervalUs : 0;
-    return NvAPI_D3D_SetSleepMode(device, &params) == NVAPI_OK;
-}
-
-// True when the game already drives the driver's sleep (its own Reflex).
-bool GameUsesSleep(IUnknown* device) {
-    NV_GET_SLEEP_STATUS_PARAMS status{};
-    status.version = NV_GET_SLEEP_STATUS_PARAMS_VER;
-    if (NvAPI_D3D_GetSleepStatus(device, &status) != NVAPI_OK) return false;
-    return status.bUseGameSleep != 0 || status.bLowLatencyMode != 0;
-}
-
-void TurnOffLocked() {
-    if (g_weEnabled && g_device && g_nvapi == 1) SetMode(g_device, false, 0);
-    g_capCheck.Reset();
-    g_weEnabled = false;
-    g_appliedUs = 0;
-    g_active = false;
-}
-
-void DropDeviceLocked() {
-    if (g_isD3D9) g_device = nullptr;   // It may be gone already, and the driver's mode with it.
-    TurnOffLocked();
-    if (g_device) g_device->Release();
+// `gone`: the device is no more, and the driver's mode with it.
+void DropDeviceLocked(bool gone = false) {
+    g_mode.Forget(gone || g_isD3D9 ? nullptr : &g_driver);
+    if (g_device && !g_isD3D9) g_device->Release();
     g_device = nullptr;
     g_isD3D9 = false;
     g_swapChain = nullptr;
-    g_gameSleeps = false;
-    g_failed = false;
+    g_vulkan = VK_NULL_HANDLE;
+}
+
+// Active: the driver can be asked about what the game presents with.
+DriverPacingState TargetStateLocked() {
+    if (g_vulkan) return vulkan::StateOf(g_vulkan);
+    if (!g_device) return DriverPacingState::NotSupported;
+    return nvapi::Ready() ? DriverPacingState::Active : DriverPacingState::NotNvidia;
 }
 
 // The swap chain's Direct3D 10 or 11 device, or the Direct3D 12 device of its queue. Referenced.
@@ -113,8 +95,24 @@ void NoteDeviceD3D9(IDirect3DDevice9* device) {
 
 void ForgetD3D9(IUnknown* device) {
     AcquireSRWLockExclusive(&g_lock);
-    if (g_isD3D9 && g_device == device) DropDeviceLocked();
+    if (g_isD3D9 && g_device == device) DropDeviceLocked(true);
     ReleaseSRWLockExclusive(&g_lock);
+}
+
+void NoteVulkan(VkSwapchainKHR swapchain) {
+    AcquireSRWLockExclusive(&g_lock);
+    if (swapchain != g_vulkan) {
+        DropDeviceLocked();
+        g_vulkan = swapchain;
+    }
+    ReleaseSRWLockExclusive(&g_lock);
+}
+
+void ForgetVulkan(VkSwapchainKHR swapchain) {
+    AcquireSRWLockExclusive(&g_lock);
+    if (g_vulkan && g_vulkan == swapchain) DropDeviceLocked();
+    ReleaseSRWLockExclusive(&g_lock);
+    vulkan::ForgetSwapchain(swapchain);
 }
 
 void Forget() {
@@ -123,59 +121,32 @@ void Forget() {
     ReleaseSRWLockExclusive(&g_lock);
 }
 
-bool Active() { return g_active; }
+bool Active() { return g_mode.Active(); }
 
 bool AfterPresent(DriverPacingRequest request, uint32_t intervalUs, double frameUs, DriverPacingState& state) {
     AcquireSRWLockExclusive(&g_lock);
     bool sleep = false;
-    if (request == DriverPacingRequest::LeaveAlone) {
-        // The game has its own Reflex: stop calling Sleep. Only a mode Flatline set
-        // itself is turned off (the game sets its own again when it changes it).
-        TurnOffLocked();
-        state = DriverPacingState::GameReflex;
-    } else if (request != DriverPacingRequest::On || intervalUs == 0) {
-        TurnOffLocked();
-        state = DriverPacingState::Off;
+    const auto target = request == DriverPacingRequest::On && intervalUs ? TargetStateLocked() : DriverPacingState::Active;
+    if (target == DriverPacingState::Active) {
+        sleep = g_mode.OnFrame(g_driver, request, intervalUs, frameUs, state);
     } else {
-        if (!g_device) {
-            g_active = false;
-            state = DriverPacingState::NotSupported;
-        } else if (!NvApiReady()) {
-            g_active = false;
-            state = DriverPacingState::NotNvidia;
-        } else if (g_gameSleeps || (!g_weEnabled && GameUsesSleep(g_device))) {
-            g_gameSleeps = true;
-            g_active = false;
-            state = DriverPacingState::GameReflex;
-        } else if (g_failed) {
-            g_active = false;
-            state = DriverPacingState::Failed;
-        } else {
-            if (!g_weEnabled || intervalUs != g_appliedUs) {
-                if (SetMode(g_device, true, intervalUs)) {
-                    g_weEnabled = true;
-                    g_appliedUs = intervalUs;
-                } else if (!g_weEnabled) {
-                    g_failed = true;
-                }
-            }
-            if (g_weEnabled && !g_capCheck.OnFrame(frameUs, intervalUs)) {
-                TurnOffLocked();
-                g_failed = true;
-            }
-            g_active = g_weEnabled;
-            state = g_active ? DriverPacingState::Active : DriverPacingState::Failed;
-            sleep = g_active;
-        }
+        g_mode.TurnOff(nullptr);
+        state = target;
     }
     IUnknown* device = sleep ? g_device : nullptr;
+    const VkSwapchainKHR swapchain = sleep ? g_vulkan : VK_NULL_HANDLE;
     const bool hold = device && !g_isD3D9;
     if (hold) device->AddRef();
     ReleaseSRWLockExclusive(&g_lock);
     // Outside the lock: the driver may wait here for up to a frame.
     if (device) {
-        NvAPI_D3D_Sleep(device);
+        nvapi::Sleep(device);
         if (hold) device->Release();
+    } else if (swapchain) {
+        const auto how = vulkan::Sleep(swapchain, std::max(100u, intervalUs / 1000 * 2));
+        AcquireSRWLockExclusive(&g_lock);
+        if (g_vulkan == swapchain) g_mode.Held(g_driver, how);
+        ReleaseSRWLockExclusive(&g_lock);
     }
     return sleep;
 }

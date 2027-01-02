@@ -6,18 +6,17 @@
 
 using namespace spikebuster::core;
 
-TEST(TheDriverPacesOnlyWithNvidiaPickedAndACap) {
-    CHECK(DriverPacingFor(kPacingNvidia, 120, ReflexSupport::No) == DriverPacingRequest::On);
-    CHECK(DriverPacingFor(kPacingNvidia, 120, ReflexSupport::Unknown) == DriverPacingRequest::On);
-    CHECK(DriverPacingFor(kPacingLowLatency, 120, ReflexSupport::No) == DriverPacingRequest::Off);
-    CHECK(DriverPacingFor(kPacingSmooth, 120, ReflexSupport::No) == DriverPacingRequest::Off);
-    CHECK(DriverPacingFor(kPacingNvidia, 0, ReflexSupport::No) == DriverPacingRequest::Off);      // No cap.
+TEST(TheDriverPacesOnlyWithNvidiaPicked) {
+    CHECK(DriverPacingFor(kPacingNvidia, ReflexSupport::No) == DriverPacingRequest::On);
+    CHECK(DriverPacingFor(kPacingNvidia, ReflexSupport::Unknown) == DriverPacingRequest::On);
+    CHECK(DriverPacingFor(kPacingLowLatency, ReflexSupport::No) == DriverPacingRequest::Off);
+    CHECK(DriverPacingFor(kPacingSmooth, ReflexSupport::No) == DriverPacingRequest::Off);
 }
 
 TEST(DriverPacingLeavesGamesWithTheirOwnReflexAlone) {
-    CHECK(DriverPacingFor(kPacingNvidia, 120, ReflexSupport::Yes) == DriverPacingRequest::LeaveAlone);
+    CHECK(DriverPacingFor(kPacingNvidia, ReflexSupport::Yes) == DriverPacingRequest::LeaveAlone);
     // Not picked still wins: the driver is never touched for any other game.
-    CHECK(DriverPacingFor(kPacingLowLatency, 120, ReflexSupport::Yes) == DriverPacingRequest::Off);
+    CHECK(DriverPacingFor(kPacingLowLatency, ReflexSupport::Yes) == DriverPacingRequest::Off);
 }
 
 // NVIDIA is Flatline's Low latency with the driver on top, so a game the driver can't pace still gets Low latency.
@@ -30,8 +29,8 @@ TEST(NvidiaPacingIsLowLatencyForTheGame) {
 // 2.11: NVIDIA in the Pacing row is gray only where the driver is known not to work.
 TEST(NvidiaCanBePickedUnlessTheGameRulesItOut) {
     CHECK(DriverPacingPossible({}));   // Nothing known yet.
-    for (uint32_t api : {9u, 10u, 11u, 12u}) CHECK(DriverPacingPossible({api, ReflexSupport::No}));
-    for (uint32_t api : {20u, 30u}) CHECK(!DriverPacingPossible({api, ReflexSupport::No}));
+    for (uint32_t api : {9u, 10u, 11u, 12u, 20u}) CHECK(DriverPacingPossible({api, ReflexSupport::No}));
+    CHECK(!DriverPacingPossible({kMotionApiOpenGl, ReflexSupport::No}));
     CHECK(!DriverPacingPossible({11, ReflexSupport::Yes}));
 }
 
@@ -92,6 +91,95 @@ TEST(ADriverThatDoesNotHoldTheCapIsNoticed) {
 TEST(DriverPacingTextSaysWhyFlatlinePaces) {
     CHECK(DriverPacingText(DriverPacingState::Off) == nullptr);
     for (auto s : {DriverPacingState::Active, DriverPacingState::NotNvidia, DriverPacingState::NotSupported,
-                   DriverPacingState::GameReflex, DriverPacingState::Failed})
+                   DriverPacingState::GameReflex, DriverPacingState::Failed, DriverPacingState::LateLoad})
         CHECK(DriverPacingText(s) != nullptr);
+}
+
+namespace {
+struct StandInDriver final : DriverMode::Driver {
+    bool SetMode(bool on, uint32_t intervalUs) override { ++calls; if (refuses) return false; isOn = on; interval = intervalUs; return true; }
+    bool GameSleeps() override { return gameSleeps; }
+    bool refuses = false, gameSleeps = false, isOn = false;
+    uint32_t interval = 0;
+    int calls = 0;
+};
+} // namespace
+
+TEST(TheDriverModeIsSentOnceAndTurnedOffWithTheCap) {
+    StandInDriver driver;
+    DriverMode mode;
+    DriverPacingState state{};
+    for (int i = 0; i < 500; ++i) CHECK(mode.OnFrame(driver, DriverPacingRequest::On, 8333, 8333, state));
+    CHECK(state == DriverPacingState::Active && mode.Active() && driver.isOn && driver.interval == 8333u);
+    CHECK_EQ(driver.calls, 1);
+    CHECK(mode.OnFrame(driver, DriverPacingRequest::On, 10000, 8333, state));
+    CHECK_EQ(driver.interval, 10000u);
+    CHECK(!mode.OnFrame(driver, DriverPacingRequest::On, 0, 8333, state));   // No cap.
+    CHECK(state == DriverPacingState::Off && !mode.Active() && !driver.isOn);
+    CHECK(mode.OnFrame(driver, DriverPacingRequest::On, 8333, 8333, state));
+    CHECK(!mode.OnFrame(driver, DriverPacingRequest::LeaveAlone, 8333, 8333, state));
+    CHECK(state == DriverPacingState::GameReflex && !driver.isOn);
+}
+
+TEST(ADriverThatRefusesOrLetsGoIsNotAskedAgain) {
+    StandInDriver driver;
+    DriverMode mode;
+    DriverPacingState state{};
+    driver.refuses = true;
+    for (int i = 0; i < 10; ++i) CHECK(!mode.OnFrame(driver, DriverPacingRequest::On, 8333, 8333, state));
+    CHECK(state == DriverPacingState::Failed);
+    CHECK_EQ(driver.calls, 1);
+    // A new device or swap chain gets its own try; one that doesn't hold the cap goes back to Flatline.
+    mode.Forget(nullptr);
+    driver.refuses = false;
+    int held = 0;
+    while (held < 1000 && mode.OnFrame(driver, DriverPacingRequest::On, 8333, 2000, state)) ++held;
+    CHECK_EQ(held, DriverCapCheck::kFrames - 1);
+    CHECK(state == DriverPacingState::Failed && !driver.isOn);
+    CHECK(!mode.OnFrame(driver, DriverPacingRequest::On, 8333, 8333, state));
+    mode.Forget(&driver);
+    CHECK(mode.OnFrame(driver, DriverPacingRequest::On, 8333, 8333, state));
+    // One slow frame is no reason to give up, several in a row are, and so is a refusal.
+    for (int i = 0; i < 20; ++i) { mode.Held(driver, DriverMode::Hold::Late); mode.Held(driver, DriverMode::Hold::Late); mode.Held(driver, DriverMode::Hold::LetGo); }
+    CHECK(driver.isOn);
+    for (int i = 0; i < DriverMode::kLateInARow; ++i) mode.Held(driver, DriverMode::Hold::Late);
+    CHECK(!driver.isOn && !mode.OnFrame(driver, DriverPacingRequest::On, 8333, 8333, state));
+    mode.Forget(&driver);
+    CHECK(mode.OnFrame(driver, DriverPacingRequest::On, 8333, 8333, state));
+    mode.Held(driver, DriverMode::Hold::Refused);
+    CHECK(!driver.isOn && !mode.OnFrame(driver, DriverPacingRequest::On, 8333, 8333, state));
+}
+
+TEST(AGameThatDrivesTheDriverItselfIsLeftAlone) {
+    StandInDriver driver;
+    DriverMode mode;
+    DriverPacingState state{};
+    driver.gameSleeps = true;
+    CHECK(!mode.OnFrame(driver, DriverPacingRequest::On, 8333, 8333, state));
+    CHECK(state == DriverPacingState::GameReflex);
+    CHECK_EQ(driver.calls, 0);
+}
+
+// 2.22: what a Vulkan game's device gets, and when it is left as it is.
+TEST(AVulkanDeviceGetsOnlyTheExtensionsItLacks) {
+    const std::vector<std::string_view> card{"VK_KHR_swapchain", "VK_KHR_present_id", "VK_KHR_timeline_semaphore", "VK_NV_low_latency2"};
+    auto plan = PlanVulkanPacing({"VK_KHR_swapchain"}, card, true);
+    CHECK(plan.state == DriverPacingState::Active);
+    CHECK_EQ(plan.add.size(), size_t{3});
+    plan = PlanVulkanPacing({"VK_KHR_swapchain", "VK_KHR_timeline_semaphore", "VK_KHR_present_id2"}, card, true);
+    CHECK(plan.state == DriverPacingState::Active);
+    CHECK_EQ(plan.add.size(), size_t{1});
+    CHECK(std::string_view(plan.add[0]) == "VK_NV_low_latency2");
+    // An older driver, another card, and games with their own Reflex: nothing is added.
+    plan = PlanVulkanPacing({"VK_KHR_swapchain"}, {"VK_KHR_swapchain", "VK_KHR_present_id", "VK_KHR_timeline_semaphore"}, true);
+    CHECK(plan.state == DriverPacingState::Failed && plan.add.empty());
+    plan = PlanVulkanPacing({"VK_KHR_swapchain"}, {"VK_KHR_present_id", "VK_NV_low_latency2"}, true);
+    CHECK(plan.state == DriverPacingState::Failed && plan.add.empty());
+    plan = PlanVulkanPacing({"VK_KHR_swapchain"}, card, false);
+    CHECK(plan.state == DriverPacingState::NotNvidia && plan.add.empty());
+    CHECK(PlanVulkanPacing({"VK_KHR_timeline_semaphore"}, card, true).add.empty());   // A device that shows nothing.
+    for (std::string_view own : {"VK_NV_low_latency", "VK_NV_low_latency2"}) {
+        plan = PlanVulkanPacing({"VK_KHR_swapchain", own}, card, true);
+        CHECK(plan.state == DriverPacingState::GameReflex && plan.add.empty());
+    }
 }

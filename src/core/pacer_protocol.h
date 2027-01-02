@@ -352,6 +352,8 @@ constexpr const wchar_t* kPacerWakePrefix = L"Local\\FlatlinePacerWake.";
 // 2.16: "<prefix><process id>" exists while the app loads the DLL into a game that starts with SDR to HDR on. The DLL
 // then turns sdrHdrOn on by itself, before its first hooks: the app can only write to the block once the DLL has made it.
 constexpr const wchar_t* kPacerHdrPrefix = L"Local\\FlatlinePacerHdr.";
+// 2.22: the same for driverPacing, which a Vulkan game's device is made for.
+constexpr const wchar_t* kPacerNvidiaPrefix = L"Local\\FlatlinePacerNvidia.";
 
 // What FlatlinePacer.dll does with SDR to HDR (PacerBlock::sdrHdrState).
 enum SdrHdrState : int32_t {
