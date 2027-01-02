@@ -2,6 +2,7 @@
 
 #include "core/limiter_store.h"
 #include "core/motion.h"
+#include "core/vulkan_sharing.h"
 #include "core/strobe_guard.h"
 #include "core/text.h"
 
@@ -1025,6 +1026,27 @@ TEST(GsyncStaysOnWhereMotionClarityCantRun) {
     CHECK(MotionDriverText(true, true, true, false, true, 4).find(L"Apps that flicker") != std::wstring::npos);   // The user's own choice stays.
     CHECK(MotionFixedRefreshText(true, false, false, true, 4) ==
           L"Fixed refresh: not set in this game's NVIDIA profile. Motion clarity can't run in this game, so G-SYNC stays on");
+}
+
+TEST(VulkanGamesGetOnlyTheExtensionsTheyMiss) {
+    const std::vector<std::string_view> card{"VK_KHR_swapchain", "VK_KHR_external_memory", "VK_KHR_external_memory_win32", "VK_KHR_external_semaphore",
+                                             "VK_KHR_external_semaphore_win32", "VK_KHR_timeline_semaphore", "VK_KHR_dedicated_allocation", "VK_KHR_get_memory_requirements2"};
+    const auto has = [](const VulkanSharingPlan& p, std::string_view name) { return std::count(p.add.begin(), p.add.end(), name); };
+    auto plan = PlanVulkanSharing({"VK_KHR_swapchain"}, card);
+    CHECK(plan.images && plan.fence && plan.add.size() == card.size() - 1);
+    for (size_t i = 1; i < card.size(); ++i) CHECK(has(plan, card[i]) == 1);
+    // What the game has already isn't asked for twice: the driver may refuse the device.
+    plan = PlanVulkanSharing({"VK_KHR_swapchain", "VK_KHR_external_memory_win32", "VK_KHR_timeline_semaphore"}, card);
+    CHECK(plan.images && plan.fence && !has(plan, "VK_KHR_external_memory_win32") && !has(plan, "VK_KHR_timeline_semaphore"));
+    // A card that no longer names what Vulkan 1.1 took in.
+    plan = PlanVulkanSharing({"VK_KHR_swapchain"}, {"VK_KHR_external_memory_win32", "VK_KHR_external_semaphore_win32", "VK_KHR_timeline_semaphore"});
+    CHECK(plan.images && plan.fence && plan.add.size() == 3);
+    // Without the fence the images alone, and nothing of the fence's half.
+    plan = PlanVulkanSharing({"VK_KHR_swapchain"}, {"VK_KHR_external_memory_win32", "VK_KHR_external_semaphore_win32"});
+    CHECK(plan.images && !plan.fence && plan.add.size() == 1);
+    // A card that can't, and a device that shows nothing: the game's own list stays as it is.
+    CHECK(!PlanVulkanSharing({"VK_KHR_swapchain"}, {"VK_KHR_timeline_semaphore"}).images && PlanVulkanSharing({"VK_KHR_swapchain"}, {"VK_KHR_timeline_semaphore"}).add.empty());
+    CHECK(PlanVulkanSharing({}, card).add.empty());
 }
 
 TEST(MotionTellsAPauseOnlyWhenItLastsAndIsntThePlayers) {

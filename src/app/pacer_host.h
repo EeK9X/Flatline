@@ -81,6 +81,7 @@ struct HostStatus {
     uint32_t motionShows = 0;        // Times Flatline's window went up over the game.
     int32_t motionStep = 0;          // core::MotionStep that failed last.
     int32_t motionStepError = 0;
+    uint32_t motionSetup = 0;        // core::kMotionWay* bits: how a Vulkan game's frames come over.
     uint32_t motionHave = 0;         // core::kMotionHave* bits: what the presenter had when it could show nothing.
     uint64_t motionSubmits = 0;      // Game frames handed to the presenter.
     // 1.64: the proof that the display takes one picture per refresh (DLL 1.64 and later; see PacerBlock).

@@ -624,6 +624,7 @@ HostStatus Status() {
             copy.motionStep = b->motionStep;
             copy.motionStepError = b->motionStepError;
             copy.motionHave = b->motionHave;
+            copy.motionSetup = b->motionSetup;
             copy.motionSubmits = b->motionSubmits;
         }
         if (b->dllVersion >= core::kMotionLockDll) {

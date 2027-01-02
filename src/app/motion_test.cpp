@@ -1016,9 +1016,9 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
                       : variant == kSharp || variant == kFlatSharp ? static_cast<int>(core::CrtScan::Sharp) : static_cast<int>(core::CrtScan::Rolling);
     const bool fixes = variant == kNoWait && mode == core::MotionMode::Off;
     const bool hdr = (variant == kHdr || fixes) && (api == Api::D3D11 || api == Api::D3D12);
-    // 1.60: Direct3D 11 and 12 with black frames or CRT beam. Everything else must say so and leave the game alone.
+    // 1.60: Direct3D 11 and 12 with black frames or CRT beam, and Vulkan since 2.26. Everything else must say so and leave the game alone.
     const bool steady = mode == core::MotionMode::Steady;   // 1.97: a picture of its own on every refresh.
-    const bool supported = (api == Api::D3D11 || api == Api::D3D12) && (mode == core::MotionMode::BlackFrames || mode == core::MotionMode::CrtBeam || steady);
+    const bool supported = (api == Api::D3D11 || api == Api::D3D12 || api == Api::Vulkan) && (mode == core::MotionMode::BlackFrames || mode == core::MotionMode::CrtBeam || steady);
     std::wofstream out(folder / L"result.txt");
     std::wstring error;
     core::PacerBlock* block = LoadPacer(error);
@@ -1314,7 +1314,7 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
     if (osdMapping) CloseHandle(osdMapping);
 
     if (!supported) {
-        // Not Direct3D 11 or 12 (or a mode that isn't offered): it must say so, and not touch the game.
+        // Not Direct3D 11, 12 or Vulkan (or a mode that isn't offered): it must say so, and not touch the game.
         need(endState == static_cast<int32_t>(core::MotionState::Unsupported), L"an unsupported game wasn't reported as unsupported");
         need(overlayChain == 0, L"the presenter started in an unsupported game");
         need(endShows == 0 && endSubmits == 0, L"frames were counted as shown in an unsupported game");
@@ -1349,6 +1349,11 @@ int RunSelfTestChild(HINSTANCE instance, const std::wstring& commandLine) {
         // With or without a shared fence (the graphics driver decides): everything else must be there.
         need((endHave | core::kMotionHaveFence) == core::kMotionHaveAll, L"the first picture's parts weren't all reported as there");
         need(block->motionApi == renderer->motionApi, L"the wrong graphics API is reported for motion clarity");
+        if (api == Api::Vulkan) {
+            const bool shared = block->motionSetup & core::kMotionWayShared, memory = block->motionSetup & core::kMotionWayMemory;
+            out << L"\nvulkanWay=" << (shared ? L"shared" : memory ? L"memory" : L"none");
+            need(shared != memory, L"how the Vulkan game's frames came over isn't reported");
+        }
         need(shaderScanOk, L"the shader didn't get the chosen scan");
         need(leadOk, L"a present lead was reported out of range or without the presenter pacing itself");
         need(ageOk, L"the game frame to screen times don't add up");
@@ -2054,7 +2059,7 @@ int RunSelfTest(const std::wstring& commandLine) {
     wchar_t self[MAX_PATH]{};
     GetModuleFileNameW(nullptr, self, MAX_PATH);
     struct Run { const wchar_t* api; int mode; int variant; };
-    // 1.60: Direct3D 11 and 12 run it (black frames 1, CRT beam 2). The other APIs and
+    // 1.60: Direct3D 11 and 12 run it (black frames 1, CRT beam 2), and Vulkan since 2.26. The other APIs and
     // Pulsar-style (3, no longer offered) must report "not supported" and leave the game alone.
     const Run runs[]{{L"d3d11", 1, kPlain}, {L"d3d11", 2, kPlain}, {L"d3d11", 1, kSplit}, {L"d3d11", 1, kHdr}, {L"d3d11", 2, kGlobal}, {L"d3d11", 2, kSharp},
                      {L"d3d11", 1, kStalls}, {L"d3d11", 2, kStalls}, {L"d3d11", 1, kFlat}, {L"d3d11", 2, kFlat}, {L"d3d11", 2, kFlatGlobal}, {L"d3d11", 2, kFlatSharp},
@@ -2071,7 +2076,8 @@ int RunSelfTest(const std::wstring& commandLine) {
                      {L"d3d11", 1, kFreeze}, {L"d3d11", 1, kFreezeNoSync}, {L"d3d11", 1, kFreezeBare}, {L"d3d11", 1, kEase},
                      {L"d3d11", 1, kGame}, {L"d3d12", 2, kGame},   // 1.98.
                      {L"d3d11", 0, kNoWait}, {L"d3d12", 0, kNoWait}, {L"d3d11", 1, kNoWait}, {L"d3d11", 4, kNoWait}, {L"d3d12", 4, kNoWait}, {L"d3d10", 1, kPlain},   // 2.23.
-                     {L"vulkan", 1, kPlain}, {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
+                     {L"vulkan", 1, kPlain}, {L"vulkan", 2, kPlain}, {L"vulkan", 4, kPlain}, {L"vulkan", 1, kCheck}, {L"vulkan", 1, kStalls},   // 2.26.
+                     {L"d3d9", 1, kPlain}, {L"d3d9ex", 2, kPlain}, {L"opengl", 1, kPlain}};
     static const wchar_t* const kVariantNames[]{L"", L"-split", L"-hdr", L"-global", L"-sharp", L"-stalls", L"-flat", L"-flat-global", L"-flat-sharp", L"-check", L"-nosync", L"-freeze", L"-freeze-nosync", L"-freeze-bare", L"-ease", L"-any-rate", L"-game", L"-waits", L"-no-wait"};
     // Optional second argument: only these APIs ("d3d11,d3d12").
     const std::wstring only = args.size() > 1 ? L"," + args[1] + L"," : std::wstring();

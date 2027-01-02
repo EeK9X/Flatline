@@ -5,6 +5,16 @@ its section here (`tools/release-files.sh`), and `tools/lint.sh` fails when the 
 Say what changed for people using Flatline, one short line each. "none" under Stable makes an Experimental-only version;
 "none" under Experimental means there are no experimental features.
 
+## 2.26
+### Stable
+none
+
+### Experimental
+- Motion clarity (experimental) now works in Vulkan games, HDR ones included. Turn it on for the game, restart the game once, and run it borderless or windowed
+- Tested only with a software graphics driver so far, not on a real graphics card. If it doesn't work, save a report (Settings, Reports) and send it
+- Still being tested, off by default: Lower the cap in heavy scenes (Overview, under Pacing); Radeon Chill cap and Apps that flicker, AMD cards only (FreeSync tab); keep overlays out of games, stop RGB and sensor apps, before and after (Settings > Experimental); motion clarity (Motion tab)
+- Includes everything in Stable 2.19
+
 ## 2.23
 ### Stable
 none

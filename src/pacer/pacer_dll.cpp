@@ -892,9 +892,8 @@ VkResult VKAPI_CALL HookVkQueuePresent(VkQueue queue, const VkPresentInfoKHR* in
     const bool grade = pace && !motion && flatline::motion::HdrFixWanted();   // 1.42: fixes for HDR games.
     if (pace && !motion) flatline::motion::EndMotion();
     // 2.21: SDR to HDR. What it makes already maps to the display, so the fixes leave it alone.
-    if (t_depth == 1 && flatline::sdrhdr::vulkan::Present(queue, info, g_vkPresent[N], pace, result)) {
+    if (t_depth == 1 && flatline::sdrhdr::vulkan::Present(queue, info, g_vkPresent[N], pace, motion, result)) {
         if (grade) flatline::motion::WriteHdrFixState(core::kHdrFixMadeHdr);
-        if (motion) flatline::motion::NoteUnsupported(core::kMotionApiVulkan, core::kMotionErrorApi);
     } else {
         if (!((motion || grade) && flatline::motion::vulkan::Present(queue, info, g_vkPresent[N], result))) result = g_vkPresent[N](queue, info);
         if (pace) result = flatline::sdrhdr::vulkan::AfterPresent(info, result);
@@ -1655,8 +1654,8 @@ VOID CALLBACK OnDllNotification(ULONG reason, const LdrNotification* data, void*
     for (const wchar_t* dll : kDirect3DDlls) if (IsDll(data->baseName, dll)) flatline::sdrhdr::HoldGame(&HookNow, dll, module);
     if (IsDll(data->baseName, L"vulkan-1.dll")) {
         flatline::sdrhdr::vulkan::HoldGame(module, &HookNow);
-        // 2.22: NVIDIA pacing has to see the game make its device, so these don't wait for the watcher.
-        if (g_block && g_block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On)) flatline::motion::vulkan::Install(module, &HookNow, &VkHookPresent);
+        // 2.22: NVIDIA pacing has to see the game make its device, so these don't wait for the watcher. 2.26: so has motion clarity.
+        if (g_block && (g_block->driverPacing == static_cast<int32_t>(core::DriverPacingRequest::On) || flatline::motion::Enabled())) flatline::motion::vulkan::Install(module, &HookNow, &VkHookPresent);
     }
     SetEvent(g_loadEvent);
 }

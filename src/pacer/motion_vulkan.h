@@ -3,11 +3,9 @@
 // Vulkan hands out nothing about a swap chain after it is made (no format, no
 // size, no queue family), so the DLL has to see the game set up: it hooks the
 // loader's vkCreateDevice and vkCreateWin32SurfaceKHR, and through each new
-// device the swap chain functions. A swap chain made while a motion mode is on
-// waits for V-SYNC (FIFO) and can be copied and cleared; the refreshes are then
-// drawn with Flatline's own command buffers on the game's present queue, into
-// images Flatline acquires from the game's swap chain (Vulkan games always ask
-// which image is next, so taking turns with the game is safe).
+// device the swap chain functions. Since 2.26 the finished frames go to motion
+// clarity's presenter (motion_grab_vulkan.h); the fixes for HDR games are drawn
+// into the game's own frame here.
 //
 // When Flatline joins a game that already set up Vulkan, motion clarity says
 // "restart the game"; Flatline loads into games with a motion mode as they
@@ -33,6 +31,12 @@ using HookPresentFn = bool (*)(void* target);
 
 // Hooks the Vulkan loader (vulkan-1.dll, loaded). Safe to call more than once.
 bool Install(HMODULE loader, HookFn hook, HookPresentFn hookPresent);
+
+// What the app and the presenter tell a swap chain by.
+inline void* SwapchainKey(VkSwapchainKHR swapchain) { return reinterpret_cast<void*>(static_cast<uintptr_t>((uint64_t)(swapchain))); }
+
+// Motion clarity (2.26): the frame goes to the presenter. False: not running; present it as usual.
+bool ShowMotion(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, VkResult& result);
 
 // From the vkQueuePresentKHR hook. False: not handled; call `present` as usual.
 bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, VkResult& result);

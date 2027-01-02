@@ -102,7 +102,7 @@ struct PacerBlock {
     // after it, up to the next start, are refreshes the DLL added. Entry i is at
     // motionStartQpc[i % kMotionStartRing]; motionStartCount counts all written.
     uint32_t motionStartCount;
-    uint32_t motionSetup;         // Self-test details: Vulkan setup steps seen (bits, kVkStep* in motion_vulkan.cpp).
+    uint32_t motionSetup;         // Self-test details: Vulkan setup steps seen (bits, kVkStep* in motion_vulkan.cpp, and kMotionWay*).
     int64_t motionStartQpc[128];
 
     // The API the game itself presents with (1.29, DLL version 12900 and later): a
@@ -489,6 +489,10 @@ enum class MotionStep : int32_t {
     PresentPicture = 12, // Showing a picture.
 };
 
+// PacerBlock::motionSetup (2.26): how a Vulkan game's frames come to Flatline.
+constexpr uint32_t kMotionWayShared = 1u << 6;   // Straight on the graphics card.
+constexpr uint32_t kMotionWayMemory = 1u << 7;   // Through the PC's memory.
+
 enum MotionApi : uint32_t {
     kMotionApiNone = 0,
     kMotionApiD3D9 = 9,       // 1.25.
@@ -507,7 +511,7 @@ enum MotionError : int32_t {
     kMotionErrorFormat = 0x464C0004,      // The swap chain's pixel format isn't supported.
     kMotionErrorSwapUsage = 0x464C0005,   // Vulkan: the swap chain images can't be copied or cleared. Restart the game.
     // 1.60 (motion clarity paced by the display):
-    kMotionErrorApi = 0x464C0006,         // Not Direct3D 11 or 12 (Vulkan, Direct3D 9, OpenGL: not yet).
+    kMotionErrorApi = 0x464C0006,         // Not Direct3D 11, 12 or Vulkan (Direct3D 9 and 10, OpenGL: not yet).
     kMotionErrorFullscreen = 0x464C0007,  // Exclusive fullscreen: Flatline's window can't show over it. Use borderless or windowed.
     kMotionErrorSharing = 0x464C0008,     // The graphics driver can't share the game's frames with Flatline's presenter.
     kMotionErrorSlow = 0x464C0009,        // Steady motion: the graphics card can't draw the pictures in time beside the game.

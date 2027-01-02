@@ -11306,7 +11306,7 @@ std::wstring MotionHintText() {
         return L"Only in the Experimental build for now: Settings > About > Update channel.";
     if (!MotionClarityAvailable())
         return L"Motion clarity is off: turn it on above, then pick a mode.";
-    return L"For DirectX 11 and 12 games, borderless or windowed. Online, it can get you banned.";
+    return L"Borderless or windowed DirectX 11, 12 and Vulkan games. Online, it can get you banned.";
 }
 
 std::wstring MotionWarningText() {
@@ -11399,7 +11399,7 @@ std::wstring MotionUnsupportedText(uint32_t api, int32_t error) {
     case core::kMotionErrorFormat: return L"Not supported in this " + (api ? name + L" game" : std::wstring(L"game")) + L"'s display format. The game runs as usual.";
     // 1.60 (the display-paced presenter):
     case core::kMotionErrorApi:
-        return (api ? L"Not supported in " + name + L" games yet." : std::wstring(L"Not supported in this game yet.")) + L" It works in DirectX 11 and 12 games.";
+        return (api ? L"Not supported in " + name + L" games yet." : std::wstring(L"Not supported in this game yet.")) + L" It works in DirectX 11, 12 and Vulkan games.";
     case core::kMotionErrorFullscreen: return L"Switch the game to borderless or windowed mode. It can't run in exclusive fullscreen.";
     case core::kMotionErrorSharing: return L"The graphics driver can't hand the game's frames to Flatline. A newer driver may help.";
     case core::kMotionErrorSlow: return L"Stopped: the graphics card has no time left for it. Lower the game's settings or cap, then pick the mode again.";
@@ -11458,6 +11458,8 @@ std::wstring MotionReportLines(const pc::HostStatus& live) {
     r.state = static_cast<int32_t>(live.motionState);
     r.error = live.motionError;
     if (live.motionApi) r.api = MotionApiName(live.motionApi);
+    if (live.motionApi == core::kMotionApiVulkan && (live.motionSetup & core::kMotionWayShared)) r.api += L" (frames shared on the graphics card)";
+    if (live.motionApi == core::kMotionApiVulkan && (live.motionSetup & core::kMotionWayMemory)) r.api += L" (frames copied through memory)";
     r.wait = live.motionWait; r.waitSeen = live.motionWaitSeen; r.shows = live.motionShows;
     r.step = live.motionStep; r.stepError = live.motionStepError;
     r.have = live.motionHave;

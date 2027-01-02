@@ -20,6 +20,6 @@ void Sleep(IUnknown*) {}
 CPP
 printf '#include <windows.h>\n#include <intrin.h>\n#define _ReturnAddress() __builtin_return_address(0)\n' > "$pacer_work/mingw.h"
 x86_64-w64-mingw32-g++ "${flags[@]}" -include "$pacer_work/mingw.h" -shared -static -o "$pacer_work/FlatlinePacer.dll" \
-  src/pacer/{pacer_dll,motion_loop,motion_dxgi,motion_presenter,steady_drawing,motion_vulkan,motion_d3d9,gpu_fence,color_space,sdr_hdr,sdr_hdr_vulkan,sdr_hdr_screen,dxgi_join,nv_sleep,nv_sleep_vulkan}.cpp \
+  src/pacer/{pacer_dll,motion_loop,motion_dxgi,motion_presenter,steady_drawing,motion_vulkan,motion_grab_vulkan,motion_d3d9,gpu_fence,color_space,sdr_hdr,sdr_hdr_vulkan,sdr_hdr_screen,dxgi_join,nv_sleep,nv_sleep_vulkan}.cpp \
   src/core/{refresh_pacing,steady_motion,strobe_guard,frame_pacer,low_latency,load_cap,driver_pacing,motion,hdr,hdr_fix}.cpp \
   "$pacer_work"/{no_nvapi.cpp,buffer.o,hook.o,trampoline.o,hde64.o} -luser32 -luuid -lgdi32 || return 100

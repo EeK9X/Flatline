@@ -177,10 +177,11 @@ public:
 
     bool Init(VkSwapchainKHR swapchain, const VkSwapchainCreateInfoKHR& game, VkFormat plain, VkFormat real, bool encoded) {
         encoded_ = encoded;
+        real_ = real;
         uint32_t count = 0;
         if (fn_.vkGetSwapchainImagesKHR(device_, swapchain, &count, nullptr) != VK_SUCCESS || !count) return false;
-        std::vector<VkImage> reals(count);
-        if (fn_.vkGetSwapchainImagesKHR(device_, swapchain, &count, reals.data()) != VK_SUCCESS) return false;
+        reals_.resize(count);
+        if (fn_.vkGetSwapchainImagesKHR(device_, swapchain, &count, reals_.data()) != VK_SUCCESS) return false;
         images_.resize(count);
         VkSamplerCreateInfo sampler{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
         sampler.addressModeU = sampler.addressModeV = sampler.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
@@ -223,7 +224,7 @@ public:
         fence.flags = VK_FENCE_CREATE_SIGNALED_BIT;
         for (uint32_t i = 0; i < count; ++i) {
             Image& image = images_[i];
-            if (!Make(stand, plain, image.standIn) || !(image.view = View(reals[i], real)) || !(image.framebuffer = Framebuffer(expandPass_, image.view, extent_)) ||
+            if (!Make(stand, plain, image.standIn) || !(image.view = View(reals_[i], real)) || !(image.framebuffer = Framebuffer(expandPass_, image.view, extent_)) ||
                 !(image.set = Set(image.standIn.view)) || fn_.vkCreateSemaphore(device_, &semaphore, nullptr, &image.drawn) != VK_SUCCESS ||
                 fn_.vkCreateFence(device_, &fence, nullptr, &image.fence) != VK_SUCCESS) return false;
         }
@@ -237,6 +238,8 @@ public:
     }
 
     const auto& Images() const { return images_; }
+    const auto& Reals() const { return reals_; }
+    VkSurfaceFormatKHR Real() const { return {real_, encoded_ ? VK_COLOR_SPACE_SRGB_NONLINEAR_KHR : kScrgb.colorSpace}; }
     VkSemaphore Drawn(uint32_t index) const { return images_[index].drawn; }
 
     // Records and submits: waits for `waits`, signals Drawn(index).
@@ -437,6 +440,8 @@ private:
     Functions fn_;
     VkExtent2D extent_;
     std::vector<Image> images_;
+    std::vector<VkImage> reals_;   // The swap chain's own.
+    VkFormat real_ = VK_FORMAT_UNDEFINED;
     Amount amounts_[2];   // The bright-scene amount, this frame's and the one before.
     VkSampler sampler_ = VK_NULL_HANDLE;
     VkDescriptorSetLayout setLayout_ = VK_NULL_HANDLE;
@@ -572,7 +577,7 @@ void HoldGame(HMODULE loader, HookFn hookNow) {
 void LetGameGo() { g_ready = true; }
 
 bool CreateSwapchain(const DeviceInfo& device, HWND window, PFN_vkCreateSwapchainKHR create, const VkSwapchainCreateInfoKHR& info,
-                     const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain, bool& spent) {
+                     VkImageUsageFlags copies, const VkAllocationCallbacks* allocator, VkSwapchainKHR* swapchain, bool& spent) {
     spent = false;
     if (!Wanted() || !AtStart() || !g_colorSpaces || g_failures >= kGiveUp || !Possible(device, info) || Tool()) return false;
     FollowDisplay(window, true);
@@ -586,7 +591,7 @@ bool CreateSwapchain(const DeviceInfo& device, HWND window, PFN_vkCreateSwapchai
     VkSwapchainCreateInfoKHR mine = info;
     if (offered) { mine.imageFormat = kScrgb.format; mine.imageColorSpace = kScrgb.colorSpace; }
     else mine.imageFormat = plain;   // A test: the picture as SDR shows it.
-    mine.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
+    mine.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies;
     mine.imageSharingMode = VK_SHARING_MODE_EXCLUSIVE;   // Only the queue that presents draws into it.
     mine.queueFamilyIndexCount = 0;
     mine.flags = 0;
@@ -641,6 +646,15 @@ bool Images(VkSwapchainKHR swapchain, uint32_t* count, VkImage* images, VkResult
     return true;
 }
 
+std::vector<VkImage> RealImages(VkSwapchainKHR swapchain, VkSwapchainCreateInfoKHR& info, VkImageUsageFlags copies) {
+    Known k;
+    if (!Find(swapchain, k) || !k.chain) return {};
+    info.imageFormat = k.chain->Real().format;
+    info.imageColorSpace = k.chain->Real().colorSpace;
+    info.imageUsage = VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | copies;
+    return k.chain->Reals();
+}
+
 void ForgetSwapchain(VkSwapchainKHR swapchain) {
     Lock lock;
     for (Retired& r : g_retired) r.chain->DropPictures();
@@ -660,7 +674,7 @@ void ForgetDevice(VkDevice device) {
 
 bool Presents() { return g_presents; }
 
-bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, bool primary, VkResult& result) {
+bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR present, bool primary, bool motion, VkResult& result) {
     g_presents = true;
     g_ask = false;
     if (!info || !info->swapchainCount || !info->pSwapchains || !info->pImageIndices) return false;
@@ -706,7 +720,7 @@ bool Present(VkQueue queue, const VkPresentInfoKHR* info, PFN_vkQueuePresentKHR 
         mine.pWaitSemaphores = done.data();
         {
             OwnCalls own;
-            result = present(queue, &mine);
+            if (!motion || !flatline::motion::vulkan::ShowMotion(queue, &mine, present, result)) result = present(queue, &mine);
         }
         if (primary && known[0].chain) WriteState(!Wanted() ? core::kSdrHdrOff : DisplayInHdr() ? core::kSdrHdrRunning : core::kSdrHdrDisplaySdr);
         return true;

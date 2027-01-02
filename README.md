@@ -89,7 +89,7 @@ I haven't benchmarked it yet, so I won't quote a number. Flatline is one program
 
 ### Does it do black frame insertion?
 
-The Experimental build can try, in DirectX 11 and 12 games. **Steady motion** makes movement sharper without flicker. **Black frames** and **CRT beam** are sharper still, but they flash 72 times a second on a 144 Hz display and dim the picture. Don't use those two if you have photosensitive epilepsy or are sensitive to flicker. More in the [guide](docs/GUIDE.md#motion-clarity).
+The Experimental build can try, in DirectX 11, DirectX 12 and Vulkan games. **Steady motion** makes movement sharper without flicker. **Black frames** and **CRT beam** are sharper still, but they flash 72 times a second on a 144 Hz display and dim the picture. Don't use those two if you have photosensitive epilepsy or are sensitive to flicker. More in the [guide](docs/GUIDE.md#motion-clarity).
 
 ### Do I need an NVIDIA card?
 
