@@ -898,7 +898,6 @@ std::vector<std::wstring> LearnMoreProblems(HWND main, HWND page, UINT dpi, int&
     return problems;
 }
 
-// 2.25: the Motion tab's list of games. Two games had a mode while the old switch for all games was off.
 // 2.25: Settings > General > View. Expanded is as wide as Phosphor, has the same settings as Compact, keeps the layout rules
 // on every tab at every text size, and is kept in the settings file.
 struct SettingIds { HWND page; std::set<int> ids; };
@@ -1009,8 +1008,21 @@ void ExpandedRun(HWND main, const fs::path& app, UINT dpi) {
     const SIZE back = ClientSize(main);
     Check(std::abs(back.cx - compact.cx) <= 2 && std::abs(back.cy - compact.cy) <= 2, L"View > Compact: the window is back at its size (is " + std::to_wstring(back.cx) + L"x" + std::to_wstring(back.cy) + L")");
     Check(!Contains(ReadFileText(ini), L"view=expanded"), L"View > Compact is saved");
+
+    // Without a click on any section General shows in Expanded; it must still be open in Compact, with the switch in it.
+    const auto shown = [&](int id) { HWND control = Control(main, id); return control && IsWindowVisible(control); };
+    for (int section = 0; section < kSectionCount; ++section)
+        if (section == 0 ? shown(kIdViewFirst) : section == kAboutSection && shown(kIdAboutText)) Click(main, kIdSectionFirst + section, 200);
+    Check(!shown(kIdViewFirst), L"View: General is closed first");
+    Click(main, kIdViewFirst + 1, 1000);
+    Check(shown(kIdViewFirst), L"View > Expanded: General shows when no section is open");
+    if (HWND page = Control(main, kIdPageFirst + kSettingsTab)) Check(!Cards(page).empty(), L"View > Expanded: the page has cards");
+    Click(main, kIdViewFirst, 1000);
+    Check(shown(kIdViewFirst), L"View > Compact: the section on screen stays open");
+    Click(main, kIdSectionFirst, 200);
 }
 
+// 2.25: the Motion tab's list of games. Two games had a mode while the old switch for all games was off.
 void MotionGamesRun(HANDLE process, HWND main, const fs::path& app) {
     const auto profile = [&](const wchar_t* name) { return ReadFileText(app / L"Profiles" / L"Apps" / (std::wstring(name) + L".exe.ini")); };
     const auto shown = [&](int id) { HWND control = Control(main, id); return control && IsWindowVisible(control); };

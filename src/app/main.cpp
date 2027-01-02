@@ -4868,9 +4868,12 @@ void SyncView();
 // dragged to (80%). True when the view changed.
 bool ChooseView(HWND window) {
     const bool was = g_expanded;
+    int section = 0;
+    while (section + 1 < kSectionCount && !SectionOpen(section)) ++section;
     g_expanded = g_settings.expandedView;
     const RECT work = WorkAreaOf(window);
     if (g_expanded && !core::ViewFits(static_cast<int>(work.right - work.left) - FrameExtra(window).cx, BaseClientWidth(), kMinUiZoom)) g_expanded = false;
+    if (was && !g_expanded) g_sectionOpen[static_cast<size_t>(section)] = true;   // The section on screen stays open.
     if (g_expanded != was) SyncView();
     return g_expanded != was;
 }
@@ -8462,7 +8465,7 @@ void UpdateLatencyTips() {
     // The Change header: what the sign means.
     TOOLINFOW head{sizeof(head)};
     head.hwnd = table; head.uId = kLatencyTipBase + 0xFF; head.uFlags = TTF_SUBCLASS;
-    head.rect = {client.right * 75 / 100, 0, client.right, StatsTableHeaderHeight()};
+    head.rect = {client.right * (g_expanded ? 75 : 80) / 100, 0, client.right, StatsTableHeaderHeight()};
     head.lpszText = const_cast<wchar_t*>(kChangeTip);
     if (!g_latencyTipRows) SendMessageW(g_tooltip, TTM_ADDTOOLW, 0, reinterpret_cast<LPARAM>(&head));
     else SendMessageW(g_tooltip, TTM_NEWTOOLRECTW, 0, reinterpret_cast<LPARAM>(&head));
@@ -8964,11 +8967,16 @@ void UpdateLimiterUi() {
     UpdateHeader();
 }
 
+// What the presentation path means. The expanded view shows it on the page only when there is something to do, else as
+// the grade's tooltip.
+bool PresentationAdviceShown() { return !g_expanded || ControlText(g_controls.presentationSummary).find(L'\u2022') != std::wstring::npos; }
+void SyncPresentationTip() { SetTip({g_controls.presentationGrade}, PresentationAdviceShown() ? std::wstring() : ControlText(g_controls.presentationSummary)); }
+
 void UpdatePresentationPage() {
     if (!g_controls.presentationGrade) return;
     SetTextIfChanged(g_controls.presentationGrade, PresentationHeading(g_snapshot));
     SetTextIfChanged(g_controls.presentationSummary, PresentationSummary(g_snapshot));
-    SetTip({g_controls.presentationGrade}, g_expanded ? PresentationSummary(g_snapshot) : std::wstring());
+    SyncPresentationTip();
     const std::wstring model = PresentationModelDisplay(g_snapshot);
     const std::wstring runtime = g_snapshot.presentRuntime.empty() ? L"Unavailable" : g_snapshot.presentRuntime;
     const std::wstring mpo = g_snapshot.mpoReported ? (g_snapshot.mpoActive ? L"Active" : L"Inactive") : L"Unavailable";
@@ -9141,6 +9149,7 @@ void SyncView() {
     }
     g_latencyOpen = !g_expanded;   // Both can be closed and opened; what is open at first fits the window.
     g_presentationOpen = g_expanded;
+    SyncPresentationTip();
 }
 
 // Combo boxes size themselves to their item height: center the closed box in its row.
@@ -9618,7 +9627,7 @@ int LayoutOverlayPage(int w) {
             Place(c.groupLines[g], 0, 0, 0, 0);
             Place(c.groupAll[g], 0, 0, 0, 0);
             Place(c.groups[g], 0, 0, 0, 0);
-            Place(c.groupGrips[g], -Ui(40), 0, 1, 1);
+            Place(c.groupGrips[g], -g_placeDx - Ui(40), 0, 1, 1);
             for (const auto item : items) Place(c.items[static_cast<size_t>(item)], 0, 0, 0, 0);
             for (HWND control : {c.groupScaleLabels[g], c.groupScales[g], c.groupScaleReadouts[g]}) Place(control, 0, 0, 0, 0);
             if (frames) {
@@ -9756,14 +9765,14 @@ int LayoutAnalyzerPage(int w) {
     y += row;
     const bool open = g_presentationOpen;
     SetVisible(c.presentationGrade, open);
-    SetVisible(c.presentationSummary, open && !g_expanded);   // There it is the grade's tooltip (UpdatePresentationPage).
+    SetVisible(c.presentationSummary, open && PresentationAdviceShown());
     for (size_t i = 0; i < c.presentationLabels.size(); ++i) SetVisible({c.presentationLabels[i], c.presentationValues[i]}, open);
     if (open) {
         y += Ui(8);
         const int gradeH = UiWrappedTextHeight(ControlText(c.presentationGrade), w, g_boldFont);
         Place(c.presentationGrade, 0, y, w, gradeH);
         y += gradeH + (g_expanded ? Ui(8) : Ui(4));
-        if (!g_expanded) {
+        if (PresentationAdviceShown()) {
             const int summaryH = UiWrappedTextHeight(ControlText(c.presentationSummary), w);
             Place(c.presentationSummary, 0, y, w, summaryH);
             y += summaryH + Ui(8);
@@ -11176,7 +11185,8 @@ int LayoutGsyncPage(int w) {
     // 1.93: an AMD or Intel card shows what its driver says, and only what works there.
     const bool other = OtherCard();
     for (size_t i = 0; i < c.gsyncCombos.size(); ++i) { SetVisible(c.gsyncLabels[i], !other); SetVisible(c.gsyncCombos[i], !other); }
-    for (HWND control : {c.gsyncRestart, c.gsyncDefaults, c.presentHeader}) SetVisible(control, !other);
+    for (HWND control : {c.gsyncRestart, c.gsyncDefaults}) SetVisible(control, !other);
+    if (other) SetVisible(c.presentHeader, false);
     const bool presentOpen = !other && GroupOpen(kIdPresentHeader);
     SetVisible(c.presentStatus, presentOpen && !ControlText(c.presentStatus).empty());
     SetVisible(c.presentLayered, presentOpen && PresentToggleShown());
@@ -12808,9 +12818,9 @@ int LayoutMotionPage(int w) {
         y += row + RowGap();
         if (gainInfo) text(c.motionGainInfo, Ui(10));
     }
-    auto section = [&](HWND header, int id) {
+    auto section = [&](HWND header, int id, int besideW = 0) {
         if (!g_expanded) y += Ui(2);
-        GroupTitle(header, y, w);
+        GroupTitle(header, y, w - besideW);
         return GroupOpen(id);
     };
     int gameEnd = y;
@@ -12842,15 +12852,15 @@ int LayoutMotionPage(int w) {
     const int games = MotionGamesCount();
     if (games <= 0) SetVisible(c.motionGamesHeader, false);
     if (games > 0 && g_expanded) w = BeginCard(0, full, y);
-    const int listTitleY = y;
-    const bool list = games > 0 && section(c.motionGamesHeader, kIdMotionGamesHeader);
+    // In the expanded view the sorting is in the title's line, and the list takes what the page has left.
+    const int listTitleY = y, sortW = g_expanded ? std::min(w / 2, columnW - CardPad()) : w;
+    const bool list = games > 0 && section(c.motionGamesHeader, kIdMotionGamesHeader, g_expanded ? sortW + Ui(12) : 0);
     const int shown = static_cast<int>(g_motionGames.size());
     SetVisible(c.motionSort, list);
     SetVisible(c.motionList, list && shown > 0);
     SetVisible(c.motionListEmpty, list && shown == 0);
     if (list) {
-        // In the expanded view the sorting is in the title's line, and the list takes what the page has left.
-        if (g_expanded) { const int sortW = std::min(w / 2, columnW - CardPad()); Place(g_cardTitles[kIdMotionGamesHeader], 0, listTitleY, w - sortW - Ui(12), row); Place(c.motionSort, w - sortW, listTitleY, sortW, row); }
+        if (g_expanded) Place(c.motionSort, w - sortW, listTitleY, sortW, row);
         else { Place(c.motionSort, 0, y, w, row); y += row + RowGap(); }
         if (shown > 0) {
             if (g_expanded) {   // From edge to edge of its card, under a line.
@@ -13718,12 +13728,12 @@ int LayoutHdrPage(int w) {
         w = full;
     }
     text(c.hdrWarnings, Ui(14));
-    Place(c.hdrGameHeader, 0, y, w, line + Ui(4));
-    if (g_expanded) {   // One warning for both cards of game settings, beside the game's name where there is room.
+    if (!g_expanded) Place(c.hdrGameHeader, 0, y, w, line + Ui(4));
+    else {   // One warning for both cards of game settings, beside the game's name where there is room.
         const int nameW = TextWidth(ControlText(c.hdrGameHeader), g_boldFont) + Ui(2), warnW = UiTextWidth(kBanWarning) + Ui(2);
         const bool beside = nameW + Ui(20) + warnW <= w;
-        if (beside) Place(c.hdrGameHeader, 0, y, nameW, line + Ui(4));
-        else y += line + Ui(6);
+        Place(c.hdrGameHeader, 0, y, beside ? nameW : w, line + Ui(4));
+        if (!beside) y += line + Ui(6);
         SetVisible(c.sdrHdrHint, true);
         Place(c.sdrHdrHint, beside ? nameW + Ui(20) : 0, y + Ui(2), warnW, line);
     }
@@ -14922,6 +14932,7 @@ void SelectRenderScale() {
 
 void CreateSettingsControls(HWND window) {
     g_settingsWindow = window;
+    g_cardTitles.clear();   // Of a window that was closed.
     // Clip children (1.35): erasing the window or a page leaves its controls alone, so a
     // resize or layout change repaints each control once, with no flash of background.
     SetWindowLongPtrW(window, GWL_STYLE, GetWindowLongPtrW(window, GWL_STYLE) | WS_CLIPCHILDREN);
@@ -15578,7 +15589,6 @@ void CreateSettingsControls(HWND window) {
     UpdatePresentationPage();
     UpdateAnalyzerPage(true);
     UpdateLimiterUi();
-    g_cardTitles.clear();   // Of a window that was closed.
     SyncView();
 }
 
