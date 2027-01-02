@@ -43,7 +43,7 @@ Auto starts with Smooth. If a game stays below its cap for a while, Auto tries L
 
 Only in the Experimental build, and only with Flatline's own limiter. It's for screens without G-SYNC or FreeSync, or with them turned off. Turn V-Sync off in the game, then turn on **Hide tearing** on the Overview. It's saved for each game.
 
-V-Sync feels slow because finished frames wait in line for the screen. Hide tearing hands over each frame just before the screen needs it, so normally none wait. The game then runs at your screen's refresh rate. With a manual cap it runs at half, a third or a quarter of it, whichever is the highest that fits your cap: a cap of 60 gives 60 fps at 120 Hz and 48 fps at 144 Hz.
+V-Sync feels slow because finished frames wait in line for the screen. Hide tearing hands over each frame just before the screen needs it, so normally none wait. The game then runs at your screen's refresh rate. With a manual cap it runs at half, a third or a quarter of it, whichever is the highest that fits your cap. A cap of 60 gives 60 fps at 120 Hz and 48 fps at 144 Hz. The recommended cap, or anything above it, gives the full refresh rate.
 
 First it checks the screen for about a second. If G-SYNC or FreeSync is running, there is nothing to hide, and your normal cap stays. Point at the switch to see what it's doing.
 

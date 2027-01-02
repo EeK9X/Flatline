@@ -29,7 +29,7 @@ namespace spikebuster::core {
 
 enum class TearHideWay : int32_t { Off = 0, WholeFrames = 1, TearLine = 2 };
 
-// What the DLL is doing (PacerBlock::tearHideState).
+// What the DLL is doing (PacerBlock::tearState).
 enum class TearHideState : int32_t {
     Off = 0,
     Checking = 1,      // Watching whether the display keeps its own time.
@@ -75,6 +75,9 @@ private:
 // The game gets every refresh, every 2nd, every 3rd ...: the highest rate that isn't above `capFps` (0: every one).
 // A cap a little below a rate counts as that rate, since 59 at 60 Hz means all of them.
 int RefreshShare(double refreshHz, double capFps);
+// The cap to take the share from. One that leaves room for G-SYNC (`recommendedFps`, 138 at 144 Hz) or is above that
+// means every refresh, which is 0: without G-SYNC there is no room to leave, and half the rate isn't what was asked for.
+double TearHideCap(double capFps, double recommendedFps);
 
 // Plans when each frame is handed over. One frame: Slot(), wait, Handed(), the game's present, then Shown() when known.
 class TearHider {

@@ -115,6 +115,16 @@ public:
         m_source = open.source;
         return true;
     }
+    // Open() worked, and there really are lines to read: some drivers (virtual and remote displays) always say "in the blank".
+    bool Ready(const Mode& mode, int64_t frequency) {
+        if (!Open(mode)) return false;
+        double when = 0;
+        for (int i = 0, line = -1; i < 40; ++i, Sleep(2)) {
+            if (!Read(mode, frequency, when, line)) return false;
+            if (line >= 0 && line < mode.shown) return true;
+        }
+        return false;
+    }
     void Close() {
         if (m_adapter && m_close) { const CloseAdapter close{m_adapter}; m_close(&close); }
         m_adapter = 0;
@@ -185,7 +195,14 @@ DWORD WINAPI Worker(void*) {
                 failures = 0;
                 lookAgain = 10'000;
                 reading = Reading{};
-                reading.known = sampler.Open(mode);
+                reading.known = sampler.Ready(mode, frequency);
+                reading.hz = mode.hz;
+                start();
+            } else if (!reading.known && sampler.Ready(mode, frequency)) {
+                // It can be read again, after the display slept or its driver started over.
+                failures = 0;
+                reading = Reading{};
+                reading.known = true;
                 reading.hz = mode.hz;
                 start();
             }
@@ -196,10 +213,11 @@ DWORD WINAPI Worker(void*) {
         const bool counts = phase.Now() == Verdict::Steady || (g_settled && now - g_askedMs < 200);
         double when = 0;
         int line = -1;
-        if (!sampler.Read(mode, frequency, when, line)) {
-            if (++failures >= 20) { reading.known = false; Publish(reading, round); }
-        } else if (line >= 0 && counts) {
-            failures = 0;
+        const bool read = sampler.Read(mode, frequency, when, line) && line >= 0 && line < mode.shown;
+        if (!read) {
+            // A few in a row are in the blank. This many: there is nothing to go by any more, so the normal cap comes back.
+            if (++failures >= 60) { reading.known = false; Publish(reading, round); }
+        } else if (failures = 0; counts) {
             const Verdict before = reading.verdict;
             if (before == Verdict::Varies && phase.Now() == Verdict::Steady) {
                 // It keeps its own time now (G-SYNC was turned off). Make sure, with the game at the rate the look needs.
@@ -233,7 +251,8 @@ Reading Ask(bool settled, int32_t testMilliHz) {
         g_on = true;
         if (!g_wake) {
             g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-            if (const HANDLE thread = CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr)) CloseHandle(thread);
+            if (const HANDLE thread = g_wake ? CreateThread(nullptr, 0, Worker, nullptr, 0, nullptr) : nullptr) CloseHandle(thread);
+            else g_reading.known = false;
         }
         SetEvent(g_wake);
     }

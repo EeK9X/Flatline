@@ -47,6 +47,8 @@ int RefreshShare(double refreshHz, double capFps) {
     return share;
 }
 
+double TearHideCap(double capFps, double recommendedFps) { return recommendedFps > 0 && capFps >= recommendedFps ? 0 : capFps; }
+
 TearHider::TearHider(int64_t ticksPerSecond) : m_tps(ticksPerSecond > 0 ? static_cast<double>(ticksPerSecond) : 1.0) { Reset(); }
 
 void TearHider::Reset() {
@@ -132,7 +134,8 @@ void TearHider::Shown(int behind, int64_t nowTicks) {
         // Emptied for nothing: the GPU still needs the extra refresh. Look again later and later.
         if (m_drainedAt > 0 && now - m_drainedAt < 10 * m_tps) m_wait = std::min(m_wait * 2, kLongestWaitS);
     }
-    if (behind == 1 && !m_usual && m_gpuDone && m_drainedAt > 0 && now - m_drainedAt < (m_wait + 10) * m_tps && now - m_behindSince >= m_wait * m_tps) {
+    const bool cameBack = m_drainedAt > 0 && m_behindSince - m_ignoreUntil < 4 * m_grid.period * m_share;   // With the first frames after it was emptied.
+    if (behind == 1 && !m_usual && m_gpuDone && cameBack && now - m_behindSince >= m_wait * m_tps) {
         m_usual = 1;   // The GPU is in time and it came back at once: the compositor's refresh, not a waiting frame.
         m_behind = 0;
         m_behindSince = 0;

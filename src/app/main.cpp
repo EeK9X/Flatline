@@ -7127,9 +7127,7 @@ void ApplyGpuCut() {
     {
         const bool line = ExpOn(kExpTearLine);
         const bool hides = TearHideChecked() && cap > 0 && TearHideBlockNow(cap) == core::TearHideBlock::None;
-        // NVIDIA's cap sits below the refresh rate for G-SYNC. A display without it gets a frame for every refresh.
-        const bool every = CurrentLimiterMode() == core::LimiterMode::Recommended && cap == RecommendedFps();
-        pc::SetTearHide(!hides ? core::TearHideWay::Off : line ? core::TearHideWay::TearLine : core::TearHideWay::WholeFrames, every ? 0 : cap, line ? TearMove() : 0);
+        pc::SetTearHide(!hides ? core::TearHideWay::Off : line ? core::TearHideWay::TearLine : core::TearHideWay::WholeFrames, core::TearHideCap(cap, RecommendedFps()), line ? TearMove() : 0);
     }
     if (pc::AttachedProcess() == g_limiterPid) pc::SetDriverPacing(DriverPacingWanted());   // Another one is starting: OnGameStart's stays.
     const bool lowers = LoadCapChecked() && cap > 0 && LoadCapBlockNow(cap) == core::LoadCapBlock::None;

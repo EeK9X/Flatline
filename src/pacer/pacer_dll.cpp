@@ -339,7 +339,8 @@ unsigned g_hideNext = 0;
 UINT g_hideShown = 0;
 ULONGLONG g_hideToldMs = 0;       // When DXGI last told about a frame on the screen.
 
-// OpenGL's own way to wait for the refresh. The game's value comes back when Hide tearing stops.
+// OpenGL's own way to wait for the refresh. The game's value comes back when Hide tearing stops. A game that sets 1 itself
+// meanwhile (V-Sync turned on in its menu) can't be told from Flatline's 1, and gets the value from before.
 struct GlSwap {
     using SetFn = BOOL(WINAPI*)(int);
     using GetFn = int(WINAPI*)();

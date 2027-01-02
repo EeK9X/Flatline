@@ -140,6 +140,9 @@ TEST(RefreshShareNeverGoesAboveTheCap) {
     CHECK_EQ(RefreshShare(60, 20), 3);
     CHECK_EQ(RefreshShare(60, 5), 3);      // Not below 20.
     CHECK_EQ(RefreshShare(0, 60), 1);
+    // The cap Manual starts with leaves room for G-SYNC. It still means the full rate.
+    for (int hz : {60, 120, 144, 165, 240, 360}) CHECK_EQ(RefreshShare(hz, TearHideCap(RecommendedCapFps(hz), RecommendedCapFps(hz))), 1);
+    CHECK_EQ(RefreshShare(144, TearHideCap(100, 138)), 2);
     for (double hz : {60.0, 75.0, 119.88, 144.0, 165.0, 240.0, 360.0})
         for (double cap = 20; cap < 400; cap += 7) CHECK(hz / RefreshShare(hz, cap) <= std::max(cap * 1.031, hz / 2 < 20 ? hz : 0.0) || hz / (RefreshShare(hz, cap) + 1) < 20);
 }
@@ -253,6 +256,20 @@ TEST(TheCompositorsRefreshIsNotTakenForAWaitingFrame) {
     }
     CHECK(hider.Drains() <= 2);
     CHECK_EQ(hider.Behind(), 0);
+}
+
+TEST(TwoSlowFramesAShortWhileApartDontLeaveAFrameWaiting) {
+    for (double apart : {5.0, 9.0, 30.0}) {
+        Play play(60, 0, TearHideWay::WholeFrames);
+        const Scene calm{0.35, 0.5, 0.03, 0};
+        play.Run(10, calm);
+        for (int i = 0; i < 2; ++i) {
+            play.Run(0.016, {0.35, 1.6, 0, 0});
+            play.Run(apart, calm);
+        }
+        play.Run(20, calm);
+        CHECK(play.Run(20, calm).lag < 1.3);
+    }
 }
 
 TEST(HideTearingSaysWhyItDoesNothing) {
